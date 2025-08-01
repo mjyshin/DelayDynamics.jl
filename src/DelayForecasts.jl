@@ -17,8 +17,7 @@ export decode
 include("gps.jl")
 
 include("training.jl")
-export train_dynamics
-export train_magnitude
+export train_propagator
 export train_filter
 
 include("sampling.jl")

@@ -2,15 +2,15 @@ build_gp(θ, k::Kernel=SEKernel()) = GP(
     θ.σ^2 * with_lengthscale(k, θ.l) +
     θ.ϵ^2 * WhiteKernel()
 )
-build_post(θ, X, y, k::Kernel=SEKernel()) = begin
+build_post(θ, X, y, k::Kernel=SEKernel(); δ=1e-12) = begin
     f_prior = build_gp(θ, k)
-    f_post = posterior(f_prior(X), y)
+    f_post = posterior(f_prior(X, δ), y)
     return f_post
 end
 
-loss(θ, X, y, k::Kernel=SEKernel()) = begin
+loss(θ, X, y, k::Kernel=SEKernel(); δ=1e-12) = begin
     f_prior = build_gp(θ, k)
-    nll = -logpdf(f_prior(X), y)    # negative log (marginal) likelihood
+    nll = -logpdf(f_prior(X, δ), y)    # negative log (marginal) likelihood
     return nll
 end
 

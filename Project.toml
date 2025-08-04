@@ -1,6 +1,6 @@
 name = "DelayForecasts"
 uuid = "10121ae1-0351-4de0-9bb0-208675a23dfd"
-authors = ["Matthew Shin"]
+authors = ["Matthew J. Y. Shin"]
 version = "1.0.0-DEV"
 
 [deps]

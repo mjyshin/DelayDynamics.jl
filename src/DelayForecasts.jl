@@ -7,6 +7,7 @@ using ProgressMeter
 using Reexport
 @reexport using AbstractGPs
 using Statistics
+using StatsBase
 using Zygote
 
 include("embedding.jl")

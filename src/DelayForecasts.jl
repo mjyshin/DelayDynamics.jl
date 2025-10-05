@@ -1,5 +1,6 @@
 module DelayForecasts
 
+using Distributions
 using MultivariateStats
 using Optim
 using ParameterHandling
@@ -12,6 +13,8 @@ using Zygote
 
 include("embedding.jl")
 export delay_embed
+export detrend
+export retrend
 export encode
 export decode
 

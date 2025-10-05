@@ -14,7 +14,7 @@ function score(y::Real, α::Real, l::Real, u::Real)
     @assert 0 ≤ l ≤ u
     if α == 1 @assert l == u end
 
-    u-l + 2/α*((l-y)*(y ≤ l) + (y-u)*(y > u))
+    α == 1 ? abs(l-y) : u-l + 2/α*((l-y)*(y ≤ l) + (y-u)*(y > u))
 end
 function wis(y::Real, α::AbstractVector{<:Real}, l::AbstractVector{<:Real}, u::AbstractVector{<:Real}, w::AbstractVector{<:Real}=α/2)
     @assert 1 ∈ α
@@ -26,7 +26,7 @@ function wis(y::Real, α::AbstractVector{<:Real}, l::AbstractVector{<:Real}, u::
     @assert all(diff(l) .≥ 0)
     @assert all(diff(u) .≤ 0)
 
-    1/(length(α)-1/2) * sum(w .* score.(y, α, l, u))
+    1/(length(α)+1/2) * sum(w .* score.(y, α, l, u))
 end
 wis(
     y::AbstractVector{<:Real}, α::AbstractVector{<:Real}, l::AbstractVector{<:Real}, u::AbstractVector{<:Real}, w::AbstractVector{<:Real}=α/2

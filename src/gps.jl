@@ -1,15 +1,16 @@
-build_gp(θ, k::Kernel=SEKernel()) = GP(
-    θ.σ^2 * with_lengthscale(k, θ.l) +
-    θ.ϵ^2 * WhiteKernel()
-)
-build_post(θ, X, y, k::Kernel=SEKernel(); δ=1e-12) = begin
-    f_prior = build_gp(θ, k)
+build_gp(θ, k::Kernel=SEKernel(); simple::Bool=true, mag::Bool=true) = begin
+    f = θ.σ^2 * with_lengthscale(k, θ.l) + θ.ϵ^2 * WhiteKernel()
+    if !simple f += mag ? LinearKernel(c=θ.c) : ConstantKernel(c=θ.c) end
+    return GP(f)
+end
+build_post(θ, X, y, k::Kernel=SEKernel(); simple::Bool=true, mag::Bool=true, δ=1e-12) = begin
+    f_prior = build_gp(θ, k, simple=simple, mag=mag)
     f_post = posterior(f_prior(X, δ), y)
     return f_post
 end
 
-loss(θ, X, y, k::Kernel=SEKernel(); δ=1e-12) = begin
-    f_prior = build_gp(θ, k)
+loss(θ, X, y, k::Kernel=SEKernel(); simple::Bool=true, mag::Bool=true, δ=1e-12) = begin
+    f_prior = build_gp(θ, k, simple=simple, mag=mag)
     nll = -logpdf(f_prior(X, δ), y)    # negative log (marginal) likelihood
     return nll
 end

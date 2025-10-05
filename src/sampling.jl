@@ -2,25 +2,29 @@ propagate(ρ_post::AbstractGPs.PosteriorGP, Z::AbstractMatrix{<:Real}, δ::Real=
 propagate(ρ_post::AbstractGPs.PosteriorGP, z::AbstractVector{<:Real}, δ::Real=1e-12) = propagate(ρ_post, z[:, 1:1], δ)[1]
 propagate(ρ_post::Vector{<:AbstractGPs.PosteriorGP}, z::AbstractVector{<:Real}, δ::Real=1e-12) = propagate.(ρ_post, Ref(z), δ)
 propagate(ρ_post::Vector{<:AbstractGPs.PosteriorGP}, Z::AbstractMatrix{<:Real}, δ::Real=1e-12) = hcat(propagate.(ρ_post, Ref(Z), δ)...)'[:, :]
+propagate(propagator::Propagator, Z::AbstractArray{<:Real}) = begin
+    Z′ = propagate(propagator.model, Z, propagator.δ)
+    propagator.magnitude ? Z′ : Z + Z′
+end
+
 
 # Naive sampling:
 # - Dynamics ✔
 # - Phase filter ✖
 # - Data filter ✖
 function sample_phase(
-        Z_tr::AbstractMatrix{<:Real},
-        propagator::Vector{<:AbstractGPs.PosteriorGP};
+        Z0::AbstractMatrix{<:Real},
+        propagator::Propagator;
         horizon::Int=1,
         n_samples::Int=1,
-        prop_mag::Bool=true,
         δ::Real=1e-12,
         progress::Bool=true
     )
-    dims = length(propagator)
-    @assert size(Z_tr, 1) == dims
+    dims = length(propagator.model)
+    @assert size(Z0, 1) == dims
 
     Ẑ = zeros(dims, 1+horizon, n_samples)
-    Ẑ[:, 1, :] = Z_tr[:, end] .+ δ*randn(dims, n_samples)    # add noise for stability
+    Ẑ[:, 1, :] = Z0[:, end] .+ δ*randn(dims, n_samples)    # add noise for stability
 
     pm = progress ? Progress(horizon) : nothing
     for j ∈ 1:horizon
@@ -28,7 +32,7 @@ function sample_phase(
         z = Ẑ[:, j, :]
 
         # sample future states
-        z′ = prop_mag ? propagate(propagator, z, δ) : z + propagate(propagator, z, δ)
+        z′ = propagate(propagator, z)
 
         # update output matrix
         Ẑ[:, j+1, :] = z′
@@ -38,12 +42,13 @@ function sample_phase(
     return Ẑ
 end
 
+
 # Phase filtering:
 # - Dynamics ✔
 # - Phase filter ✔
 # - Data filter ✖
 function sample_phase(
-        Z_tr::AbstractMatrix{<:Real},
+        Z0::AbstractMatrix{<:Real},
         propagator::AbstractVector{<:AbstractGPs.PosteriorGP},
         filter::AbstractMatrix{<:AbstractGPs.PosteriorGP};
         horizon::Int=1,
@@ -55,11 +60,11 @@ function sample_phase(
         progress::Bool=true
     )
     dims, past = size(filter)
-    @assert size(Z_tr, 1) == dims
+    @assert size(Z0, 1) == dims
     @assert length(propagator) == dims
 
     Ẑ = zeros(dims, past+horizon, n_samples)
-    Ẑ[:, 1:past, :] = Z_tr[:, end-(past-1):end] .+ δ*randn(dims, past, n_samples)    # add noise for stability
+    Ẑ[:, 1:past, :] = Z0[:, end-(past-1):end] .+ δ*randn(dims, past, n_samples)    # add noise for stability
 
     pm = progress ? Progress(horizon) : nothing
     for j ∈ past:past+horizon-1
@@ -111,43 +116,48 @@ function sample_phase(
     return Ẑ[:, past:end, :]
 end
 sample_phase(
-    Z_tr::AbstractMatrix{<:Real},
+    Z0::AbstractMatrix{<:Real},
     propagator::AbstractVector{<:AbstractGPs.PosteriorGP},
     filter::AbstractVector{<:AbstractGPs.PosteriorGP};
     horizon::Int=1, n_samples::Int=1, n_mcmc::Int=1,
     prop_mag::Bool=true, filt_mag::Bool=true,
     δ::Real=1e-12, progress::Bool=true
-) = sample_phase(Z_tr, propagator, filter[:, 1:1],
+) = sample_phase(Z0, propagator, filter[:, 1:1],
     horizon=horizon, n_samples=n_samples, n_mcmc=n_mcmc, prop_mag=prop_mag, filt_mag=filt_mag, δ=δ, progress=progress
 )
+
 
 # Data filtering:
 # - Dynamics ✔
 # - Phase filter ✖
 # - Data filter ✔
 function sample_phase(
-        Z_tr::AbstractMatrix{<:Real},
-        propagator::AbstractVector{<:AbstractGPs.PosteriorGP},
-        filter::AbstractMatrix{<:AbstractGPs.PosteriorGP},
-        embedding::Embedding,
-        idx::AbstractVector{Int}=1:size(filter, 1);
+        Z0::AbstractMatrix{<:Real},
+        propagator::Propagator,
+        filter::Filter,
+        embedding::Embedding;
+        # idx::AbstractVector{Int}=1:size(filter, 1);
         horizon::Int=1,
         n_samples::Int=1,
         n_mcmc::Int=1,
-        prop_mag::Bool=true,
         inv_trans::Union{Function, AbstractVector{<:Function}}=identity,
         δ::Real=1e-12,
-        progress::Bool=true
+        progress::Bool=true,
+        data::AbstractMatrix{<:Real}=fill(NaN, length(filter.idx), horizon),
+        ϵ::Real=1e-1
     )
-    dims = length(propagator)
-    @assert size(Z_tr, 1) == dims
-    n_data, past = size(filter)
-    @assert length(idx) == n_data
+    dims = length(propagator.model)    # phase dims
+    @assert size(Z0, 1) == dims
+    n_data, past = size(filter.model)    # data dims, filter horizon
+    @assert length(filter.idx) == n_data
     inv_trans = typeof(inv_trans) <: Function ? fill(inv_trans, n_data) : inv_trans
     @assert length(inv_trans) == n_data
+    @assert size(data, 1) == n_data
 
     Ẑ = zeros(dims, past+horizon, n_samples)
-    Ẑ[:, 1:past, :] = Z_tr[:, end-(past-1):end] .+ δ*randn(dims, past, n_samples)    # add noise for stability
+    Ẑ[:, 1:past, :] = Z0[:, end-(past-1):end] .+ δ*randn(dims, past, n_samples)    # add noise for stability
+    Y = fill(NaN, n_data, horizon)
+    Y[:, 1:min(size(data, 2), horizon)] = data[:, 1:min(size(data, 2), horizon)]
 
     pm = progress ? Progress(horizon) : nothing
     for j ∈ past:past+horizon-1
@@ -156,20 +166,24 @@ function sample_phase(
         z_filter = Ẑ[:, j:-1:j-(past-1), :]    # ∈ ℝ^(dims × past × n_samples)
 
         # sample future states
-        z′ = prop_mag ? propagate(propagator, z, δ) : z + propagate(propagator, z, δ)    # unfiltered samples
+        z′ = propagate(propagator, z)    # unfiltered samples
         y′ = decode(z′, embedding)    # decode to (transformed) data space
-        y′ = ndims(y′) == 1 ? y′' : y′[idx, :]    # ∈ ℝ^(n_data × n_samples)
+        y′ = ndims(y′) == 1 ? y′' : y′[filter.idx, :]    # ∈ ℝ^(n_data × n_samples)
         for k ∈ 1:n_samples
             z_past = z[:, k]    # ∈ ℝ^dims
             z_past_filter = z_filter[:, :, k]    # ∈ ℝ^(dims × past)
             z′_latest = z′[:, k]    # inital sample ∈ ℝ^dims
-            Δz_latest = prop_mag ? z′_latest : z′_latest - z_past    # ∈ ℝ^dims
+            Δz_latest = propagator.magnitude ? z′_latest : z′_latest - z_past    # ∈ ℝ^dims
 
-            ΔZ = [ρ(z_past[:, 1:1], δ) for ρ ∈ propagator]    # transition distributions
+            ΔZ = [ρ(z_past[:, 1:1], δ) for ρ ∈ propagator.model]    # transition distributions
             logq = [x -> logpdf(X, [x]) for X ∈ ΔZ]    # transition densities
 
-            Y = hcat([[ρ(z[:, 1:1], δ) for ρ ∈ ρ_t] for (ρ_t, z) ∈ zip(eachcol(filter), eachcol(z_past_filter))]...)    # data distributions
-            logπ = [x -> logpdf(X, [x]) for X ∈ Y]    # data densities ∈ ℝ^(n_data × past)
+            Y_t = Y[:, j-(past-1)]
+            Ŷ = hcat([
+                [ρ(z[:, 1:1], δ) for ρ ∈ ρ_t]
+            for (ρ_t, z) ∈ zip(eachcol(filter.model), eachcol(z_past_filter))]...)    # data distributions
+            logπ = Function[x -> logpdf(X, [x]) for X ∈ Ŷ]    # data densities ∈ ℝ^(n_data × past)
+            logπ[.!isnan.(Y_t), :] .= [x -> logpdf(Normal(y, abs(y)*ϵ), x) for y ∈ Y_t[.!isnan.(Y_t)]]
 
             logπ_latest = sum([
                 sum([logρ(f(y)) for logρ ∈ logρ_n])
@@ -182,9 +196,9 @@ function sample_phase(
                 for _ ∈ 1:n_mcmc
                     Δz_propose_i = rand(ΔZ[i])[1]
                     z′_propose = z′_latest[:]    # ∈ ℝ^dims
-                    z′_propose[i] = prop_mag ? Δz_propose_i : z_past[i] + Δz_propose_i
+                    z′_propose[i] = propagator.magnitude ? Δz_propose_i : z_past[i] + Δz_propose_i
                     y′_propose = decode(z′_propose, embedding)    # decode to data space
-                    y′_propose = ndims(y′_propose) == 0 ? y′_propose : y′_propose[idx]    # ∈ ℝ^n_data
+                    y′_propose = ndims(y′_propose) == 0 ? y′_propose : y′_propose[filter.idx]    # ∈ ℝ^n_data
 
                     logπ_propose = sum([
                         sum([logρ(f(y)) for logρ ∈ logρ_n])
@@ -213,28 +227,31 @@ function sample_phase(
     return Ẑ[:, past:end, :]
 end
 sample_phase(
-    Z_tr::AbstractMatrix{<:Real},
-    propagator::AbstractVector{<:AbstractGPs.PosteriorGP},
+    Z0::AbstractMatrix{<:Real},
+    propagator::Propagator,
     filter::AbstractVector{<:AbstractGPs.PosteriorGP},
     embedding::Embedding, idx::Union{Int, AbstractVector{Int}}=1;
     horizon::Int=1, n_samples::Int=1, n_mcmc::Int=1,
-    prop_mag::Bool=true, inv_trans::Function=identity,
-    δ::Real=1e-12, progress::Bool=true
+    inv_trans::Union{Function, AbstractVector{<:Function}}=identity,
+    δ::Real=1e-12, progress::Bool=true,
+    data::AbstractArray{<:Real}=fill(NaN, length(idx), horizon), ϵ::Real=1e-1
 ) = begin
     filter = typeof(idx) <: Int ? reshape(filter, 1, length(filter)) : filter[:, 1:1]
+    data = typeof(data) <: AbstractVector ? typeof(idx) <: Int ? data' : data[:, 1:1] : data
     idx = typeof(idx) <: Int ? [idx] : idx
-    sample_phase(Z_tr, propagator, filter, embedding, idx,
-    horizon=horizon, n_samples=n_samples, n_mcmc=n_mcmc, prop_mag=prop_mag, inv_trans=inv_trans, δ=δ, progress=progress
+    sample_phase(Z0, propagator, filter, embedding, idx,
+    horizon=horizon, n_samples=n_samples, n_mcmc=n_mcmc, inv_trans=inv_trans, δ=δ, progress=progress, data=data, ϵ=ϵ
 )
 end
 sample_phase(
-    Z_tr::AbstractMatrix{<:Real},
-    propagator::AbstractVector{<:AbstractGPs.PosteriorGP},
+    Z0::AbstractMatrix{<:Real},
+    propagator::Propagator,
     filter::AbstractGPs.PosteriorGP,
     embedding::Embedding, idx::Int=1;
     horizon::Int=1, n_samples::Int=1, n_mcmc::Int=1,
-    prop_mag::Bool=true, inv_trans::Function=identity,
-    δ::Real=1e-12, progress::Bool=true
-) = sample_phase(Z_tr, propagator, [filter], embedding, [idx],
-    horizon=horizon, n_samples=n_samples, n_mcmc=n_mcmc, prop_mag=prop_mag, inv_trans=inv_trans, δ=δ, progress=progress
+    inv_trans::Function=identity,
+    δ::Real=1e-12, progress::Bool=true,
+    data::AbstractVector{<:Real}=fill(NaN, horizon), ϵ::Real=1e-1
+) = sample_phase(Z0, propagator, [filter], embedding, [idx],
+    horizon=horizon, n_samples=n_samples, n_mcmc=n_mcmc, inv_trans=inv_trans, δ=δ, progress=progress, data=data', ϵ=ϵ
 )

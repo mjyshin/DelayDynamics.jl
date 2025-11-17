@@ -1,18 +1,13 @@
-build_gp(θ, k::Kernel=SEKernel(); simple::Bool=true, mag::Bool=true) = begin
-    f = θ.σ^2 * with_lengthscale(k, θ.l) + θ.ϵ^2 * WhiteKernel()
-    if !simple f += mag ? LinearKernel(c=θ.c) : ConstantKernel(c=θ.c) end
-    return GP(f)
-end
-build_post(θ, X, y, k::Kernel=SEKernel(); simple::Bool=true, mag::Bool=true, δ=1e-12) = begin
-    f_prior = build_gp(θ, k, simple=simple, mag=mag)
-    f_post = posterior(f_prior(X, δ), y)
+build_gp(θ, k::Kernel=SEKernel()) = GP(θ.σ^2 * with_lengthscale(k, θ.l))
+build_post(θ, X, y, k::Kernel=SEKernel(), δ::Real=1e-9) = begin
+    f_prior = build_gp(θ, k)
+    f_post = posterior(f_prior(ColVecs(X), θ.ϵ^2 + δ), y)
     return f_post
 end
-
-loss(θ, X, y, k::Kernel=SEKernel(); simple::Bool=true, mag::Bool=true, δ=1e-12) = begin
-    f_prior = build_gp(θ, k, simple=simple, mag=mag)
-    nll = -logpdf(f_prior(X, δ), y)    # negative log (marginal) likelihood
-    return nll
+loss(θ, X, y, k::Kernel=SEKernel(), δ::Real=1e-9) = begin
+    f_prior = build_gp(θ, k)
+    lml = logpdf(f_prior(ColVecs(X), θ.ϵ^2 + δ), y)    # log marginal likelihood
+    return -lml
 end
 
 default_optimizer = LBFGS(;

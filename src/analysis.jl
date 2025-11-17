@@ -6,9 +6,12 @@ function get_stats(X::AbstractMatrix{<:Real}, sig::AbstractVector{<:Real}=[0.5, 
     u = [quantile.(eachrow(X), 1-a) for a ∈ α]
     return (m=m, l=l, u=u, sig=sig)
 end
-get_stats(x::AbstractVector{<:Real}, sig::AbstractVector{<:Real}=[0.5, 0.9]) = get_stats(x', sig)
+get_stats(x::AbstractVector{<:Real}, sig::AbstractVector{<:Real}=[0.5, 0.9]) = begin
+    stats = get_stats(x', sig)
+    (m=stats.m[1], l=first.(stats.l), u=first.(stats.u), sig=sig)
+end
 
-function score(y::Real, α::Real, l::Real, u::Real)
+function score(y::Real, l::Real, u::Real, α::Real)
     @assert 0 ≤ α ≤ 1
     @assert y ≥ 0
     @assert 0 ≤ l ≤ u
@@ -16,18 +19,32 @@ function score(y::Real, α::Real, l::Real, u::Real)
 
     α == 1 ? abs(l-y) : u-l + 2/α*((l-y)*(y ≤ l) + (y-u)*(y > u))
 end
-function wis(y::Real, α::AbstractVector{<:Real}, l::AbstractVector{<:Real}, u::AbstractVector{<:Real}, w::AbstractVector{<:Real}=α/2)
-    @assert 1 ∈ α
-    @assert length(α) == length(l) == length(u) == length(w)
+function wis(
+        y::Real, m::Real,
+        l::AbstractVector{<:Real}, u::AbstractVector{<:Real},
+        α::AbstractVector{<:Real}, w::Function=α -> α/2
+    )
+    @assert 1 ∉ α
+    @assert length(α) == length(l) == length(u)
     perm = unique(i -> α[i], eachindex(α))
-    α, l, u, w = α[perm], l[perm], u[perm], w[perm]
+    α, l, u = α[perm], l[perm], u[perm]
     perm = sortperm(α)
-    α, l, u, w = α[perm], l[perm], u[perm], w[perm]
-    @assert all(diff(l) .≥ 0)
-    @assert all(diff(u) .≤ 0)
+    α, l, u = [α[perm]; 1], [l[perm]; m], [u[perm]; m]
 
-    1/(length(α)+1/2) * sum(w .* score.(y, α, l, u))
+    1/(length(α)+1/2) * sum(w.(α) .* score.(y, l, u, α))
 end
 wis(
-    y::AbstractVector{<:Real}, α::AbstractVector{<:Real}, l::AbstractVector{<:Real}, u::AbstractVector{<:Real}, w::AbstractVector{<:Real}=α/2
-) = wis.(y, Ref(α), Ref(l), Ref(u), Ref(w))
+    y::AbstractVector{<:Real}, m::Real,
+    l::AbstractVector{<:Real}, u::AbstractVector{<:Real},
+    α::AbstractVector{<:Real}, w::Function=α -> α/2
+) = wis.(y, m, Ref(l), Ref(u), Ref(α), w)
+wis(
+    y::AbstractVector{<:Real}, m::AbstractVector{<:Real},
+    l::Vector{<:AbstractVector{<:Real}}, u::Vector{<:AbstractVector{<:Real}},
+    α::AbstractVector{<:Real}, w::Function=α -> α/2
+) = begin
+    l = hcat(l...)'[:, :]
+    u = hcat(u...)'[:, :]
+    @assert length(y) == length(m) == size(l, 2) == size(u, 2)
+    wis.(y, m, eachcol(l), eachcol(u), Ref(α), w)
+end

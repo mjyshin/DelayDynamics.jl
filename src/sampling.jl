@@ -1,7 +1,5 @@
 propagate(ρ_post::AbstractGPs.PosteriorGP, z::AbstractVector{<:Real}, ϵ::Real, δ::Real=1e-9) = rand(ρ_post(z[:, 1:1], ϵ^2 + δ))[1]
 propagate(ρ_post::AbstractGPs.PosteriorGP, Z::AbstractMatrix{<:Real}, ϵ::Real, δ::Real=1e-9) = propagate.(Ref(ρ_post), ColVecs(Z), ϵ, δ)
-# propagate(ρ_post::AbstractGPs.PosteriorGP, Z::AbstractMatrix{<:Real}, ϵ::Real, δ::Real=1e-9) = rand(ρ_post(ColVecs(Z), ϵ^2 + δ))
-# propagate(ρ_post::AbstractGPs.PosteriorGP, z::AbstractVector{<:Real}, ϵ::Real, δ::Real=1e-9) = propagate(ρ_post, z[:, 1:1], ϵ, δ)[1]
 propagate(ρ_post::Vector{<:AbstractGPs.PosteriorGP}, z::AbstractVector{<:Real}, ϵ::Union{Real, Vector{<:Real}}, δ::Real=1e-9) = begin
     propagate.(ρ_post, Ref(z), ϵ, δ)
 end
@@ -252,52 +250,6 @@ function sample_phase(
 end
 
 
-# function sample_data(
-#         Y::AbstractMatrix{<:Real},
-#         prop::Propagator,
-#         embedding::Embedding;
-#         horizon::Int=1,
-#         n_samples::Int=1,
-#         δ::Real=1e-9,
-#         progress::Bool=true,
-#         data::AbstractMatrix{<:Real}=fill(NaN, size(Y, 1), horizon)
-#     )
-#     @assert !prop.phase
-#     dims = size(Y, 1)    # phase dims
-#     @assert length(prop.model) == dims
-#     @assert size(data, 1) == dims
-
-#     # Ŷ = zeros(dims, 1+horizon, n_samples)
-#     Ŷ = zeros(dims, prop.τ+horizon, n_samples)
-#     # Ŷ[:, 1, :] .= Y[:, end]
-#     Ŷ[:, 1:prop.τ, :] .= Y[:, end-(prop.τ-1):end]
-#     z = repeat(encode(Y, embedding)[:, end], 1, n_samples)
-#     Y = Y[:, end-((embedding.d-1)*embedding.τ):end]
-#     data = size(data, 2) < horizon ? [data fill(NaN, dims, horizon-size(data, 2))] : data
-
-#     pm = progress ? Progress(horizon) : nothing
-#     for j ∈ 1:horizon
-#         # (1) Present states
-#         y = Ŷ[:, j, :]    # present data
-
-#         # (2) Sample future states
-#         y′ = propagate(prop, z, y, δ)
-#         y′[.!isnan.(data[:, j]), :] .= data[.!isnan.(data[:, j]), j]
-
-#         # (3) Update output matrix
-#         Ŷ[:, j+1, :] = y′
-
-#         # (4) Update phase
-#         Y = Y[:, 2:end]    # remove first time point
-#         for k ∈ 1:n_samples
-#             z[:, k] = encode([Y Ŷ[:, 2:j+1, k]], embedding)[:, end]
-#         end
-#         if progress next!(pm) end
-#     end
-#     if progress finish!(pm) end
-
-#     return Ŷ
-# end
 function sample_data(
         Y::AbstractMatrix{<:Real},
         prop::Propagator,
@@ -314,31 +266,32 @@ function sample_data(
     @assert length(prop.model) == dims
     @assert size(data, 1) == dims
 
-    Ŷ = zeros(dims, prop.τ+horizon, n_samples)
-    Ŷ[:, 1:prop.τ, :] .= Y[:, end-(prop.τ-1):end]
-    Ẑ = encode(Y, emb)[:, end-(prop.τ-1):end]
+    Ŷ = zeros(dims, prop.Δt+horizon, n_samples)
+    Ŷ[:, 1:prop.Δt, :] .= Y[:, end-(prop.Δt-1):end]
+    Ẑ = encode(Y, emb)[:, end-(prop.Δt-1):end]
 
-    n = max((emb.d-1)*emb.τ, prop.τ-1)
-    Y = Y[:, end-n:end]    # drop unnecessary data for embedding
+    n = (emb.d - 1)*emb.τ + 1
+    Y = Y[:, end-(n-1):end]    # drop unnecessary data for embedding
 
     data = size(data, 2) < horizon ? [data fill(NaN, dims, horizon-size(data, 2))] : data
 
-    function sample(z)
-        Ŷ_k = zeros(dims, prop.τ+horizon)
-        Ŷ_k[:, 1:prop.τ] = Y[:, end-(prop.τ-1):end]
+    function sample(Z)
+        Ŷ_k = zeros(dims, prop.Δt+horizon)
+        Ŷ_k[:, 1:prop.Δt] = Ŷ[:, 1:prop.Δt, 1]
 
         for j ∈ 1:horizon
             # (1) Present states
             y = Ŷ_k[:, j]    # present data (vector)
+            z = Z[:, 1]
 
             # (2) Sample future states
-            y′ = propagate(prop, z[:, 1], y, δ)
+            y′ = propagate(prop, z, y, δ)
             y′[.!isnan.(data[:, j]), :] .= data[.!isnan.(data[:, j]), j]
 
             # (3) Update output matrix
-            Ŷ_k[:, prop.τ+j] = y′
-            z[:, 1:end-1] = z[:, 2:end]    # shift phase matrix
-            z[:, end] = encode([Y[:, j+1:end] Ŷ_k[:, prop.τ+1:prop.τ+j]], emb)[:, end]
+            Ŷ_k[:, prop.Δt+j] = y′
+            Z[:, 1:end-1] = Z[:, 2:end]    # shift phase matrix to the left
+            Z[:, end] = encode([Y[:, j+1:end] Ŷ_k[:, prop.Δt+1:prop.Δt+j]], emb)[:, end]
         end
 
         return Ŷ_k
@@ -358,12 +311,12 @@ function sample_data(
     end
     if progress finish!(pm) end
 
-    return Ŷ[:, prop.τ:end, :]
+    return Ŷ[:, prop.Δt:end, :]
 end
 sample_data(
     y::AbstractVector{<:Real},
     prop::Propagator,
-    embedding::Embedding;
+    emb::Embedding;
     horizon::Int=1,
     n_samples::Int=1,
     δ::Real=1e-9,
@@ -371,117 +324,16 @@ sample_data(
     parallel::Bool=false,
     data::AbstractVector{<:Real}=fill(NaN, horizon)
 ) = sample_data(
-    y', prop, embedding,
+    y', prop, emb,
     horizon=horizon, n_samples=n_samples, δ=δ, progress=progress, parallel=parallel, data=data'
 )[1, :, :]
 
-# function sample_data(
-#         Y::AbstractMatrix{<:Real},
-#         prop::Propagator,
-#         filt::Filter,
-#         embedding::Embedding;
-#         horizon::Int=1,
-#         n_samples::Int=1,
-#         n_mcmc::Int=1,
-#         δ::Real=1e-9,
-#         progress::Bool=true,
-#         data::AbstractMatrix{<:Real}=fill(NaN, size(Y, 1), horizon)
-#     )
-#     @assert !prop.phase
-#     dims = size(Y, 1)    # phase dims
-#     @assert length(prop.model) == dims
-#     @assert size(data, 1) == dims
-#     past = size(filt.model, 2)    # filter horizon
 
-#     Ŷ = zeros(dims, 1+horizon, n_samples)
-#     Ŷ[:, 1, :] .= Y[:, end]
-#     Ẑ = repeat(encode(Y, embedding)[:, end:-1:end-(past-1)], 1, 1, n_samples)    # initial phases for filter t-1, ..., t-p (in that order)
-#     Y = Y[:, end-((embedding.d-1)*embedding.τ):end]
-#     data = size(data, 2) < horizon ? [data fill(NaN, dims, horizon-size(data, 2))] : data
-
-#     pm = progress ? Progress(horizon) : nothing
-#     for j ∈ 1:horizon
-#         # (1) Present states
-#         y = Ŷ[:, j, :]    # present data
-#         z = Ẑ[:, 1, :]    # present phase
-
-#         # (2) Sample future states
-#         y′ = propagate(prop, z, y, δ)
-#         for k ∈ 1:n_samples
-#             # CURRENT STATES
-#             z_k = Ẑ[:, :, k]    # past phases for filter
-#             y_k = y[:, k]    # inital sample ∈ ℝ^dims
-
-#             # INITIALIZE LATEST ACCEPTED FUTURE STATES
-#             y′_latest = y′[:, k]    # inital sample ∈ ℝ^dims (to update)
-#             y′_latest[.!isnan.(data[:, j])] = data[.!isnan.(data[:, j]), j]
-#             Δy_latest = y′_latest - y_k    # ∈ ℝ^dims (to update)
-#             p_latest = prop.diff ? Δy_latest : y′_latest
-#             f_latest = prop.diff ? y′_latest : Δy_latest
-
-#             # PROPAGATE DISTRIBUTION: z(t) ↦ x(t+1), i.e., y(t+1) or Δy(t)
-#             𝒫 = [ρ(z_k[:, 1:1], θ.ϵ^2 + δ) for (ρ, θ) ∈ zip(prop.model, prop.θ)]    # transition distributions
-#             logq = [x -> logpdf(X, [x]) for X ∈ 𝒫]    # transition densities
-
-#             # FILTER DISTRIBUTION: z(t) ↦ x(t+1), i.e., Δy(t) or y(t+1)
-#             ℱ = hcat([
-#                 [ρ(z[:, 1:1], θ.ϵ^2 + δ) for (ρ, θ) ∈ zip(ρ_j, θ_j)]
-#             for (ρ_j, θ_j, z) ∈ zip(eachcol(filt.model), eachcol(filt.θ), eachcol(z_k))]...)    # filt distributions
-#             logπ = [x -> logpdf(X, [x]) for X ∈ ℱ]    # filt densities ∈ ℝ^(n_data × past) z(t) ↦ Δy(t)
-
-#             for (n, i) ∈ enumerate(filt.idx)
-#                 # Skip if value is given
-#                 if !isnan(data[i, j]) continue end
-
-#                 # Initialize latest transition density
-#                 logq_latest_i = logq[i](p_latest[i])
-
-#                 # Initialize latest filt density
-#                 ∑logπ_latest_i = sum([logρ(f_latest[i]) for logρ ∈ logπ[n, :]])
-
-#                 # Run MCMC
-#                 for _ ∈ 1:n_mcmc
-#                     p_propose_i = rand(𝒫[i])[1]    # y(t+1) or Δy(t)
-#                     f_propose_i = prop.diff ? y_k[i] + p_propose_i : p_propose_i - y_k[i]    # Δy(t) or y(t+1)
-#                     y′_propose_i = prop.diff ? f_propose_i : p_propose_i
-
-#                     logq_propose_i = logq[i](p_propose_i)
-#                     ∑logπ_propose_i = sum([logρ(f_propose_i) for logρ ∈ logπ[n, :]])
-
-#                     logρ_propose = ∑logπ_propose_i + logq_propose_i
-#                     logρ_latest = ∑logπ_latest_i + logq_latest_i
-
-#                     α = min(1, exp(logρ_propose - logρ_latest))
-#                     if rand() < α
-#                         y′_latest[i] = y′_propose_i    # accept sample
-#                         logq_latest_i = logq_propose_i    # accept prior
-#                         ∑logπ_latest_i = ∑logπ_propose_i    # accept likelihood
-#                     end
-#                 end
-#             end
-#             y′[:, k] = y′_latest    # filtered k-th sample
-#         end
-
-#         # (3) Update output matrix
-#         Ŷ[:, j+1, :] = y′
-
-#         # (4) Update phase
-#         Y = Y[:, 2:end]    # remove first time point from training data
-#         Ẑ[:, 2:end, :] = Ẑ[:, 1:end-1, :]    # shift phase matrix
-#         for k ∈ 1:n_samples
-#             Ẑ[:, 1, k] = encode([Y Ŷ[:, 2:j+1, k]], embedding)[:, end]
-#         end
-#         if progress next!(pm) end
-#     end
-#     if progress finish!(pm) end
-
-#     return Ŷ
-# end
 function sample_data(
         Y::AbstractMatrix{<:Real},
         prop::Propagator,
         filt::Filter,
-        embedding::Embedding;
+        emb::Embedding;
         horizon::Int=1,
         n_samples::Int=1,
         n_mcmc::Int=1,
@@ -494,38 +346,46 @@ function sample_data(
     dims = size(Y, 1)    # phase dims
     @assert length(prop.model) == dims
     @assert size(data, 1) == dims
-    past = size(filt.model, 2)    # filter horizon
+    # past = size(filt.model, 2)    # filter horizon
 
-    Ŷ = zeros(dims, 1+horizon, n_samples)
-    # Ẑ = repeat(encode(Y, embedding)[:, end:-1:end-(past-1)], 1, 1, n_samples)    # initial phases for filter t-1, ..., t-p (in that order)
-    Ẑ = encode(Y, embedding)[:, end:-1:end-(past-1)]    # initial phases for filter t-1, ..., t-p (in that order)
+    Δt = unique([prop.Δt; filt.Δt])
+    i_prop = findfirst(i -> i == prop.Δt, Δt)    # prop index (scalar)
+    i_filt = findall(i -> i ∈ filt.Δt, Δt)    # filt indices (vector)
+    n_filt = length(i_filt)
+    past = maximum(Δt)
+    Ŷ = zeros(dims, past+horizon, n_samples)
+    Ŷ[:, 1:past, :] .= Y[:, end-(past-1):end]
+    Ẑ = encode(Y, emb)[:, end:-1:end-(past-1)]    # initial phases for filter t-1, ..., t-p (in that order)
 
-    n = (embedding.d-1)*embedding.τ
-    Y = Y[:, end-n:end]
+    n = (emb.d-1)*emb.τ + 1
+    Y = Y[:, end-(n-1):end]    # drop unnecessary data for embedding
 
     data = size(data, 2) < horizon ? [data fill(NaN, dims, horizon-size(data, 2))] : data
 
-    function sample(z)
-        y = Y[:, end]    # initialize data
-        y′_latest = propagate(prop, z[:, 1], y, δ)    # initial proposal
-        Ŷ_k = zeros(dims, 1+horizon)
-        Ŷ_k[:, 1] = y
+    function sample(Z)
+        # y = Y[:, end]    # initialize data
+        # y′_latest = propagate(prop, z[:, 1], y, δ)    # initial proposal
+        Ŷ_k = zeros(dims, past+horizon)
+        Ŷ_k[:, 1:past] = Ŷ[:, 1:past, 1]
 
         for j ∈ 1:horizon
             # INITIALIZE LATEST ACCEPTED FUTURE STATES
+            y = [Ŷ_k[:, past+j - dt] for dt ∈ Δt]    # initialize data (vector of vectors)
+            z = [Z[:, dt] for dt ∈ Δt]    # initialize phase (vector of vectors)
+            y′_latest = propagate(prop, z[i_prop], y[i_prop], δ)    # initial proposal (vector)
             y′_latest[.!isnan.(data[:, j])] = data[.!isnan.(data[:, j]), j]
-            Δy_latest = y′_latest - y    # ∈ ℝ^dims (to update)
-            p_latest = prop.diff ? Δy_latest : y′_latest
-            f_latest = prop.diff ? y′_latest : Δy_latest
+            Δy_latest = [y′_latest - υ for υ ∈ y]    # vector of vectors (to update)
+            p_latest = prop.diff ? Δy_latest[i_prop] : y′_latest    # vector
+            f_latest = filt.diff ? Δy_latest[i_filt] : fill(y′_latest, n_filt)    # vector of vectors
 
             # PROPAGATE DISTRIBUTION: z(t) ↦ x(t+1), i.e., y(t+1) or Δy(t)
-            𝒫 = [ρ(z[:, 1:1], θ.ϵ^2) for (ρ, θ) ∈ zip(prop.model, prop.θ)]    # transition distributions
+            𝒫 = [ρ(z[i_prop][:, 1:1], θ.ϵ^2) for (ρ, θ) ∈ zip(prop.model, prop.θ)]    # transition distributions
             logq = [x -> logpdf(X, [x]) for X ∈ 𝒫]    # transition densities
 
             # FILTER DISTRIBUTION: z(t) ↦ x(t+1), i.e., Δy(t) or y(t+1)
             ℱ = hcat([
                 [ρ(z_j[:, 1:1], θ.ϵ^2) for (ρ, θ) ∈ zip(ρ_j, θ_j)]
-            for (ρ_j, θ_j, z_j) ∈ zip(eachcol(filt.model), eachcol(filt.θ), eachcol(z))]...)    # filter distributions
+            for (ρ_j, θ_j, z_j) ∈ zip(eachcol(filt.model), eachcol(filt.θ), z[i_filt])]...)    # filter distributions
             logπ = [x -> logpdf(X, [x]) for X ∈ ℱ]    # filter densities ∈ ℝ^(n_data × past) z(t) ↦ Δy(t)
 
             for (n, i) ∈ enumerate(filt.idx)
@@ -536,16 +396,16 @@ function sample_data(
                 logq_latest_i = logq[i](p_latest[i])
 
                 # Initialize latest filter density
-                ∑logπ_latest_i = sum([logρ(f_latest[i]) for logρ ∈ logπ[n, :]])
+                ∑logπ_latest_i = sum([logρ(f[i]) for (logρ, f) ∈ zip(logπ[n, :], f_latest)])
 
                 # Run MCMC
                 for _ ∈ 1:n_mcmc
                     p_propose_i = rand(𝒫[i])[1]    # y(t+1) or Δy(t)
-                    f_propose_i = prop.diff ? y[i] + p_propose_i : p_propose_i - y[i]    # Δy(t) or y(t+1)
-                    y′_propose_i = prop.diff ? f_propose_i : p_propose_i
+                    y′_propose_i = prop.diff ? y[i_prop][i] + p_propose_i : p_propose_i
+                    f_propose_i = filt.diff ? y′_propose_i .- getindex.(y[i_filt], i) : fill(y′_propose_i, n_filt)    # Δy(t) or y(t+1)
 
                     logq_propose_i = logq[i](p_propose_i)
-                    ∑logπ_propose_i = sum([logρ(f_propose_i) for logρ ∈ logπ[n, :]])
+                    ∑logπ_propose_i = sum([logρ(f) for (logρ, f) ∈ zip(logπ[n, :], f_propose_i)])
 
                     logρ_propose = ∑logπ_propose_i + logq_propose_i
                     logρ_latest = ∑logπ_latest_i + logq_latest_i
@@ -560,10 +420,9 @@ function sample_data(
             end
 
             # UPDATE STATES
-            Ŷ_k[:, j+1] = y′_latest    # filtered sample
-            y = y′_latest[:]
-            z[:, 2:end] = z[:, 1:end-1]    # shift phase matrix
-            z[:, 1] = encode([Y[:, j+1:end] Ŷ_k[:, 2:j+1]], embedding)[:, end]
+            Ŷ_k[:, past+j] = y′_latest    # filtered sample
+            Z[:, 2:end] = Z[:, 1:end-1]    # shift phase matrix to the right
+            Z[:, 1] = encode([Y[:, j+1:end] Ŷ_k[:, past+1:past+j]], emb)[:, end]
         end
 
         return Ŷ_k
@@ -583,13 +442,13 @@ function sample_data(
     end
     if progress finish!(pm) end
 
-    return Ŷ
+    return Ŷ[:, past:end, :]
 end
 sample_data(
     y::AbstractVector{<:Real},
     prop::Propagator,
     filt::Filter,
-    embedding::Embedding;
+    emb::Embedding;
     horizon::Int=1,
     n_samples::Int=1,
     n_mcmc::Int=1,
@@ -598,6 +457,6 @@ sample_data(
     parallel::Bool=false,
     data::AbstractVector{<:Real}=fill(NaN, horizon)
 ) = sample_data(
-    y', prop, filt, embedding,
+    y', prop, filt, emb,
     horizon=horizon, n_samples=n_samples, n_mcmc=n_mcmc, δ=δ, progress=progress, parallel=parallel, data=data'
 )[1, :, :]

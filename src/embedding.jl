@@ -1,21 +1,21 @@
 mutable struct Embedding
     d::Int
     τ::Int
-    idx::Union{Int, AbstractVector{Int}}
+    vars::Union{Int, AbstractVector{Int}}
     std_data::Union{ZScoreTransform, Nothing}
-    pca_data::Union{PCA, Nothing}
-    pca_phase::Union{Vector{<:PCA}, Nothing}
+    pca::Union{Vector{<:PCA}, Nothing}
     slope::Union{AbstractArray{<:Real}, Nothing}
     t0::Union{Int, Nothing}
     std_phase::Union{ZScoreTransform, Nothing}
+    idx::Union{Vector{<:AbstractVector{Int}}, Nothing}
 end
-Embedding(d, τ, idx) = Embedding(d, τ, idx, nothing, nothing, nothing, nothing, nothing, nothing)
+Embedding(d, τ, vars) = Embedding(d, τ, vars, nothing, nothing, nothing, nothing, nothing, nothing)
 Base.keys(emb::Embedding) = fieldnames(typeof(emb))
 Base.values(emb::Embedding) = getfield.(Ref(emb), keys(emb))
 Base.NamedTuple(emb::Embedding) = (; (keys(emb) .=> values(emb))...)
 Embedding(emb::Embedding; kwargs...) = begin
     emb = (; NamedTuple(emb)..., kwargs...)
-    Embedding(emb.d, emb.τ, emb.idx, emb.std_data, emb.pca_data, emb.pca_phase, emb.slope, emb.t0, emb.std_phase)
+    Embedding(emb.d, emb.τ, emb.vars, emb.std_data, emb.pca, emb.slope, emb.t0, emb.std_phase, emb.idx)
 end
 
 
@@ -25,7 +25,7 @@ end
 Delay embed 1-dimensional time series `y` into an `d`-dimensional time series with delay `τ`.
 """
 delay_embed(y::AbstractVector{<:Real}, d::Int, τ::Int=1) = hcat([y[1:D][end:-τ:1][d:-1:1] for D ∈ (d-1)*τ+1:length(y)]...)
-delay_embed(Y::AbstractMatrix{<:Real}, d::Int, τ::Int=1) = cat(delay_embed.(eachrow(Y), d, τ)..., dims=1)
+delay_embed(Y::AbstractMatrix{<:Real}, d::Int, τ::Int=1) = vcat(delay_embed.(eachrow(Y), d, τ)...)
 
 function detrend(y::AbstractVector{<:Real}, x0::Int=length(y))
     n = length(y)
@@ -50,22 +50,18 @@ end
 
 function encode(
         Y::AbstractMatrix{<:Real}, d::Int, τ::Int=1;
-        idx::Union{Int, AbstractVector{Int}}=1:size(Y, 1),
+        vars::Union{Int, AbstractVector{Int}}=1:size(Y, 1),
         std_data::Bool=true,
-        pca_data::Bool=false,
-        pca_phase::Bool=false,
+        pca::Bool=false,
         trend::Bool=false,
         std_phase::Bool=true,
         pratio::Real=0.99,
         kwargs...
     )
-    dims = size(Y, 1)
-    n_idx = length(idx)
-    idx = n_idx == 1 ? idx[1] : idx
-    pca_data = dims == 1 || n_idx == 1 ? false : pca_data
-    pratio = min(max(pratio^(1/(pca_data + pca_phase)), 0), 1)
-    idx′ = setdiff(1:dims, idx)    # non-embedded vars
-    emb = Embedding(d, τ, idx)    # init Embedding object
+    dims, T = size(Y)
+    n_vars = length(vars)
+    vars = n_vars == 1 ? vars[1] : vars
+    emb = Embedding(d, τ, vars)    # init Embedding object
 
     # (1) Standardize data (apply to ALL vars)
     if std_data
@@ -79,41 +75,26 @@ function encode(
         emb.std_data = std
     end
 
-    # (2) PCA data (apply to vars in `idx`)
-    if pca_data
-        pca = fit(PCA, Y[idx, :], pratio=pratio; kwargs...)
-        Ỹ = predict(pca, Y[idx, :])    # PCA vars
-        emb.pca_data = pca
-    else
-        Ỹ = Y[idx, :]
-    end
+    # (2) Delay embed (apply to `vars`)
+    n = T - (d-1)*τ
+    X = [i ∈ vars ? delay_embed(Y[i, :], d, τ) : Y[i, end-(n-1):end]' for i ∈ 1:dims]
 
-    # (3) Delay embed (apply to vars in `idx`)
-    X̃ = delay_embed(Ỹ, d, τ)
-    Y′ = Y[idx′, end-(size(X̃, 2)-1):end]
-
-    # (4) PCA phase (apply to EACH var in `idx`)
-    if pca_phase
-        X, pca = [], PCA[]
-        for i ∈ 1:n_idx
-            idx_i = (i-1)*d .+ (1:d)
-            pca_i = fit(PCA, X̃[idx_i, :], pratio=pratio; kwargs...)
-            # if size(pca_i, 2) == 1 && dims == 1 pca_i = fit(PCA, X̃[idx_i, :], pratio=1, maxoutdim=2; kwargs...) end    # out dims ≥ 2
-            X_i = predict(pca_i, X̃[idx_i, :])
-            push!(X, X_i)
+    # (3) PCA phase (apply to EACH var in `vars`)
+    if pca
+        pca = PCA[]
+        for i ∈ vars
+            pca_i = fit(PCA, X[i], pratio=pratio; kwargs...)
+            X[i] = predict(pca_i, X[i])    # replace X[i]
             push!(pca, pca_i)
         end
-        # pca = fit(PCA, X, pratio=pratio; kwargs...)
-        # if size(pca, 2) == 1 pca = fit(PCA, X, pratio=1, maxoutdim=2; kwargs...) end    # out dims ≥ 2
-        # X = predict(pca, X)
-        X = vcat(X...)
-        emb.pca_phase = pca
-    else
-        X = X̃
+        emb.pca = pca
     end
-    X = vcat(X, Y′)
+    idx = [1:size(X_i, 1) for X_i ∈ X]
+    for i ∈ 2:dims idx[i] = idx[i-1][end] .+ idx[i] end
+    emb.idx = idx
+    X = vcat(X...)
 
-    # (5) Detrend (apply to ALL vars)
+    # (4) Detrend (apply to ALL vars)
     if trend
         slope = detrend.(eachrow(X))
         X = hcat(first.(slope)...)'[:, :]
@@ -122,7 +103,7 @@ function encode(
         emb.t0 = size(X, 2)
     end
 
-    # (6) Standardize phase (apply to ALL vars)
+    # (5) Standardize phase (apply to ALL vars)
     if std_phase
         std = fit(ZScoreTransform, X)
         X = StatsBase.transform(std, X)    # standardize vars
@@ -131,33 +112,30 @@ function encode(
 
     return X, emb
 end
+
+"""
+    encode(Y, emb)
+
+Encode data `Y` using previously defined embedding `emb`.
+"""
 function encode(Y::AbstractMatrix{<:Real}, emb::Embedding)
-    dims = size(Y, 1)
-    if dims == 1 || length(emb.idx) == 1
-        @assert isnothing(emb.pca_data)
-    end
-    idx′ = setdiff(1:dims, emb.idx)
+    dims, T = size(Y)
 
     # (1) Standardize data (apply to ALL vars)
     Y = !isnothing(emb.std_data) ? dims == 1 ? StatsBase.transform(emb.std_data, Y[:])' : StatsBase.transform(emb.std_data, Y) : Y
 
-    # (2) PCA data (apply to vars in `idx`)
-    Ỹ = !isnothing(emb.pca_data) ? predict(emb.pca_data, Y[emb.idx, :]) : Y[emb.idx, :]
+    # (2) Delay embed (apply to `vars`)
+    n = T - (emb.d-1)*emb.τ
+    X = [i ∈ emb.vars ? delay_embed(Y[i, :], emb.d, emb.τ) : Y[i, end-(n-1):end]' for i ∈ 1:dims]
 
-    # (3) Delay embed (apply to vars in `idx`)
-    X̃ = delay_embed(Ỹ, emb.d, emb.τ)
-    Y′ = Y[idx′, end-(size(X̃, 2)-1):end]
+    # (3) PCA phase (apply to EACH var in `vars`)
+    if !isnothing(emb.pca) for (i, pca) ∈ zip(emb.vars, emb.pca) X[i] = predict(pca, X[i]) end end
+    X = vcat(X...)
 
-    # (4) PCA phase (apply to EACH var in `idx`)
-    X = !isnothing(emb.pca_phase) ? vcat([predict(pca, X̃[(i-1)*emb.d .+ (1:emb.d), :]) for (i, pca) ∈ enumerate(emb.pca_phase)]...) : X̃
-    X = vcat(X, Y′)
-    # X = ndims(Y) == 1 ? X̃ : vcat(X̃, Y′)
-    # X = !isnothing(emb.pca_phase) ? predict(emb.pca_phase, X) : X
-
-    # (5) Detrend (apply to ALL vars)
+    # (4) Detrend (apply to ALL vars)
     X = !isnothing(emb.slope) && !isnothing(emb.t0) ? hcat(detrend.(eachrow(X), eachrow(emb.slope), emb.t0)...)'[:, :] : X
 
-    # (6) Standardize phase (apply to ALL vars)
+    # (5) Standardize phase (apply to ALL vars)
     X = !isnothing(emb.std_phase) ? StatsBase.transform(emb.std_phase, X) : X
 
     return X
@@ -173,38 +151,25 @@ encode(
 ) = encode(y', d, τ, std_data=std_data, pca_data=false, pca_phase=pca_phase, trend=trend, std_phase=std_phase, pratio=pratio; kwargs...)
 encode(y::AbstractVector{<:Real}, emb::Embedding; kwargs...) = encode(y', emb; kwargs...)
 
+
+"""
+    decode(X, emb, t0=1)
+
+Decode phase `X` using embedding `emb`.
+"""
 function decode(X::AbstractMatrix{<:Real}, emb::Embedding, t0::Int=1)
-    # (6) Unstandardize phase
+    # (5) Unstandardize phase
     X = !isnothing(emb.std_phase) ? StatsBase.reconstruct(emb.std_phase, X) : X
 
-    # (5) Retrend
+    # (4) Retrend
     X = !isnothing(emb.slope) && !isnothing(emb.t0) ? hcat(retrend.(eachrow(X), eachrow(emb.slope), t0)...)'[:, :] : X
+    X = [X[i, :] for i ∈ emb.idx]
 
-    # (4) Inverse PCA phase
-    if !isnothing(emb.pca_phase)
-        X̃ = vcat([
-            reconstruct(pca, X[[1; cumsum(size.(emb.pca_phase, 2)).+1][i]:cumsum(size.(emb.pca_phase, 2))[i], :])
-        for (i, pca) ∈ enumerate(emb.pca_phase)]...)
-        Y′ = X[sum(size.(emb.pca_phase, 2))+1:end, :]
-        X = vcat(X̃, Y′)
-    end
-    # X = !isnothing(emb.pca_phase) ? reconstruct(emb.pca_phase, X) : X
+    # (3) Inverse PCA phase
+    if !isnothing(emb.pca) for (i, pca) ∈ zip(emb.vars, emb.pca) X[i] = reconstruct(pca, X[i]) end end
 
-    # (3) Project to data space
-    n = length(emb.idx)
-    n = emb.d*(!isnothing(emb.pca_data) ? min(n, size(emb.pca_data, 2)) : n)
-    Ỹ = X[emb.d:emb.d:n, :]
-
-    # (2) Inverse PCA data
-    Ỹ = !isnothing(emb.pca_data) ? reconstruct(emb.pca_data, Ỹ) : Ỹ
-
-    n′ = size(X, 1) - n
-    Ỹ′ = X[n+1:end, :]
-    N = size(Ỹ, 1) + n′
-    idx′ = setdiff(1:N, emb.idx)
-    Y = zeros(N, size(Ỹ, 2))
-    Y[emb.idx, :] = Ỹ
-    Y[idx′, :] = Ỹ′
+    # (2) Project to data space
+    Y = vcat([i ∈ emb.vars ? X_i[end, :]' : X_i for (i, X_i) ∈ enumerate(X)]...)
 
     # (1) Unstandardize data
     Y = size(Y, 1) == 1 ? Y[:] : Y

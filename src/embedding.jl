@@ -1,12 +1,12 @@
 mutable struct Embedding
     d::Int
     τ::Int
-    vars::Union{Int, AbstractVector{Int}}
-    std_data::Union{ZScoreTransform, Nothing}
+    vars::Union{AbstractVector{Int}}
+    std_data::Union{Vector{<:ZScoreTransform}, Nothing}
     pca::Union{Vector{<:PCA}, Nothing}
     slope::Union{AbstractArray{<:Real}, Nothing}
     t0::Union{Int, Nothing}
-    std_phase::Union{ZScoreTransform, Nothing}
+    std_phase::Union{Vector{<:ZScoreTransform}, Nothing}
     idx::Union{Vector{<:AbstractVector{Int}}, Nothing}
 end
 Embedding(d, τ, vars) = Embedding(d, τ, vars, nothing, nothing, nothing, nothing, nothing, nothing)
@@ -59,40 +59,37 @@ function encode(
         kwargs...
     )
     dims, T = size(Y)
-    n_vars = length(vars)
-    vars = n_vars == 1 ? vars[1] : vars
+    vars = length(vars) == 1 ? (vars[1]:vars[1]) : sort(vars)
     emb = Embedding(d, τ, vars)    # init Embedding object
 
     # (1) Standardize data (apply to ALL vars)
     if std_data
-        if size(Y, 1) == 1
-            std = fit(ZScoreTransform, Y[:])
-            Y = StatsBase.transform(std, Y[:])'    # standardize vars
-        else
-            std = fit(ZScoreTransform, Y)
-            Y = StatsBase.transform(std, Y)    # standardize vars
+        std = Vector{ZScoreTransform}(undef, dims)
+        for (i, y) ∈ enumerate(eachrow(Y))
+            std_i = fit(ZScoreTransform, y)
+            Y[i, :] = StatsBase.transform(std_i, y)
+            std[i] = std_i
         end
         emb.std_data = std
     end
 
     # (2) Delay embed (apply to `vars`)
     n = T - (d-1)*τ
-    X = [i ∈ vars ? delay_embed(Y[i, :], d, τ) : Y[i, end-(n-1):end]' for i ∈ 1:dims]
+    X = [i ∈ vars ? delay_embed(y, d, τ) : y[end-(n-1):end]' for (i, y) ∈ enumerate(eachrow(Y))]    # vector of matrices
 
     # (3) PCA phase (apply to EACH var in `vars`)
     if pca
-        pca = PCA[]
-        for i ∈ vars
+        pca = Vector{PCA}(undef, length(vars))
+        for (n, i) ∈ enumerate(vars)
             pca_i = fit(PCA, X[i], pratio=pratio; kwargs...)
             X[i] = predict(pca_i, X[i])    # replace X[i]
-            push!(pca, pca_i)
+            pca[n] = pca_i
         end
         emb.pca = pca
     end
-    idx = [1:size(X_i, 1) for X_i ∈ X]
+    idx = [1:size(x, 1) for x ∈ X]
     for i ∈ 2:dims idx[i] = idx[i-1][end] .+ idx[i] end
     emb.idx = idx
-    X = vcat(X...)
 
     # (4) Detrend (apply to ALL vars)
     if trend
@@ -105,40 +102,46 @@ function encode(
 
     # (5) Standardize phase (apply to ALL vars)
     if std_phase
-        std = fit(ZScoreTransform, X)
-        X = StatsBase.transform(std, X)    # standardize vars
+        std = Vector{ZScoreTransform}(undef, dims)
+        for (i, x) ∈ enumerate(X)
+            std_i = fit(ZScoreTransform, size(x, 1) == 1 ? x[:] : x)
+            X[i] = size(x, 1) == 1 ? StatsBase.transform(std_i, x[:])' : StatsBase.transform(std_i, x)
+            std[i] = std_i
+        end
         emb.std_phase = std
     end
 
-    return X, emb
+    return vcat(X...), emb
 end
 
 """
-    encode(Y, emb)
+    encode(Y, emb, vars)
 
 Encode data `Y` using previously defined embedding `emb`.
 """
 function encode(Y::AbstractMatrix{<:Real}, emb::Embedding, vars::Union{Int, AbstractVector{Int}}=1:size(Y, 1))
-    dims, T = size(Y)
+    T = size(Y, 2)
+    vars = length(vars) == 1 ? (vars[1]:vars[1]) : sort(vars)
 
     # (1) Standardize data (apply to ALL vars)
-    Y = !isnothing(emb.std_data) ? dims == 1 ? StatsBase.transform(emb.std_data, Y[:])' : StatsBase.transform(emb.std_data, Y) : Y
+    Y = !isnothing(emb.std_data) ? [StatsBase.transform(std, y) for (std, y) ∈ zip(emb.std_data[vars], eachrow(Y)[vars])] : eachrow(Y)[vars]
 
     # (2) Delay embed (apply to `vars`)
     n = T - (emb.d-1)*emb.τ
-    X = [i ∈ emb.vars ? delay_embed(Y[i, :], emb.d, emb.τ) : Y[i, end-(n-1):end]' for i ∈ vars]
+    X = [var ∈ emb.vars ? delay_embed(Y[i], emb.d, emb.τ) : Y[i][end-(n-1):end]' for (i, var) ∈ enumerate(vars)]
 
     # (3) PCA phase (apply to EACH var in `vars`)
-    if !isnothing(emb.pca) for (i, pca) ∈ zip(emb.vars, emb.pca) X[i] = predict(pca, X[i]) end end
-    X = vcat(X...)
+    if !isnothing(emb.pca) for (i, pca) ∈ enumerate(emb.pca[emb.vars .∈ Ref(vars)]) X[i] = predict(pca, X[i]) end end
 
     # (4) Detrend (apply to ALL vars)
     X = !isnothing(emb.slope) && !isnothing(emb.t0) ? hcat(detrend.(eachrow(X), eachrow(emb.slope), emb.t0)...)'[:, :] : X
 
     # (5) Standardize phase (apply to ALL vars)
-    X = !isnothing(emb.std_phase) ? StatsBase.transform(emb.std_phase, X) : X
+    X = !isnothing(emb.std_phase) ? [
+        size(x, 1) == 1 ? StatsBase.transform(std, x[:])' : StatsBase.transform(std, x)
+    for (std, x) ∈ zip(emb.std_phase[vars], X)] : X
 
-    return X
+    return vcat(X...)
 end
 encode(
     y::AbstractVector{<:Real}, d::Int, τ::Int=1;

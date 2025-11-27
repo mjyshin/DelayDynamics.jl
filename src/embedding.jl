@@ -118,7 +118,7 @@ end
 
 Encode data `Y` using previously defined embedding `emb`.
 """
-function encode(Y::AbstractMatrix{<:Real}, emb::Embedding)
+function encode(Y::AbstractMatrix{<:Real}, emb::Embedding, vars::Union{Int, AbstractVector{Int}}=1:size(Y, 1))
     dims, T = size(Y)
 
     # (1) Standardize data (apply to ALL vars)
@@ -126,7 +126,7 @@ function encode(Y::AbstractMatrix{<:Real}, emb::Embedding)
 
     # (2) Delay embed (apply to `vars`)
     n = T - (emb.d-1)*emb.τ
-    X = [i ∈ emb.vars ? delay_embed(Y[i, :], emb.d, emb.τ) : Y[i, end-(n-1):end]' for i ∈ 1:dims]
+    X = [i ∈ emb.vars ? delay_embed(Y[i, :], emb.d, emb.τ) : Y[i, end-(n-1):end]' for i ∈ vars]
 
     # (3) PCA phase (apply to EACH var in `vars`)
     if !isnothing(emb.pca) for (i, pca) ∈ zip(emb.vars, emb.pca) X[i] = predict(pca, X[i]) end end

@@ -64,18 +64,16 @@ function encode(
 
     # (1) Standardize data (apply to ALL vars)
     if std_data
-        std = Vector{ZScoreTransform}(undef, dims)
-        for (i, y) ∈ enumerate(eachrow(Y))
-            std_i = fit(ZScoreTransform, y)
-            Y[i, :] = StatsBase.transform(std_i, y)
-            std[i] = std_i
-        end
+        std = [fit(ZScoreTransform, y) for y ∈ eachrow(Y)]
+        Y = [StatsBase.transform(std_i, y) for (std_i, y) ∈ zip(std, eachrow(Y))]
         emb.std_data = std
+    else
+        Y = eachrow(Y)
     end
 
     # (2) Delay embed (apply to `vars`)
     n = T - (d-1)*τ
-    X = [i ∈ vars ? delay_embed(y, d, τ) : y[end-(n-1):end]' for (i, y) ∈ enumerate(eachrow(Y))]    # vector of matrices
+    X = [i ∈ vars ? delay_embed(y, d, τ) : y[end-(n-1):end]' for (i, y) ∈ enumerate(Y)]    # vector of matrices
 
     # (3) PCA phase (apply to EACH var in `vars`)
     if pca
@@ -102,12 +100,10 @@ function encode(
 
     # (5) Standardize phase (apply to ALL vars)
     if std_phase
-        std = Vector{ZScoreTransform}(undef, dims)
-        for (i, x) ∈ enumerate(X)
-            std_i = fit(ZScoreTransform, size(x, 1) == 1 ? x[:] : x)
-            X[i] = size(x, 1) == 1 ? StatsBase.transform(std_i, x[:])' : StatsBase.transform(std_i, x)
-            std[i] = std_i
-        end
+        std = [fit(ZScoreTransform, size(x, 1) == 1 ? x[:] : x) for x ∈ X]
+        X = [
+            size(x, 1) == 1 ? StatsBase.transform(std_i, x[:])' : StatsBase.transform(std_i, x)
+        for (std_i, x) ∈ zip(std, X)]
         emb.std_phase = std
     end
 

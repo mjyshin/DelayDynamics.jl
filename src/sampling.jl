@@ -475,12 +475,13 @@ function sample_data(
             logq = [x -> logpdf(X, [x]) for X ∈ 𝒫]    # vector of transition densities (minus ignored)
             logq_latest = [logq_i(p_i) for (logq_i, p_i) ∈ zip(logq, p_latest[keep])]    # vector of values (minus ignored)
 
-            N = [emb.idx[i][emb.idx[i] .∈ Ref(i_filt)] for i ∈ i_prop]    # filter indices corresponding to propagator
+            I = [emb.idx[i] .∈ Ref(i_filt) for i ∈ i_prop]    # phase indices correspoinding to filter
+            N = [(1:length(emb.idx[i]))[I[n]] for (n, i) ∈ enumerate(i_prop)]    # filter indices corresponding to propagator
             ∑logπ_latest = [sum(∑logπ_latest[n]) for n ∈ N]
 
             # RUN GIBBS SAMPLING
             for _ ∈ 1:n_mcmc
-                for (n, i) ∈ enumerate(i_prop)    # n for logq, logπ; i for {y, p}
+                for (n, i) ∈ enumerate(i_prop)    # n for logq; N for logπ; i for {y, p}; I for {z, f}
                     # Latest transition density
                     logq_latest_i = logq_latest[n]
 
@@ -491,8 +492,8 @@ function sample_data(
                     p_propose_i = rand(𝒫[n])[1]    # Δy(t) or y(t+Δt)
                     y′_propose = y′_latest[:]
                     y′_propose[i] = prop.diff ? y[j_prop][i] + p_propose_i : p_propose_i
-                    z′_propose = encode([Y_past y′_propose], emb)[:, end]
-                    f_propose_i = filt.diff ? [z′_propose[N[n]] - ζ[N[n]] for ζ ∈ z[j_filt]] : fill(z′_propose[N[n]], n_filt)    # z(t+Δt) or Δz(t)
+                    z′_propose_i = encode([Y_past y′_propose], emb, i)[:, end]
+                    f_propose_i = filt.diff ? [(z′_propose_i - ζ[emb.idx[i]])[I[n]] for ζ ∈ z[j_filt]] : fill(z′_propose_i[I[n]], n_filt)    # z(t+Δt) or Δz(t)
 
                     logq_propose_i = logq[n](p_propose_i)
                     ∑logπ_propose_i = sum([logπ_ij(f_ij) for (logπ_ij, f_ij) ∈ zip(logπ[N[n], :], hcat(f_propose_i...))])
@@ -505,7 +506,7 @@ function sample_data(
                     α = min(1, exp(logρ_propose - logρ_latest))
                     if rand() < α
                         y′_latest[i] = y′_propose[i]    # accept data sample
-                        z′_latest[N[n]] = z′_propose[N[n]]    # accept phase sample
+                        z′_latest[emb.idx[i]] = z′_propose_i[:]    # accept phase sample
                         logq_latest[n] = logq_propose_i    # accept prior
                         ∑logπ_latest[n] = ∑logπ_propose_i    # accept likelihood
                     end

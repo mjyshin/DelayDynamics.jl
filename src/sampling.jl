@@ -381,38 +381,40 @@ function sample_data(
             p_latest = prop.diff ? y′_latest - y[j_prop] : y′_latest    # initial proposed propogation (vector)
             f_latest = filt.diff ? [y′_latest - υ for υ ∈ y[j_filt]] : fill(y′_latest, n_filt)    # ... filtration (vector of vectors)
 
-            # FILTER DISTRIBUTION: z(t) ↦ x(t+Δt), i.e., y(t+Δt) or Δy(t)
-            keep = filt.vars .∈ Ref(i_prop)    # ignore filter vars with provided data
-            ℱ = hcat([
-                [ρ(z_j[:, 1:1], θ.ϵ^2 + δ) for (ρ, θ) ∈ zip(ρ_j[keep], θ_j[keep])]
-            for (ρ_j, θ_j, z_j) ∈ zip(eachcol(filt.model), eachcol(filt.θ), z[j_filt])]...)    # filter distributions
-            logπ = [x -> logpdf(X, [x]) for X ∈ ℱ]    # matrix of filter densities (minus ignored and unfiltered)
-            i_filt = filt.vars[keep]    # final filtered DATA vars
-            ∑logπ_latest = sum(hcat([
-                [logπ_ij(f_ij) for (logπ_ij, f_ij) ∈ zip(logπ_j, f_j[i_filt])]
-            for (logπ_j, f_j) ∈ zip(eachcol(logπ), f_latest)]...), dims=2)[:]    # vector of sums (minus ignored and unfiltered)
+            # FILTER DISTRIBUTION: i ∈ filt.vars
+            i_filt = filt.vars[filt.vars .∈ Ref(i_prop)]    # final filtered DATA vars
+            m_filt = findall(x -> x ∈ i_filt, filt.vars)    # convert from prop idx to filt idx
+            logπ = [i ∈ i_filt ?
+                [x -> logpdf(ρ_ij(z_j[:, 1:1], θ_ij.ϵ^2 + δ), [x]) for (ρ_ij, θ_ij, z_j) ∈ zip(ρ_i, θ_i, z[j_filt])] :
+            nothing for (i, ρ_i, θ_i) ∈ zip(filt.vars, eachrow(filt.model), eachrow(filt.θ))]
+            ∑logπ_latest = [isnothing(logπ_i) ? NaN :
+                sum([logπ_ij(f_j[i]) for (logπ_ij, f_j) ∈ zip(logπ_i, f_latest)])
+            for (i, logπ_i) ∈ zip(filt.vars, logπ)]    # vector of sums (minus ignored and unfiltered)
 
-            # PROPAGATOR DISTRIBUTION: z(t) ↦ x(t+Δt), i.e., Δy(t) or y(t+Δt)
-            𝒫 = [ρ(z[j_prop][:, 1:1], θ.ϵ^2 + δ) for (ρ, θ) ∈ zip(prop.model[i_filt], prop.θ[i_filt])]    # transition distributions
-            logq = [x -> logpdf(X, [x]) for X ∈ 𝒫]    # vector of transition densities (minus ignored)
-            logq_latest = [logq_i(p_i) for (logq_i, p_i) ∈ zip(logq, p_latest[i_filt])]    # vector of values (minus ignored)
+            # PROPAGATOR DISTRIBUTION: i ∈ 1:dims
+            𝒫 = [i ∈ i_filt ?
+                ρ_i(z[j_prop][:, 1:1], θ_i.ϵ^2 + δ) :
+            nothing for (i, (ρ_i, θ_i)) ∈ enumerate(zip(prop.model, prop.θ))]    # transition distributions
+            logq = [isnothing(X) ? nothing : x -> logpdf(X, [x]) for X ∈ 𝒫]    # vector of transition densities (minus ignored)
+            logq_latest = [isnothing(logq_i) ? NaN : logq_i(p_i) for (logq_i, p_i) ∈ zip(logq, p_latest)]    # vector of values (minus ignored)
 
             # RUN GIBBS SAMPLING
             for _ ∈ 1:n_mcmc
-                for (n, i) ∈ enumerate(i_filt)    # n for {logq, logπ}; i for {y, p, f}
+                for i ∈ i_filt    # n for {logq, logπ}; i for {y, p, f}
                     # Latest transition density
-                    logq_latest_i = logq_latest[n]
+                    logq_latest_i = logq_latest[i]
 
                     # Latest filter density
-                    ∑logπ_latest_i = ∑logπ_latest[n]
+                    m = m_filt[i]
+                    ∑logπ_latest_i = ∑logπ_latest[m]
 
                     # Proposals
-                    p_propose_i = rand(𝒫[n])[1]    # Δy(t) or y(t+Δt)
+                    p_propose_i = rand(𝒫[i])[1]    # Δy(t) or y(t+Δt)
                     y′_propose_i = prop.diff ? y[j_prop][i] + p_propose_i : p_propose_i
                     f_propose_i = filt.diff ? y′_propose_i .- getindex.(y[j_filt], i) : fill(y′_propose_i, n_filt)    # y(t+Δt) or Δy(t)
 
-                    logq_propose_i = logq[n](p_propose_i)
-                    ∑logπ_propose_i = sum([logπ_ij(f_ij) for (logπ_ij, f_ij) ∈ zip(logπ[n, :], f_propose_i)])
+                    logq_propose_i = logq[i](p_propose_i)
+                    ∑logπ_propose_i = sum([logπ_ij(f_ij) for (logπ_ij, f_ij) ∈ zip(logπ[m], f_propose_i)])
 
                     # Posteriors
                     logρ_propose = ∑logπ_propose_i + logq_propose_i
@@ -422,8 +424,8 @@ function sample_data(
                     α = min(1, exp(logρ_propose - logρ_latest))
                     if rand() < α
                         y′_latest[i] = y′_propose_i    # accept sample
-                        logq_latest[n] = logq_propose_i    # accept prior
-                        ∑logπ_latest[n] = ∑logπ_propose_i    # accept likelihood
+                        logq_latest[i] = logq_propose_i    # accept prior
+                        ∑logπ_latest[m] = ∑logπ_propose_i    # accept likelihood
                     end
                 end
             end

@@ -80,7 +80,7 @@ function encode(
         pca = Vector{PCA}(undef, length(vars))
         for (n, i) ∈ enumerate(vars)
             pca_i = fit(PCA, X[i], pratio=pratio; kwargs...)
-            X[i] = predict(pca_i, X[i])    # replace X[i]
+            X[i] = vcat(predict(pca_i, X[i]), X[i][end, :]')    # replace X[i]
             pca[n] = pca_i
         end
         emb.pca = pca
@@ -109,9 +109,18 @@ function encode(
 
     return vcat(X...), emb
 end
+encode(
+    y::AbstractVector{<:Real}, d::Int, τ::Int=1;
+    std_data::Bool=true,
+    pca::Bool=false,
+    trend::Bool=false,
+    std_phase::Bool=true,
+    pratio::Real=0.99,
+    kwargs...
+) = encode(y', d, τ, std_data=std_data, pca=pca, trend=trend, std_phase=std_phase, pratio=pratio; kwargs...)
 
 """
-    encode(Y, emb, vars)
+    encode(Y, emb, vars=1:size(Y, 1))
 
 Encode data `Y` using previously defined embedding `emb`.
 """
@@ -127,7 +136,7 @@ function encode(Y::AbstractMatrix{<:Real}, emb::Embedding, vars::Union{Int, Abst
     X = [var ∈ emb.vars ? delay_embed(Y[i], emb.d, emb.τ) : Y[i][end-(n-1):end]' for (i, var) ∈ enumerate(vars)]
 
     # (3) PCA phase (apply to EACH var in `vars`)
-    if !isnothing(emb.pca) for (i, pca) ∈ enumerate(emb.pca[emb.vars .∈ Ref(vars)]) X[i] = predict(pca, X[i]) end end
+    if !isnothing(emb.pca) for (i, pca) ∈ enumerate(emb.pca[emb.vars .∈ Ref(vars)]) X[i] = vcat(predict(pca, X[i]), X[i][end, :]') end end
 
     # (4) Detrend (apply to ALL vars)
     X = !isnothing(emb.slope) && !isnothing(emb.t0) ? hcat(detrend.(eachrow(X), eachrow(emb.slope), emb.t0)...)'[:, :] : X
@@ -139,40 +148,35 @@ function encode(Y::AbstractMatrix{<:Real}, emb::Embedding, vars::Union{Int, Abst
 
     return vcat(X...)
 end
-encode(
-    y::AbstractVector{<:Real}, d::Int, τ::Int=1;
-    std_data::Bool=true,
-    pca_phase::Bool=false,
-    trend::Bool=false,
-    std_phase::Bool=true,
-    pratio::Real=0.99,
-    kwargs...
-) = encode(y', d, τ, std_data=std_data, pca_data=false, pca_phase=pca_phase, trend=trend, std_phase=std_phase, pratio=pratio; kwargs...)
-encode(y::AbstractVector{<:Real}, emb::Embedding; kwargs...) = encode(y', emb; kwargs...)
+encode(y::AbstractVector{<:Real}, emb::Embedding) = encode(y', emb)
 
 
 """
-    decode(X, emb, t0=1)
+    decode(X, emb; t0=1)
 
 Decode phase `X` using embedding `emb`.
 """
-function decode(X::AbstractMatrix{<:Real}, emb::Embedding, t0::Int=1)
+function decode(X::AbstractMatrix{<:Real}, emb::Embedding; t0::Int=1)
     # (5) Unstandardize phase
-    X = !isnothing(emb.std_phase) ? StatsBase.reconstruct(emb.std_phase, X) : X
+    X = [X[i, :] for i ∈ emb.idx]
+    X = !isnothing(emb.std_phase) ? [
+        size(x, 1) == 1 ? StatsBase.reconstruct(std, x[:])' : StatsBase.reconstruct(std, x)
+    for (std, x) ∈ zip(emb.std_phase, X)] : X
 
     # (4) Retrend
     X = !isnothing(emb.slope) && !isnothing(emb.t0) ? hcat(retrend.(eachrow(X), eachrow(emb.slope), t0)...)'[:, :] : X
-    X = [X[i, :] for i ∈ emb.idx]
+    # X = [X[i, :] for i ∈ emb.idx]
 
     # (3) Inverse PCA phase
-    if !isnothing(emb.pca) for (i, pca) ∈ zip(emb.vars, emb.pca) X[i] = reconstruct(pca, X[i]) end end
+    # if !isnothing(emb.pca) for (i, pca) ∈ zip(emb.vars, emb.pca) X[i] = reconstruct(pca, X[i]) end end
 
     # (2) Project to data space
-    Y = vcat([i ∈ emb.vars ? X_i[end, :]' : X_i for (i, X_i) ∈ enumerate(X)]...)
+    Y = vcat([i ∈ emb.vars ? x[end, :]' : x for (i, x) ∈ enumerate(X)]...)
 
     # (1) Unstandardize data
-    Y = size(Y, 1) == 1 ? Y[:] : Y
-    Y = !isnothing(emb.std_data) ? StatsBase.reconstruct(emb.std_data, Y) : Y
+    Y = !isnothing(emb.std_data) ? vcat([StatsBase.reconstruct(std, y)' for (std, y) ∈ zip(emb.std_data, eachrow(Y))]...) : Y
+    # Y = size(Y, 1) == 1 ? Y[:] : Y
+    # Y = !isnothing(emb.std_data) ? StatsBase.reconstruct(emb.std_data, Y) : Y
 end
 decode(X::AbstractArray{<:Real, 3}, emb::Embedding, t0::Int=1) = begin
     Y = decode.(eachslice(X, dims=3), Ref(emb), t0)

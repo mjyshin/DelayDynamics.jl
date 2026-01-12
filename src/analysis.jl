@@ -31,7 +31,7 @@ function wis(
     perm = sortperm(α)
     α, l, u = [α[perm]; 1], [l[perm]; m], [u[perm]; m]
 
-    1/(length(α)+1/2) * sum(w.(α) .* score.(y, l, u, α))
+    1/(length(α)-1+1/2) * sum(w.(α) .* score.(y, l, u, α))
 end
 wis(
     y::AbstractVector{<:Real}, m::Real,

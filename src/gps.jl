@@ -1,11 +1,11 @@
-build_gp(θ, k::Kernel=SEKernel()) = GP(θ.σ^2 * with_lengthscale(k, θ.l))
+build_prior(θ, k::Kernel=SEKernel()) = GP(θ.σ^2 * with_lengthscale(k, θ.l))
 build_post(θ, X, y, k::Kernel=SEKernel(), δ::Real=1e-9) = begin
-    f_prior = build_gp(θ, k)
+    f_prior = build_prior(θ, k)
     f_post = posterior(f_prior(ColVecs(X), θ.ϵ^2 + δ), y)
     return f_post
 end
 loss(θ, X, y, k::Kernel=SEKernel(), δ::Real=1e-9) = begin
-    f_prior = build_gp(θ, k)
+    f_prior = build_prior(θ, k)
     lml = logpdf(f_prior(ColVecs(X), θ.ϵ^2 + δ), y)    # log marginal likelihood
     return -lml
 end

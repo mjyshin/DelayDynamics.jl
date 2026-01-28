@@ -1,14 +1,15 @@
 function get_stats(X::AbstractMatrix{<:Real}, sig::AbstractVector{<:Real}=[0.5, 0.9])
     @assert all(0 .≤ sig .≤ 1)
     α = (1 .- sig)/2
+    μ = mean(X, dims=2)[:]
     m = median(X, dims=2)[:]
     l = [quantile.(eachrow(X), a) for a ∈ α]
     u = [quantile.(eachrow(X), 1-a) for a ∈ α]
-    return (m=m, l=l, u=u, sig=sig)
+    return (μ=μ, m=m, l=l, u=u, sig=sig)
 end
 get_stats(x::AbstractVector{<:Real}, sig::AbstractVector{<:Real}=[0.5, 0.9]) = begin
     stats = get_stats(x', sig)
-    (m=stats.m[1], l=first.(stats.l), u=first.(stats.u), sig=sig)
+    (μ=stats.μ[1], m=stats.m[1], l=first.(stats.l), u=first.(stats.u), sig=sig)
 end
 
 function score(y::Real, l::Real, u::Real, α::Real)

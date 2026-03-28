@@ -9,26 +9,36 @@ using Reexport
 @reexport using AbstractGPs
 using Statistics
 using StatsBase
+using UMAP
 using Zygote
+
+include("delay.jl")
+export delay_embed
+
+include("umap.jl")
 
 include("embedding.jl")
 export Embedding
-export delay_embed
-export detrend
-export retrend
 export encode
-export decode
 
 include("gps.jl")
 
 include("training.jl")
+
+include("propagator.jl")
+export Propagator
 export train_propagator
+
+include("filter.jl")
+export Filter
 export train_filter
 
-include("sampling.jl")
-export propagate
-export sample_phase
-export sample_data
+include("dynamics.jl")
+export PhaseDynamics
+export FilteredDynamics
+
+include("forecasting.jl")
+export forecast
 
 include("analysis.jl")
 export get_stats

@@ -1,16 +1,28 @@
+#=========================#
+#= Trajectory statistics =#
+#=========================#
+
 function get_stats(X::AbstractMatrix{<:Real}, sig::AbstractVector{<:Real}=[0.5, 0.9])
     @assert all(0 .≤ sig .≤ 1)
+    sig = sort(sig)
     α = (1 .- sig)/2
     μ = mean(X, dims=2)[:]
+    σ = std(X, dims=2)[:]
     m = median(X, dims=2)[:]
     l = [quantile.(eachrow(X), a) for a ∈ α]
     u = [quantile.(eachrow(X), 1-a) for a ∈ α]
-    return (μ=μ, m=m, l=l, u=u, sig=sig)
+
+    return (μ=μ, σ=σ, m=m, l=l, u=u, sig=sig)
 end
 get_stats(x::AbstractVector{<:Real}, sig::AbstractVector{<:Real}=[0.5, 0.9]) = begin
     stats = get_stats(x', sig)
-    (μ=stats.μ[1], m=stats.m[1], l=first.(stats.l), u=first.(stats.u), sig=sig)
+    (μ=stats.μ[1], σ=stats.σ[1], m=stats.m[1], l=first.(stats.l), u=first.(stats.u), sig=sig)
 end
+
+
+#===========================#
+#= Weighted interval score =#
+#===========================#
 
 function score(y::Real, l::Real, u::Real, α::Real)
     @assert 0 ≤ α ≤ 1
@@ -18,13 +30,13 @@ function score(y::Real, l::Real, u::Real, α::Real)
     @assert 0 ≤ l ≤ u
     if α == 1 @assert l == u end
 
-    α == 1 ? abs(l-y) : u-l + 2/α*((l-y)*(y ≤ l) + (y-u)*(y > u))
+    return α == 1 ? abs(l-y) : u-l + 2/α*((l-y)*(y ≤ l) + (y-u)*(y > u))
 end
 function wis(
-        y::Real, m::Real,
-        l::AbstractVector{<:Real}, u::AbstractVector{<:Real},
-        α::AbstractVector{<:Real}, w::Function=α -> α/2
-    )
+    y::Real, m::Real,
+    l::AbstractVector{<:Real}, u::AbstractVector{<:Real},
+    α::AbstractVector{<:Real}, w::Function=α -> α/2
+)
     @assert 1 ∉ α
     @assert length(α) == length(l) == length(u)
     perm = unique(i -> α[i], eachindex(α))
@@ -32,7 +44,7 @@ function wis(
     perm = sortperm(α)
     α, l, u = [α[perm]; 1], [l[perm]; m], [u[perm]; m]
 
-    1/(length(α)-1+1/2) * sum(w.(α) .* score.(y, l, u, α))
+    return 1/(length(α)-1+1/2) * sum(w.(α) .* score.(y, l, u, α))
 end
 wis(
     y::AbstractVector{<:Real}, m::Real,

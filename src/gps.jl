@@ -1,13 +1,12 @@
-build_prior(θ, k::Kernel=SEKernel()) = GP(θ.σ^2 * with_lengthscale(k, θ.l))
-build_post(θ, X, y, k::Kernel=SEKernel(), δ::Real=1e-9) = begin
-    f_prior = build_prior(θ, k)
+build_prior(θ::NamedTuple, k::Kernel=SEKernel(), m::Real=0) = GP(m, θ.σ^2 * with_lengthscale(k, θ.l))
+build_post(θ::NamedTuple, X::AbstractMatrix{<:Real}, y::AbstractVector{<:Real}, k::Kernel=SEKernel(), m::Real=0, δ::Real=1e-9) = begin
+    f_prior = build_prior(θ, k, m)
     f_post = posterior(f_prior(ColVecs(X), θ.ϵ^2 + δ), y)
-    return f_post
 end
-loss(θ, X, y, k::Kernel=SEKernel(), δ::Real=1e-9) = begin
-    f_prior = build_prior(θ, k)
+loss(θ::NamedTuple, X::AbstractMatrix{<:Real}, y::AbstractVector{<:Real}, k::Kernel=SEKernel(), m::Real=0, δ::Real=1e-9) = begin
+    f_prior = build_prior(θ, k, m)
     lml = logpdf(f_prior(ColVecs(X), θ.ϵ^2 + δ), y)    # log marginal likelihood
-    return -lml
+    -lml
 end
 
 default_optimizer = LBFGS(;

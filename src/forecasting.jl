@@ -5,13 +5,38 @@
 struct Forecast
     samples::AbstractArray{<:Real}
     stats::Union{NamedTuple, Vector{<:NamedTuple}}
+    n_samples::Int
+    function Forecast(
+        samples::AbstractArray{<:Real},
+        stats::Union{NamedTuple, Vector{<:NamedTuple}},
+        n_samples::Int
+    )
+        if typeof(stats) <: NamedTuple
+            @assert n_samples == stats.n "Sample size mismatch."
+        else
+            @assert all(n_samples .== getindex.(stats, :n)) "Sample size mismatch."
+        end
+        @assert n_samples == size(samples)[end] "Sample size mismatch."
+        new(samples, stats, n_samples)
+    end
 end
+function Forecast(samples::AbstractArray{<:Real}, sig::AbstractVector{<:Real}=[0.5, 0.9])
+    if ndims(samples) > 2
+        stats = get_stats.(eachslice(samples, dims=1), Ref(sig))
+    else
+        stats = get_stats(samples, sig)
+    end
+    n_samples = size(samples)[end]
+    Forecast(samples, stats, n_samples)
+end
+Forecast(cast::Forecast, sig::AbstractVector{<:Real}=[0.5, 0.9]) = Forecast(cast.samples, sig)
+
 Base.length(cast::Forecast) = begin
     typeof(cast) <: NamedTuple ? 1 : length(cast.stats)
 end
 Base.getindex(cast::Forecast, i::Int) = begin
     typeof(cast) <: NamedTuple ? Forecast(cast.samples, cast.stats) :
-    Forecast(cast.samples[i, :, :], cast.stats[i])
+    Forecast(cast.samples[i, :, :], cast.stats[i], cast.n_samples)
 end
 
 
@@ -30,8 +55,9 @@ function forecast(
     data::AbstractMatrix{<:Real}=fill(NaN, size(Y, 1), horizon),
     sig::AbstractVector{<:Real}=[0.5, 0.9]
 )
-    M = size(Y, 1)    # data dims
-    @assert length(dyn.prop.model) == M
+    # Check dimensionality match
+    M = dyn.emb.dims_in    # data dims
+    @assert size(Y, 1) == M
     @assert size(data, 1) == M
 
     # Commonly used objects and values
@@ -45,23 +71,23 @@ function forecast(
     Ŷ = zeros(M, Δt_max+horizon, n_samples)    # initialize forecast matrix
     Ŷ0 = Y[:, end-(Δt_max-1):end]    # initial values
 
-    n = (d - 1)*τ + Δt_max    # data needed to embed last Δt_max points
+    n = (d - 1)τ + Δt_max    # data needed to embed last Δt_max points
     Y = Y[:, end-(n-1):end]    # drop unnecessary data for embedding
     Z = cat([encode(emb, Y) for _ ∈ 1:n_samples]..., dims=3)    # Δt_max points
 
     data = size(data, 2) < horizon ? [data fill(NaN, M, horizon-size(data, 2))] : data
-    n = (d - 1)*τ + 1    # data needed to embed 1 (future) point
+    n = (d - 1)τ + 1    # data needed to embed 1 (future) point
 
     function sample(Z; kwargs...)
         Ŷ_k = zeros(M, Δt_max+horizon)
         Ŷ_k[:, 1:Δt_max] = Ŷ0
 
         for j ∈ 1:horizon
-            # (1) Present states
-            j_y = j + (Δt_max-Δt_prop)
-            j_z = 1 + (Δt_max-Δt_prop)
+            # (1) Present states (data and phase)
+            j_y = j + (Δt_max - Δt_prop)
             y = Ŷ_k[:, j_y]    # present data to prop from
-            z = Z[:, j_z]    # present phase to prop
+            j_z = 1 + (Δt_max - Δt_prop)
+            z = Z[:, j_z]    # present phase to prop from
 
             # (2) Sample future data
             ignore = .!isnan.(data[:, j])    # DON'T SAMPLE THESE
@@ -73,7 +99,7 @@ function forecast(
             Y_min = [Y[:, 1+j:end] Ŷ_k[:, Δt_max .+ (1:j-1)] y′][:, end-(n-1):end]    # minimal data for embedding
             z′ = encode(emb, Y_min)[:, end]
 
-            # (4) Update
+            # (4) Update data and phase matrices
             Ŷ_k[:, Δt_max+j] = y′    # update data matrix
             Z[:, 1:end-1] = Z[:, 2:end]    # shift phase matrix to the left
             Z[:, end] = z′    # update phase matrix
@@ -97,9 +123,8 @@ function forecast(
     if progress finish!(pm) end
 
     Ŷ = Ŷ[:, Δt_max:end, :]
-    stats = get_stats.(eachslice(Ŷ, dims=1), Ref(sig))
 
-    return Forecast(Ŷ, stats)
+    return Forecast(Ŷ, sig)
 end
 forecast(
     dyn::PhaseDynamics,
@@ -129,11 +154,13 @@ function forecast(dyn::FilteredDynamics,
     data::AbstractMatrix{<:Real}=fill(NaN, size(Y, 1), horizon),
     sig::AbstractVector{<:Real}=[0.5, 0.9]
 )
-    # Special case where filtering doesn't add value
-    if !dyn.filt.phase &&
-        dyn.phase.prop.delta == dyn.filt.delta &&
-        dyn.phase.prop.Δt:dyn.phase.prop.Δt == dyn.filt.Δt
-        return forecast(dyn.phase, Y,
+    # Special case where filtering adds no value
+    if !dyn.filt.phase &&    # filter data
+        dyn.phase.prop.delta == dyn.filt.delta &&    # prop/filt Δy or y
+        dyn.phase.prop.Δt:dyn.phase.prop.Δt == dyn.filt.Δt    # same Δt
+        return forecast(
+            dyn.phase,
+            Y,
             horizon=horizon,
             n_samples=n_samples,
             δ=δ,
@@ -144,8 +171,9 @@ function forecast(dyn::FilteredDynamics,
         )
     end
 
-    M = size(Y, 1)    # data dims
-    @assert length(dyn.phase.prop.model) == M
+    # Check dimensionality match
+    M = dyn.phase.emb.dims_in    # data dims
+    @assert size(Y, 1) == M
     @assert size(data, 1) == M
 
     # Commonly used objects and values
@@ -161,47 +189,66 @@ function forecast(dyn::FilteredDynamics,
     Ŷ = zeros(M, Δt_max+horizon, n_samples)    # initialize forecast matrix
     Ŷ0 = Y[:, end-(Δt_max-1):end]    # initial values
 
-    n = (d - 1)*τ + Δt_max    # data needed to embed last Δt_max points
+    n = (d - 1)τ + Δt_max    # data needed to embed last Δt_max points
     Y = Y[:, end-(n-1):end]    # drop unnecessary data for embedding
     Z = cat([encode(emb, Y) for _ ∈ 1:n_samples]..., dims=3)    # Δt_max points
 
     data = size(data, 2) < horizon ? [data fill(NaN, M, horizon-size(data, 2))] : data
-    n = (d - 1)*τ + 1    # data needed to embed 1 (future) point
+    n = (d - 1)τ + 1    # data needed to embed 1 (future) point
 
     function filter_data(Z)
         Ŷ_k = zeros(M, Δt_max+horizon)
         Ŷ_k[:, 1:Δt_max] = Ŷ0
 
         for j ∈ 1:horizon
-            # (1) Present states
-            j_y = j + (Δt_max-Δt_prop)
-            j_z = 1 + (Δt_max-Δt_prop)
-            y = Ŷ_k[:, j_y]    # present data to prop from
-            z = Z[:, j_z]    # present phase to prop
+            # (1) Present states (data and phase)
+            j_y_prop = j + (Δt_max - Δt_prop)
+            y_prop = Ŷ_k[:, j_y_prop]    # present data to prop from
+            j_z_prop = 1 + (Δt_max - Δt_prop)
+            z_prop = Z[:, j_z_prop]    # present phase to prop from
 
             # (2) Sample future data
             ignore = .!isnan.(data[:, j])    # DON'T SAMPLE THESE
             i_prop = (1:M)[.!ignore]
-            y′ = propagate(prop, z, y, vars=i_prop, δ=δ)
+            y′ = propagate(prop, z_prop, y_prop, vars=i_prop, δ=δ)    # initial proposal
             y′[ignore] .= data[ignore, j]    # fix values
 
             # (3) Filter future data
-            j_z = 1 .+ (Δt_max .- Δt_filt)
-            z = Z[:, j_z]    # present phase(s) to filter from
-            i_filt = intersect(i_prop, filt.filter)
-            logπ = fill(NaN, M)
-            logπ[]
+            i_filt = intersect(i_prop, filt.vars)
+            logq = [filter(prop, z_prop, y′[i], x=y_prop[i], var=i, δ=δ) for i ∈ i_filt]
+
+            j_y_filt = j .+ (Δt_max .- Δt_filt)    # in chronological order
+            Y_filt = Ŷ_k[:, j_y_filt]    # present data to filter from
+            j_z_filt = 1 .+ (Δt_max .- Δt_filt)    # in chronological order
+            Z_filt = Z[:, j_z_filt]    # present phase(s) to filter from
+            ∑logπ = [sum(filter(filt, Z_filt, y′[i], x=Y_filt[i, :], var=i, δ=δ)) for i ∈ i_filt]
+            logρ = ∑logπ + logq    # initial posterior
+
+            # Gibbs sampler
             for _ ∈ 1:n_mcmc
                 for i ∈ i_filt
-                    y′_i = y′[i]
+                    # (3.a) Propose new sample
+                    y′_i = propagate(prop, z_prop, y_prop[i], var=i, δ=δ)
+
+                    # (3.b) Filter proposal
+                    logq_i = filter(prop, z_prop, y′_i, x=y_prop[i], var=i, δ=δ)
+                    ∑logπ_i = sum(filter(filt, Z_filt, y′_i, x=Y_filt[i, :], var=i, δ=δ))
+                    logρ_i = ∑logπ_i + logq_i    # new i-th posterior
+
+                    # (3.c) Accept or reject proposal
+                    α = min(1, exp(logρ_i - logρ[i]))
+                    if rand() < α
+                        y′[i] = y′_i    # accept i-th proposal
+                        logρ[i] = logρ_i    # accept i-th posterior
+                    end
                 end
             end
 
-            # (3) Compute future phase
+            # (4) Compute future phase
             Y_min = [Y[:, 1+j:end] Ŷ_k[:, Δt_max .+ (1:j-1)] y′][:, end-(n-1):end]    # minimal data for embedding
             z′ = encode(emb, Y_min)[:, end]
 
-            # (4) Update
+            # (5) Update data and phase matrices
             Ŷ_k[:, Δt_max+j] = y′    # update data matrix
             Z[:, 1:end-1] = Z[:, 2:end]    # shift phase matrix to the left
             Z[:, end] = z′    # update phase matrix
@@ -210,6 +257,69 @@ function forecast(dyn::FilteredDynamics,
         return Ŷ_k
     end
     function filter_phase(Z)
+        Ŷ_k = zeros(M, Δt_max+horizon)
+        Ŷ_k[:, 1:Δt_max] = Ŷ0
+
+        for j ∈ 1:horizon
+            # (1) Present states (data and phase)
+            j_y_prop = j + (Δt_max - Δt_prop)
+            y_prop = Ŷ_k[:, j_y_prop]    # present data to prop from
+            j_z_prop = 1 + (Δt_max - Δt_prop)
+            z_prop = Z[:, j_z_prop]    # present phase to prop from
+
+            # (2) Sample future data
+            ignore = .!isnan.(data[:, j])    # DON'T SAMPLE THESE
+            i_ignore = (1:M)[ignore]
+            i_prop = (1:M)[.!ignore]
+            y′ = propagate(prop, z_prop, y_prop, vars=i_prop, δ=δ)    # initial proposal
+            y′[ignore] .= data[ignore, j]    # fix values
+
+            # (4) Compute future phase
+            Y_min = [Y[:, 1+j:end] Ŷ_k[:, Δt_max .+ (1:j-1)] y′][:, end-(n-1):end]    # minimal data for embedding
+            z′ = encode(emb, Y_min)[:, end]
+
+            # (5) Filter future phase
+            i_filt = setdiff(filt.vars, i_ignore)
+            # display(1); @assert 0 == 1
+            logq = [filter(prop, z_prop, y′[i], x=y_prop[i], var=i, δ=δ) for i ∈ i_prop]
+
+            j_z_filt = 1 .+ (Δt_max .- Δt_filt)    # in chronological order
+            Z_filt = Z[:, j_z_filt]    # present phase(s) to filter from
+            ∑logπ = sum([sum(filter(filt, Z_filt, z′[i], x=Z_filt[i, :], var=i, δ=δ)) for i ∈ i_filt])
+            logρ = ∑logπ .+ logq    # initial posterior
+
+            # Gibbs sampler
+            for _ ∈ 1:n_mcmc
+                for i ∈ i_prop
+                    # (3.a) Propose new sample
+                    y′_i = propagate(prop, z_prop, y_prop[i], var=i, δ=δ)
+                    Y_min′ = copy(Y_min)
+                    Y_min′[i, end] = y′_i
+                    z = encode(emb, Y_min′)[:, end]
+                    # display(z); @assert 0 == 1
+
+                    # (3.b) Filter proposal
+                    logq_i = filter(prop, z_prop, y′_i, x=y_prop[i], var=i, δ=δ)
+                    ∑logπ′ = sum([sum(filter(filt, Z_filt, z[k], x=Z_filt[k, :], var=k, δ=δ)) for k ∈ i_filt])
+                    logρ_i = ∑logπ′ + logq_i    # new i-th posterior
+
+                    # (3.c) Accept or reject proposal
+                    α = min(1, exp(logρ_i - logρ[i]))
+                    if rand() < α
+                        Y_min[i, end] = y′_i    # accept i-th data proposal
+                        logρ[i] = logρ_i    # accept posterior
+                        z′ = z    # accept phase proposal
+                    end
+                end
+            end
+
+            # (5) Update data and phase matrices
+            Ŷ_k[:, Δt_max+j] = y′    # update data matrix
+            Z[:, 1:end-1] = Z[:, 2:end]    # shift phase matrix to the left
+            Z[:, end] = z′    # update phase matrix
+        end
+
+        return Ŷ_k
     end
 
     sample = filt.phase ? filter_phase : filter_data
@@ -229,9 +339,8 @@ function forecast(dyn::FilteredDynamics,
     if progress finish!(pm) end
 
     Ŷ = Ŷ[:, Δt_max:end, :]
-    stats = get_stats.(eachslice(Ŷ, dims=1), Ref(sig))
 
-    return Forecast(Ŷ, stats)
+    return Forecast(Ŷ, sig)
 end
 
 # function sample_data(

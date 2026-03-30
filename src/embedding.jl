@@ -11,6 +11,8 @@ struct Embedding
     std_vars::Union{ZScoreTransform, Nothing}
     red_phase::Union{PCA, UMAP.UMAPResult, Nothing}
     std_phase::Union{ZScoreTransform, Nothing}
+    dims_in::Int
+    dims_out::Int
 end
 
 
@@ -35,24 +37,24 @@ function encode(
     @assert red_phase ∈ [:none, :pca, :umap]
     pratio = red_vars ≠ :none && red_phase ≠ :none ? sqrt(pratio) : pratio
     embed = length(embed) == 1 ? (embed[1]:embed[1]) : sort(embed)
-    emb = NamedTuple()
+    emb = (dims_in=size(Y, 1),)
 
     # (1) Standardization I
-    Ỹ = copy(Y)
     if std_data
         std = fit(ZScoreTransform, Y)
-        Ỹ = StatsBase.transform(std, Y)
+        Y = StatsBase.transform(std, Y)
         emb = (emb..., std_data=std)
-    else emb = (emb..., std_data=nothing)
+    else
+        emb = (emb..., std_data=nothing)
     end
 
     # (2) Delay embedding: Apply to EACH var in `embed`
-    N = size(Ỹ, 2) - (d - 1)*τ
+    N = size(Y, 2) - (d - 1)*τ
     X = [
         i ∈ embed ? delay_embed(y, d, τ) :
         y[end-(N-1):end]'
-    for (i, y) ∈ enumerate(eachrow(Ỹ))]    # vector of matrices
-    Ỹ = Ỹ[:, end-(N-1):end]
+    for (i, y) ∈ enumerate(eachrow(Y))]    # vector of matrices
+    Y = Y[:, end-(N-1):end]
 
     # (3) Dimensionality reduction I: Apply to EACH var in `embed`
     if red_vars == :pca
@@ -72,7 +74,8 @@ function encode(
             umap[n] = umap_i
         end
         emb = (emb..., red_vars=umap)
-    else emb = (emb..., red_vars=nothing)
+    else
+        emb = (emb..., red_vars=nothing)
     end
     X = vcat(X...)
 
@@ -81,7 +84,8 @@ function encode(
         std = fit(ZScoreTransform, X)
         X = StatsBase.transform(std, X)
         emb = (emb..., std_vars=std)
-    else emb = (emb..., std_vars=nothing)
+    else
+        emb = (emb..., std_vars=nothing)
     end
 
     # (5) Dimensionality reduction II
@@ -94,7 +98,8 @@ function encode(
         umap = UMAP.fit(X, n_components, min_dist=min_dist; umap_kwargs...)
         X = predict(umap, X)
         emb = (emb..., red_phase=umap)
-    else emb = (emb..., red_phase=nothing)
+    else
+        emb = (emb..., red_phase=nothing)
     end
 
     # (6) Standardization III
@@ -102,11 +107,14 @@ function encode(
         std = fit(ZScoreTransform, X)
         X = StatsBase.transform(std, X)
         emb = (emb..., std_phase=std)
-    else emb = (emb..., std_phase=nothing)
+    else
+        emb = (emb..., std_phase=nothing)
     end
 
-    Z = vcat(Ỹ, X)
-    emb = Embedding(d, τ, embed, emb.std_data, emb.red_vars, emb.std_vars, emb.red_phase, emb.std_phase)
+    Z = vcat(Y, X)
+    emb = (emb..., dims_out=size(Z, 1))
+
+    emb = Embedding(d, τ, embed, emb.std_data, emb.red_vars, emb.std_vars, emb.red_phase, emb.std_phase, emb.dims_in, emb.dims_out)
 
     return emb, Z
 end

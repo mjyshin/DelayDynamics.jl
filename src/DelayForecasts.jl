@@ -38,6 +38,7 @@ export PhaseDynamics
 export FilteredDynamics
 
 include("forecasting.jl")
+export Forecast
 export forecast
 
 include("analysis.jl")

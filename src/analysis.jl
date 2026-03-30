@@ -3,7 +3,7 @@
 #=========================#
 
 function get_stats(X::AbstractMatrix{<:Real}, sig::AbstractVector{<:Real}=[0.5, 0.9])
-    @assert all(0 .≤ sig .≤ 1)
+    @assert all(0 .≤ sig .≤ 1) "Invalid percentile(s)."
     sig = sort(sig)
     α = (1 .- sig)/2
     μ = mean(X, dims=2)[:]
@@ -11,12 +11,13 @@ function get_stats(X::AbstractMatrix{<:Real}, sig::AbstractVector{<:Real}=[0.5, 
     m = median(X, dims=2)[:]
     l = [quantile.(eachrow(X), a) for a ∈ α]
     u = [quantile.(eachrow(X), 1-a) for a ∈ α]
+    n = size(X, 2)
 
-    return (μ=μ, σ=σ, m=m, l=l, u=u, sig=sig)
+    return (μ=μ, σ=σ, m=m, l=l, u=u, n=n, sig=sig)
 end
 get_stats(x::AbstractVector{<:Real}, sig::AbstractVector{<:Real}=[0.5, 0.9]) = begin
     stats = get_stats(x', sig)
-    (μ=stats.μ[1], σ=stats.σ[1], m=stats.m[1], l=first.(stats.l), u=first.(stats.u), sig=sig)
+    stats = (stats..., μ=stats.μ[1], σ=stats.σ[1], m=stats.m[1], l=first.(stats.l), u=first.(stats.u))
 end
 
 

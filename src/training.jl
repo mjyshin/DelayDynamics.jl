@@ -1,6 +1,6 @@
-#====================#
-#= Utility function =#
-#====================#
+#=====================#
+#= Utility functions =#
+#=====================#
 
 Base.diff(A::AbstractVector{<:Real}, n::Int=1) = A[1+n:end] - A[1:end-n]
 Base.diff(A::AbstractMatrix{<:Real}, n::Int=1; dims::Int) = begin

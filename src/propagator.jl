@@ -133,7 +133,7 @@ propagate(
 """
     propagate(prop::Propagator, z::AbstractVector{<:Real}; var, δ)
 
-Propagate single value from `z`.
+Sample single `var`-th data value (`Δy` or `y`) from present phase vector `z`.
 """
 propagate(
     prop::Propagator,
@@ -147,7 +147,7 @@ end
 """
     propagate(prop::Propagator, z::AbstractVector{<:Real}, y::Real; var, δ)
 
-Propagate .
+Propagate from `var`-th present data `y` to future data `y′` via present phase vector `z`.
 """
 propagate(
     prop::Propagator,

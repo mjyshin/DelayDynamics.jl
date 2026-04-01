@@ -20,12 +20,13 @@ end
 #====================#
 
 """
-    train_propagator(Z::AbstractMatrix{<:Real}, Y::AbstractMatrix{<:Real}, delta::Bool=true, Δt::Int=1)
+    train_propagator(Z::AbstractMatrix{<:Real}, Y::AbstractMatrix{<:Real}; Δt::Int=1, delta::Bool=true)
 
 Train propagtor from ``z(t) \\in \\texttt Z`` to ``y(t + \\Delta t) \\in \\texttt Y`` or to ``\\Delta y(t) \\in \\texttt Y``.
 """
 function train_propagator(
-    Z::AbstractMatrix{<:Real}, Y::AbstractMatrix{<:Real};
+    Z::AbstractMatrix{<:Real},
+    Y::AbstractMatrix{<:Real};
     vars::Union{Int, AbstractVector{Int}}=1:size(Y, 1),
     Δt::Int=1,
     delta::Bool=true,
@@ -47,7 +48,8 @@ function train_propagator(
     return Propagator(prop..., kernel, m, M, vars, Δt, delta)
 end
 train_propagator(
-    Z::AbstractMatrix{<:Real}, y::AbstractVector{<:Real};
+    Z::AbstractMatrix{<:Real},
+    y::AbstractVector{<:Real};
     Δt::Int=1,
     delta::Bool=true,
     θ_init::NamedTuple=NamedTuple(),
@@ -58,22 +60,22 @@ train_propagator(
 ) = train_propagator(Z, y', Δt=Δt, delta=delta, θ_init=θ_init, kernel=kernel, δ=δ, progress=progress; kwargs...)
 
 
-#================#
-#= Propagate GP =#
-#================#
+#=========================#
+#= Propagation functions =#
+#=========================#
 
-propagate(
-    ρ_post::AbstractGPs.PosteriorGP,
-    ϵ::Real,
-    z::AbstractVector{<:Real};
-    δ::Real=1e-9
-) = rand(ρ_post(z[:, 1:1], ϵ^2 + δ))[1]
 propagate(
     ρ_post::AbstractGPs.PosteriorGP,
     ϵ::Real,
     Z::AbstractMatrix{<:Real};
     δ::Real=1e-9
-) = propagate.(Ref(ρ_post), ϵ, ColVecs(Z), δ=δ)
+) = rand(ρ_post(ColVecs(Z), ϵ^2 + δ))
+propagate(
+    ρ_post::AbstractGPs.PosteriorGP,
+    ϵ::Real,
+    z::AbstractVector{<:Real};
+    δ::Real=1e-9
+) = propagate(ρ_post, ϵ, z[:, 1:1], δ=δ)[1]
 propagate(
     ρ_post::AbstractVector{<:AbstractGPs.PosteriorGP},
     ϵ::AbstractVector{<:Real},
@@ -89,7 +91,7 @@ propagate(
 """
     propagate(prop::Propagator, Z::AbstractMatrix{<:Real}; vars, δ)
 
-Description.
+Sample `vars`-th value(s) of data matrix (`ΔY = [Δyₜ]ₜ` or `Y = [yₜ]ₜ`) from present phase matrix `Z = [zₜ]ₜ`.
 """
 propagate(
     prop::Propagator,
@@ -103,7 +105,7 @@ end
 """
     propagate(prop::Propagator, Z::AbstractMatrix{<:Real}, Y::AbstractMatrix{<:Real}; vars, δ)
 
-Description.
+Sample for propagation step. Propagate from `vars`-th element(s) of present data matrix `Y = [yₜ]ₜ` to future data matrix `Y′ = [yₜ′]ₜ` via present phase matrix `Z = [zₜ]ₜ`.
 """
 propagate(
     prop::Propagator,
@@ -119,7 +121,7 @@ end
 """
     propagate(prop::Propagator, z::AbstractVector{<:Real}, y::AbstractVector{<:Real}; vars, δ)
 
-Description.
+Sample for propagation step. Propagate from `vars`-th element(s) of present data vector `y` to future data vector `y′` via present phase vector `z`.
 """
 propagate(
     prop::Propagator,
@@ -128,26 +130,10 @@ propagate(
     vars::Union{Int, AbstractVector{Int}}=prop.vars,
     δ::Real=1e-9
 ) = propagate(prop, z[:, 1:1], y[:, 1:1], vars=vars, δ=δ)[:, 1]
-
-
-"""
-    propagate(prop::Propagator, z::AbstractVector{<:Real}; var, δ)
-
-Sample single `var`-th data value (`Δy` or `y`) from present phase vector `z`.
-"""
-propagate(
-    prop::Propagator,
-    z::AbstractVector{<:Real};
-    var::Int,
-    δ::Real=1e-9
-) = begin
-    idx = findfirst(prop.vars .== var)
-    propagate(prop.model[idx], getindex.(prop.θ, :ϵ)[idx], z, δ=δ)
-end
 """
     propagate(prop::Propagator, z::AbstractVector{<:Real}, y::Real; var, δ)
 
-Propagate from `var`-th present data `y` to future data `y′` via present phase vector `z`.
+Sample for filtering step. Propagate from `var`-th element (scalar) of present data `y` to future data `y′` (scalar) via present phase vector `z`.
 """
 propagate(
     prop::Propagator,
@@ -156,6 +142,6 @@ propagate(
     var::Int,
     δ::Real=1e-9
 ) = begin
-    y′ = propagate(prop, z, var=var, δ=δ)
+    y′ = propagate(prop, z[:, 1:1], vars=var, δ=δ)[1, 1]
     prop.delta ? y + y′ : y′
 end

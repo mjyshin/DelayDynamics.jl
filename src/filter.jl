@@ -78,7 +78,8 @@ end
 Train filter from ``z(t) \\in \\texttt Z`` to ``y(t+h) \\in \\texttt Y`` for ``h = 1, \\dots, \\texttt{horizon}``.
 """
 function train_filter(
-    Z::AbstractMatrix{<:Real}, Y::AbstractMatrix{<:Real};
+    Z::AbstractMatrix{<:Real},
+    Y::AbstractMatrix{<:Real};
     vars::Union{Int, AbstractVector{Int}}=1:size(Y, 1),
     delta::Bool=true,
     Δt::Union{Int, AbstractVector{Int}}=1,
@@ -138,51 +139,6 @@ train_filter(
 filter(
     ρ_post::AbstractGPs.PosteriorGP,
     ϵ::Real,
-    z::AbstractVector{<:Real};
-    δ::Real=1e-9
-) = x -> logpdf(ρ_post(z[:, 1:1], ϵ^2 + δ), [x])
-filter(
-    ρ_post::AbstractVector{<:AbstractGPs.PosteriorGP},
-    ϵ::AbstractVector{<:Real},
-    z::AbstractVector{<:Real};
-    δ::Real=1e-9
-) = filter.(ρ_post, ϵ, Ref(z), δ=δ)
-filter(
-    ρ_post::AbstractMatrix{<:AbstractGPs.PosteriorGP},
-    ϵ::AbstractMatrix{<:Real},
-    Z::AbstractMatrix{<:Real};
-    δ::Real=1e-9
-) = hcat([filter(ρ, e, z, δ=δ) for (ρ, e, z) ∈ zip(eachcol(ρ_post), eachcol(ϵ), eachcol(Z))]...)
-"""
-    filter(prop::Propagator, z::AbstractVector{<:Real}; vars, δ)
-
-Description.
-"""
-filter(
-    prop::Propagator,
-    z::AbstractVector{<:Real};
-    vars::Union{Int, AbstractVector{Int}}=eachindex(prop.model),
-    δ::Real=1e-9
-) = filter(prop.model[vars], getindex.(prop.θ, :ϵ)[vars], z, δ=δ)
-"""
-    filter(filt::Filter, Z::AbstractMatrix{<:Real}; vars, δ)
-
-Description.
-"""
-filter(
-    filt::Filter,
-    Z::AbstractMatrix{<:Real};
-    vars::Union{Int, AbstractVector{Int}}=filt.filter,
-    δ::Real=1e-9
-) = begin
-    idx = filt.filter .∈ Ref(vars)
-    filter(filt.model[idx, :], getindex.(filt.θ, :ϵ)[idx, :], Z, δ=δ)
-end
-
-
-filter(
-    ρ_post::AbstractGPs.PosteriorGP,
-    ϵ::Real,
     z::AbstractVector{<:Real},
     x::Real;
     δ::Real=1e-9
@@ -193,14 +149,7 @@ filter(
     Z::AbstractMatrix{<:Real},
     x::AbstractVector{<:Real};
     δ::Real=1e-9
-) = filter.(ρ_post, ϵ, eachcol(Z), x, δ=δ)
-# filter(
-#     ρ_post::AbstractMatrix{<:AbstractGPs.PosteriorGP},
-#     ϵ::AbstractMatrix{<:Real},
-#     Z::AbstractMatrix{<:Real},
-#     X::AbstractMatrix{<:Real};
-#     δ::Real=1e-9
-# ) = hcat([filter(ρ, e, z, x, δ=δ) for (ρ, e, z, x) ∈ zip(eachcol(ρ_post), eachcol(ϵ), eachcol(Z), eachcol(X))]...)
+) = sum(filter.(ρ_post, ϵ, ColVecs(Z), x, δ=δ))
 """
     filter(prop::Propagtor, z::AbstractVector{<:Real}, x′::Real; x, var, δ=1e-9)
 
@@ -221,14 +170,14 @@ end
 """
     filter(filt::Filter, Z::AbstractMatrix{<:Real}, x′::Real; x, var, δ=1e-9)
 
-Description.
+Description `Z = [zₜ₋ₗ]ₗ`.
 """
 filter(
     filt::Filter,
     Z::AbstractMatrix{<:Real},
     x′::Real;
     x::AbstractVector{<:Real},
-    var::Union{Int, AbstractVector{Int}},
+    var::Int,
     δ::Real=1e-9
 ) = begin
     y = filt.delta ? x′ .- x : fill(x′, length(x))

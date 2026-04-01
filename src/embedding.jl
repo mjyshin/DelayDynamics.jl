@@ -21,7 +21,9 @@ end
 #===========================#
 
 function encode(
-    Y::AbstractMatrix{<:Real}, d::Int, τ::Int=1;
+    Y::AbstractMatrix{<:Real},
+    d::Int,
+    τ::Int=1;
     embed::Union{Int, AbstractVector{Int}}=1:size(Y, 1),
     std_data::Bool=true,
     red_vars::Symbol=:none,
@@ -114,12 +116,25 @@ function encode(
     Z = vcat(Y, X)
     emb = (emb..., dims_out=size(Z, 1))
 
-    emb = Embedding(d, τ, embed, emb.std_data, emb.red_vars, emb.std_vars, emb.red_phase, emb.std_phase, emb.dims_in, emb.dims_out)
+    emb = Embedding(
+        d,
+        τ,
+        embed,
+        emb.std_data,
+        emb.red_vars,
+        emb.std_vars,
+        emb.red_phase,
+        emb.std_phase,
+        emb.dims_in,
+        emb.dims_out
+    )
 
     return emb, Z
 end
 encode(
-    y::AbstractVector{<:Real}, d::Int, τ::Int=1;
+    y::AbstractVector{<:Real},
+    d::Int,
+    τ::Int=1;
     std_data::Bool=true,
     red_vars::Symbol=:none,
     std_vars::Bool=red_vars == :none ? false : true,
@@ -130,7 +145,9 @@ encode(
     pca_kwargs::NamedTuple=NamedTuple(),
     umap_kwargs::NamedTuple=NamedTuple()
 ) = encode(
-    y', d, τ,
+    y',
+    d,
+    τ,
     std_data=std_data,
     red_vars=red_vars, std_vars=std_vars,
     red_phase=red_phase, std_phase=std_phase,

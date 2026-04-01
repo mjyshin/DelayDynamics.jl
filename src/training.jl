@@ -13,7 +13,15 @@ end
 #= Train GP =#
 #============#
 
-function train_post(θ_init::NamedTuple, X::AbstractMatrix{<:Real}, y::AbstractVector{<:Real}, k::Kernel, m::Real, δ::Real; kwargs...)
+function train_post(
+    θ_init::NamedTuple,
+    X::AbstractMatrix{<:Real},
+    y::AbstractVector{<:Real},
+    k::Kernel,
+    m::Real,
+    δ::Real;
+    kwargs...
+)
     J = θ -> loss(θ, X, y, k, m, δ)    # objective function J
     θ_opt, _ = optimize_loss(J, θ_init; kwargs...)    # minimize J
     ρ_post = build_post(θ_opt, X, y, k, m, δ)
@@ -25,7 +33,8 @@ end
 θ_default = (σ=1, l=1, ϵ=1e-1)
 
 function train_prediction(
-    X::AbstractMatrix{<:Real}, Y::AbstractMatrix{<:Real};
+    X::AbstractMatrix{<:Real},
+    Y::AbstractMatrix{<:Real};
     θ_init::NamedTuple=NamedTuple(),
     kernel::Kernel=SEKernel(),
     δ::Real=1e-9,
@@ -77,7 +86,8 @@ function train_prediction(
     return ρ_post, θ_opt, lml
 end
 train_prediction(
-    X::AbstractMatrix{<:Real}, y::AbstractVector{<:Real};
+    X::AbstractMatrix{<:Real},
+    y::AbstractVector{<:Real};
     θ_init::NamedTuple=NamedTuple(),
     kernel::Kernel=SEKernel(),
     δ::Real=1e-9,

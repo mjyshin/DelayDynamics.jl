@@ -9,9 +9,9 @@ Base.diff(A::AbstractMatrix{<:Real}, n::Int=1; dims::Int) = begin
 end
 
 
-#============#
-#= Train GP =#
-#============#
+#=============#
+#= Train GPs =#
+#=============#
 
 function train_post(
     θ_init::NamedTuple,
@@ -37,7 +37,7 @@ function train_prediction(
     Y::AbstractMatrix{<:Real};
     θ_init::NamedTuple=NamedTuple(),
     kernel::Kernel=SEKernel(),
-    δ::Real=1e-9,
+    δ::Real=1e-12,
     δ_max::Real=1e-2,
     progress::Bool=true,
     kwargs...
@@ -90,7 +90,7 @@ train_prediction(
     y::AbstractVector{<:Real};
     θ_init::NamedTuple=NamedTuple(),
     kernel::Kernel=SEKernel(),
-    δ::Real=1e-9,
+    δ::Real=1e-12,
     progress::Bool=true,
     kwargs...
 ) = first.(train_prediction(X, y', θ_init=θ_init, kernel=kernel, δ=δ, progress=progress; kwargs...))

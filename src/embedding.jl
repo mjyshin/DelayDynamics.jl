@@ -5,14 +5,14 @@
 struct Embedding
     d::Int
     τ::Int
-    embed::AbstractVector{Int}
-    std_data::Union{ZScoreTransform, Nothing}
-    red_vars::Union{Vector{<:PCA}, Vector{<:UMAP.UMAPResult}, Nothing}
-    std_vars::Union{ZScoreTransform, Nothing}
-    red_phase::Union{PCA, UMAP.UMAPResult, Nothing}
-    std_phase::Union{ZScoreTransform, Nothing}
-    dims_in::Int
-    dims_out::Int
+    vars::AbstractVector{Int}
+    std_data::Union{Nothing, ZScoreTransform}
+    red_vars::Union{Nothing, Vector{<:PCA}, Vector{<:UMAP.UMAPResult}}
+    std_vars::Union{Nothing, ZScoreTransform}
+    red_phase::Union{Nothing, PCA, UMAP.UMAPResult}
+    std_phase::Union{Nothing, ZScoreTransform}
+    dims_data::Int
+    dims_phase::Int
 end
 
 
@@ -24,7 +24,7 @@ function encode(
     Y::AbstractMatrix{<:Real},
     d::Int,
     τ::Int=1;
-    embed::Union{Int, AbstractVector{Int}}=1:size(Y, 1),
+    vars::Union{Int, AbstractVector{Int}}=1:size(Y, 1),
     std_data::Bool=true,
     red_vars::Symbol=:none,
     std_vars::Bool=red_vars == :none ? false : true,
@@ -32,14 +32,14 @@ function encode(
     std_phase::Bool=red_phase == :none ? false : true,
     pratio::Real=0.99,
     min_dist::Real=0.5,
-    pca_kwargs::NamedTuple=NamedTuple(),
-    umap_kwargs::NamedTuple=NamedTuple()
+    kwargs_pca::NamedTuple=NamedTuple(),
+    kwargs_umap::NamedTuple=NamedTuple()
 )
-    @assert red_vars ∈ [:none, :pca, :umap]
-    @assert red_phase ∈ [:none, :pca, :umap]
+    @assert red_vars ∈ [:none, :pca, :umap] "Keyword `red_vars` must be :none, :pca or :umap."
+    @assert red_phase ∈ [:none, :pca, :umap] "Keyword `red_phase` must be :none, :pca or :umap."
     pratio = red_vars ≠ :none && red_phase ≠ :none ? sqrt(pratio) : pratio
-    embed = length(embed) == 1 ? (embed[1]:embed[1]) : sort(embed)
-    emb = (dims_in=size(Y, 1),)
+    vars = length(vars) == 1 ? (vars[1]:vars[1]) : sort(vars)
+    emb = (dims_data=size(Y, 1),)
 
     # (1) Standardization I
     if std_data
@@ -50,28 +50,29 @@ function encode(
         emb = (emb..., std_data=nothing)
     end
 
-    # (2) Delay embedding: Apply to EACH var in `embed`
-    N = size(Y, 2) - (d - 1)*τ
+    # (2) Delay embedding: Apply to EACH var in `vars`
+    n = size(Y, 2) - (d - 1)*τ
     X = [
-        i ∈ embed ? delay_embed(y, d, τ) :
-        y[end-(N-1):end]'
+        i ∈ vars ?
+        delay_embed(y, d, τ) :
+        y[end-(n-1):end]'
     for (i, y) ∈ enumerate(eachrow(Y))]    # vector of matrices
-    Y = Y[:, end-(N-1):end]
+    Y = Y[:, end-(n-1):end]
 
-    # (3) Dimensionality reduction I: Apply to EACH var in `embed`
+    # (3) Dimensionality reduction I: Apply to EACH var in `vars`
     if red_vars == :pca
-        pca = Vector{PCA}(undef, length(embed))
-        for (n, i) ∈ enumerate(embed)    # only var i ∈ embed
-            pca_i = fit(PCA, X[i], pratio=pratio; pca_kwargs...)
+        pca = Vector{PCA}(undef, length(vars))
+        for (n, i) ∈ enumerate(vars)    # only var i ∈ vars
+            pca_i = fit(PCA, X[i], pratio=pratio; kwargs_pca...)
             X[i] = predict(pca_i, X[i])
             pca[n] = pca_i
         end
         emb = (emb..., red_vars=pca)
     elseif red_vars == :umap
-        umap = Vector{UMAP.UMAPResult}(undef, length(embed))
-        for (n, i) ∈ enumerate(embed)    # only var i ∈ embed
-            n_components = size(fit(PCA, X[i], pratio=pratio; pca_kwargs...))[2]
-            umap_i = UMAP.fit(X[i], n_components, min_dist=min_dist; umap_kwargs...)
+        umap = Vector{UMAP.UMAPResult}(undef, length(vars))
+        for (n, i) ∈ enumerate(vars)    # only var i ∈ vars
+            n_components = size(fit(PCA, X[i], pratio=pratio; kwargs_pca...))[2]
+            umap_i = UMAP.fit(X[i], n_components, min_dist=min_dist; kwargs_umap...)
             X[i] = predict(umap_i, X[i])
             umap[n] = umap_i
         end
@@ -92,12 +93,12 @@ function encode(
 
     # (5) Dimensionality reduction II
     if red_phase == :pca
-        pca = fit(PCA, X, pratio=pratio; pca_kwargs...)
+        pca = fit(PCA, X, pratio=pratio; kwargs_pca...)
         X = predict(pca, X)
         emb = (emb..., red_phase=pca)
     elseif red_phase == :umap
-        n_components = size(fit(PCA, X, pratio=pratio; pca_kwargs...))[2]
-        umap = UMAP.fit(X, n_components, min_dist=min_dist; umap_kwargs...)
+        n_components = size(fit(PCA, X, pratio=pratio; kwargs_pca...))[2]
+        umap = UMAP.fit(X, n_components, min_dist=min_dist; kwargs_umap...)
         X = predict(umap, X)
         emb = (emb..., red_phase=umap)
     else
@@ -114,19 +115,19 @@ function encode(
     end
 
     Z = vcat(Y, X)
-    emb = (emb..., dims_out=size(Z, 1))
+    emb = (emb..., dims_phase=size(Z, 1))
 
     emb = Embedding(
         d,
         τ,
-        embed,
+        vars,
         emb.std_data,
         emb.red_vars,
         emb.std_vars,
         emb.red_phase,
         emb.std_phase,
-        emb.dims_in,
-        emb.dims_out
+        emb.dims_data,
+        emb.dims_phase
     )
 
     return emb, Z
@@ -142,34 +143,39 @@ encode(
     std_phase::Bool=red_phase == :none ? false : true,
     pratio::Real=0.99,
     min_dist::Real=0.5,
-    pca_kwargs::NamedTuple=NamedTuple(),
-    umap_kwargs::NamedTuple=NamedTuple()
+    kwargs_pca::NamedTuple=NamedTuple(),
+    kwargs_umap::NamedTuple=NamedTuple()
 ) = encode(
     y',
     d,
     τ,
     std_data=std_data,
-    red_vars=red_vars, std_vars=std_vars,
-    red_phase=red_phase, std_phase=std_phase,
-    pratio=pratio, min_dist=min_dist,
-    pca_kwargs=pca_kwargs, umap_kwargs=umap_kwargs
+    red_vars=red_vars,
+    std_vars=std_vars,
+    red_phase=red_phase,
+    std_phase=std_phase,
+    pratio=pratio,
+    min_dist=min_dist,
+    kwargs_pca=kwargs_pca,
+    kwargs_umap=kwargs_umap
 )
 
 function encode(emb::Embedding, Y::AbstractMatrix{<:Real})
     # (1) Standardization I: apply to ALL vars
-    Ỹ = !isnothing(emb.std_data) ? StatsBase.transform(emb.std_data, Y) : copy(Y)
+    Y = !isnothing(emb.std_data) ? StatsBase.transform(emb.std_data, Y) : Y
 
-    # (2) Delay embedding: Apply to EACH var in `embed`
-    N = size(Ỹ, 2) - (emb.d - 1)*emb.τ
+    # (2) Delay embedding: Apply to EACH var in `vars`
+    n = size(Y, 2) - (emb.d - 1)*emb.τ
     X = [
-        i ∈ emb.embed ? delay_embed(y, emb.d, emb.τ) :
-        y[end-(N-1):end]'
-    for (i, y) ∈ enumerate(eachrow(Ỹ))]    # vector of matrices
-    Ỹ = Ỹ[:, end-(N-1):end]
+        i ∈ emb.vars ?
+        delay_embed(y, emb.d, emb.τ) :
+        y[end-(n-1):end]'
+    for (i, y) ∈ enumerate(eachrow(Y))]    # vector of matrices
+    Y = Y[:, end-(n-1):end]
 
-    # (3) Dimensionality reduction I: Apply to EACH var in `embed`
+    # (3) Dimensionality reduction I: Apply to EACH var in `vars`
     if !isnothing(emb.red_vars)
-        for (n, i) ∈ enumerate(emb.embed)    # only var i ∈ embed
+        for (n, i) ∈ enumerate(emb.vars)    # only var i ∈ vars
             X[i] = predict(emb.red_vars[n], X[i])
         end
     end
@@ -184,6 +190,6 @@ function encode(emb::Embedding, Y::AbstractMatrix{<:Real})
     # (6) Standardization III
     if !isnothing(emb.std_phase) X = StatsBase.transform(emb.std_phase, X) end
 
-    return vcat(Ỹ, X)
+    return vcat(Y, X)
 end
 encode(emb::Embedding, y::AbstractVector{<:Real}) = encode(emb, y')

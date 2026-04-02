@@ -9,7 +9,7 @@ Delay embed 1-dimensional time series `y` into an `d`-dimensional time series wi
 """
 delay_embed(y::AbstractVector{<:Real}, d::Int, τ::Int=1) = begin
     t = 1:length(y) - (d - 1)*τ
-    X = hcat([y[t .+ (i-1)*τ] for i ∈ 1:d]...)'[:, :]
+    hcat([y[t .+ (i-1)*τ] for i ∈ 1:d]...)'[:, :]
 end
 
 """

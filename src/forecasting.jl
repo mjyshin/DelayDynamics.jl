@@ -12,8 +12,11 @@ struct Forecast
         n_samples::Int
     )
         if typeof(stats) <: NamedTuple
+            @assert ndims(samples) == 2 "Data must be a matrix."
             @assert n_samples == stats.n "Sample size mismatch."
         else
+            @assert ndims(samples) == 3 "Data must be a 3-D array."
+            @assert size(samples, 1) == length(stats) "Data dimensions mismatch."
             @assert all(n_samples .== getindex.(stats, :n)) "Sample size mismatch."
         end
         @assert n_samples == size(samples)[end] "Sample size mismatch."
@@ -57,7 +60,7 @@ function forecast(
     Y::AbstractMatrix{<:Real};
     horizon::Int=1,
     n_samples::Int=1,
-    δ::Real=1e-9,
+    δ::Real=1e-12,
     progress::Bool=true,
     parallel::Bool=false,
     data::AbstractMatrix{<:Real}=fill(NaN, size(Y, 1), horizon),
@@ -66,7 +69,7 @@ function forecast(
     parallel = !isnothing(dyn.emb.red_vars) && eltype(dyn.emb.red_vars) <: UMAP.UMAPResult ||
         !isnothing(dyn.emb.red_phase) && typeof(dyn.emb.red_phase) <: UMAP.UMAPResult ? false : parallel
     # Check dimensionality match
-    M = dyn.emb.dims_in    # data dims
+    M = dyn.emb.dims_data
     @assert size(Y, 1) == M
     @assert size(data, 1) == M
 
@@ -88,7 +91,7 @@ function forecast(
     data = size(data, 2) < horizon ? [data fill(NaN, M, horizon-size(data, 2))] : data
     n = (d - 1)τ + 1    # data needed to embed 1 (future) point
 
-    function sample(Z; kwargs...)
+    function sample(Z)
         Ŷ_k = zeros(M, Δt_max+horizon)
         Ŷ_k[:, 1:Δt_max] = Ŷ0
 
@@ -131,7 +134,6 @@ function forecast(
         end
     end
     if progress finish!(pm) end
-
     Ŷ = Ŷ[:, Δt_max:end, :]
 
     return Forecast(Ŷ, sig)
@@ -141,7 +143,7 @@ forecast(
     y::AbstractVector{<:Real};
     horizon::Int=1,
     n_samples::Int=1,
-    δ::Real=1e-9,
+    δ::Real=1e-12,
     progress::Bool=true,
     parallel::Bool=false,
     data::AbstractVector{<:Real}=fill(NaN, horizon),
@@ -170,8 +172,8 @@ function forecast(dyn::FilteredDynamics,
     Y::AbstractMatrix{<:Real};
     horizon::Int=1,
     n_samples::Int=1,
-    n_mcmc::Int=1,
-    δ::Real=1e-9,
+    mixture::Bool=true,
+    δ::Real=1e-12,
     progress::Bool=true,
     parallel::Bool=false,
     data::AbstractMatrix{<:Real}=fill(NaN, size(Y, 1), horizon),
@@ -180,9 +182,7 @@ function forecast(dyn::FilteredDynamics,
     parallel = !isnothing(dyn.phase.emb.red_vars) && eltype(dyn.phase.emb.red_vars) <: UMAP.UMAPResult ||
         !isnothing(dyn.phase.emb.red_phase) && typeof(dyn.phase.emb.red_phase) <: UMAP.UMAPResult ? false : parallel
     # Special case where filtering adds no value
-    if n_mcmc < 1 ||    # no MCMC = no filtering
-        !dyn.filt.phase &&    # filter data
-        dyn.phase.prop.delta == dyn.filt.delta &&    # prop/filt Δy or y
+    if dyn.phase.prop.delta == dyn.filt.delta &&    # prop/filt Δy or y
         dyn.phase.prop.Δt:dyn.phase.prop.Δt == dyn.filt.Δt    # same Δt
         return forecast(
             dyn.phase,
@@ -198,7 +198,7 @@ function forecast(dyn::FilteredDynamics,
     end
 
     # Check dimensionality match
-    M = dyn.phase.emb.dims_in    # data dims
+    M = dyn.phase.emb.dims_data
     @assert size(Y, 1) == M
     @assert size(data, 1) == M
 
@@ -211,6 +211,7 @@ function forecast(dyn::FilteredDynamics,
     filt = dyn.filt
     Δt_filt = filt.Δt
     Δt_max = maximum([Δt_prop; Δt_filt])
+    agg = mixture ? mix : mean
 
     Ŷ = zeros(M, Δt_max+horizon, n_samples)    # initialize forecast matrix
     Ŷ0 = Y[:, end-(Δt_max-1):end]    # initial values
@@ -222,7 +223,7 @@ function forecast(dyn::FilteredDynamics,
     data = size(data, 2) < horizon ? [data fill(NaN, M, horizon-size(data, 2))] : data
     n = (d - 1)τ + 1    # data needed to embed 1 (future) point
 
-    function filter_data(Z)
+    function sample(Z)
         Ŷ_k = zeros(M, Δt_max+horizon)
         Ŷ_k[:, 1:Δt_max] = Ŷ0
 
@@ -232,113 +233,27 @@ function forecast(dyn::FilteredDynamics,
             y_prop = Ŷ_k[:, j_y_prop]    # present data to prop from
             j_z_prop = 1 + (Δt_max - Δt_prop)
             z_prop = Z[:, j_z_prop]    # present phase to prop from
-
-            # (2) Sample future data
-            ignore = .!isnan.(data[:, j])    # DON'T SAMPLE THESE
-            i_prop = (1:M)[.!ignore]
-            y′ = propagate(prop, z_prop, y_prop, vars=i_prop, δ=δ)    # initial proposal
-            y′[ignore] .= data[ignore, j]    # fix values
-
-            # (3) Filter future data
-            i_filt = intersect(i_prop, filt.vars)
-            logq = [filter(prop, z_prop, y′[i], x=y_prop[i], var=i, δ=δ) for i ∈ i_filt]
 
             j_y_filt = reverse(j .+ (Δt_max .- Δt_filt))    # in reverse chronological order
             Y_filt = Ŷ_k[:, j_y_filt]    # present data to filter from
             j_z_filt = reverse(1 .+ (Δt_max .- Δt_filt))    # in reverse chronological order
             Z_filt = Z[:, j_z_filt]    # present phase(s) to filter from
-            logπ = [filter(filt, Z_filt, y′[i], x=Y_filt[i, :], var=i, δ=δ) for i ∈ i_filt]
-            logρ = logπ + logq    # initial posterior
-
-            # Gibbs sampler
-            for _ ∈ 1:n_mcmc
-                for i ∈ i_filt
-                    # (3.a) Propose new sample
-                    y′_i = propagate(prop, z_prop, y_prop[i], var=i, δ=δ)
-
-                    # (3.b) Filter proposal
-                    logq_i = filter(prop, z_prop, y′_i, x=y_prop[i], var=i, δ=δ)
-                    logπ_i = filter(filt, Z_filt, y′_i, x=Y_filt[i, :], var=i, δ=δ)
-                    logρ_i = logπ_i + logq_i    # new i-th posterior
-
-                    # (3.c) Accept or reject proposal
-                    α = min(1, exp(logρ_i - logρ[i]))
-                    if rand() < α
-                        y′[i] = y′_i    # accept i-th proposal
-                        logρ[i] = logρ_i    # accept i-th posterior
-                    end
-                end
-            end
-
-            # (4) Compute future phase
-            Y_min = [Y[:, 1+j:end] Ŷ_k[:, Δt_max .+ (1:j-1)] y′][:, end-(n-1):end]    # minimal data for embedding
-            z′ = encode(emb, Y_min)[:, end]
-
-            # (5) Update data and phase matrices
-            Ŷ_k[:, Δt_max+j] = y′    # update data matrix
-            Z[:, 1:end-1] = Z[:, 2:end]    # shift phase matrix to the left
-            Z[:, end] = z′    # update phase matrix
-        end
-
-        return Ŷ_k
-    end
-
-    function filter_phase(Z)
-        Ŷ_k = zeros(M, Δt_max+horizon)
-        Ŷ_k[:, 1:Δt_max] = Ŷ0
-
-        for j ∈ 1:horizon
-            # (1) Present states (data and phase)
-            j_y_prop = j + (Δt_max - Δt_prop)
-            y_prop = Ŷ_k[:, j_y_prop]    # present data to prop from
-            j_z_prop = 1 + (Δt_max - Δt_prop)
-            z_prop = Z[:, j_z_prop]    # present phase to prop from
 
             # (2) Sample future data
             ignore = .!isnan.(data[:, j])    # DON'T SAMPLE THESE
-            i_ignore = (1:M)[ignore]
             i_prop = (1:M)[.!ignore]
-            y′ = propagate(prop, z_prop, y_prop, vars=i_prop, δ=δ)    # initial proposal
+            y′ = propagate(
+                prop, z_prop, y_prop,
+                filt, Z_filt, Y_filt,
+                agg=agg, vars=i_prop, δ=δ
+            )    # initial proposal
             y′[ignore] .= data[ignore, j]    # fix values
 
-            # (4) Compute future phase
+            # (3) Compute future phase
             Y_min = [Y[:, 1+j:end] Ŷ_k[:, Δt_max .+ (1:j-1)] y′][:, end-(n-1):end]    # minimal data for embedding
             z′ = encode(emb, Y_min)[:, end]
 
-            # (5) Filter future phase
-            i_filt = setdiff(filt.vars, i_ignore)
-            logq = [filter(prop, z_prop, y′[i], x=y_prop[i], var=i, δ=δ) for i ∈ i_prop]
-
-            j_z_filt = reverse(1 .+ (Δt_max .- Δt_filt))    # in reverse chronological order
-            Z_filt = Z[:, j_z_filt]    # present phase(s) to filter from
-            ∑logπ = sum([filter(filt, Z_filt, z′[i], x=Z_filt[i, :], var=i, δ=δ) for i ∈ i_filt])
-            logρ = ∑logπ .+ logq    # initial posterior
-
-            # Gibbs sampler
-            for _ ∈ 1:n_mcmc
-                for i ∈ i_prop
-                    # (3.a) Propose new sample
-                    y′_i = propagate(prop, z_prop, y_prop[i], var=i, δ=δ)
-                    Y_min′ = copy(Y_min)
-                    Y_min′[i, end] = y′_i
-                    z = encode(emb, Y_min′)[:, end]
-
-                    # (3.b) Filter proposal
-                    logq_i = filter(prop, z_prop, y′_i, x=y_prop[i], var=i, δ=δ)
-                    ∑logπ′ = sum([filter(filt, Z_filt, z[k], x=Z_filt[k, :], var=k, δ=δ) for k ∈ i_filt])
-                    logρ_i = ∑logπ′ + logq_i    # new i-th posterior
-
-                    # (3.c) Accept or reject proposal
-                    α = min(1, exp(logρ_i - logρ[i]))
-                    if rand() < α
-                        Y_min[i, end] = y′_i    # accept i-th data proposal
-                        logρ[i] = logρ_i    # accept posterior
-                        z′ = z    # accept phase proposal
-                    end
-                end
-            end
-
-            # (5) Update data and phase matrices
+            # (4) Update data and phase matrices
             Ŷ_k[:, Δt_max+j] = y′    # update data matrix
             Z[:, 1:end-1] = Z[:, 2:end]    # shift phase matrix to the left
             Z[:, end] = z′    # update phase matrix
@@ -346,8 +261,6 @@ function forecast(dyn::FilteredDynamics,
 
         return Ŷ_k
     end
-
-    sample = filt.phase ? filter_phase : filter_data
 
     pm = progress ? Progress(n_samples) : nothing
     if parallel
@@ -362,7 +275,6 @@ function forecast(dyn::FilteredDynamics,
         end
     end
     if progress finish!(pm) end
-
     Ŷ = Ŷ[:, Δt_max:end, :]
 
     return Forecast(Ŷ, sig)
@@ -372,8 +284,8 @@ forecast(
     y::AbstractVector{<:Real};
     horizon::Int=1,
     n_samples::Int=1,
-    n_mcmc::Int=1,
-    δ::Real=1e-9,
+    mixture::Bool=true,
+    δ::Real=1e-12,
     progress::Bool=true,
     parallel::Bool=false,
     data::AbstractVector{<:Real}=fill(NaN, horizon),
@@ -384,7 +296,7 @@ forecast(
         y',
         horizon=horizon,
         n_samples=n_samples,
-        n_mcmc=n_mcmc,
+        mixture=mixture,
         δ=δ,
         progress=progress,
         parallel=parallel,

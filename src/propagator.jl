@@ -7,11 +7,25 @@ struct Propagator
     θ::Vector{<:NamedTuple}
     lml::Vector{<:Real}
     kernel::Kernel
-    dims_in::Int
-    dims_out::Int
+    dims_phase::Int
+    dims_data::Int
     vars::AbstractVector{Int}
     Δt::Int
     delta::Bool
+    function Propagator(
+        model::Vector{<:AbstractGPs.PosteriorGP},
+        θ::Vector{<:NamedTuple},
+        lml::Vector{<:Real},
+        kernel::Kernel,
+        dims_phase::Int,
+        dims_data::Int,
+        vars::AbstractVector{Int},
+        Δt::Int,
+        delta::Bool
+    )
+        i = sortperm(vars)
+        new(model[i], θ[i], lml[i], kernel, dims_phase, dims_data, vars[i], Δt, delta)
+    end
 end
 
 
@@ -32,13 +46,13 @@ function train_propagator(
     delta::Bool=true,
     θ_init::NamedTuple=NamedTuple(),
     kernel::Kernel=SEKernel(),
-    δ::Real=1e-9,
+    δ::Real=1e-12,
     progress::Bool=true,
     kwargs...
 )
     m = size(Z, 1)    # phase dimensions
     M = size(Y, 1)    # data dimensions
-    @assert all(0 .< vars .≤ M)
+    @assert all(1 .≤ vars .≤ M)
     vars = typeof(vars) == Int ? (vars:vars) : sort(vars)
 
     X = Z[:, 1:end-Δt]    # input matrix
@@ -54,7 +68,7 @@ train_propagator(
     delta::Bool=true,
     θ_init::NamedTuple=NamedTuple(),
     kernel::Kernel=SEKernel(),
-    δ::Real=1e-9,
+    δ::Real=1e-12,
     progress::Bool=true,
     kwargs...
 ) = train_propagator(Z, y', Δt=Δt, delta=delta, θ_init=θ_init, kernel=kernel, δ=δ, progress=progress; kwargs...)
@@ -68,25 +82,25 @@ propagate(
     ρ_post::AbstractGPs.PosteriorGP,
     ϵ::Real,
     Z::AbstractMatrix{<:Real};
-    δ::Real=1e-9
+    δ::Real=1e-12
 ) = rand(ρ_post(ColVecs(Z), ϵ^2 + δ))
 propagate(
     ρ_post::AbstractGPs.PosteriorGP,
     ϵ::Real,
     z::AbstractVector{<:Real};
-    δ::Real=1e-9
+    δ::Real=1e-12
 ) = propagate(ρ_post, ϵ, z[:, 1:1], δ=δ)[1]
 propagate(
     ρ_post::AbstractVector{<:AbstractGPs.PosteriorGP},
     ϵ::AbstractVector{<:Real},
     z::AbstractVector{<:Real};
-    δ::Real=1e-9
+    δ::Real=1e-12
 ) = propagate.(ρ_post, ϵ, Ref(z), δ=δ)
 propagate(
     ρ_post::AbstractVector{<:AbstractGPs.PosteriorGP},
     ϵ::AbstractVector{<:Real},
     Z::AbstractMatrix{<:Real};
-    δ::Real=1e-9
+    δ::Real=1e-12
 ) = hcat(propagate.(ρ_post, ϵ, Ref(Z), δ=δ)...)'[:, :]
 """
     propagate(prop::Propagator, Z::AbstractMatrix{<:Real}; vars, δ)
@@ -97,7 +111,7 @@ propagate(
     prop::Propagator,
     Z::AbstractMatrix{<:Real};
     vars::Union{Int, AbstractVector{Int}}=prop.vars,
-    δ::Real=1e-9
+    δ::Real=1e-12
 ) = begin
     idx = prop.vars .∈ Ref(vars)
     propagate(prop.model[idx], getindex.(prop.θ, :ϵ)[idx], Z, δ=δ)
@@ -112,9 +126,9 @@ propagate(
     Z::AbstractMatrix{<:Real},
     Y::AbstractMatrix{<:Real};
     vars::Union{Int, AbstractVector{Int}}=prop.vars,
-    δ::Real=1e-9
+    δ::Real=1e-12
 ) = begin
-    Y′ = fill(NaN, prop.dims_out, size(Y, 2))
+    Y′ = fill(NaN, prop.dims_data, size(Y, 2))
     Y′[vars, :] = propagate(prop, Z, vars=vars, δ=δ)
     prop.delta ? Y + Y′ : Y′
 end
@@ -128,7 +142,7 @@ propagate(
     z::AbstractVector{<:Real},
     y::AbstractVector{<:Real};
     vars::Union{Int, AbstractVector{Int}}=prop.vars,
-    δ::Real=1e-9
+    δ::Real=1e-12
 ) = propagate(prop, z[:, 1:1], y[:, 1:1], vars=vars, δ=δ)[:, 1]
 """
     propagate(prop::Propagator, z::AbstractVector{<:Real}, y::Real; var, δ)
@@ -140,7 +154,7 @@ propagate(
     z::AbstractVector{<:Real},
     y::Real;
     var::Int,
-    δ::Real=1e-9
+    δ::Real=1e-12
 ) = begin
     y′ = propagate(prop, z[:, 1:1], vars=var, δ=δ)[1, 1]
     prop.delta ? y + y′ : y′

@@ -4,7 +4,7 @@
 
 function get_stats(X::AbstractMatrix{<:Real}, sig::AbstractVector{<:Real})
     @assert all(0 .≤ sig .≤ 1) "Invalid percentile(s)."
-    sig = sort(sig)
+    sig = sort(unique(sig))
     α = (1 .- sig)/2
     μ = mean(X, dims=2)[:]
     σ = std(X, dims=2)[:]
@@ -26,10 +26,9 @@ end
 #===========================#
 
 function score(y::Real, l::Real, u::Real, α::Real)
-    @assert 0 ≤ α ≤ 1
-    @assert y ≥ 0
-    @assert 0 ≤ l ≤ u
-    if α == 1 @assert l == u end
+    @assert 0 < α ≤ 1 "Invalid α value: Must be 0 < α ≤ 1."
+    @assert l ≤ u "Invalid PI: Must be l ≤ u."
+    if α == 1 @assert l == u "Invalid median: Must be l = m = u for α = 1." end
 
     return α == 1 ? abs(l-y) : u-l + 2/α*((l-y)*(y ≤ l) + (y-u)*(y > u))
 end
@@ -41,14 +40,15 @@ function wis(
     α::AbstractVector{<:Real},
     w::Function=α -> α/2
 )
-    @assert 1 ∉ α
-    @assert length(α) == length(l) == length(u)
-    perm = unique(i -> α[i], eachindex(α))
-    α, l, u = α[perm], l[perm], u[perm]
-    perm = sortperm(α)
-    α, l, u = [α[perm]; 1], [l[perm]; m], [u[perm]; m]
+    @assert length(α) == length(unique(α)) "Repeated α value(s)."
+    @assert length(α) == length(l) == length(u) "Incomplete PIs."
+    @assert 1 ∉ α "Invalid α value: Do not include median (α = 1) in PIs."
+    @assert all(l .≤ m .≤ u) "Invalid PI(s): Must be l ≤ m ≤ u."
 
-    return 1/(length(α)-1+1/2) * sum(w.(α) .* score.(y, l, u, α))
+    K = length(α)
+    α, l, u = [α; 1], [l; m], [u; m]
+
+    return 1/(K + 1/2) * sum(w.(α) .* score.(y, l, u, α))
 end
 wis(
     y::AbstractVector{<:Real},
@@ -68,15 +68,16 @@ wis(
 ) = begin
     l = hcat(l...)'[:, :]
     u = hcat(u...)'[:, :]
-    @assert length(y) == length(m) == size(l, 2) == size(u, 2)
+    @assert length(y) == length(m) == size(l, 2) == size(u, 2) "Sample size mismatch."
     wis.(y, m, eachcol(l), eachcol(u), Ref(α), w)
 end
 wis(y::AbstractVector{<:Real}, stats::NamedTuple, w::Function=α -> α/2) = wis(y, stats.m, stats.l, stats.u, 1 .- stats.sig, w)
-wis(y::AbstractVector{<:Real}, cast::Forecast, w::Function=α -> α/2) = begin
+function wis(y::AbstractVector{<:Real}, cast::Forecast, w::Function=α -> α/2; sig::AbstractVector{<:Real}=[0.1:0.1:0.9; 0.95; 0.98])
     @assert length(cast) == 1
-    wis(y, cast.stats, w)
+    stats = cast.sig == sig ? cast[1].stats : get_stats(cast[1].samples, sig)
+    wis(y, stats, w)
 end
-wis(Y::AbstractMatrix{<:Real}, cast::Forecast, w::Function=α -> α/2) = begin
+wis(Y::AbstractMatrix{<:Real}, cast::Forecast, w::Function=α -> α/2; sig::AbstractVector{<:Real}=[0.1:0.1:0.9; 0.95; 0.98]) = begin
     @assert length(cast) == size(Y, 1)
-    hcat(wis.(eachrow(Y), cast, w)...)'[:, :]
+    hcat(wis.(eachrow(Y), cast, w, sig=sig)...)'[:, :]
 end

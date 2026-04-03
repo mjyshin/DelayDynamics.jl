@@ -37,14 +37,13 @@ function encode(
 )
     @assert red_vars ∈ [:none, :pca, :umap] "Keyword `red_vars` must be :none, :pca or :umap."
     @assert red_phase ∈ [:none, :pca, :umap] "Keyword `red_phase` must be :none, :pca or :umap."
-    pratio = red_vars ≠ :none && red_phase ≠ :none ? sqrt(pratio) : pratio
     vars = length(vars) == 1 ? (vars[1]:vars[1]) : sort(vars)
     emb = (dims_data=size(Y, 1),)
 
     # (1) Standardization I
     if std_data
-        std = fit(ZScoreTransform, Y)
-        Y = StatsBase.transform(std, Y)
+        std = emb.dims_data == 1 ? fit(ZScoreTransform, Y[:]) : fit(ZScoreTransform, Y)
+        Y = emb.dims_data == 1 ? StatsBase.transform(std, Y[:])' : StatsBase.transform(std, Y)
         emb = (emb..., std_data=std)
     else
         emb = (emb..., std_data=nothing)
@@ -54,7 +53,7 @@ function encode(
     n = size(Y, 2) - (d - 1)*τ
     X = [
         i ∈ vars ?
-        delay_embed(y, d, τ) :
+            delay_embed(y, d, τ) :
         y[end-(n-1):end]'
     for (i, y) ∈ enumerate(eachrow(Y))]    # vector of matrices
     Y = Y[:, end-(n-1):end]
@@ -162,13 +161,17 @@ encode(
 
 function encode(emb::Embedding, Y::AbstractMatrix{<:Real})
     # (1) Standardization I: apply to ALL vars
-    Y = !isnothing(emb.std_data) ? StatsBase.transform(emb.std_data, Y) : Y
+    Y = !isnothing(emb.std_data) ?
+        emb.dims_data == 1 ?
+            StatsBase.transform(emb.std_data, Y[:])' :
+        StatsBase.transform(emb.std_data, Y) :
+    Y
 
     # (2) Delay embedding: Apply to EACH var in `vars`
     n = size(Y, 2) - (emb.d - 1)*emb.τ
     X = [
         i ∈ emb.vars ?
-        delay_embed(y, emb.d, emb.τ) :
+            delay_embed(y, emb.d, emb.τ) :
         y[end-(n-1):end]'
     for (i, y) ∈ enumerate(eachrow(Y))]    # vector of matrices
     Y = Y[:, end-(n-1):end]

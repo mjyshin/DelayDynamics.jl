@@ -23,6 +23,8 @@ struct Propagator
         Δt::Int,
         delta::Bool
     )
+        @assert length(vars) == length(unique(vars)) "Repeated variables."
+        @assert length(vars) == length(model) == length(θ) == length(lml) "Variable mismatch."
         i = sortperm(vars)
         new(model[i], θ[i], lml[i], kernel, dims_phase, dims_data, vars[i], Δt, delta)
     end
@@ -53,7 +55,7 @@ function train_propagator(
     m = size(Z, 1)    # phase dimensions
     M = size(Y, 1)    # data dimensions
     @assert all(1 .≤ vars .≤ M)
-    vars = typeof(vars) == Int ? (vars:vars) : sort(vars)
+    vars = typeof(vars) == Int ? (vars:vars) : sort(unique(vars))
 
     X = Z[:, 1:end-Δt]    # input matrix
     Y = delta ? diff(Y[vars, :], Δt, dims=2) : Y[vars, 1+Δt:end]    # output matrix
@@ -81,61 +83,34 @@ train_propagator(
 propagate(
     ρ_post::AbstractGPs.PosteriorGP,
     ϵ::Real,
-    Z::AbstractMatrix{<:Real};
-    δ::Real=1e-12
-) = rand(ρ_post(ColVecs(Z), ϵ^2 + δ))
-propagate(
-    ρ_post::AbstractGPs.PosteriorGP,
-    ϵ::Real,
     z::AbstractVector{<:Real};
     δ::Real=1e-12
-) = propagate(ρ_post, ϵ, z[:, 1:1], δ=δ)[1]
+) = rand(ρ_post(z[:, 1:1], ϵ^2 + δ))[1]
 propagate(
     ρ_post::AbstractVector{<:AbstractGPs.PosteriorGP},
     ϵ::AbstractVector{<:Real},
     z::AbstractVector{<:Real};
     δ::Real=1e-12
 ) = propagate.(ρ_post, ϵ, Ref(z), δ=δ)
-propagate(
-    ρ_post::AbstractVector{<:AbstractGPs.PosteriorGP},
-    ϵ::AbstractVector{<:Real},
-    Z::AbstractMatrix{<:Real};
-    δ::Real=1e-12
-) = hcat(propagate.(ρ_post, ϵ, Ref(Z), δ=δ)...)'[:, :]
 """
-    propagate(prop::Propagator, Z::AbstractMatrix{<:Real}; vars, δ)
+    propagate(prop::Propagator, z::AbstractVector{<:Real}; vars, δ)
 
-Sample `vars`-th value(s) of data matrix (`ΔY = [Δyₜ]ₜ` or `Y = [yₜ]ₜ`) from present phase matrix `Z = [zₜ]ₜ`.
+Sample `vars`-th value(s) of future data vector (`Δy′` or `y′`) from present phase vector `z`.
 """
 propagate(
     prop::Propagator,
-    Z::AbstractMatrix{<:Real};
+    z::AbstractVector{<:Real};
     vars::Union{Int, AbstractVector{Int}}=prop.vars,
     δ::Real=1e-12
 ) = begin
     idx = prop.vars .∈ Ref(vars)
-    propagate(prop.model[idx], getindex.(prop.θ, :ϵ)[idx], Z, δ=δ)
-end
-"""
-    propagate(prop::Propagator, Z::AbstractMatrix{<:Real}, Y::AbstractMatrix{<:Real}; vars, δ)
-
-Sample for propagation step. Propagate from `vars`-th element(s) of present data matrix `Y = [yₜ]ₜ` to future data matrix `Y′ = [yₜ′]ₜ` via present phase matrix `Z = [zₜ]ₜ`.
-"""
-propagate(
-    prop::Propagator,
-    Z::AbstractMatrix{<:Real},
-    Y::AbstractMatrix{<:Real};
-    vars::Union{Int, AbstractVector{Int}}=prop.vars,
-    δ::Real=1e-12
-) = begin
-    Y′ = fill(NaN, prop.dims_data, size(Y, 2))
-    Y′[vars, :] = propagate(prop, Z, vars=vars, δ=δ)
-    prop.delta ? Y + Y′ : Y′
+    propagate(prop.model[idx], getindex.(prop.θ, :ϵ)[idx], z, δ=δ)
 end
 """
     propagate(prop::Propagator, z::AbstractVector{<:Real}, y::AbstractVector{<:Real}; vars, δ)
 
-Sample for propagation step. Propagate from `vars`-th element(s) of present data vector `y` to future data vector `y′` via present phase vector `z`.
+Propagate function for simple sampler. Propagate from `vars`-th element(s) of present data vector `y`
+    to future data vector `y′` via present phase vector `z`.
 """
 propagate(
     prop::Propagator,
@@ -143,19 +118,8 @@ propagate(
     y::AbstractVector{<:Real};
     vars::Union{Int, AbstractVector{Int}}=prop.vars,
     δ::Real=1e-12
-) = propagate(prop, z[:, 1:1], y[:, 1:1], vars=vars, δ=δ)[:, 1]
-"""
-    propagate(prop::Propagator, z::AbstractVector{<:Real}, y::Real; var, δ)
-
-Sample for filtering step. Propagate from `var`-th element (scalar) of present data `y` to future data `y′` (scalar) via present phase vector `z`.
-"""
-propagate(
-    prop::Propagator,
-    z::AbstractVector{<:Real},
-    y::Real;
-    var::Int,
-    δ::Real=1e-12
 ) = begin
-    y′ = propagate(prop, z[:, 1:1], vars=var, δ=δ)[1, 1]
+    y′ = fill(NaN, prop.dims_data)
+    y′[vars] = propagate(prop, z, vars=vars, δ=δ)
     prop.delta ? y + y′ : y′
 end

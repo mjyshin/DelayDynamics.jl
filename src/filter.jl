@@ -23,6 +23,10 @@ struct Filter
         Δt::AbstractVector{Int},
         delta::Bool
     )
+        @assert length(vars) == length(unique(vars)) "Repeated variables."
+        @assert length(vars) == size(model, 1) == size(θ, 1) == size(lml, 1) "Variable mismatch."
+        @assert length(Δt) == length(unique(Δt)) "Repeated time lags."
+        @assert length(Δt) == size(model, 2) == size(θ, 2) == size(lml, 2) "Time lag mismatch."
         i, j = sortperm(vars), sortperm(Δt)
         new(model[i, j], θ[i, j], lml[i, j], kernel, dims_phase, dims_data, vars[i], Δt[j], delta)
     end
@@ -53,8 +57,8 @@ function train_filter(
     m = size(Z, 1)    # phase dimensions
     M = size(Y, 1)    # data dimensions
     @assert all(1 .≤ vars .≤ M)
-    vars = typeof(vars) == Int ? (vars:vars) : sort(vars)
-    Δt = typeof(Δt) == Int ? (Δt:Δt) : sort(Δt)
+    vars = typeof(vars) == Int ? (vars:vars) : sort(unique(vars))
+    Δt = typeof(Δt) == Int ? (Δt:Δt) : sort(unique(Δt))
 
     # Initialize outputs
     L = length(Δt)    # number of lags
@@ -166,7 +170,7 @@ normalize(
     vars::Union{Int, AbstractVector{Int}}=prop.vars,
     δ::Real=1e-12
 ) = begin
-    idx = prop.vars .∈ vars
+    idx = prop.vars .∈ Ref(vars)
     normalize.(prop.model[idx], getindex.(prop.θ, :ϵ)[idx], Ref(z), δ=δ)
 end
 normalize(
@@ -175,7 +179,7 @@ normalize(
     vars::Union{Int, AbstractVector{Int}}=filt.vars,
     δ::Real=1e-12
 ) = begin
-    idx = filt.vars .∈ vars
+    idx = filt.vars .∈ Ref(vars)
     hcat([
         normalize.(ρ[idx], ϵ[idx], Ref(z), δ=δ)
     for (ρ, ϵ, z) ∈ zip(eachcol(filt.model), eachcol(getindex.(filt.θ, :ϵ)), ColVecs(Z))]...)
@@ -190,6 +194,13 @@ function Statistics.mean(𝒩::AbstractVector{<:Normal{<:Real}})
     return conv/n
 end
 mix(𝒩::AbstractVector{<:Normal{<:Real}}) = MixtureModel(𝒩)
+"""
+    propagate(prop::Propagator, z::AbstractVector{<:Real}, y::AbstractVector{<:Real},
+    filt::Filter, Z::AbstractMatrix{<:Real}, Y::AbstractMatrix{<:Real}; agg, vars, δ)
+
+Propagate function for filtered sampler. Propagate from `vars`-th element(s) of present data vector `y` and matrix `Y = [yₗ]ₗ`
+    to future data vector `y′` via present phase vector `z` and matrix `Z = [zₗ]ₗ`.
+"""
 function propagate(
     prop::Propagator,
     z::AbstractVector{<:Real},

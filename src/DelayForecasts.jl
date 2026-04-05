@@ -12,6 +12,8 @@ using StatsBase
 using UMAP
 using Zygote
 
+include("structs.jl")
+
 include("delay.jl")
 export delay_embed
 
@@ -33,16 +35,17 @@ include("filter.jl")
 export Filter
 export train_filter
 
-include("dynamics.jl")
 export PhaseDynamics
 export FilteredDynamics
+
+include("statistics.jl")
+export Stats
 
 include("forecasting.jl")
 export Forecast
 export forecast
 
-include("analysis.jl")
-export get_stats
+include("evaluation.jl")
 export wis
 
 end

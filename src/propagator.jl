@@ -1,44 +1,12 @@
-#=====================#
-#= Propagator object =#
-#=====================#
-
-struct Propagator
-    model::Vector{<:AbstractGPs.PosteriorGP}
-    θ::Vector{<:NamedTuple}
-    lml::Vector{<:Real}
-    kernel::Kernel
-    dims_phase::Int
-    dims_data::Int
-    vars::AbstractVector{Int}
-    Δt::Int
-    delta::Bool
-    function Propagator(
-        model::Vector{<:AbstractGPs.PosteriorGP},
-        θ::Vector{<:NamedTuple},
-        lml::Vector{<:Real},
-        kernel::Kernel,
-        dims_phase::Int,
-        dims_data::Int,
-        vars::AbstractVector{Int},
-        Δt::Int,
-        delta::Bool
-    )
-        @assert length(vars) == length(unique(vars)) "Repeated variables."
-        @assert length(vars) == length(model) == length(θ) == length(lml) "Variable mismatch."
-        i = sortperm(vars)
-        new(model[i], θ[i], lml[i], kernel, dims_phase, dims_data, vars[i], Δt, delta)
-    end
-end
-
-
 #====================#
 #= Train propagator =#
 #====================#
 
 """
-    train_propagator(Z::AbstractMatrix{<:Real}, Y::AbstractMatrix{<:Real}; Δt::Int=1, delta::Bool=true)
+    train_propagator(Z::AbstractMatrix{<:Real}, Y::AbstractVecOrMat{<:Real}; Δt=1, delta=true)
 
-Train propagtor from ``z(t) \\in \\texttt Z`` to ``y(t + \\Delta t) \\in \\texttt Y`` or to ``\\Delta y(t) \\in \\texttt Y``.
+Train `Propagator` from `zₜ₋ₗ ∈ Z ≔ [zₜ]ₜ` to `yₜ ∈ Y ≔ [yₜ]ₜ` for lag `l = Δt`, either directly (`delta = false`)
+or via `Δyₜ₋ₗ` (default: `delta = true`).
 """
 function train_propagator(
     Z::AbstractMatrix{<:Real},

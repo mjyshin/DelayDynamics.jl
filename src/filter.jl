@@ -1,53 +1,19 @@
-#=================#
-#= Filter object =#
-#=================#
-
-struct Filter
-    model::Matrix{<:AbstractGPs.PosteriorGP}
-    θ::Matrix{<:NamedTuple}
-    lml::Matrix{<:Real}
-    kernel::Kernel
-    dims_phase::Int
-    dims_data::Int
-    vars::AbstractVector{Int}
-    Δt::AbstractVector{Int}
-    delta::Bool
-    function Filter(
-        model::Matrix{<:AbstractGPs.PosteriorGP},
-        θ::Matrix{<:NamedTuple},
-        lml::Matrix{<:Real},
-        kernel::Kernel,
-        dims_phase::Int,
-        dims_data::Int,
-        vars::AbstractVector{Int},
-        Δt::AbstractVector{Int},
-        delta::Bool
-    )
-        @assert length(vars) == length(unique(vars)) "Repeated variables."
-        @assert length(vars) == size(model, 1) == size(θ, 1) == size(lml, 1) "Variable mismatch."
-        @assert length(Δt) == length(unique(Δt)) "Repeated time lags."
-        @assert length(Δt) == size(model, 2) == size(θ, 2) == size(lml, 2) "Time lag mismatch."
-        i, j = sortperm(vars), sortperm(Δt)
-        new(model[i, j], θ[i, j], lml[i, j], kernel, dims_phase, dims_data, vars[i], Δt[j], delta)
-    end
-end
-
-
 #================#
 #= Train filter =#
 #================#
 
 """
-    train_filter(Z, Y, Δt=1)
+    train_filter(Z::AbstractMatrix{<:Real}, Y::AbstractVecOrMat{<:Real}, Δt=1, delta=false)
 
-Train filter from ``z(t) \\in \\texttt Z`` to ``y(t+h) \\in \\texttt Y`` for ``h = 1, \\dots, \\texttt{horizon}``.
+Train `Filter` from `zₜ₋ₗ ∈ Z ≔ [zₜ]ₜ` to `yₜ ∈ Y ≔ [yₜ]ₜ` for lags `l ∈ Δt`, either directly (default: `delta = false`)
+or via `Δyₜ₋ₗ` (`delta = true`).
 """
 function train_filter(
     Z::AbstractMatrix{<:Real},
     Y::AbstractMatrix{<:Real};
     vars::Union{Int, AbstractVector{Int}}=1:size(Y, 1),
     Δt::Union{Int, AbstractVector{Int}}=1,
-    delta::Bool=true,
+    delta::Bool=false,
     θ_init::NamedTuple=NamedTuple(),
     kernel::Kernel=SEKernel(),
     δ::Real=1e-12,
@@ -92,63 +58,9 @@ train_filter(
     θ_init::NamedTuple=NamedTuple(),
     kernel::Kernel=SEKernel(),
     δ::Real=1e-12,
-    progress::Bool=true,
+    progress::Bool=false,
     kwargs...
 ) = train_filter(Z, y', Δt=Δt, delta=delta, θ_init=θ_init, kernel=kernel, δ=δ, progress=progress; kwargs...)
-
-
-#=======================#
-#= Filtering functions =#
-#=======================#
-
-filter(
-    ρ_post::AbstractGPs.PosteriorGP,
-    ϵ::Real,
-    z::AbstractVector{<:Real},
-    x::Real;
-    δ::Real=1e-12
-) = logpdf(ρ_post(z[:, 1:1], ϵ^2 + δ), [x])
-filter(
-    ρ_post::AbstractVector{<:AbstractGPs.PosteriorGP},
-    ϵ::AbstractVector{<:Real},
-    Z::AbstractMatrix{<:Real},
-    x::AbstractVector{<:Real};
-    δ::Real=1e-12
-) = sum(filter.(ρ_post, ϵ, ColVecs(Z), x, δ=δ))
-"""
-    filter(prop::Propagtor, z::AbstractVector{<:Real}, x′::Real; x, var, δ=1e-9)
-
-Description.
-"""
-filter(
-    prop::Propagator,
-    z::AbstractVector{<:Real},
-    x′::Real;
-    x::Real,
-    var::Int,
-    δ::Real=1e-12
-) = begin
-    y = prop.delta ? x′ - x : x
-    idx = findfirst(prop.vars .== var)
-    filter(prop.model[idx], getindex.(prop.θ, :ϵ)[idx], z, y, δ=δ)
-end
-"""
-    filter(filt::Filter, Z::AbstractMatrix{<:Real}, x′::Real; x, var, δ=1e-9)
-
-Description `Z = [zₜ₋ₗ]ₗ`.
-"""
-filter(
-    filt::Filter,
-    Z::AbstractMatrix{<:Real},
-    x′::Real;
-    x::AbstractVector{<:Real},
-    var::Int,
-    δ::Real=1e-12
-) = begin
-    y = filt.delta ? x′ .- x : fill(x′, length(x))
-    idx = findfirst(filt.vars .== var)
-    filter(filt.model[idx, :], getindex.(filt.θ, :ϵ)[idx, :], Z, y, δ=δ)
-end
 
 
 #=========================#
@@ -184,22 +96,29 @@ normalize(
         normalize.(ρ[idx], ϵ[idx], Ref(z), δ=δ)
     for (ρ, ϵ, z) ∈ zip(eachcol(filt.model), eachcol(getindex.(filt.θ, :ϵ)), ColVecs(Z))]...)
 end
+"""
+    mean(𝒩::AbstractVector{<:Normal{<:Real}})
+
+Moment-matched mean Gaussian aggregator.
+"""
 function Statistics.mean(𝒩::AbstractVector{<:Normal{<:Real}})
-    conv = 𝒩[1]
-    n = length(𝒩)
-    if n == 1 return conv end
-    for i ∈ 2:n
-        conv = convolve(conv, 𝒩[i])
-    end
-    return conv/n
+    μ = mean(mean.(𝒩))
+    σ = sqrt(mean(var.(𝒩)) + mean((mean.(𝒩) .- μ).^2))    # w/i (aleatoric) + b/w (epistemic) variance
+
+    return Normal(μ, σ)
 end
+"""
+    mix(𝒩::AbstractVector{<:Normal{<:Real}}) = MixtureModel(𝒩)
+
+Gaussian mixture aggregator.
+"""
 mix(𝒩::AbstractVector{<:Normal{<:Real}}) = MixtureModel(𝒩)
 """
     propagate(prop::Propagator, z::AbstractVector{<:Real}, y::AbstractVector{<:Real},
     filt::Filter, Z::AbstractMatrix{<:Real}, Y::AbstractMatrix{<:Real}; agg, vars, δ)
 
-Propagate function for filtered sampler. Propagate from `vars`-th element(s) of present data vector `y` and matrix `Y = [yₗ]ₗ`
-    to future data vector `y′` via present phase vector `z` and matrix `Z = [zₗ]ₗ`.
+Propagate function for filtered sampler. Propagate from `vars`-th element(s) of present data vector `y` and matrix `Y ≔ [yₗ]ₗ`
+    to future data vector `y′` via present phase vector `z` and matrix `Z ≔ [zₗ]ₗ`.
 """
 function propagate(
     prop::Propagator,

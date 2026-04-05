@@ -1,21 +1,3 @@
-#====================#
-#= Embedding object =#
-#====================#
-
-struct Embedding
-    d::Int
-    τ::Int
-    vars::AbstractVector{Int}
-    std_data::Union{Nothing, ZScoreTransform}
-    red_vars::Union{Nothing, Vector{<:PCA}, Vector{<:UMAP.UMAPResult}}
-    std_vars::Union{Nothing, ZScoreTransform}
-    red_phase::Union{Nothing, PCA, UMAP.UMAPResult}
-    std_phase::Union{Nothing, ZScoreTransform}
-    dims_data::Int
-    dims_phase::Int
-end
-
-
 #===========================#
 #= Encoding to phase space =#
 #===========================#
@@ -30,7 +12,7 @@ function encode(
     std_vars::Bool=red_vars == :none ? false : true,
     red_phase::Symbol=:none,
     std_phase::Bool=red_phase == :none ? false : true,
-    pratio::Real=0.99,
+    pratio::Real=0.95,
     min_dist::Real=0.5,
     kwargs_pca::NamedTuple=NamedTuple(),
     kwargs_umap::NamedTuple=NamedTuple()
@@ -38,12 +20,17 @@ function encode(
     @assert red_vars ∈ [:none, :pca, :umap] "Keyword `red_vars` must be :none, :pca or :umap."
     @assert red_phase ∈ [:none, :pca, :umap] "Keyword `red_phase` must be :none, :pca or :umap."
     vars = length(vars) == 1 ? (vars[1]:vars[1]) : sort(vars)
-    emb = (dims_data=size(Y, 1),)
+    dims_data = size(Y, 1)
+    pratio = :pratio ∈ keys(kwargs_pca) ? kwargs_pca.pratio : pratio
+    kwargs_pca = (kwargs_pca..., pratio=pratio)
+    min_dist = :min_dist ∈ keys(kwargs_umap) ? kwargs_umap.min_dist : min_dist
+    kwargs_umap = (kwargs_umap..., min_dist=min_dist)
+    emb = NamedTuple()
 
     # (1) Standardization I
     if std_data
-        std = emb.dims_data == 1 ? fit(ZScoreTransform, Y[:]) : fit(ZScoreTransform, Y)
-        Y = emb.dims_data == 1 ? StatsBase.transform(std, Y[:])' : StatsBase.transform(std, Y)
+        std = dims_data == 1 ? fit(ZScoreTransform, Y[:]) : fit(ZScoreTransform, Y)
+        Y = dims_data == 1 ? StatsBase.transform(std, Y[:])' : StatsBase.transform(std, Y)
         emb = (emb..., std_data=std)
     else
         emb = (emb..., std_data=nothing)
@@ -62,7 +49,7 @@ function encode(
     if red_vars == :pca
         pca = Vector{PCA}(undef, length(vars))
         for (n, i) ∈ enumerate(vars)    # only var i ∈ vars
-            pca_i = fit(PCA, X[i], pratio=pratio; kwargs_pca...)
+            pca_i = fit(PCA, X[i]; kwargs_pca...)
             X[i] = predict(pca_i, X[i])
             pca[n] = pca_i
         end
@@ -70,8 +57,8 @@ function encode(
     elseif red_vars == :umap
         umap = Vector{UMAP.UMAPResult}(undef, length(vars))
         for (n, i) ∈ enumerate(vars)    # only var i ∈ vars
-            n_components = size(fit(PCA, X[i], pratio=pratio; kwargs_pca...))[2]
-            umap_i = UMAP.fit(X[i], n_components, min_dist=min_dist; kwargs_umap...)
+            n_components = size(fit(PCA, X[i]; kwargs_pca...))[2]
+            umap_i = UMAP.fit(X[i], n_components; kwargs_umap...)
             X[i] = predict(umap_i, X[i])
             umap[n] = umap_i
         end
@@ -92,12 +79,12 @@ function encode(
 
     # (5) Dimensionality reduction II
     if red_phase == :pca
-        pca = fit(PCA, X, pratio=pratio; kwargs_pca...)
+        pca = fit(PCA, X; kwargs_pca...)
         X = predict(pca, X)
         emb = (emb..., red_phase=pca)
     elseif red_phase == :umap
-        n_components = size(fit(PCA, X, pratio=pratio; kwargs_pca...))[2]
-        umap = UMAP.fit(X, n_components, min_dist=min_dist; kwargs_umap...)
+        n_components = size(fit(PCA, X; kwargs_pca...))[2]
+        umap = UMAP.fit(X, n_components; kwargs_umap...)
         X = predict(umap, X)
         emb = (emb..., red_phase=umap)
     else
@@ -114,7 +101,7 @@ function encode(
     end
 
     Z = vcat(Y, X)
-    emb = (emb..., dims_phase=size(Z, 1))
+    dims_phase = size(Z, 1)
 
     emb = Embedding(
         d,
@@ -125,8 +112,10 @@ function encode(
         emb.std_vars,
         emb.red_phase,
         emb.std_phase,
-        emb.dims_data,
-        emb.dims_phase
+        dims_data,
+        dims_phase,
+        kwargs_pca,
+        kwargs_umap
     )
 
     return emb, Z
@@ -136,11 +125,9 @@ encode(
     d::Int,
     τ::Int=1;
     std_data::Bool=true,
-    red_vars::Symbol=:none,
-    std_vars::Bool=red_vars == :none ? false : true,
     red_phase::Symbol=:none,
     std_phase::Bool=red_phase == :none ? false : true,
-    pratio::Real=0.99,
+    pratio::Real=0.95,
     min_dist::Real=0.5,
     kwargs_pca::NamedTuple=NamedTuple(),
     kwargs_umap::NamedTuple=NamedTuple()
@@ -149,8 +136,6 @@ encode(
     d,
     τ,
     std_data=std_data,
-    red_vars=red_vars,
-    std_vars=std_vars,
     red_phase=red_phase,
     std_phase=std_phase,
     pratio=pratio,

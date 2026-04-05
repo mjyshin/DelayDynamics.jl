@@ -1,67 +1,28 @@
-#===========================#
-#= Forecast results object =#
-#===========================#
+#======================#
+#= Construct forecast =#
+#======================#
 
-struct Forecast
-    samples::AbstractArray{<:Real}
-    stats::Union{NamedTuple, Vector{<:NamedTuple}}
-    n_samples::Int
-    sig::AbstractVector{<:Real}
-    function Forecast(
-        samples::AbstractArray{<:Real},
-        stats::Union{NamedTuple, Vector{<:NamedTuple}},
-        n_samples::Int,
-        sig::AbstractVector{<:Real}
-    )
-        if typeof(stats) <: NamedTuple
-            @assert ndims(samples) == 2 "Data must be a matrix."
-            @assert n_samples == stats.n "Sample size mismatch."
-            @assert sig == stats.sig "Percentile(s) mismatch."
-        else
-            @assert ndims(samples) == 3 "Data must be a 3-D array."
-            @assert size(samples, 1) == length(stats) "Data dimensions mismatch."
-            @assert all(n_samples .== getindex.(stats, :n)) "Sample size mismatch."
-            @assert all(Ref(sig) .== getindex.(stats, :sig)) "Percentile(s) mismatch."
-        end
-        @assert n_samples == size(samples)[end] "Sample size mismatch."
-        new(samples, stats, n_samples, sig)
-    end
-end
 function Forecast(
     samples::AbstractArray{<:Real},
     f::Function=identity;
-    sig::AbstractVector{<:Real}=[0.1:0.1:0.9; 0.95; 0.98],
+    sig::AbstractVector{<:Real}=[0.1:0.1:0.9; 0.95; 0.98]
 )
     samples = f.(samples)
-    if ndims(samples) > 2
-        stats = get_stats.(eachslice(samples, dims=1), Ref(sig))
-    else
-        stats = get_stats(samples, sig)
-    end
-    n_samples = size(samples)[end]
-    Forecast(samples, stats, n_samples, sig)
+    stats = Stats(samples, sig=sig)
+    Forecast(samples, stats)
 end
-Forecast(cast::Forecast, f::Function=identity; sig::AbstractVector{<:Real}=cast.sig) = begin
-    f == identity && sig == cast.sig ? cast : Forecast(cast.samples, f, sig=sig)
+Forecast(cast::Forecast, f::Function=identity; sig::AbstractVector{<:Real}=cast.stats.sig) = begin
+    f == identity && sig == cast.stats.sig ? cast : Forecast(cast.samples, f, sig=sig)
 end
 
-Base.length(cast::Forecast) = begin
-    typeof(cast.stats) <: NamedTuple ? 1 : length(cast.stats)
-end
+Base.ndims(cast::Forecast) = ndims(cast.stats)
+Base.length(cast::Forecast) = ndims(cast) == 1 ? 1 : size(cast.samples, 1)
 Base.firstindex(cast::Forecast) = 1
 Base.lastindex(cast::Forecast) = length(cast)
-Base.getindex(cast::Forecast, i::Int) = begin
-    typeof(cast.stats) <: NamedTuple ?
-    Forecast(reshape(cast.samples, 1, size(cast.samples)...), [cast.stats], cast.n_samples, cast.sig)[i] :
-    Forecast(cast.samples[i, :, :], cast.stats[i], cast.n_samples, cast.sig)
-end
-Base.getindex(cast::Forecast, i::AbstractVector{Int}) = begin
-    n_samples = cast.n_samples
-    sig = cast.sig
-    cast = [cast[idx] for idx ∈ i]
-    samples = permutedims(cat([c.samples for c ∈ cast]..., dims=3), (3, 1, 2))
-    stats = [c.stats for c ∈ cast]
-    Forecast(samples, stats, n_samples, sig)
+Base.getindex(cast::Forecast, i::Union{Int, AbstractVector{Int}}) = begin
+    ndims(cast) == 2 ?
+        Forecast(cast.samples[i, :, :], cast.stats[i]) :
+    Forecast(reshape(cast.samples, 1, size(cast.samples)...)[i, :, :], cast.stats)
 end
 Base.iterate(cast::Forecast) = (cast[1], 2)
 Base.iterate(cast::Forecast, i::Int) = i > length(cast) ? nothing : (cast[i], i+1)
@@ -166,20 +127,17 @@ forecast(
     parallel::Bool=false,
     data::AbstractVector{<:Real}=fill(NaN, horizon),
     sig::AbstractVector{<:Real}=[0.1:0.1:0.9; 0.95; 0.98]
-) = begin
-    cast = forecast(
-        dyn,
-        y',
-        horizon=horizon,
-        n_samples=n_samples,
-        δ=δ,
-        progress=progress,
-        parallel=parallel,
-        data=data',
-        sig=sig
-    )
-    Forecast(cast.samples[1, :, :], cast.stats[1], sig=sig)
-end
+) = forecast(
+    dyn,
+    y',
+    horizon=horizon,
+    n_samples=n_samples,
+    δ=δ,
+    progress=progress,
+    parallel=parallel,
+    data=data',
+    sig=sig
+)[1]
 
 
 #==============================#
@@ -201,21 +159,6 @@ function forecast(dyn::FilteredDynamics,
         !isnothing(dyn.phase.emb.red_phase) && typeof(dyn.phase.emb.red_phase) <: UMAP.UMAPResult ?
         false :
     parallel    # remove when UMAP allows single threading
-    # Special case where filtering adds no value
-    if dyn.phase.prop.delta == dyn.filt.delta &&    # prop/filt Δy or y
-        dyn.phase.prop.Δt:dyn.phase.prop.Δt == dyn.filt.Δt    # same Δt
-        return forecast(
-            dyn.phase,
-            Y,
-            horizon=horizon,
-            n_samples=n_samples,
-            δ=δ,
-            progress=progress,
-            parallel=parallel,
-            data=data,
-            sig=sig
-        )
-    end
 
     # Check dimensionality match
     M = dyn.phase.emb.dims_data
@@ -310,18 +253,15 @@ forecast(
     parallel::Bool=false,
     data::AbstractVector{<:Real}=fill(NaN, horizon),
     sig::AbstractVector{<:Real}=[0.1:0.1:0.9; 0.95; 0.98]
-) = begin
-    cast = forecast(
-        dyn,
-        y',
-        horizon=horizon,
-        n_samples=n_samples,
-        mixture=mixture,
-        δ=δ,
-        progress=progress,
-        parallel=parallel,
-        data=data',
-        sig=sig
-    )
-    Forecast(cast.samples[1, :, :], cast.stats[1], sig=sig)
-end
+) = forecast(
+    dyn,
+    y',
+    horizon=horizon,
+    n_samples=n_samples,
+    mixture=mixture,
+    δ=δ,
+    progress=progress,
+    parallel=parallel,
+    data=data',
+    sig=sig
+)[1]

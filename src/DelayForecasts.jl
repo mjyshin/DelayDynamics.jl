@@ -6,7 +6,7 @@ using Optim
 using ParameterHandling
 using ProgressMeter
 using Reexport
-@reexport using AbstractGPs
+@reexport using AbstractGPs    # to be able to choose kernel
 using Statistics
 using StatsBase
 using UMAP
@@ -26,17 +26,15 @@ export encode
 include("gps.jl")
 
 include("training.jl")
-
-include("propagator.jl")
 export Propagator
+export DeltaPropagator
+export DataPropagator
 export train_propagator
 
-include("filter.jl")
-export Filter
-export train_filter
+export JointPropagator
+export Dynamics
 
-export PhaseDynamics
-export FilteredDynamics
+include("propagation.jl")
 
 include("statistics.jl")
 export Stats

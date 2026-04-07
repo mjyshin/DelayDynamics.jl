@@ -2,32 +2,31 @@
 #= Construct GPs =#
 #=================#
 
-build_prior(
-    θ::NamedTuple,
-    k::Kernel=SEKernel(),
-    m::Real=0
-) = GP(m, θ.σ^2 * with_lengthscale(k, θ.l))
-build_post(
-    θ::NamedTuple,
-    X::AbstractMatrix{<:Real},
-    y::AbstractVector{<:Real},
-    k::Kernel=SEKernel(),
-    m::Real=0,
-    δ::Real=1e-12
-) = begin
+build_prior(θ::NamedTuple, k::Kernel, m::Real) = GP(m, θ.σ^2 * with_lengthscale(k, θ.l))
+build_post(θ::NamedTuple, X::AbstractMatrix{<:Real}, y::AbstractVector{<:Real}, k::Kernel, m::Real, δ::Real) = begin
     ρ_prior = build_prior(θ, k, m)
     posterior(ρ_prior(ColVecs(X), θ.ϵ^2 + δ), y)
 end
-loss(
-    θ::NamedTuple,
-    X::AbstractMatrix{<:Real},
-    y::AbstractVector{<:Real},
-    k::Kernel=SEKernel(),
-    m::Real=0,
-    δ::Real=1e-12
-) = begin
+loss(θ::NamedTuple, X::AbstractMatrix{<:Real}, y::AbstractVector{<:Real}, k::Kernel, m::Real, δ::Real) = begin
     ρ_prior = build_prior(θ, k, m)
     -logpdf(ρ_prior(ColVecs(X), θ.ϵ^2 + δ), y)    # negative log marginal likelihood
+end
+
+function train_post(
+    θ_init::NamedTuple,
+    X::AbstractMatrix{<:Real},
+    y::AbstractVector{<:Real},
+    k::Kernel,
+    m::Real,
+    δ::Real;
+    kwargs...
+)
+    J = θ -> loss(θ, X, y, k, m, δ)    # objective function J
+    θ_opt, _ = optimize_loss(J, θ_init; kwargs...)    # minimize J
+    ρ_post = build_post(θ_opt, X, y, k, m, δ)
+    lml = -loss(θ_opt, X, y, k, m, δ)
+
+    return ρ_post, θ_opt, lml
 end
 
 

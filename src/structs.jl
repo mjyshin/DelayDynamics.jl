@@ -18,114 +18,115 @@ struct Embedding
 end
 
 
-#=====================#
-#= Propagator struct =#
-#=====================#
+#======================#
+#= Propagator structs =#
+#======================#
 
-struct Propagator
-    model::Vector{<:AbstractGPs.PosteriorGP}
-    θ::Vector{<:NamedTuple}
-    lml::Vector{<:Real}
-    kernel::Kernel
-    dims_phase::Int
-    dims_data::Int
-    vars::AbstractVector{Int}
-    Δt::Int
-    delta::Bool
-    function Propagator(
-        model::Vector{<:AbstractGPs.PosteriorGP},
-        θ::Vector{<:NamedTuple},
-        lml::Vector{<:Real},
-        kernel::Kernel,
-        dims_phase::Int,
-        dims_data::Int,
-        vars::AbstractVector{Int},
-        Δt::Int,
-        delta::Bool
-    )
-        @assert length(vars) == length(unique(vars)) "Repeated variables."
-        @assert length(vars) == length(model) == length(θ) == length(lml) "Variable mismatch."
-        i = sortperm(vars)
-        new(model[i], θ[i], lml[i], kernel, dims_phase, dims_data, vars[i], Δt, delta)
-    end
-end
+abstract type Propagator end
 
-
-#=================#
-#= Filter struct =#
-#=================#
-
-struct Filter
+struct DeltaPropagator <: Propagator
     model::Matrix{<:AbstractGPs.PosteriorGP}
     θ::Matrix{<:NamedTuple}
     lml::Matrix{<:Real}
     kernel::Kernel
-    dims_phase::Int
     dims_data::Int
+    dims_phase::Int
     vars::AbstractVector{Int}
     Δt::AbstractVector{Int}
-    delta::Bool
-    function Filter(
+    function DeltaPropagator(
         model::Matrix{<:AbstractGPs.PosteriorGP},
         θ::Matrix{<:NamedTuple},
         lml::Matrix{<:Real},
         kernel::Kernel,
-        dims_phase::Int,
         dims_data::Int,
+        dims_phase::Int,
         vars::AbstractVector{Int},
         Δt::AbstractVector{Int},
-        delta::Bool
     )
         @assert length(vars) == length(unique(vars)) "Repeated variables."
-        @assert length(vars) == size(model, 1) == size(θ, 1) == size(lml, 1) "Variable mismatch."
+        @assert all(vars .> 0) "Invalid variables."
         @assert length(Δt) == length(unique(Δt)) "Repeated time lags."
-        @assert length(Δt) == size(model, 2) == size(θ, 2) == size(lml, 2) "Time lag mismatch."
+        @assert all(Δt .> 0) "Invalid time lags."
+        @assert size(model) == size(θ) == size(lml) == (length(vars), length(Δt)) "Model size mismatch."
         i, j = sortperm(vars), sortperm(Δt)
-        new(model[i, j], θ[i, j], lml[i, j], kernel, dims_phase, dims_data, vars[i], Δt[j], delta)
+        new(model[i, j], θ[i, j], lml[i, j], kernel, dims_data, dims_phase, vars[i], Δt[j])
     end
 end
 
+struct DataPropagator <: Propagator
+    model::Matrix{<:AbstractGPs.PosteriorGP}
+    θ::Matrix{<:NamedTuple}
+    lml::Matrix{<:Real}
+    kernel::Kernel
+    dims_data::Int
+    dims_phase::Int
+    vars::AbstractVector{Int}
+    Δt::AbstractVector{Int}
+    function DataPropagator(
+        model::Matrix{<:AbstractGPs.PosteriorGP},
+        θ::Matrix{<:NamedTuple},
+        lml::Matrix{<:Real},
+        kernel::Kernel,
+        dims_data::Int,
+        dims_phase::Int,
+        vars::AbstractVector{Int},
+        Δt::AbstractVector{Int},
+    )
+        @assert length(vars) == length(unique(vars)) "Repeated variables."
+        @assert all(vars .> 0) "Invalid variables."
+        @assert length(Δt) == length(unique(Δt)) "Repeated time lags."
+        @assert all(Δt .> 0) "Invalid time lags."
+        @assert size(model) == size(θ) == size(lml) == (length(vars), length(Δt)) "Model size mismatch."
+        i, j = sortperm(vars), sortperm(Δt)
+        new(model[i, j], θ[i, j], lml[i, j], kernel, dims_data, dims_phase, vars[i], Δt[j])
+    end
+end
 
-#====================#
-#= Dynamics structs =#
-#====================#
+struct JointPropagator <: Propagator
+    delta::DeltaPropagator
+    data::DataPropagator
+    dims_data::Int
+    dims_phase::Int
+    vars::AbstractVector{Int}
+    Δt::AbstractVector{Int}
+    function JointPropagator(
+        delta::DeltaPropagator,
+        data::DataPropagator,
+        dims_data::Int,
+        dims_phase::Int,
+        vars::AbstractVector{Int},
+        Δt::AbstractVector{Int},
+    )
+        @assert delta.dims_data == data.dims_data "Data dimensions mismatch."
+        @assert delta.dims_phase == data.dims_phase "Phase dimensions mismatch."
+        @assert union(delta.vars, data.vars) == vars "Invalid variables."
+        @assert union(delta.Δt, data.Δt) == Δt "Invalid time lags."
+        new(delta, data, dims_data, dims_phase, vars, Δt)
+    end
+end
+JointPropagator(delta::DeltaPropagator, data::DataPropagator) = begin
+    JointPropagator(delta, data, delta.dims_data, delta.dims_phase, union(delta.vars, data.vars), union(delta.Δt, data.Δt))
+end
+JointPropagator(data::DataPropagator, delta::DeltaPropagator) = JointPropagator(delta, data)
 
-abstract type Dynamics end
 
-struct PhaseDynamics <: Dynamics
+#===================#
+#= Dynamics struct =#
+#===================#
+
+struct Dynamics
     emb::Embedding
     prop::Propagator
-    function PhaseDynamics(emb::Embedding, prop::Propagator)
-        @assert emb.dims_data  == prop.dims_data  "Data dimensions mismatch."
-        @assert emb.dims_phase == prop.dims_phase   "Phase dimensions mismatch."
-        new(emb, prop)
+    dims_data::Int
+    dims_phase::Int
+    function Dynamics(emb::Embedding, prop::Propagator, dims_data::Int, dims_phase::Int)
+        @assert dims_data == emb.dims_data  == prop.dims_data "Data dimensions mismatch."
+        @assert dims_phase == emb.dims_phase == prop.dims_phase "Phase dimensions mismatch."
+        new(emb, prop, dims_data, dims_phase)
     end
 end
-
-struct FilteredDynamics <: Dynamics
-    phase::PhaseDynamics
-    filt::Filter
-    function FilteredDynamics(phase::PhaseDynamics, filt::Filter)
-        @assert phase.emb.dims_data == filt.dims_data "Data dimensions mismatch."
-        @assert phase.emb.dims_phase == filt.dims_phase "Phase dimensions mismatch."
-        if phase.prop.delta == filt.delta && phase.prop.Δt ∈ filt.Δt
-            if length(filt.Δt) == 1 return phase end
-            Δt = filt.Δt .≠ phase.prop.Δt
-            filt = Filter(
-                filt.model[:, Δt],
-                filt.θ[:, Δt],
-                filt.lml[:, Δt],
-                filt.kernel,
-                filt.dims_phase,
-                filt.dims_data,
-                filt.vars,
-                filt.Δt[Δt],
-                filt.delta
-            )
-        end
-        new(phase, filt)
-    end
-end
+Dynamics(emb::Embedding, prop::Propagator) = Dynamics(emb, prop, emb.dims_data, emb.dims_phase)
+Dynamics(prop::Propagator, emb::Embedding) = Dynamics(emb, prop)
 
 
 #=====================#

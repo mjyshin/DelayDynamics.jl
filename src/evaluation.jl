@@ -19,7 +19,6 @@ function wis(
 )
     @assert length(α) == length(unique(α)) "Repeated α value(s)."
     @assert 1 ∉ α "Invalid α value: Do not include median (α = 1) in PIs."
-    @assert all(l .≤ m .≤ u) "Invalid PI(s): Must be l ≤ m ≤ u."
 
     K = length(α)
     α, l, u = [α; 1], [l; m], [u; m]
@@ -44,11 +43,11 @@ wis(
 ) = wis.(y, m, eachrow(l), eachrow(u), Ref(α), w)
 wis(y::AbstractVector{<:Real}, stats::Stats, w::Function=α -> α/2) = wis(y, stats.m, stats.l, stats.u, 1 .- stats.sig, w)
 function wis(y::AbstractVector{<:Real}, cast::Forecast, w::Function=α -> α/2; sig::AbstractVector{<:Real}=[0.1:0.1:0.9; 0.95; 0.98])
-    @assert length(cast) == 1
+    @assert length(cast) == 1 "Data dimensions mismatch."
     stats = cast.stats.sig == sig ? cast[1].stats : Stats(cast[1].samples, sig=sig)
     wis(y, stats, w)
 end
 wis(Y::AbstractMatrix{<:Real}, cast::Forecast, w::Function=α -> α/2; sig::AbstractVector{<:Real}=[0.1:0.1:0.9; 0.95; 0.98]) = begin
-    @assert length(cast) == size(Y, 1)
+    @assert length(cast) == size(Y, 1) "Data dimensions mismatch."
     hcat(wis.(eachrow(Y), cast, w, sig=sig)...)'[:, :]
 end

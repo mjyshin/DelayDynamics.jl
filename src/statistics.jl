@@ -2,6 +2,21 @@
 #= Compute statistics =#
 #======================#
 
+Base.ndims(stats::Stats) = ndims(stats.μ)
+Base.length(stats::Stats) = ndims(stats) == 2 ? size(stats.μ, 1) : ndims(stats) == 1 ? length(stats.μ) : 1
+Base.firstindex(stats::Stats) = 1
+Base.lastindex(stats::Stats) = length(stats)
+Base.getindex(stats::Stats, key::Symbol) = getfield(stats, key)
+Base.getindex(stats::Stats, i::Union{Int, AbstractVector{Int}}) = begin
+    ndims(stats) == 2 ?
+        Stats(stats.μ[i, :], stats.σ[i, :], stats.m[i, :], stats.l[i, :, :], stats.u[i, :, :], stats.n_samples, stats.sig) :
+    ndims(stats) == 1 ?
+        Stats(stats.μ[i], stats.σ[i], stats.m[i], stats.l[i, :], stats.u[i, :], stats.n_samples, stats.sig) :
+    Stats(stats.μ[i], stats.σ[i], stats.m[i], stats.l[:, i], stats.u[:, i], stats.n_samples, stats.sig)
+end
+Base.iterate(stats::Stats) = (stats[1], 2)
+Base.iterate(stats::Stats, i::Int) = i > length(stats) ? nothing : (stats[i], i+1)
+
 function Stats(x::AbstractVector{<:Real}; sig::AbstractVector{<:Real}=[0.1:0.1:0.9; 0.95; 0.98])
     sig = sort(unique(sig))
     α = (1 .- sig)/2
@@ -40,18 +55,3 @@ end
 Stats(cast::Forecast, f::Function=identity; sig::AbstractVector{<:Real}=cast.stats.sig) = begin
     f == identity && sig == cast.stats.sig ? cast.stats : Stats(f.(cast.samples), sig=sig)
 end
-
-Base.ndims(stats::Stats) = ndims(stats.μ)
-Base.length(stats::Stats) = ndims(stats) == 2 ? size(stats.μ, 1) : ndims(stats) == 1 ? length(stats.μ) : 1
-Base.firstindex(stats::Stats) = 1
-Base.lastindex(stats::Stats) = length(stats)
-Base.getindex(stats::Stats, key::Symbol) = getfield(stats, key)
-Base.getindex(stats::Stats, i::Union{Int, AbstractVector{Int}}) = begin
-    ndims(stats) == 2 ?
-        Stats(stats.μ[i, :], stats.σ[i, :], stats.m[i, :], stats.l[i, :, :], stats.u[i, :, :], stats.n_samples, stats.sig) :
-    ndims(stats) == 1 ?
-        Stats(stats.μ[i], stats.σ[i], stats.m[i], stats.l[i, :], stats.u[i, :], stats.n_samples, stats.sig) :
-    Stats(stats.μ[i], stats.σ[i], stats.m[i], stats.l[:, i], stats.u[:, i], stats.n_samples, stats.sig)
-end
-Base.iterate(stats::Stats) = (stats[1], 2)
-Base.iterate(stats::Stats, i::Int) = i > length(stats) ? nothing : (stats[i], i+1)

@@ -21,10 +21,15 @@ function Forecast(
 )
     samples = f.(samples)
     stats = Stats(samples, sig=sig)
-    Forecast(samples, stats)
+    return Forecast(samples, stats)
 end
 Forecast(cast::Forecast, f::Function=identity; sig::AbstractVector{<:Real}=cast.stats.sig) = begin
     f == identity && sig == cast.stats.sig ? cast : Forecast(cast.samples, f, sig=sig)
+end
+function Base.:+(cast1::Forecast, cast2::Forecast)
+    @assert ndims(cast1.samples) == ndims(cast2.samples) "Dimensions mismatch."
+    sig = union(cast1.stats.sig, cast2.stats.sig)
+    return Forecast(cat(cast1.samples, cast2.samples, dims=ndims(cast1.samples)), sig=sig)
 end
 
 
@@ -66,8 +71,8 @@ function forecast(dyn::Dynamics,
 
     n = (d - 1)τ + Δt_max    # data needed to embed last Δt_max points
     Y = Y[:, end-(n-1):end]    # drop unnecessary data for embedding
-    Z = cat([encode(emb, Y) for _ ∈ 1:n_samples]..., dims=3)    # Δt_max points
-
+    Z = zeros(emb.dims_phase, Δt_max, n_samples)    # pre-allocate to avoid stack overflow
+    for k ∈ 1:n_samples Z[:, :, k] = encode(emb, Y) end
     data = size(data, 2) < horizon ? [data fill(NaN, M, horizon-size(data, 2))] : data[:, 1:horizon]
     n = (d - 1)τ + 1    # data needed to embed 1 (future) point
 

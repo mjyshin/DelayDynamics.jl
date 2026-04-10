@@ -1,5 +1,9 @@
 module DelayForecasts
 
+#============#
+#= Packages =#
+#============#
+
 using Distributions
 using MultivariateStats
 using Optim
@@ -12,35 +16,68 @@ using StatsBase
 using UMAP
 using Zygote
 
-include("structs.jl")
 
-include("delay.jl")
-export delay_embed
+#===========#
+#= Structs =#
+#===========#
 
-include("umap.jl")
-
-include("embedding.jl")
+include("structs/embedding.jl")
 export Embedding
-export encode
+export PhaseEmbedding
+export ChainedEmbedding
 
-include("gps.jl")
+include("structs/space.jl")
+export Space
+export PhaseSpace
+export ChainedSpace
 
-include("training.jl")
+include("structs/propagator.jl")
 export Propagator
 export DeltaPropagator
 export DataPropagator
-export train_propagator
-
 export JointPropagator
+export ChainedPropagator
+
+include("structs/dynamics.jl")
 export Dynamics
+export PhaseDynamics
+export ChainedDynamics
 
-include("propagation.jl")
-
-include("statistics.jl")
+include("structs/stats.jl")
 export Stats
 
-include("forecasting.jl")
+include("structs/forecast.jl")
 export Forecast
+
+include("structs/util.jl")
+
+
+#=============#
+#= Functions =#
+#=============#
+
+include("delay.jl")
+export delay
+
+include("umap.jl")
+# hidden to user
+
+include("embedding.jl")
+export embed
+
+include("encoding.jl")
+export encode
+
+include("gps.jl")
+# hidden to user
+
+include("training.jl")
+export train_propagator
+
+include("propagation.jl")
+# hidden to user
+
+include("forecasting.jl")
 export forecast
 
 include("evaluation.jl")

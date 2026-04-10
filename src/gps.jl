@@ -3,10 +3,12 @@
 #=================#
 
 build_prior(θ::NamedTuple, k::Kernel, m::Real) = GP(m, θ.σ^2 * with_lengthscale(k, θ.l))
+
 build_post(θ::NamedTuple, X::AbstractMatrix{<:Real}, y::AbstractVector{<:Real}, k::Kernel, m::Real, δ::Real) = begin
     ρ_prior = build_prior(θ, k, m)
     posterior(ρ_prior(ColVecs(X), θ.ϵ^2 + δ), y)
 end
+
 loss(θ::NamedTuple, X::AbstractMatrix{<:Real}, y::AbstractVector{<:Real}, k::Kernel, m::Real, δ::Real) = begin
     ρ_prior = build_prior(θ, k, m)
     -logpdf(ρ_prior(ColVecs(X), θ.ϵ^2 + δ), y)    # negative log marginal likelihood

@@ -1,43 +1,9 @@
 #======================#
-#= Construct forecast =#
+#= Simple forecasting =#
 #======================#
 
-Base.ndims(cast::Forecast) = ndims(cast.stats)
-Base.length(cast::Forecast) = ndims(cast) == 1 ? 1 : size(cast.samples, 1)
-Base.firstindex(cast::Forecast) = 1
-Base.lastindex(cast::Forecast) = length(cast)
-Base.getindex(cast::Forecast, i::Union{Int, AbstractVector{Int}}) = begin
-    ndims(cast) == 2 ?
-        Forecast(cast.samples[i, :, :], cast.stats[i]) :
-    Forecast(reshape(cast.samples, 1, size(cast.samples)...)[i, :, :], cast.stats)
-end
-Base.iterate(cast::Forecast) = (cast[1], 2)
-Base.iterate(cast::Forecast, i::Int) = i > length(cast) ? nothing : (cast[i], i+1)
-
-function Forecast(
-    samples::AbstractArray{<:Real},
-    f::Function=identity;
-    sig::AbstractVector{<:Real}=[0.1:0.1:0.9; 0.95; 0.98]
-)
-    samples = f.(samples)
-    stats = Stats(samples, sig=sig)
-    return Forecast(samples, stats)
-end
-Forecast(cast::Forecast, f::Function=identity; sig::AbstractVector{<:Real}=cast.stats.sig) = begin
-    f == identity && sig == cast.stats.sig ? cast : Forecast(cast.samples, f, sig=sig)
-end
-function Base.:+(cast1::Forecast, cast2::Forecast)
-    @assert ndims(cast1.samples) == ndims(cast2.samples) "Dimensions mismatch."
-    sig = union(cast1.stats.sig, cast2.stats.sig)
-    return Forecast(cat(cast1.samples, cast2.samples, dims=ndims(cast1.samples)), sig=sig)
-end
-
-
-#========================#
-#= Forecasting function =#
-#========================#
-
-function forecast(dyn::Dynamics,
+function forecast(
+    dyn::PhaseDynamics,
     Y::AbstractMatrix{<:Real};
     horizon::Int=1,
     n_samples::Int=1,
@@ -47,8 +13,8 @@ function forecast(dyn::Dynamics,
     data::AbstractMatrix{<:Real}=fill(NaN, size(Y, 1), horizon),
     sig::AbstractVector{<:Real}=[0.1:0.1:0.9; 0.95; 0.98]
 )
-    parallel = !isnothing(dyn.emb.red_vars) && eltype(dyn.emb.red_vars) <: UMAP.UMAPResult ||
-        !isnothing(dyn.emb.red_phase) && typeof(dyn.emb.red_phase) <: UMAP.UMAPResult ?
+    parallel = !isnothing(dyn.emb.reduce_vars) && eltype(dyn.emb.reduce_vars) <: UMAP.UMAPResult ||
+        !isnothing(dyn.emb.reduce_phase) && typeof(dyn.emb.reduce_phase) <: UMAP.UMAPResult ?
         false :
     parallel    # remove when UMAP allows single threading
 
@@ -69,12 +35,12 @@ function forecast(dyn::Dynamics,
     Ŷ = zeros(M, Δt_max+horizon, n_samples)    # initialize forecast matrix
     Ŷ0 = Y[:, end-(Δt_max-1):end]    # initial values
 
-    n = (d - 1)τ + Δt_max    # data needed to embed last Δt_max points
+    n = (d - 1)τ + Δt_max    # data needed to encode last Δt_max points
     Y = Y[:, end-(n-1):end]    # drop unnecessary data for embedding
     Z = zeros(emb.dims_phase, Δt_max, n_samples)    # pre-allocate to avoid stack overflow
     for k ∈ 1:n_samples Z[:, :, k] = encode(emb, Y) end
     data = size(data, 2) < horizon ? [data fill(NaN, M, horizon-size(data, 2))] : data[:, 1:horizon]
-    n = (d - 1)τ + 1    # data needed to embed 1 (future) point
+    n = (d - 1)τ + 1    # data needed to encode 1 (future) point
 
     function sample(Z)
         Ŷ_k = zeros(M, Δt_max+horizon)
@@ -124,7 +90,66 @@ function forecast(dyn::Dynamics,
     return Forecast(Ŷ, sig=sig)
 end
 forecast(
-    dyn::Dynamics,
+    dyn::PhaseDynamics,
+    y::AbstractVector{<:Real};
+    horizon::Int=1,
+    n_samples::Int=1,
+    mixture::Bool=true,
+    progress::Bool=true,
+    parallel::Bool=false,
+    data::AbstractVector{<:Real}=fill(NaN, horizon),
+    sig::AbstractVector{<:Real}=[0.1:0.1:0.9; 0.95; 0.98]
+) = forecast(
+    dyn,
+    y',
+    horizon=horizon,
+    n_samples=n_samples,
+    mixture=mixture,
+    progress=progress,
+    parallel=parallel,
+    data=data',
+    sig=sig
+)[1]
+
+
+#=======================#
+#= Chained forecasting =#
+#=======================#
+
+function forecast(
+    dyn::ChainedDynamics,
+    Y::AbstractMatrix{<:Real};
+    horizon::Int=1,
+    n_samples::Int=1,
+    mixture::Bool=true,
+    progress::Bool=true,
+    parallel::Bool=false,
+    data::AbstractMatrix{<:Real}=fill(NaN, size(Y, 1), horizon),
+    sig::AbstractVector{<:Real}=[0.1:0.1:0.9; 0.95; 0.98]
+)
+    n_dyn = length(dyn)
+    n_samp = floor(Int, n_samples/n_dyn)
+    r = n_samples - n_samp*n_dyn    # remainder
+    n_samp = fill(n_samp, n_dyn)
+    n_samp[1:r] = n_samp[1:r] .+ 1    # amortize remainder
+    n_samp = n_samp[n_samp .> 0]    # drop zeros
+
+    cast = [forecast(
+        dyn[i],
+        Y,
+        horizon=horizon,
+        n_samples=n,
+        mixture=mixture,
+        progress=progress,
+        parallel=parallel,
+        data=data,
+        sig=sig
+    ) for (i, n) ∈ enumerate(n_samp)]
+
+    return sum(cast)
+end
+forecast(
+    dyn::ChainedDynamics,
     y::AbstractVector{<:Real};
     horizon::Int=1,
     n_samples::Int=1,

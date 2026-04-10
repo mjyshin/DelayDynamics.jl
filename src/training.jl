@@ -24,7 +24,7 @@ function train_predictor(
     δ_max::Real=1e-3,
     kwargs...
 )
-    # Initial GP hyperparameters 
+    # Initial GP hyperparameters
     θ_init = (; θ_default..., θ_init...)
 
     m = mean(y)
@@ -62,9 +62,9 @@ train_predictor(
 end
 
 
-#====================#
-#= Train propagator =#
-#====================#
+#===========================#
+#= Train simple propagator =#
+#===========================#
 
 """
     train_propagator(Z::AbstractMatrix{<:Real}, Y::AbstractVecOrMat{<:Real}, delta=true, Δt=1)
@@ -75,7 +75,7 @@ or via `Δyₜ₋ₗ` (`delta = true`).
 function train_propagator(
     Z::AbstractMatrix{<:Real},
     Y::AbstractMatrix{<:Real};
-    delta::Bool=true,
+    method::Symbol=:delta,
     vars::Union{Int, AbstractVector{Int}}=1:size(Y, 1),
     Δt::Union{Int, AbstractVector{Int}}=1,
     θ_init::NamedTuple=NamedTuple(),
@@ -85,6 +85,14 @@ function train_propagator(
     progress::Bool=true,
     kwargs...
 )
+    @assert method ∈ [:delta, :data, :joint]
+    if method == :joint
+        args = (vars=vars, Δt=Δt, θ_init=θ_init, kernel=kernel, δ=δ, δ_max=δ_max)
+        delta = train_propagator(Z, Y, method=:delta; args..., kwargs...)
+        data = train_propagator(Z, Y, method=:data; args..., kwargs...)
+        return JointPropagator(delta, data)
+    end
+
     m = size(Z, 1)    # phase dimensions
     M = size(Y, 1)    # data dimensions
     @assert all(1 .≤ vars .≤ M)
@@ -94,7 +102,7 @@ function train_propagator(
     # Train GPs
     pred = [begin
         X = Z[:, 1:end-l]
-        y = delta ? diff(Y[vars, :], l, dims=2) : Y[vars, 1+l:end]
+        y = method == :delta ? diff(Y[vars, :], l, dims=2) : Y[vars, 1+l:end]
         train_predictor(X, y, θ_init=θ_init, kernel=kernel, δ=δ, δ_max=δ_max; kwargs...)
     end for l ∈ Δt]
 
@@ -103,12 +111,12 @@ function train_propagator(
     lml = hcat(getindex.(pred, :lml)...)
     args = (ρ_post, θ_opt, lml, kernel, M, m, vars, Δt)
 
-    return delta ? DeltaPropagator(args...) : DataPropagator(args...)
+    return method == :delta ? DeltaPropagator(args...) : DataPropagator(args...)
 end
 train_propagator(
     Z::AbstractMatrix{<:Real},
     y::AbstractVector{<:Real};
-    delta::Bool=true,
+    method::Symbol=:delta,
     Δt::Union{Int, AbstractVector{Int}}=1,
     θ_init::NamedTuple=NamedTuple(),
     kernel::Kernel=SEKernel(),
@@ -116,4 +124,39 @@ train_propagator(
     δ_max::Real=1e-3,
     progress::Bool=false,
     kwargs...
-) = train_propagator(Z, y', delta=delta, Δt=Δt, θ_init=θ_init, kernel=kernel, δ=δ, δ_max=δ_max, progress=progress; kwargs...)
+) = train_propagator(Z, y', method=method, Δt=Δt, θ_init=θ_init, kernel=kernel, δ=δ, δ_max=δ_max, progress=progress; kwargs...)
+
+
+#============================#
+#= Train chained propagator =#
+#============================#
+
+train_propagator(
+    Z::AbstractVector{<:AbstractMatrix{<:Real}},
+    Y::AbstractMatrix{<:Real};
+    method::Symbol=:delta,
+    vars::Union{Int, AbstractVector{Int}}=1:size(Y, 1),
+    Δt::Union{Int, AbstractVector{Int}}=1,
+    θ_init::NamedTuple=NamedTuple(),
+    kernel::Kernel=SEKernel(),
+    δ::Real=1e-12,
+    δ_max::Real=1e-3,
+    progress::Bool=true,
+    kwargs...
+) = begin
+    args = (method=method, vars=vars, Δt=Δt, θ_init=θ_init, kernel=kernel, δ=δ, δ_max=δ_max, progress=progress)
+    if length(unique(Z)) == 1 return train_propagator(Z[1], Y; args..., kwargs...) end
+    ChainedPropagator(train_propagator.(Z, Ref(Y); args..., kwargs...))
+end
+train_propagator(
+    Z::AbstractVector{<:AbstractMatrix{<:Real}},
+    y::AbstractVector{<:Real};
+    method::Symbol=:delta,
+    Δt::Union{Int, AbstractVector{Int}}=1,
+    θ_init::NamedTuple=NamedTuple(),
+    kernel::Kernel=SEKernel(),
+    δ::Real=1e-12,
+    δ_max::Real=1e-3,
+    progress::Bool=false,
+    kwargs...
+) = train_propagator(Z, y', method=method, Δt=Δt, θ_init=θ_init, kernel=kernel, δ=δ, δ_max=δ_max, progress=progress; kwargs...)

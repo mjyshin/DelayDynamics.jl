@@ -1,24 +1,28 @@
-#===========================#
-#= Encoding to phase space =#
-#===========================#
+#=========================#
+#= Phase space embedding =#
+#=========================#
 
-function encode(
+function embed(
     Y::AbstractMatrix{<:Real},
     d::Int,
     τ::Int=1;
+    n_chain::Int=1,
     vars::Union{Int, AbstractVector{Int}}=1:size(Y, 1),
     std_data::Bool=true,
-    red_vars::Symbol=:none,
-    std_vars::Bool=red_vars == :none ? false : true,
-    red_phase::Symbol=:none,
-    std_phase::Bool=red_phase == :none ? false : true,
+    reduce_vars::Symbol=:none,
+    std_vars::Bool=reduce_vars == :none ? false : true,
+    reduce_phase::Symbol=:none,
+    std_phase::Bool=reduce_phase == :none ? false : true,
     pratio::Real=0.95,
     min_dist::Real=0.5,
     kwargs_pca::NamedTuple=NamedTuple(),
     kwargs_umap::NamedTuple=NamedTuple()
 )
-    @assert red_vars ∈ [:none, :pca, :umap] "Keyword `red_vars` must be :none, :pca or :umap."
-    @assert red_phase ∈ [:none, :pca, :umap] "Keyword `red_phase` must be :none, :pca or :umap."
+    @assert n_chain > 0
+    @assert reduce_vars ∈ [:none, :pca, :umap] "Keyword `reduce_vars` must be :none, :pca or :umap."
+    @assert reduce_phase ∈ [:none, :pca, :umap] "Keyword `reduce_phase` must be :none, :pca or :umap."
+
+    n_chain = reduce_vars == :umap || reduce_phase == :umap ? n_chain : 1
     vars = length(vars) == 1 ? (vars[1]:vars[1]) : sort(vars)
     dims_data = size(Y, 1)
     pratio = :pratio ∈ keys(kwargs_pca) ? kwargs_pca.pratio : pratio
@@ -38,146 +42,120 @@ function encode(
 
     # (2) Delay embedding: Apply to EACH var in `vars`
     n = size(Y, 2) - (d - 1)*τ
-    X = [
-        i ∈ vars ?
-            delay_embed(y, d, τ) :
-        y[end-(n-1):end]'
-    for (i, y) ∈ enumerate(eachrow(Y))]    # vector of matrices
+    X = [i ∈ vars ?
+        delay(y, d, τ) :
+    y[end-(n-1):end]' for (i, y) ∈ enumerate(eachrow(Y))]    # vector of matrices
     Y = Y[:, end-(n-1):end]
 
     # (3) Dimensionality reduction I: Apply to EACH var in `vars`
-    if red_vars == :pca
-        pca = Vector{PCA}(undef, length(vars))
+    if reduce_vars == :pca
+        pca = fit.(PCA, X[vars]; kwargs_pca...)
         for (n, i) ∈ enumerate(vars)    # only var i ∈ vars
-            pca_i = fit(PCA, X[i]; kwargs_pca...)
-            X[i] = predict(pca_i, X[i])
-            pca[n] = pca_i
+            X[i] = predict(pca[n], X[i])
         end
-        emb = (emb..., red_vars=pca)
-    elseif red_vars == :umap
-        umap = Vector{UMAP.UMAPResult}(undef, length(vars))
-        for (n, i) ∈ enumerate(vars)    # only var i ∈ vars
-            n_components = size(fit(PCA, X[i]; kwargs_pca...))[2]
-            umap_i = UMAP.fit(X[i], n_components; kwargs_umap...)
-            X[i] = predict(umap_i, X[i])
-            umap[n] = umap_i
-        end
-        emb = (emb..., red_vars=umap)
+        emb = (emb..., reduce_vars=pca)
+    elseif reduce_vars == :umap
+        simple = n_chain == 1    # only 1 umap -> no chain
+        n_components = size.(fit.(PCA, X[vars]; kwargs_pca...), 2)
+        umap = simple ?
+            UMAP.fit.(X[vars], n_components; kwargs_umap...) :
+        [UMAP.fit.(X[vars], n_components; kwargs_umap...) for _ ∈ 1:n_chain]
+        X_umap = [i ∈ vars ?
+            begin
+                n = findfirst(vars .== i)
+                simple ? predict(umap[n], X[i]) : [predict(umap[j][n], X[i]) for j ∈ 1:n_chain]
+            end :
+        simple ? X[i] : [X[i] for _ ∈ 1:n_chain] for i ∈ 1:dims_data]
+        X = simple ? X_umap : [[X_umap[i][j] for i ∈ 1:dims_data] for j ∈ 1:n_chain]
+        emb = (emb..., reduce_vars=umap)
     else
-        emb = (emb..., red_vars=nothing)
+        emb = (emb..., reduce_vars=nothing)
     end
-    X = vcat(X...)
+    simple = reduce_vars ≠ :umap || n_chain == 1
+    X = simple ? vcat(X...) : [vcat(x...) for x ∈ X]
 
     # (4) Standardization II: Apply to ALL vars
     if std_vars
-        std = fit(ZScoreTransform, X)
-        X = StatsBase.transform(std, X)
+        std = simple ? fit(ZScoreTransform, X) : fit.(ZScoreTransform, X)
+        X = simple ? StatsBase.transform(std, X) : StatsBase.transform.(std, X)
         emb = (emb..., std_vars=std)
     else
         emb = (emb..., std_vars=nothing)
     end
 
     # (5) Dimensionality reduction II
-    if red_phase == :pca
-        pca = fit(PCA, X; kwargs_pca...)
-        X = predict(pca, X)
-        emb = (emb..., red_phase=pca)
-    elseif red_phase == :umap
-        n_components = size(fit(PCA, X; kwargs_pca...))[2]
-        umap = UMAP.fit(X, n_components; kwargs_umap...)
-        X = predict(umap, X)
-        emb = (emb..., red_phase=umap)
+    if reduce_phase == :pca
+        # simple = reduce_vars ≠ :umap && n_chain == 1
+        pca = simple ? fit(PCA, X; kwargs_pca...) : fit.(PCA, X; kwargs_pca...)
+        X = simple ? predict(pca, X) : predict.(pca, X)
+        emb = (emb..., reduce_phase=pca)
+    elseif reduce_phase == :umap
+        simple = n_chain == 1
+        X = simple ? X : reduce_vars == :umap ? [x for x ∈ X] : [X for _ ∈ 1:n_chain]
+        n_components = simple ? size(fit(PCA, X; kwargs_pca...), 2) : size.(fit.(PCA, X; kwargs_pca...), 2)
+        umap = simple ? UMAP.fit(X, n_components; kwargs_umap...) : UMAP.fit.(X, n_components; kwargs_umap...)
+        X = simple ? predict(umap, X) : predict.(umap, X)
+        emb = (emb..., reduce_phase=umap)
     else
-        emb = (emb..., red_phase=nothing)
+        emb = (emb..., reduce_phase=nothing)
     end
 
     # (6) Standardization III
+    simple = (reduce_vars ≠ :umap && reduce_phase ≠ :umap) || n_chain == 1
     if std_phase
-        std = fit(ZScoreTransform, X)
-        X = StatsBase.transform(std, X)
+        std = simple ? fit(ZScoreTransform, X) : fit.(ZScoreTransform, X)
+        X = simple ? StatsBase.transform(std, X) : StatsBase.transform.(std, X)
         emb = (emb..., std_phase=std)
     else
         emb = (emb..., std_phase=nothing)
     end
 
-    Z = vcat(Y, X)
-    dims_phase = size(Z, 1)
+    Z = simple ? vcat(Y, X) : vcat.(Ref(Y), X)
+    dims_phase = simple ? size(Z, 1) : size.(Z, 1)
 
+    Embedding = simple ? PhaseEmbedding : ChainedEmbedding
     emb = Embedding(
         d,
         τ,
         vars,
         emb.std_data,
-        emb.red_vars,
+        emb.reduce_vars,
         emb.std_vars,
-        emb.red_phase,
+        emb.reduce_phase,
         emb.std_phase,
         dims_data,
         dims_phase,
+        reduce_vars,
+        reduce_phase,
         kwargs_pca,
         kwargs_umap
     )
 
-    return emb, Z
+    Space = simple ? PhaseSpace : ChainedSpace
+    return Space(emb, Z)
 end
-encode(
+embed(
     y::AbstractVector{<:Real},
     d::Int,
     τ::Int=1;
+    n_chain::Int=1,
     std_data::Bool=true,
-    red_phase::Symbol=:none,
-    std_phase::Bool=red_phase == :none ? false : true,
+    reduce_phase::Symbol=:none,
+    std_phase::Bool=reduce_phase == :none ? false : true,
     pratio::Real=0.95,
     min_dist::Real=0.5,
     kwargs_pca::NamedTuple=NamedTuple(),
     kwargs_umap::NamedTuple=NamedTuple()
-) = encode(
+) = embed(
     y',
     d,
     τ,
+    n_chain=n_chain,
     std_data=std_data,
-    red_phase=red_phase,
+    reduce_phase=reduce_phase,
     std_phase=std_phase,
     pratio=pratio,
     min_dist=min_dist,
     kwargs_pca=kwargs_pca,
     kwargs_umap=kwargs_umap
 )
-
-function encode(emb::Embedding, Y::AbstractMatrix{<:Real})
-    # (1) Standardization I: apply to ALL vars
-    Y = !isnothing(emb.std_data) ?
-        emb.dims_data == 1 ?
-            StatsBase.transform(emb.std_data, Y[:])' :
-        StatsBase.transform(emb.std_data, Y) :
-    Y
-
-    # (2) Delay embedding: Apply to EACH var in `vars`
-    n = size(Y, 2) - (emb.d - 1)*emb.τ
-    X = [
-        i ∈ emb.vars ?
-            delay_embed(y, emb.d, emb.τ) :
-        y[end-(n-1):end]'
-    for (i, y) ∈ enumerate(eachrow(Y))]    # vector of matrices
-    Y = Y[:, end-(n-1):end]
-
-    # (3) Dimensionality reduction I: Apply to EACH var in `vars`
-    if !isnothing(emb.red_vars)
-        for (n, i) ∈ enumerate(emb.vars)    # only var i ∈ vars
-            X[i] = predict(emb.red_vars[n], X[i])
-        end
-    end
-    X = vcat(X...)
-
-    # (4) Standardization II: Apply to ALL vars
-    if !isnothing(emb.std_vars) X = StatsBase.transform(emb.std_vars, X) end
-
-    # (5) Dimensionality reduction II
-    if !isnothing(emb.red_phase) X = predict(emb.red_phase, X) end
-
-    # (6) Standardization III
-    if !isnothing(emb.std_phase) X = StatsBase.transform(emb.std_phase, X) end
-
-    return vcat(Y, X)
-end
-encode(emb::Embedding, y::AbstractVector{<:Real}) = encode(emb, y')

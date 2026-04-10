@@ -89,16 +89,14 @@ JointPropagator(delta::DeltaPropagator, data::DataPropagator) = begin
     JointPropagator(delta, data, delta.dims_data, delta.dims_phase, union(delta.vars, data.vars), union(delta.Δt, data.Δt))
 end
 JointPropagator(data::DataPropagator, delta::DeltaPropagator) = JointPropagator(delta, data)
-JointPropagator(delta::AbstractVector{DeltaPropagator}, data::AbstractVector{DataPropagator}) = JointPropagator.(delta, data)
-JointPropagator(data::AbstractVector{DataPropagator}, delta::AbstractVector{DeltaPropagator}) = JointPropagator(delta, data)
 
 
 #======================#
 #= Chained propagator =#
 #======================#
 
-struct ChainedPropagator <: Propagator
-    chain::AbstractVector{<:PhasePropagator}
+struct ChainedPropagator{T <: PhasePropagator} <: Propagator
+    chain::AbstractVector{T}
     dims_data::Int
     dims_phase::AbstractVector{Int}
     vars::AbstractVector{Int}
@@ -116,12 +114,18 @@ struct ChainedPropagator <: Propagator
         @assert all(getfield.(chain, :Δt) .== Ref(Δt))
         @assert length(unique(typeof.(chain))) == 1
         if length(unique(chain)) == 1 return chain[1] end
-        new(chain, dims_data, dims_phase, vars, Δt)
+        new{eltype(chain)}(chain, dims_data, dims_phase, vars, Δt)
     end
 end
 ChainedPropagator(chain::AbstractVector{<:PhasePropagator}) = begin
     ChainedPropagator(chain, chain[1].dims_data, getfield.(chain, :dims_phase), chain[1].vars, chain[1].Δt)
 end
+
+JointPropagator(delta::ChainedPropagator{DeltaPropagator}, data::ChainedPropagator{DataPropagator}) = begin
+    chain = JointPropagator.(delta.chain, data.chain)
+    ChainedPropagator(chain, delta.dims_data, delta.dims_phase, chain[1].vars, chain[1].Δt)
+end
+JointPropagator(data::ChainedPropagator{DataPropagator}, delta::ChainedPropagator{DeltaPropagator}) = JointPropagator(delta, data)
 
 
 #=====================#

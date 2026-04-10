@@ -134,19 +134,26 @@ function forecast(
     n_samp[1:r] = n_samp[1:r] .+ 1    # amortize remainder
     n_samp = n_samp[n_samp .> 0]    # drop zeros
 
-    cast = [forecast(
-        dyn[i],
-        Y,
-        horizon=horizon,
-        n_samples=n,
-        mixture=mixture,
-        progress=progress,
-        parallel=parallel,
-        data=data,
-        sig=sig
-    ) for (i, n) ∈ enumerate(n_samp)]
+    # cast = Vector{Forecast}(undef, length(n_samp))
+    pm = progress ? Progress(length(n_samp)) : nothing
+    casts = [begin
+        cast = forecast(
+            dyn[i],
+            Y,
+            horizon=horizon,
+            n_samples=n,
+            mixture=mixture,
+            progress=false,
+            parallel=parallel,
+            data=data,
+            sig=sig
+        )
+        if progress next!(pm) end
+        cast
+    end for (i, n) ∈ enumerate(n_samp)]
+    if progress finish!(pm) end
 
-    return sum(cast)
+    return sum(casts)
 end
 forecast(
     dyn::ChainedDynamics,

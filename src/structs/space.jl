@@ -25,16 +25,16 @@ PhaseSpace(Z::AbstractMatrix{<:Real}, emb::PhaseEmbedding) = PhaseSpace(emb, Z)
 
 
 #=======================#
-#= Chained phase space =#
+#= Ensemble phase space =#
 #=======================#
 
-struct ChainedSpace <: Space
-    emb::ChainedEmbedding
+struct EnsembleSpace <: Space
+    emb::EnsembleEmbedding
     Z::AbstractVector{<:AbstractMatrix{<:Real}}
     dims_data::Int
     dims_phase::AbstractVector{Int}
-    function ChainedSpace(
-        emb::ChainedEmbedding,
+    function EnsembleSpace(
+        emb::EnsembleEmbedding,
         Z::AbstractVector{<:AbstractMatrix{<:Real}},
         dims_data::Int,
         dims_phase::AbstractVector{Int}
@@ -46,19 +46,19 @@ struct ChainedSpace <: Space
         new(emb, Z, dims_data, dims_phase)
     end
 end
-ChainedSpace(emb::ChainedEmbedding, Z::AbstractVector{<:AbstractMatrix{<:Real}}) = ChainedSpace(emb, Z, emb.dims_data, emb.dims_phase)
-ChainedSpace(Z::AbstractVector{<:AbstractMatrix{<:Real}}, emb::ChainedEmbedding) = ChainedSpace(emb, Z)
+EnsembleSpace(emb::EnsembleEmbedding, Z::AbstractVector{<:AbstractMatrix{<:Real}}) = EnsembleSpace(emb, Z, emb.dims_data, emb.dims_phase)
+EnsembleSpace(Z::AbstractVector{<:AbstractMatrix{<:Real}}, emb::EnsembleEmbedding) = EnsembleSpace(emb, Z)
 
 
 #=====================#
 #= Utility functions =#
 #=====================#
 
-Base.getindex(space::ChainedSpace, i::Int) = begin
+Base.getindex(space::EnsembleSpace, i::Int) = begin
     checkbounds(space, i)
     PhaseSpace(space.emb[i], space.Z[i])
 end
-Base.getindex(space::ChainedSpace, i::AbstractVector{Int}) = begin
+Base.getindex(space::EnsembleSpace, i::AbstractVector{Int}) = begin
     checkbounds(space, i)
-    ChainedSpace(space.emb[i], space.Z[i])
+    EnsembleSpace(space.emb[i], space.Z[i])
 end

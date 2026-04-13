@@ -91,17 +91,17 @@ end
 JointPropagator(data::DataPropagator, delta::DeltaPropagator) = JointPropagator(delta, data)
 
 
-#======================#
-#= Chained propagator =#
-#======================#
+#=======================#
+#= Ensemble propagator =#
+#=======================#
 
-struct ChainedPropagator{T <: PhasePropagator} <: Propagator
+struct EnsemblePropagator{T <: PhasePropagator} <: Propagator
     chain::AbstractVector{T}
     dims_data::Int
     dims_phase::AbstractVector{Int}
     vars::AbstractVector{Int}
     Δt::AbstractVector{Int}
-    function ChainedPropagator(
+    function EnsemblePropagator(
         chain::AbstractVector{<:PhasePropagator},
         dims_data::Int,
         dims_phase::AbstractVector{Int},
@@ -117,20 +117,20 @@ struct ChainedPropagator{T <: PhasePropagator} <: Propagator
         new{eltype(chain)}(chain, dims_data, dims_phase, vars, Δt)
     end
 end
-ChainedPropagator(chain::AbstractVector{<:PhasePropagator}) = begin
-    ChainedPropagator(chain, chain[1].dims_data, getfield.(chain, :dims_phase), chain[1].vars, chain[1].Δt)
+EnsemblePropagator(chain::AbstractVector{<:PhasePropagator}) = begin
+    EnsemblePropagator(chain, chain[1].dims_data, getfield.(chain, :dims_phase), chain[1].vars, chain[1].Δt)
 end
 
-JointPropagator(delta::ChainedPropagator{DeltaPropagator}, data::ChainedPropagator{DataPropagator}) = begin
+JointPropagator(delta::EnsemblePropagator{DeltaPropagator}, data::EnsemblePropagator{DataPropagator}) = begin
     chain = JointPropagator.(delta.chain, data.chain)
-    ChainedPropagator(chain, delta.dims_data, delta.dims_phase, chain[1].vars, chain[1].Δt)
+    EnsemblePropagator(chain, delta.dims_data, delta.dims_phase, chain[1].vars, chain[1].Δt)
 end
-JointPropagator(data::ChainedPropagator{DataPropagator}, delta::ChainedPropagator{DeltaPropagator}) = JointPropagator(delta, data)
+JointPropagator(data::EnsemblePropagator{DataPropagator}, delta::EnsemblePropagator{DeltaPropagator}) = JointPropagator(delta, data)
 
 
 #=====================#
 #= Utility functions =#
 #=====================#
 
-Base.getindex(prop::ChainedPropagator, i::Int) = prop.chain[i]
-Base.getindex(prop::ChainedPropagator, i::AbstractVector{Int}) = ChainedPropagator(prop.chain[i])
+Base.getindex(prop::EnsemblePropagator, i::Int) = prop.chain[i]
+Base.getindex(prop::EnsemblePropagator, i::AbstractVector{Int}) = EnsemblePropagator(prop.chain[i])

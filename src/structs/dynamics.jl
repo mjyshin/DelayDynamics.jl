@@ -24,18 +24,18 @@ PhaseDynamics(emb::PhaseEmbedding, prop::PhasePropagator) = PhaseDynamics(emb, p
 PhaseDynamics(prop::PhasePropagator, emb::PhaseEmbedding) = PhaseDynamics(emb, prop)
 
 
-#====================#
-#= Chained dynamics =#
-#====================#
+#=====================#
+#= Ensemble dynamics =#
+#=====================#
 
-struct ChainedDynamics <: Dynamics
-    emb::ChainedEmbedding
-    prop::ChainedPropagator
+struct EnsembleDynamics <: Dynamics
+    emb::EnsembleEmbedding
+    prop::EnsemblePropagator
     dims_data::Int
     dims_phase::AbstractVector{Int}
-    function ChainedDynamics(
-        emb::ChainedEmbedding,
-        prop::ChainedPropagator,
+    function EnsembleDynamics(
+        emb::EnsembleEmbedding,
+        prop::EnsemblePropagator,
         dims_data::Int,
         dims_phase::AbstractVector{Int}
     )
@@ -46,18 +46,18 @@ struct ChainedDynamics <: Dynamics
         new(emb, prop, dims_data, dims_phase)
     end
 end
-ChainedDynamics(emb::ChainedEmbedding, prop::ChainedPropagator) = ChainedDynamics(emb, prop, emb.dims_data, emb.dims_phase)
-ChainedDynamics(prop::ChainedPropagator, emb::ChainedEmbedding) = ChainedDynamics(emb, prop)
+EnsembleDynamics(emb::EnsembleEmbedding, prop::EnsemblePropagator) = EnsembleDynamics(emb, prop, emb.dims_data, emb.dims_phase)
+EnsembleDynamics(prop::EnsemblePropagator, emb::EnsembleEmbedding) = EnsembleDynamics(emb, prop)
 
 Dynamics(emb::PhaseEmbedding, prop::PhasePropagator) = PhaseDynamics(emb, prop)
 Dynamics(prop::PhasePropagator, emb::PhaseEmbedding) = Dynamics(emb, prop)
-Dynamics(emb::ChainedEmbedding, prop::ChainedPropagator) = ChainedDynamics(emb, prop)
-Dynamics(prop::ChainedPropagator, emb::ChainedEmbedding) = Dynamics(emb, prop)
+Dynamics(emb::EnsembleEmbedding, prop::EnsemblePropagator) = EnsembleDynamics(emb, prop)
+Dynamics(prop::EnsemblePropagator, emb::EnsembleEmbedding) = Dynamics(emb, prop)
 
 
 #=====================#
 #= Utility functions =#
 #=====================#
 
-Base.getindex(dyn::ChainedDynamics, i::Int) = PhaseDynamics(dyn.emb[i], dyn.prop[i])
-Base.getindex(dyn::ChainedDynamics, i::AbstractVector{Int}) = ChainedDynamics(dyn.emb[i], dyn.prop[i])
+Base.getindex(dyn::EnsembleDynamics, i::Int) = PhaseDynamics(dyn.emb[i], dyn.prop[i])
+Base.getindex(dyn::EnsembleDynamics, i::AbstractVector{Int}) = EnsembleDynamics(dyn.emb[i], dyn.prop[i])

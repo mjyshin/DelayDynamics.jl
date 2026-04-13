@@ -17,18 +17,15 @@ end
 function train_post(
     θ_init::NamedTuple,
     X::AbstractMatrix{<:Real},
-    y::AbstractVector{<:Real},
+    ỹ::AbstractVector{<:Real},
     k::Kernel,
-    m::Real,
     δ::Real;
     kwargs...
 )
-    J = θ -> loss(θ, X, y, k, m, δ)    # objective function J
+    J = θ -> loss(θ, X, ỹ, k, 0, δ)    # objective function J
     θ_opt, _ = optimize_loss(J, θ_init; kwargs...)    # minimize J
-    ρ_post = build_post(θ_opt, X, y, k, m, δ)
-    lml = -loss(θ_opt, X, y, k, m, δ)
 
-    return ρ_post, θ_opt, lml
+    return θ_opt
 end
 
 
@@ -36,33 +33,44 @@ end
 #= Optimize hyperparameters =#
 #============================#
 
+# Optim.jl
 default_optimizer = LBFGS(;
     alphaguess=Optim.LineSearches.InitialStatic(; scaled=true),
     linesearch=Optim.LineSearches.BackTracking(),
 )
+default_options = (iterations=1_000, g_tol=1e-4, show_trace=false)
 
-function optimize_loss(loss, θ_init; optimizer=default_optimizer, maxiter=1_000, show_trace=false)
-    options = Optim.Options(; iterations=maxiter, show_trace=show_trace)
+# DifferentiationInterface.jl
+default_backend = AutoZygote()
+# default_backend = AutoEnzyme(; function_annotation=Enzyme.Duplicated)
+# default_backend = AutoMooncake(; config=nothing)
+
+function optimize_loss(
+    loss,
+    θ_init;
+    optimizer=default_optimizer,
+    backend=default_backend,
+    iterations=default_options.iterations,
+    g_tol=default_options.g_tol,
+    show_trace=default_options.show_trace
+)
+    options = Optim.Options(; iterations=iterations, g_tol=g_tol, show_trace=show_trace)
 
     θ_flat_init, unflatten = ParameterHandling.value_flatten(θ_init)
     loss_packed = loss ∘ unflatten
 
-    # https://julianlsolvers.github.io/Optim.jl/stable/#user/tipsandtricks/#avoid-repeating-computations
+    extras = DifferentiationInterface.prepare_gradient(loss_packed, backend, θ_flat_init)
+
     function fg!(F, G, x)
-        if F !== nothing && G !== nothing
-            val, grad = Zygote.withgradient(loss_packed, x)
-            G .= only(grad)
-            return val
-        elseif G !== nothing
-            grad = Zygote.gradient(loss_packed, x)
-            G .= only(grad)
-            return nothing
+        if G !== nothing
+            val, grad = DifferentiationInterface.value_and_gradient(loss_packed, extras, backend, x)
+            G .= grad
+            return F !== nothing ? val : nothing
         elseif F !== nothing
             return loss_packed(x)
         end
     end
 
     result = optimize(Optim.only_fg!(fg!), θ_flat_init, optimizer, options; inplace=false)
-
     return unflatten(result.minimizer), result
 end

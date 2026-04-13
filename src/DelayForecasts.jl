@@ -4,7 +4,10 @@ module DelayForecasts
 #= Packages =#
 #============#
 
+using DifferentiationInterface
 using Distributions
+# using Enzyme    # currently too buggy
+# using Mooncake    # currently too slow
 using MultivariateStats
 using Optim
 using ParameterHandling
@@ -24,24 +27,24 @@ using Zygote
 include("structs/embedding.jl")
 export Embedding
 export PhaseEmbedding
-export ChainedEmbedding
+export EnsembleEmbedding
 
 include("structs/space.jl")
 export Space
 export PhaseSpace
-export ChainedSpace
+export EnsembleSpace
 
 include("structs/propagator.jl")
 export Propagator
 export DeltaPropagator
 export DataPropagator
 export JointPropagator
-export ChainedPropagator
+export EnsemblePropagator
 
 include("structs/dynamics.jl")
 export Dynamics
 export PhaseDynamics
-export ChainedDynamics
+export EnsembleDynamics
 
 include("structs/stats.jl")
 export Stats
@@ -49,7 +52,7 @@ export Stats
 include("structs/forecast.jl")
 export Forecast
 
-include("structs/util.jl")
+include("structs/utils.jl")
 
 
 #=============#

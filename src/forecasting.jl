@@ -112,12 +112,12 @@ forecast(
 )[1]
 
 
-#=======================#
-#= Chained forecasting =#
-#=======================#
+#========================#
+#= Ensemble forecasting =#
+#========================#
 
 function forecast(
-    dyn::ChainedDynamics,
+    dyn::EnsembleDynamics,
     Y::AbstractMatrix{<:Real};
     horizon::Int=1,
     n_samples::Int=1,
@@ -134,7 +134,6 @@ function forecast(
     n_samp[1:r] = n_samp[1:r] .+ 1    # amortize remainder
     n_samp = n_samp[n_samp .> 0]    # drop zeros
 
-    # cast = Vector{Forecast}(undef, length(n_samp))
     pm = progress ? Progress(length(n_samp)) : nothing
     casts = [begin
         cast = forecast(
@@ -156,7 +155,7 @@ function forecast(
     return sum(casts)
 end
 forecast(
-    dyn::ChainedDynamics,
+    dyn::EnsembleDynamics,
     y::AbstractVector{<:Real};
     horizon::Int=1,
     n_samples::Int=1,

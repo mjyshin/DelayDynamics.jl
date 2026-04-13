@@ -66,9 +66,9 @@ struct PhaseEmbedding <: Embedding
 end
 
 
-#=====================#
-#= Chained embedding =#
-#=====================#
+#======================#
+#= Ensemble embedding =#
+#======================#
 
 Base.:≈(std1::ZScoreTransform, std2::ZScoreTransform) = begin
     std1 = getfield.(Ref(std1), fieldnames(ZScoreTransform))
@@ -77,7 +77,7 @@ Base.:≈(std1::ZScoreTransform, std2::ZScoreTransform) = begin
 end
 Base.:≈(std1::Nothing, std2::Nothing) = true
 
-struct ChainedEmbedding <: Embedding
+struct EnsembleEmbedding <: Embedding
     d::Int
     τ::Int
     vars::AbstractVector{Int}
@@ -92,7 +92,7 @@ struct ChainedEmbedding <: Embedding
     type_phase::Symbol
     kwargs_pca::NamedTuple
     kwargs_umap::NamedTuple
-    function ChainedEmbedding(
+    function EnsembleEmbedding(
         d::Int,
         τ::Int,
         vars::AbstractVector{Int},
@@ -112,8 +112,8 @@ struct ChainedEmbedding <: Embedding
         umap_phase = type_phase == :umap
         @assert umap_vars || umap_phase
 
-        n_chain = length(dims_phase)
-        simple = n_chain == 1
+        n_ensemble = length(dims_phase)
+        simple = n_ensemble == 1
         dims_phase = simple ? dims_phase[1] : dims_phase
         if isnothing(reduce_vars) @assert type_vars == :none
         else
@@ -126,14 +126,14 @@ struct ChainedEmbedding <: Embedding
                 reduce_vars = simple ? reduce_vars[1] : reduce_vars
                 if !isnothing(std_vars)
                     @assert typeof(std_vars) <: AbstractVector{<:ZScoreTransform}
-                    @assert length(std_vars) == n_chain
+                    @assert length(std_vars) == n_ensemble
                     std_vars = simple ? std_vars[1] : std_vars
                     if !isnothing(reduce_phase)
-                        @assert length(reduce_phase) == n_chain
+                        @assert length(reduce_phase) == n_ensemble
                         reduce_phase = simple ? reduce_phase[1] : reduce_phase
                     end
                     if !isnothing(std_phase)
-                        @assert length(std_phase) == n_chain
+                        @assert length(std_phase) == n_ensemble
                         std_phase = simple ? std_phase[1] : std_phase
                     end
                 end
@@ -161,11 +161,11 @@ struct ChainedEmbedding <: Embedding
             kwargs_pca,
             kwargs_umap
         )
-        if n_chain == 1 return PhaseEmbedding(args...) end
+        if n_ensemble == 1 return PhaseEmbedding(args...) end
         new(args...)
     end
 end
-ChainedEmbedding(emb::AbstractVector{PhaseEmbedding}) = begin
+EnsembleEmbedding(emb::AbstractVector{PhaseEmbedding}) = begin
     if length(emb) == 1 return emb[1] end
 
     @assert length(unique(getfield.(emb, :d))) == 1
@@ -198,7 +198,7 @@ ChainedEmbedding(emb::AbstractVector{PhaseEmbedding}) = begin
     getfield.(emb, :std_phase)    # std
     dims_phase = getfield.(emb, :dims_phase)
 
-    ChainedEmbedding(
+    EnsembleEmbedding(
         emb[1].d,
         emb[1].τ,
         emb[1].vars,
@@ -221,14 +221,14 @@ end
 #= Utility functions =#
 #=====================#
 
-Base.getindex(emb::ChainedEmbedding, i::Union{Int, AbstractVector{Int}}) = begin
+Base.getindex(emb::EnsembleEmbedding, i::Union{Int, AbstractVector{Int}}) = begin
     checkbounds(emb, i)
     reduce_vars = emb.type_vars == :umap ? emb.reduce_vars[i] : emb.reduce_vars
     std_vars = typeof(emb.std_vars) <: AbstractVector{<:ZScoreTransform} ? emb.std_vars[i] : emb.std_vars
     reduce_phase = emb.type_phase == :none ? emb.red_phase : emb.reduce_phase[i]
     std_phase = isnothing(emb.std_phase) ? emb.std_phase : emb.std_phase[i]
 
-    Embedding = typeof(i) == Int ? PhaseEmbedding : ChainedEmbedding
+    Embedding = typeof(i) == Int ? PhaseEmbedding : EnsembleEmbedding
     Embedding(
         emb.d,
         emb.τ,

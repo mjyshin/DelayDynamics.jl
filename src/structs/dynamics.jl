@@ -1,63 +1,50 @@
-#===================#
-#= Simple dynamics =#
-#===================#
+#=================#
+#= Data dynamics =#
+#=================#
 
 abstract type Dynamics end
 
-struct PhaseDynamics <: Dynamics
-    emb::PhaseEmbedding
-    prop::PhasePropagator
+struct DataDynamics <: Dynamics
+    prop::DataPropagator
+    enc::Encoder
+    extend::Bool
     dims_data::Int
     dims_phase::Int
-    function PhaseDynamics(
-        emb::PhaseEmbedding,
-        prop::PhasePropagator,
+    function DataDynamics(
+        prop::DataPropagator,
+        enc::Encoder,
+        extend::Bool,
         dims_data::Int,
         dims_phase::Int
     )
-        @assert dims_data == emb.dims_data  == prop.dims_data "Data dimensions mismatch."
-        @assert dims_phase == emb.dims_phase == prop.dims_phase "Phase dimensions mismatch."
-        new(emb, prop, dims_data, dims_phase)
+        @assert dims_data == enc.dims_data  == prop.dims_data "Data dimensions mismatch."
+        @assert dims_phase == prop.dims_phase "Phase dimensions mismatch."
+        if extend @assert dims_phase == enc.dims_data + enc.dims_phase
+        else @assert dims_phase == enc.dims_phase
+        end
+        new(prop, enc, extend, dims_data, dims_phase)
     end
 end
-PhaseDynamics(emb::PhaseEmbedding, prop::PhasePropagator) = PhaseDynamics(emb, prop, emb.dims_data, emb.dims_phase)
-PhaseDynamics(prop::PhasePropagator, emb::PhaseEmbedding) = PhaseDynamics(emb, prop)
+DataDynamics(prop::DataPropagator, enc::Encoder) = begin
+    DataDynamics(prop, enc, prop.dims_phase ≠ enc.dims_phase, prop.dims_data, prop.dims_phase)
+end
 
 
-#=====================#
-#= Ensemble dynamics =#
-#=====================#
+#==================#
+#= Phase dynamics =#
+#==================#
 
-struct EnsembleDynamics <: Dynamics
-    emb::EnsembleEmbedding
-    prop::EnsemblePropagator
-    dims_data::Int
-    dims_phase::AbstractVector{Int}
-    function EnsembleDynamics(
-        emb::EnsembleEmbedding,
-        prop::EnsemblePropagator,
-        dims_data::Int,
-        dims_phase::AbstractVector{Int}
+struct PhaseDynamics <: Dynamics
+    prop::PhasePropagator
+    dec::Decoder
+    dims_phase::Int
+    function PhaseDynamics(
+        prop::PhasePropagator,
+        dec::Decoder,
+        dims_phase::Int
     )
-        @assert length(emb) == length(prop) "Dynamics chain length mismatch."
-        @assert dims_data == emb.dims_data == prop.dims_data "Data dimensions mismatch."
-        @assert dims_phase == emb.dims_phase == prop.dims_phase "Phase dimensions mismatch."
-        if length(emb) == 1 return PhaseDynamics(emb[1], prop[1], dims_data, dims_phase) end
-        new(emb, prop, dims_data, dims_phase)
+        @assert dims_phase == prop.dims_phase == dec.dims_phase "Phase dimensions mismatch."
+        new(prop, dec, dims_phase)
     end
 end
-EnsembleDynamics(emb::EnsembleEmbedding, prop::EnsemblePropagator) = EnsembleDynamics(emb, prop, emb.dims_data, emb.dims_phase)
-EnsembleDynamics(prop::EnsemblePropagator, emb::EnsembleEmbedding) = EnsembleDynamics(emb, prop)
-
-Dynamics(emb::PhaseEmbedding, prop::PhasePropagator) = PhaseDynamics(emb, prop)
-Dynamics(prop::PhasePropagator, emb::PhaseEmbedding) = Dynamics(emb, prop)
-Dynamics(emb::EnsembleEmbedding, prop::EnsemblePropagator) = EnsembleDynamics(emb, prop)
-Dynamics(prop::EnsemblePropagator, emb::EnsembleEmbedding) = Dynamics(emb, prop)
-
-
-#=====================#
-#= Utility functions =#
-#=====================#
-
-Base.getindex(dyn::EnsembleDynamics, i::Int) = PhaseDynamics(dyn.emb[i], dyn.prop[i])
-Base.getindex(dyn::EnsembleDynamics, i::AbstractVector{Int}) = EnsembleDynamics(dyn.emb[i], dyn.prop[i])
+PhaseDynamics(prop::PhasePropagator, dec::Decoder) = PhaseDynamics(prop, dec, prop.dims_phase)

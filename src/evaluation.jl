@@ -43,11 +43,11 @@ wis(
 ) = wis.(y, m, eachrow(l), eachrow(u), Ref(α), w)
 wis(y::AbstractVector{<:Real}, stats::Stats, w::Function=α -> α/2) = wis(y, stats.m, stats.l, stats.u, 1 .- stats.sig, w)
 function wis(y::AbstractVector{<:Real}, cast::Forecast, w::Function=α -> α/2; sig::AbstractVector{<:Real}=[0.1:0.1:0.9; 0.95; 0.98])
-    @assert length(cast) == 1 "Data dimensions mismatch."
-    stats = cast.stats.sig == sig ? cast[1].stats : Stats(cast[1].samples, sig=sig)
+    @assert ndims(cast) == 1 "Data dimensions mismatch."
+    stats = cast.stats.sig == sig ? cast.stats : Stats(cast.samples, sig=sig)
     wis(y, stats, w)
 end
-wis(Y::AbstractMatrix{<:Real}, cast::Forecast, w::Function=α -> α/2; sig::AbstractVector{<:Real}=[0.1:0.1:0.9; 0.95; 0.98]) = begin
-    @assert length(cast) == size(Y, 1) "Data dimensions mismatch."
+function wis(Y::AbstractMatrix{<:Real}, cast::Forecast, w::Function=α -> α/2; sig::AbstractVector{<:Real}=[0.1:0.1:0.9; 0.95; 0.98])
+    @assert ndims(cast) == 2 && size(cast.samples)[1:2] == size(Y) "Data dimensions mismatch."
     hcat(wis.(eachrow(Y), cast, w, sig=sig)...)'[:, :]
 end

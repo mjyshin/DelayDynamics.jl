@@ -6,7 +6,7 @@ struct Forecast
     samples::AbstractArray{<:Real}
     stats::Stats
     function Forecast(samples::AbstractArray{<:Real}, stats::Stats)
-        @assert 2 ≤ ndims(samples) ≤ 3 "Invalid data dimensions."
+        @assert 1 ≤ ndims(samples) ≤ 3 "Invalid data dimensions."
         @assert ndims(samples) == ndims(stats.l) "Data dimensions mismatch."
         @assert size(samples)[end] == stats.n_samples "Sample size mismatch."
         new(samples, stats)
@@ -47,9 +47,12 @@ end
 #=====================#
 
 Base.ndims(cast::Forecast) = ndims(cast.stats)
-Base.length(cast::Forecast) = ndims(cast) == 1 ? 1 : size(cast.samples, 1)
+Base.length(cast::Forecast) = ndims(cast) == 0 ? 1 : size(cast.samples, 1)
 Base.getindex(cast::Forecast, i::Union{Int, AbstractVector{Int}}) = begin
-    ndims(cast) == 2 ?
+    checkbounds(cast, i)
+    ndims(cast) == 2 ?    # multi var, multi time
         Forecast(cast.samples[i, :, :], cast.stats[i]) :
-    Forecast(reshape(cast.samples, 1, size(cast.samples)...)[i, :, :], cast.stats)
+    ndims(cast) == 1 ?    # single var, multi time
+        Forecast(cast.samples[i, :], cast.stats[i]) :
+    cast    # scalar
 end

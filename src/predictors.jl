@@ -28,7 +28,8 @@ function train_predictor(
     θ_init = (; θ_default..., θ_init...)
     θ_init = (
         σ=positive(Float64(θ_init.σ)),
-        l=positive(Float64(θ_init.l)),
+        # l=positive(Float64(θ_init.l)),
+        l=positive(Float64.(fill(θ_init.l, size(X, 1)))),
         ϵ=positive(Float64(θ_init.ϵ))
     )
 
@@ -78,15 +79,15 @@ function train_predictor(
 end
 
 
-#===========================#
-#= Train simple propagator =#
-#===========================#
+#=========================#
+#= Train data propagator =#
+#=========================#
 
 """
-    train_propagator(Z::AbstractMatrix{<:Real}, Y::AbstractVecOrMat{<:Real}, delta=true, Δt=1)
+    train_propagator(Z::AbstractMatrix{<:Real}, Y::AbstractVecOrMat{<:Real}; method=:delta, Δt=1)
 
-Train `Propagator` from `zₜ₋ₗ ∈ Z ≔ [zₜ]ₜ` to `yₜ ∈ Y ≔ [yₜ]ₜ` for lags `l ∈ Δt`, either directly (default: `delta = true`)
-or via `Δyₜ₋ₗ` (`delta = true`).
+Train `DataPropagator` from `zₜ₋ₗ ∈ Z ≔ [zₜ]ₜ` to `yₜ ∈ Y ≔ [yₜ]ₜ` for lags `l ∈ Δt`, either directly (`method = :value`)
+or via `Δyₜ₋ₗ` (default: `method = :delta`).
 """
 function train_propagator(
     Z::AbstractMatrix{<:Real},
@@ -101,24 +102,24 @@ function train_propagator(
     progress::Bool=true,
     kwargs...
 )
-    @assert method ∈ [:delta, :data, :joint]
+    @assert method ∈ [:delta, :value, :joint]
     if method == :joint
         args = (vars=vars, Δt=Δt, θ_init=θ_init, kernel=kernel, δ=δ, δ_max=δ_max, progress=progress)
         delta = train_propagator(Z, Y, method=:delta; args..., kwargs...)
-        data = train_propagator(Z, Y, method=:data; args..., kwargs...)
-        return JointPropagator(delta, data)
+        value = train_propagator(Z, Y, method=:value; args..., kwargs...)
+        return JointDataPropagator(delta, value)
     end
 
-    m = size(Z, 1)    # phase dimensions
-    M = size(Y, 1)    # data dimensions
-    @assert all(1 .≤ vars .≤ M)
+    dims_phase = size(Z, 1)    # phase dimensions
+    dims_data = size(Y, 1)    # data dimensions
+    @assert all(0 .< vars .≤ dims_data)
     vars = typeof(vars) == Int ? (vars:vars) : sort(unique(vars))
     Δt = typeof(Δt) == Int ? (Δt:Δt) : sort(unique(Δt))
     progress_outer = length(Δt) == 1 ? false : progress
     progress_inner = progress && !progress_outer ? true : false
 
     # Train GPs
-    pm = progress_outer ? Progress(size(Y, 1)) : nothing
+    pm = progress_outer ? Progress(length(Δt)) : nothing
     preds = [begin
         X = Z[:, 1:end-l]
         y = method == :delta ? diff(Y[vars, :], l, dims=2) : Y[vars, 1+l:end]
@@ -132,10 +133,10 @@ function train_propagator(
         hcat(getindex.(preds, :ρ_post)...),
         hcat(getindex.(preds, :θ_opt)...),
         hcat(getindex.(preds, :lml)...),
-        kernel, M, m, vars, Δt
+        kernel, vars, Δt, dims_data, dims_phase
     )
 
-    return method == :delta ? DeltaPropagator(args...) : DataPropagator(args...)
+    return method == :delta ? DataDeltaPropagator(args...) : DataValuePropagator(args...)
 end
 train_propagator(
     Z::AbstractMatrix{<:Real},
@@ -151,15 +152,19 @@ train_propagator(
 ) = train_propagator(Z, y', method=method, Δt=Δt, θ_init=θ_init, kernel=kernel, δ=δ, δ_max=δ_max, progress=progress; kwargs...)
 
 
-#=============================#
-#= Train ensemble propagator =#
-#=============================#
+#==========================#
+#= Train phase propagator =#
+#==========================#
 
+"""
+    train_propagator(Z::AbstractMatrix{<:Real}; method=:delta, Δt=1)
+
+Train `PhasePropagator` from `zₜ₋ₗ ∈ Z ≔ [zₜ]ₜ` to `zₜ ∈ Z` for lags `l ∈ Δt`, either directly (`method = :value`)
+or via `Δzₜ₋ₗ` (default: `method = :delta`).
+"""
 function train_propagator(
-    Z::AbstractVector{<:AbstractMatrix{<:Real}},
-    Y::AbstractMatrix{<:Real};
+    Z::AbstractMatrix{<:Real};
     method::Symbol=:delta,
-    vars::Union{Int, AbstractVector{Int}}=1:size(Y, 1),
     Δt::Union{Int, AbstractVector{Int}}=1,
     θ_init::NamedTuple=NamedTuple(),
     kernel::Kernel=SEKernel(),
@@ -168,28 +173,66 @@ function train_propagator(
     progress::Bool=true,
     kwargs...
 )
-    args = (method=method, vars=vars, Δt=Δt, θ_init=θ_init, kernel=kernel, δ=δ, δ_max=δ_max)
-    if length(Z) == 1 return train_propagator(Z[1], Y; args..., progress=progress, kwargs...) end
+    @assert method ∈ [:delta, :value, :joint]
+    if method == :joint
+        args = (Δt=Δt, θ_init=θ_init, kernel=kernel, δ=δ, δ_max=δ_max, progress=progress)
+        delta = train_propagator(Z, method=:delta; args..., kwargs...)
+        value = train_propagator(Z, method=:value; args..., kwargs...)
+        return JointPhasePropagator(delta, value)
+    end
 
-    pm = progress ? Progress(length(Z)) : nothing
-    props = [begin
-        prop = train_propagator(z, Y; args..., progress=false, kwargs...)
-        if progress next!(pm) end
-        prop
-    end for z ∈ Z]
-    if progress finish!(pm) end
+    dims_phase = size(Z, 1)    # phase dimensions
+    Δt = typeof(Δt) == Int ? (Δt:Δt) : sort(unique(Δt))
+    progress_outer = length(Δt) == 1 ? false : progress
+    progress_inner = progress && !progress_outer ? true : false
 
-    EnsemblePropagator(props)
+    # Train GPs
+    pm = progress_outer ? Progress(length(Δt)) : nothing
+    preds = [begin
+        X = Z[:, 1:end-l]
+        y = method == :delta ? diff(Z, l, dims=2) : Z[:, 1+l:end]
+        pred = train_predictor(X, y, θ_init=θ_init, kernel=kernel, δ=δ, δ_max=δ_max, progress=progress_inner; kwargs...)
+        if progress_outer next!(pm) end
+        pred
+    end for l ∈ Δt]
+    if progress_outer finish!(pm) end
+
+    args = (
+        hcat(getindex.(preds, :ρ_post)...),
+        hcat(getindex.(preds, :θ_opt)...),
+        hcat(getindex.(preds, :lml)...),
+        kernel, Δt, dims_phase
+    )
+
+    return method == :delta ? PhaseDeltaPropagator(args...) : PhaseValuePropagator(args...)
 end
-train_propagator(
-    Z::AbstractVector{<:AbstractMatrix{<:Real}},
-    y::AbstractVector{<:Real};
-    method::Symbol=:delta,
-    Δt::Union{Int, AbstractVector{Int}}=1,
+
+
+#=================#
+#= Train decoder =#
+#=================#
+
+function train_decoder(
+    Z::AbstractMatrix{<:Real},
+    Y::AbstractMatrix{<:Real};
     θ_init::NamedTuple=NamedTuple(),
     kernel::Kernel=SEKernel(),
     δ::Real=1e-12,
     δ_max::Real=1e-3,
-    progress::Bool=false,
+    progress::Bool=true,
     kwargs...
-) = train_propagator(Z, y', method=method, Δt=Δt, θ_init=θ_init, kernel=kernel, δ=δ, δ_max=δ_max, progress=progress; kwargs...)
+)
+    dims_phase = size(Z, 1)    # phase dimensions
+    pred = train_predictor(Z, Y, θ_init=θ_init, kernel=kernel, δ=δ, δ_max=δ_max, progress=progress; kwargs...)
+
+    return Decoder(pred.ρ_post, pred.θ_opt, pred.lml, kernel, dims_phase)
+end
+train_decoder(
+    Z::AbstractMatrix{<:Real},
+    y::AbstractVector{<:Real};
+    θ_init::NamedTuple=NamedTuple(),
+    kernel::Kernel=SEKernel(),
+    δ::Real=1e-12,
+    δ_max::Real=1e-3,
+    kwargs...
+) = train_decoder(Z, y', θ_init=θ_init, kernel=kernel, δ=δ, δ_max=δ_max, progress=false; kwargs...)

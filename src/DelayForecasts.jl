@@ -7,6 +7,7 @@ module DelayForecasts
 using DifferentiationInterface
 using Distributions
 # using Enzyme    # currently too buggy
+using LinearAlgebra
 # using Mooncake    # currently too slow
 using MultivariateStats
 using Optim
@@ -24,27 +25,30 @@ using Zygote
 #= Structs =#
 #===========#
 
+include("structs/encoder.jl")
+export Encoder
+
 include("structs/embedding.jl")
 export Embedding
-export PhaseEmbedding
-export EnsembleEmbedding
-
-include("structs/space.jl")
-export Space
-export PhaseSpace
-export EnsembleSpace
 
 include("structs/propagator.jl")
 export Propagator
-export DeltaPropagator
 export DataPropagator
-export JointPropagator
-export EnsemblePropagator
+export DataDeltaPropagator
+export DataValuePropagator
+export JointDataPropagator
+export PhasePropagator
+export PhaseDeltaPropagator
+export PhaseValuePropagator
+export JointPhasePropagator
+
+include("structs/decoder.jl")
+export Decoder
 
 include("structs/dynamics.jl")
 export Dynamics
+export DataDynamics
 export PhaseDynamics
-export EnsembleDynamics
 
 include("structs/stats.jl")
 export Stats
@@ -60,24 +64,25 @@ include("structs/utils.jl")
 #=============#
 
 include("delay.jl")
-export delay
+# hidden to user
 
 include("umap.jl")
 # hidden to user
 
-include("embedding.jl")
-export embed
-
 include("encoding.jl")
-export encode
+export embed
 
 include("gps.jl")
 # hidden to user
 
-include("training.jl")
+include("predictors.jl")
 export train_propagator
+export train_decoder
 
 include("propagation.jl")
+# hidden to user
+
+include("decoding.jl")
 # hidden to user
 
 include("forecasting.jl")

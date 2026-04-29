@@ -38,7 +38,7 @@ default_optimizer = LBFGS(;
     alphaguess=Optim.LineSearches.InitialStatic(; scaled=true),
     linesearch=Optim.LineSearches.BackTracking(),
 )
-default_options = (iterations=1_000, g_tol=1e-4, show_trace=false)
+default_options = (iterations=1_000, g_tol=1e-6, show_trace=false)
 
 # DifferentiationInterface.jl
 default_backend = AutoZygote()

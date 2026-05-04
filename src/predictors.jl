@@ -27,10 +27,9 @@ function train_predictor(
     # Initial GP hyperparameters
     θ_init = (; θ_default..., θ_init...)
     θ_init = (
-        σ=positive(Float64(θ_init.σ)),
-        # l=positive(Float64(θ_init.l)),
-        l=positive(Float64.(fill(θ_init.l, size(X, 1)))),
-        ϵ=positive(Float64(θ_init.ϵ))
+        σ=positive(float(θ_init.σ)),
+        l=positive(float.(fill(θ_init.l, size(X, 1)))),
+        ϵ=positive(float(θ_init.ϵ))
     )
 
     # Standardize data

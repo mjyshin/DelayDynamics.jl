@@ -4,17 +4,21 @@ module DelayForecasts
 #= Packages =#
 #============#
 
+using Arpack
 using DifferentiationInterface
+using Distances
 using Distributions
 # using Enzyme    # currently too buggy
 using LinearAlgebra
 # using Mooncake    # currently too slow
 using MultivariateStats
+using NearestNeighbors
 using Optim
 using ParameterHandling
 using ProgressMeter
 using Reexport
 @reexport using AbstractGPs    # to be able to choose kernel
+using SparseArrays
 using Statistics
 using StatsBase
 using UMAP
@@ -24,6 +28,9 @@ using Zygote
 #===========#
 #= Structs =#
 #===========#
+
+include("structs/dmap.jl")
+export DiffusionMap
 
 include("structs/encoder.jl")
 export Encoder
@@ -67,6 +74,9 @@ include("delay.jl")
 # hidden to user
 
 include("umap.jl")
+# hidden to user
+
+include("dmap.jl")
 # hidden to user
 
 include("encoding.jl")

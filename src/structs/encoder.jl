@@ -7,12 +7,13 @@ struct Encoder
     τ::Int
     vars::Union{Nothing, AbstractVector{Int}}
     std_data::Union{Nothing, ZScoreTransform}
-    reduce_vars::Union{Nothing, AbstractVector{<:PCA}, AbstractVector{<:UMAP.UMAPResult}}
+    reduce_vars::Union{Nothing, AbstractVector{<:PCA}, AbstractVector{<:UMAP.UMAPResult}, AbstractVector{<:DiffusionMap}}
     std_vars::Union{Nothing, ZScoreTransform}
-    reduce_phase::Union{Nothing, PCA, UMAP.UMAPResult}
+    reduce_phase::Union{Nothing, PCA, UMAP.UMAPResult, DiffusionMap}
     std_phase::Union{Nothing, ZScoreTransform}
     kwargs_pca::NamedTuple
     kwargs_umap::NamedTuple
+    kwargs_dmap::NamedTuple
     dims_data::Int
     dims_phase::Int
     function Encoder(
@@ -20,12 +21,13 @@ struct Encoder
         τ::Int,
         vars::Union{Nothing, AbstractVector{Int}},
         std_data::Union{Nothing, ZScoreTransform},
-        reduce_vars::Union{Nothing, AbstractVector{<:PCA}, AbstractVector{<:UMAP.UMAPResult}},
+        reduce_vars::Union{Nothing, AbstractVector{<:PCA}, AbstractVector{<:UMAP.UMAPResult}, AbstractVector{<:DiffusionMap}},
         std_vars::Union{Nothing, ZScoreTransform},
-        reduce_phase::Union{Nothing, PCA, UMAP.UMAPResult},
+        reduce_phase::Union{Nothing, PCA, UMAP.UMAPResult, DiffusionMap},
         std_phase::Union{Nothing, ZScoreTransform},
         kwargs_pca::NamedTuple,
         kwargs_umap::NamedTuple,
+        kwargs_dmap::NamedTuple,
         dims_data::Int,
         dims_phase::Int
     )
@@ -45,6 +47,7 @@ struct Encoder
             std_phase,
             kwargs_pca,
             kwargs_umap,
+            kwargs_dmap,
             dims_data,
             dims_phase
         )

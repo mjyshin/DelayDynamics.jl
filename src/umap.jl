@@ -3,7 +3,9 @@
 #==================#
 
 """
-Procrustes alignment
+    align(X_src, X_tgt)
+
+Align source points `X_src` to target points `X_tgt`.
 """
 function align(X_src::Matrix{<:Real}, X_tgt::Matrix{<:Real})
     # Align source -> target via optimal rotation (no reflection)
@@ -18,9 +20,11 @@ function align(X_src::Matrix{<:Real}, X_tgt::Matrix{<:Real})
 end
 
 """
-Generalized Procrustes analysis
+    procrustes(X; iterations=1_000, tol=1e-9)
+
+Generalized Procrustes analysis.
 """
-function procrustes(X::AbstractVector{<:Matrix{<:Real}}; iterations::Int=1_000, tol::Real=1e-6)
+function procrustes(X::AbstractVector{<:Matrix{<:Real}}; iterations::Int=1_000, tol::Real=1e-9)
     @assert all(size.(X) .== Ref(size(X[1])))
 
     # Center all embeddings (remove translation and scale)
@@ -57,20 +61,32 @@ function procrustes(X::AbstractVector{<:Matrix{<:Real}}; iterations::Int=1_000, 
 end
 
 """
-Fit consensus UMAP
+    fit_consensus_umap(X, n_components=2; n_consensus=1, n_median=1, kwargs...)
+
+Fit consensus UMAP by 
 """
 function fit_consensus_umap(X::AbstractMatrix{<:Real}, n_components::Int=2; n_consensus::Int=1, n_median::Int=1, kwargs...)
     umap = UMAP.fit(X, n_components; kwargs...)
-    if n_consensus ≤ 1 return umap end
+    if n_consensus ≤ 1 && n_median ≤ 1 return umap end
 
-    embeddings = n_median ≤ 1 ? [[hcat(umap.embedding...)]; [
-        hcat(UMAP.fit(X, n_components; kwargs...).embedding...)
-    for _ ∈ 1:n_consensus-1]] :
-    [[median(cat([predict(umap, X) for _ ∈ 1:n_median]..., dims=3), dims=3)[:, :, 1]]; [begin
-        u = UMAP.fit(X, n_components; kwargs...)
-        median(cat([predict(u, X) for _ ∈ 1:n_median]..., dims=3), dims=3)[:, :, 1]
-    end for _ ∈ 1:n_consensus]]
-    embedding = [emb[:] for emb ∈ eachcol(procrustes(embeddings))]
+    embedding = n_median > 1 ?
+        median(cat([predict(umap, X) for _ ∈ 1:n_median]..., dims=3), dims=3)[:, :, 1] :
+    hcat(umap.embedding...)
+    if n_consensus > 1
+        embeddings = n_median > 1 ? [[embedding]; [begin
+            u = UMAP.fit(X, n_components; kwargs...)
+            median(cat([predict(u, X) for _ ∈ 1:n_median]..., dims=3), dims=3)[:, :, 1]
+        end for _ ∈ 1:n_consensus-1]] : 
+        [[embedding]; [
+            hcat(UMAP.fit(X, n_components; kwargs...).embedding...)
+        for _ ∈ 1:n_consensus-1]]
+
+        # Align embeddings with Procrustes analysis
+        embedding = procrustes(embeddings)
+    end
+
+    # Reformat embedding for UMAP input
+    embedding = [emb[:] for emb ∈ eachcol(embedding)]
 
     return UMAP.UMAPResult(X, embedding, umap.config, umap.knns_dists, umap.fs_sets, umap.graph)
 end

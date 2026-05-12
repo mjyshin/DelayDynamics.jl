@@ -2,31 +2,50 @@
 #= Data dynamics =#
 #=================#
 
-abstract type Dynamics end
+abstract type Dynamics{P, T} end
+abstract type DataDynamics{I, P, O, T} <: Dynamics{P, T} end
 
-struct DataDynamics <: Dynamics
-    prop::DataPropagator
-    enc::Encoder
-    extend::Bool
-    dims_data::Int
-    dims_phase::Int
-    function DataDynamics(
-        prop::DataPropagator,
-        enc::Encoder,
-        extend::Bool,
-        dims_data::Int,
-        dims_phase::Int
-    )
-        @assert dims_data == enc.dims_data  == prop.dims_data "Data dimensions mismatch."
-        @assert dims_phase == prop.dims_phase "Phase dimensions mismatch."
-        if extend @assert dims_phase == enc.dims_data + enc.dims_phase
-        else @assert dims_phase == enc.dims_phase
-        end
-        new(prop, enc, extend, dims_data, dims_phase)
+Base.size(::DataDynamics{I, P, O, T}) where {I, P, O, T} = (I, P, O, T)
+Base.size(dyn::Dynamics, i::Int) = size(dyn)[i]
+
+struct SimpleDataDynamics{I, P, O, T} <: DataDynamics{I, P, O, T}
+    enc::Encoder{I, P}
+    prop::DataPropagator{P, O, T}
+
+    function SimpleDataDynamics(
+        enc::Encoder{I, P},
+        prop::DataPropagator{P, O, T}
+    ) where {I, P, O, T}
+        @assert I ≥ O
+        @assert all(prop.vars .≤ I)
+
+        new{I, P, O, T}(enc, prop)
     end
 end
-DataDynamics(prop::DataPropagator, enc::Encoder) = begin
-    DataDynamics(prop, enc, prop.dims_phase ≠ enc.dims_phase, prop.dims_data, prop.dims_phase)
+struct ExtendedDataDynamics{I, P, O, T} <: DataDynamics{I, P, O, T}
+    enc::Encoder{I, P}
+    prop::DataPropagator{Q, O, T} where Q
+
+    function ExtendedDataDynamics(
+        enc::Encoder{I, P},
+        prop::DataPropagator{Q, O, T}
+    ) where {I, P, Q, O, T}
+        @assert Q == I + P
+        @assert O ≤ I
+        @assert all(prop.vars .≤ I)
+
+        new{I, P, O, T}(enc, prop)
+    end
+end
+
+DataDynamics(enc::Encoder{I, P}, prop::DataPropagator{Q, O, T}) where {I, P, Q, O, T} = begin
+    if Q == P
+        SimpleDataDynamics(enc, prop)
+    elseif Q == I + P
+        ExtendedDataDynamics(enc, prop)
+    else
+        throw(DimensionMismatch("prop phase dim $Q must equal P = $P or I + P = $(I + P)."))
+    end
 end
 
 
@@ -34,17 +53,24 @@ end
 #= Phase dynamics =#
 #==================#
 
-struct PhaseDynamics <: Dynamics
-    prop::PhasePropagator
-    dec::Decoder
-    dims_phase::Int
+struct PhaseDynamics{P, D, T} <: Dynamics{P, T}
+    prop::PhasePropagator{P, T}
+    dec::Decoder{P, D}
+
     function PhaseDynamics(
-        prop::PhasePropagator,
-        dec::Decoder,
-        dims_phase::Int
-    )
-        @assert dims_phase == prop.dims_phase == dec.dims_phase "Phase dimensions mismatch."
-        new(prop, dec, dims_phase)
+        prop::PhasePropagator{P, T},
+        dec::Decoder{P, D}
+    ) where {P, D, T}
+        new{P, D, T}(prop, dec)
     end
 end
-PhaseDynamics(prop::PhasePropagator, dec::Decoder) = PhaseDynamics(prop, dec, prop.dims_phase)
+
+Base.size(::PhaseDynamics{P, D, T}) where {P, D, T} = (P, D, T)
+Base.size(dyn::PhaseDynamics, i::Int) = size(dyn)[i]
+
+#=========================#
+#= Dynamics constructors =#
+#=========================#
+
+Dynamics(enc::Encoder, prop::DataPropagator) = DataDynamics(enc, prop)
+Dynamics(prop::PhasePropagator, dec::Decoder) = PhaseDynamics(prop, dec)

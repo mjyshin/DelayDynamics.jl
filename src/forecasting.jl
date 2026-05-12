@@ -3,7 +3,7 @@
 #====================#
 
 function forecast(
-    dyn::DataDynamics,
+    dyn::DataDynamics{I, P, O, T},
     Y::AbstractMatrix{<:Real};
     horizon::Int=1,
     n_samples::Int=1,
@@ -12,39 +12,41 @@ function forecast(
     parallel::Bool=false,
     data::AbstractMatrix{<:Real}=fill(NaN, size(Y, 1), horizon),
     sig::AbstractVector{<:Real}=[0.1:0.1:0.9; 0.95; 0.98]
-)
+) where {I, P, O, T}
     parallel = !isnothing(dyn.enc.reduce_vars) && eltype(dyn.enc.reduce_vars) <: UMAP.UMAPResult ||
         !isnothing(dyn.enc.reduce_phase) && typeof(dyn.enc.reduce_phase) <: UMAP.UMAPResult ?
         false :
     parallel    # remove when UMAP allows single threading
 
     # Check dimensionality match
-    M = dyn.dims_data
-    @assert size(Y, 1) == M
-    @assert size(data, 1) == M
+    @assert size(Y, 1) == I
+    @assert size(data, 1) == I
 
     # Commonly used objects and values
-    extend = dyn.extend
     enc = dyn.enc
     d = enc.d
     τ = enc.τ
+    extend = dyn isa ExtendedDataDynamics
+    dims_phase = extend ? I + P : P
     prop = dyn.prop
     Δt = prop.Δt
     Δt_max = maximum(Δt)
     agg = mixture ? mix : mean    # aggregation method: mixture model vs mean
 
-    Ŷ = zeros(M, Δt_max+horizon, n_samples)    # initialize forecast matrix
+    # Initialize data matrix
+    Ŷ = zeros(I, Δt_max+horizon, n_samples)
     Ŷ0 = Y[:, end-(Δt_max-1):end]    # initial values
 
+    # State matrices (mutates)
     n = (d - 1)τ + Δt_max    # data needed to encode last Δt_max points
     Y = Y[:, end-(n-1):end]    # drop unnecessary data for embedding
-    Z = zeros(dyn.dims_phase, Δt_max, n_samples)    # pre-allocate to avoid stack overflow
+    Z = zeros(dims_phase, Δt_max, n_samples)    # pre-allocate to avoid stack overflow
     for k ∈ 1:n_samples Z[:, :, k] = encode(enc, Y, extend=extend) end
-    data = size(data, 2) < horizon ? [data fill(NaN, M, horizon-size(data, 2))] : data[:, 1:horizon]
+    data = size(data, 2) < horizon ? [data fill(NaN, I, horizon-size(data, 2))] : data[:, 1:horizon]
     n = (d - 1)τ + 1    # data needed to encode 1 (future) point
 
     function sample(Z)
-        Ŷ_k = zeros(M, Δt_max+horizon)
+        Ŷ_k = zeros(I, Δt_max+horizon)
         Ŷ_k[:, 1:Δt_max] = Ŷ0
 
         for j ∈ 1:horizon
@@ -56,8 +58,8 @@ function forecast(
 
             # (2) Sample future data
             ignore = .!isnan.(data[:, j])    # DON'T SAMPLE THESE
-            i_prop = (1:M)[.!ignore]
-            y′ = propagate(prop, Z_past, Y_past, agg=agg, vars=i_prop)
+            i_prop = (1:I)[.!ignore]
+            y′ = propagate(prop, Z_past, Y_past, i_prop, agg=agg)
             y′[ignore] .= data[ignore, j]    # fix values
 
             # (3) Compute future phase
@@ -89,10 +91,10 @@ function forecast(
     Ŷ = Ŷ[:, Δt_max:end, :]
     cast = Forecast(Ŷ, sig=sig)
 
-    return M == 1 ? cast[1] : cast
+    return I == 1 ? cast[1] : cast
 end
 forecast(
-    dyn::DataDynamics,
+    dyn::DataDynamics{1, P, 1, 1},
     y::AbstractVector{<:Real};
     horizon::Int=1,
     n_samples::Int=1,
@@ -101,7 +103,7 @@ forecast(
     parallel::Bool=false,
     data::AbstractVector{<:Real}=fill(NaN, horizon),
     sig::AbstractVector{<:Real}=[0.1:0.1:0.9; 0.95; 0.98]
-) = forecast(
+) where P = forecast(
     dyn,
     y',
     horizon=horizon,
@@ -119,22 +121,20 @@ forecast(
 #=====================#
 
 function forecast(
-    dyn::PhaseDynamics,
+    dyn::PhaseDynamics{P, D, T},
     Z::AbstractMatrix{<:Real},
-    y0::Union{Real, AbstractVector{<:Real}}=fill(NaN, length(dyn.dec.model));
+    y0::Union{Real, AbstractVector{<:Real}}=fill(NaN, D);
     horizon::Int=1,
     n_samples::Int=1,
     mixture::Bool=true,
     progress::Bool=true,
     parallel::Bool=false,
     sig::AbstractVector{<:Real}=[0.1:0.1:0.9; 0.95; 0.98]
-)
+) where {P, D, T}
     # Check dimensionality match
-    m = dyn.dims_phase
-    @assert size(Z, 1) == m
-    M = length(dyn.dec.model)
-    y0 = typeof(y0) <: Real ? [y0] : y0
-    @assert length(y0) == M
+    @assert size(Z, 1) == P
+    @assert length(y0) == D
+    y0 = y0 isa Real ? [y0] : y0
 
     # Commonly used objects and values
     dec = dyn.dec
@@ -143,11 +143,14 @@ function forecast(
     Δt_max = maximum(Δt)
     agg = mixture ? mix : mean    # aggregation method: mixture model vs mean
 
+    # Initialize data matrix
+    Ŷ = zeros(D, 1+horizon, n_samples)
+
+    # Phase matrix (mutates during sampling)
     Z = repeat(Z[:, end-(Δt_max-1):end], 1, 1, n_samples)    # drop unnecessary data
-    Ŷ = zeros(M, 1+horizon, n_samples)    # initialize data matrix
 
     function sample(Z_k)
-        Ŷ_k = zeros(M, 1+horizon)
+        Ŷ_k = zeros(D, 1+horizon)
         Ŷ_k[:, 1] = y0
         resample = isnan.(y0)
         Ŷ_k[resample, 1] = decode(dec, Z_k[:, end])[resample]
@@ -187,5 +190,5 @@ function forecast(
     if progress finish!(pm) end
     cast = Forecast(Ŷ, sig=sig)
 
-    return M == 1 ? cast[1] : cast
+    return D == 1 ? cast[1] : cast
 end

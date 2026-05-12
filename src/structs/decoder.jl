@@ -2,20 +2,13 @@
 #= Decoder =#
 #===========#
 
-struct Decoder
-    model::AbstractVector{<:AbstractGPs.PosteriorGP}
-    θ::AbstractVector{<:NamedTuple}
-    lml::AbstractVector{<:Real}
-    kernel::Kernel
-    dims_phase::Int
-    function Decoder(
-        model::AbstractVector{<:AbstractGPs.PosteriorGP},
-        θ::AbstractVector{<:NamedTuple},
-        lml::AbstractVector{<:Real},
-        kernel::Kernel,
-        dims_phase::Int
-    )
-        @assert length(model) == length(θ) == length(lml) "Model size mismatch."
-        new(model, θ, lml, kernel, dims_phase)
+struct Decoder{P, D}
+    model::Predictor{1, P, D}
+
+    function Decoder(model::Predictor{1, P, D}) where {P, D}
+        new{P, D}(model)
     end
 end
+
+Base.size(::Decoder{P, D}) where {P, D} = (P, D)
+Base.size(dec::Decoder, i::Int) = size(dec)[i]

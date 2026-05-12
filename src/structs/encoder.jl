@@ -2,7 +2,7 @@
 #= Encoder =#
 #===========#
 
-struct Encoder
+struct Encoder{D, P}
     d::Int
     τ::Int
     vars::Union{Nothing, AbstractVector{Int}}
@@ -14,9 +14,8 @@ struct Encoder
     kwargs_pca::NamedTuple
     kwargs_umap::NamedTuple
     kwargs_dmap::NamedTuple
-    dims_data::Int
-    dims_phase::Int
-    function Encoder(
+
+    function Encoder{D, P}(
         d::Int,
         τ::Int,
         vars::Union{Nothing, AbstractVector{Int}},
@@ -27,29 +26,20 @@ struct Encoder
         std_phase::Union{Nothing, ZScoreTransform},
         kwargs_pca::NamedTuple,
         kwargs_umap::NamedTuple,
-        kwargs_dmap::NamedTuple,
-        dims_data::Int,
-        dims_phase::Int
-    )
-        if isnothing(vars) @assert isnothing(reduce_vars)
+        kwargs_dmap::NamedTuple
+    ) where {D, P}
+        if isnothing(vars)
+            @assert isnothing(reduce_vars)
         else
-            @assert all(0 .< vars .≤ dims_data)
-            if !isnothing(reduce_vars) @assert length(vars) == length(reduce_vars) "Dimensions mismatch." end
+            @assert all(1 .≤ vars .≤ D)
+            if !isnothing(reduce_vars)
+                @assert length(vars) == length(reduce_vars) "Dimensions mismatch."
+            end
         end
-        new(
-            d,
-            τ,
-            vars,
-            std_data,
-            reduce_vars,
-            std_vars,
-            reduce_phase,
-            std_phase,
-            kwargs_pca,
-            kwargs_umap,
-            kwargs_dmap,
-            dims_data,
-            dims_phase
-        )
+
+        new{D, P}(d, τ, vars, std_data, reduce_vars, std_vars, reduce_phase, std_phase, kwargs_pca, kwargs_umap, kwargs_dmap)
     end
 end
+
+Base.size(::Encoder{D, P}) where {D, P} = (D, P)
+Base.size(enc::Encoder, i::Int) = size(enc)[i]

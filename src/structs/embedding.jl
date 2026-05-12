@@ -2,25 +2,23 @@
 #= Embedding =#
 #=============#
 
-struct Embedding
-    enc::Encoder
+struct Embedding{D, P}
+    enc::Encoder{D, P}
     Y::AbstractMatrix{<:Real}
     Z::AbstractMatrix{<:Real}
-    dims_data::Int
-    dims_phase::Int
+
     function Embedding(
-        enc::Encoder,
+        enc::Encoder{D, P},
         Y::AbstractMatrix{<:Real},
-        Z::AbstractMatrix{<:Real},
-        dims_data::Int,
-        dims_phase::Int
-    )
-        @assert dims_data == enc.dims_data == size(Y, 1)
-        @assert dims_phase == enc.dims_phase == size(Z, 1)
-        @assert size(Y, 2) == size(Z, 2)
-        new(enc, Y, Z, dims_data, dims_phase)
+        Z::AbstractMatrix{<:Real}
+    ) where {D, P}
+        size(Y, 1) == D || throw(DimensionMismatch("Y has $(size(Y,1)) rows, expected $D"))
+        size(Z, 1) == P || throw(DimensionMismatch("Z has $(size(Z,1)) rows, expected $P"))
+        size(Y, 2) == size(Z, 2) || throw(DimensionMismatch("Y and Z have different sample counts"))
+
+        new{D, P}(enc, Y, Z)
     end
 end
-Embedding(enc::Encoder, Y::AbstractMatrix{<:Real}, Z::AbstractMatrix{<:Real}) = begin
-    Embedding(enc, Y, Z, enc.dims_data, enc.dims_phase)
-end
+
+Base.size(::Embedding{D, P}) where {D, P} = (D, P)
+Base.size(emb::Embedding, i::Int) = size(emb)[i]

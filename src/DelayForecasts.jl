@@ -19,6 +19,7 @@ using ProgressMeter
 using Reexport
 @reexport using AbstractGPs    # to be able to choose kernel
 using SparseArrays
+using SpecialFunctions
 using Statistics
 using StatsBase
 using UMAP
@@ -38,6 +39,11 @@ export Encoder
 include("structs/embedding.jl")
 export Embedding
 
+include("structs/predictor.jl")
+export Predictor
+export HomoscedasticGP
+export HeteroscedasticGP
+
 include("structs/propagator.jl")
 export Propagator
 export DataPropagator
@@ -55,6 +61,8 @@ export Decoder
 include("structs/dynamics.jl")
 export Dynamics
 export DataDynamics
+export SimpleDataDynamics
+export ExtendedDataDynamics
 export PhaseDynamics
 
 include("structs/stats.jl")
@@ -81,19 +89,25 @@ include("dmap.jl")
 
 include("encoding.jl")
 export embed
+export encode
 
 include("gps.jl")
 # hidden to user
 
+include("hgps.jl")
+export mean_and_std
+export normalize
+
 include("predictors.jl")
+export train_predictor
 export train_propagator
 export train_decoder
 
 include("propagation.jl")
-# hidden to user
+export propagate
 
 include("decoding.jl")
-# hidden to user
+export decode
 
 include("forecasting.jl")
 export forecast

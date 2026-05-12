@@ -2,36 +2,68 @@
 #= Statistics struct =#
 #=====================#
 
-struct Stats
+struct Stats{N}
     μ::Union{Real, AbstractVecOrMat{<:Real}}
     σ::Union{Real, AbstractVecOrMat{<:Real}}
     m::Union{Real, AbstractVecOrMat{<:Real}}
-    l::AbstractArray{<:Real}
-    u::AbstractArray{<:Real}
+    l::AbstractArray{<:Real, M} where M
+    u::AbstractArray{<:Real, M} where M
     n_samples::Int
     sig::AbstractVector{<:Real}
-    function Stats(
+
+    function Stats{N}(
         μ::Union{Real, AbstractVecOrMat{<:Real}},
         σ::Union{Real, AbstractVecOrMat{<:Real}},
         m::Union{Real, AbstractVecOrMat{<:Real}},
-        l::AbstractArray{<:Real},
-        u::AbstractArray{<:Real},
+        l::AbstractArray{<:Real, M},
+        u::AbstractArray{<:Real, M},
         n_samples::Int,
         sig::AbstractVector{<:Real}
-    )
-        @assert size(μ) == size(σ) == size(m) && size(l) == size(u) && ndims(m) == ndims(l) - 1  "Data size mismatch."
-        if ndims(m) == 2
+    ) where {N, M}
+        @assert ndims(m) == N "Data size mismatch."
+        @assert M == N + 1 "Data size mismatch."
+        @assert size(μ) == size(σ) == size(m) "Data size mismatch."
+        @assert size(l) == size(u) "Data size mismatch."
+        if N == 2
             @assert size(m) == size(l)[1:2] "Data size mismatch."
-        elseif ndims(m) == 1
+        elseif N == 1
             @assert length(m) == size(l)[1] "Data size mismatch."
         end
         @assert length(sig) == length(unique(sig)) "Repeated PIs."
         @assert size(l)[end] == size(u)[end] == length(sig) "Incomplete PIs."
         @assert n_samples > 0 "Invalid sample size."
         @assert all(0 .< sig .≤ 1) "Invalid percentile(s)."
-        new(μ, σ, m, l, u, n_samples, sig)
+
+        new{N}(μ, σ, m, l, u, n_samples, sig)
     end
 end
+Stats(
+    μ::Real,
+    σ::Real,
+    m::Real,
+    l::AbstractVector{<:Real},
+    u::AbstractVector{<:Real},
+    n_samples::Int,
+    sig::AbstractVector{<:Real},
+) = Stats{0}(μ, σ, m, l, u, n_samples, sig)
+Stats(
+    μ::AbstractVector{<:Real},
+    σ::AbstractVector{<:Real},
+    m::AbstractVector{<:Real},
+    l::AbstractMatrix{<:Real},
+    u::AbstractMatrix{<:Real},
+    n_samples::Int,
+    sig::AbstractVector{<:Real},
+) = Stats{1}(μ, σ, m, l, u, n_samples, sig)
+Stats(
+    μ::AbstractMatrix{<:Real},
+    σ::AbstractMatrix{<:Real},
+    m::AbstractMatrix{<:Real},
+    l::AbstractArray{<:Real, 3},
+    u::AbstractArray{<:Real, 3},
+    n_samples::Int,
+    sig::AbstractVector{<:Real},
+) = Stats{2}(μ, σ, m, l, u, n_samples, sig)
 
 
 #======================#
@@ -78,13 +110,13 @@ end
 #= Utility functions =#
 #=====================#
 
-Base.ndims(stats::Stats) = ndims(stats.μ)
-Base.length(stats::Stats) = ndims(stats) == 2 ? size(stats.μ, 1) : ndims(stats) == 1 ? length(stats.μ) : 1
-Base.getindex(stats::Stats, i::Union{Int, AbstractVector{Int}}) = begin
+# Base.ndims(stats::Stats{N}) where N = N
+Base.length(stats::Stats{N}) where N = N == 2 ? size(stats.μ, 1) : N == 1 ? length(stats.μ) : 1
+Base.getindex(stats::Stats{N}, i::Union{Int, AbstractVector{Int}}) where N = begin
     checkbounds(stats, i)
-    ndims(stats) == 2 ?    # multi var, multi time
+    N == 2 ?    # multi var, multi time
         Stats(stats.μ[i, :], stats.σ[i, :], stats.m[i, :], stats.l[i, :, :], stats.u[i, :, :], stats.n_samples, stats.sig) :
-    ndims(stats) == 1 ?    # single var, multi time
+    N == 1 ?    # single var, multi time
         Stats(stats.μ[i], stats.σ[i], stats.m[i], stats.l[i, :], stats.u[i, :], stats.n_samples, stats.sig) :
     stats    # scalar
 end

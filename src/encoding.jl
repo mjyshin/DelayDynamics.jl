@@ -25,7 +25,7 @@ function embed(
     @assert reduce_vars ∈ [:none, :pca, :umap, :dmap] "Keyword `reduce_vars` must be :none, :pca, :umap or :dmap."
     @assert reduce_phase ∈ [:none, :pca, :umap, :dmap] "Keyword `reduce_phase` must be :none, :pca, :umap or :dmap."
 
-    vars = isnothing(vars) ? [] : length(vars) == 1 ? (vars[1]:vars[1]) : sort(unique(vars))
+    vars = isnothing(vars) ? [] : isone(length(vars)) ? (vars[1]:vars[1]) : sort(unique(vars))
     dims_data = size(Y, 1)
     pratio = :pratio ∈ keys(kwargs_pca) ? kwargs_pca.pratio : pratio
     kwargs_pca = (kwargs_pca..., pratio=pratio)
@@ -119,7 +119,7 @@ function embed(
     end
     dims_phase = size(Z, 1)
 
-    enc = Encoder(
+    enc = Encoder{dims_data, dims_phase}(
         d,
         τ,
         vars,
@@ -130,9 +130,7 @@ function embed(
         emb.std_phase,
         kwargs_pca,
         kwargs_umap,
-        kwargs_dmap,
-        dims_data,
-        dims_phase
+        kwargs_dmap
     )
 
     return Embedding(enc, Y, Z)
@@ -172,10 +170,10 @@ embed(
 #= Encode new data to phase space =#
 #==================================#
 
-function encode(enc::Encoder, Y::AbstractMatrix{<:Real}; extend::Bool=false)
+function encode(enc::Encoder{D, P}, Y::AbstractMatrix{<:Real}; extend::Bool=false) where {D, P}
     # (1) Standardization I: apply to ALL vars
     Y = !isnothing(enc.std_data) ?
-        enc.dims_data == 1 ?
+        D == 1 ?
             StatsBase.transform(enc.std_data, Y[:])' :
         StatsBase.transform(enc.std_data, Y) :
     Y

@@ -1,10 +1,6 @@
-#==================================#
-#= Decode new phase to data space =#
-#==================================#
-
-# normalize(
-#     dec::Decoder, z::AbstractVector{<:Real}
-# ) = normalize.(dec.model, getindex.(dec.θ, :ϵ), Ref(z))
+#=====================#
+#= Decoding function =#
+#=====================#
 
 decode(
     dec::Decoder{P, D},

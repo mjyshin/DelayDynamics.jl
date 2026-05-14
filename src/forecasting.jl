@@ -31,30 +31,29 @@ function forecast(
     prop = dyn.prop
     Δt = prop.Δt
     Δt_max = maximum(Δt)
+    j_z = reverse(1 .+ (Δt_max .- Δt))    # in reverse chronological order
     agg = mixture ? mix : mean    # aggregation method: mixture model vs mean
 
-    # Initialize data matrix
+    # Initialize data and output matrices
+    if size(data, 2) < horizon data = [data fill(NaN, I, horizon-size(data, 2))] end
     Ŷ = zeros(I, Δt_max+horizon, n_samples)
     Ŷ0 = Y[:, end-(Δt_max-1):end]    # initial values
 
-    # State matrices (mutates)
-    n = (d - 1)τ + Δt_max    # data needed to encode last Δt_max points
-    Y = Y[:, end-(n-1):end]    # drop unnecessary data for embedding
+    # Mutating minimal phase matrix
+    n = (d - 1)τ + Δt_max    # data needed to encode last Δt_max time points
     Z = zeros(dims_phase, Δt_max, n_samples)    # pre-allocate to avoid stack overflow
-    for k ∈ 1:n_samples Z[:, :, k] = encode(enc, Y, extend=extend) end
-    data = size(data, 2) < horizon ? [data fill(NaN, I, horizon-size(data, 2))] : data[:, 1:horizon]
-    n = (d - 1)τ + 1    # data needed to encode 1 (future) point
+    for k ∈ 1:n_samples Z[:, :, k] = encode(enc, (@view Y[:, end-(n-1):end]), extend=extend) end
+    n = (d - 1)τ + 1    # data needed to encode 1 time point
 
-    function sample(Z)
-        Ŷ_k = zeros(I, Δt_max+horizon)
-        Ŷ_k[:, 1:Δt_max] = Ŷ0
+    function sample!(Ŷ_k, Z_k)
+        Ŷ_k[:, 1:Δt_max] .= Ŷ0
+        Y_buf = copy(Y[:, end-(n-1):end])   # mutating Y buffer for encoding
 
         for j ∈ 1:horizon
             # (1) Present states (data and phase)
             j_y = reverse(j .+ (Δt_max .- Δt))    # in reverse chronological order
-            Y_past = Ŷ_k[:, j_y]    # past data to filter from
-            j_z = reverse(1 .+ (Δt_max .- Δt))    # in reverse chronological order
-            Z_past = Z[:, j_z]    # past phase(s) to filter from
+            Y_past = view(Ŷ_k, :, j_y)    # past data to propagate from
+            Z_past = view(Z_k, :, j_z)    # past phase(s) to propagate from
 
             # (2) Sample future data
             ignore = .!isnan.(data[:, j])    # DON'T SAMPLE THESE
@@ -63,27 +62,28 @@ function forecast(
             y′[ignore] .= data[ignore, j]    # fix values
 
             # (3) Compute future phase
-            Y_min = [Y[:, 1+j:end] Ŷ_k[:, Δt_max .+ (1:j-1)] y′][:, end-(n-1):end]    # minimal data for embedding
-            z′ = encode(enc, Y_min, extend=extend)[:, end]
+            Y_buf[:, 1:end-1] .= Y_buf[:, 2:end]    # shift data buffer to the left
+            Y_buf[:, end] .= y′    # update data buffer
+            z′ = @view encode(enc, Y_buf, extend=extend)[:, end]
 
             # (4) Update data and phase matrices
-            Ŷ_k[:, Δt_max+j] = y′    # update data matrix
-            Z[:, 1:end-1] = Z[:, 2:end]    # shift phase matrix to the left
-            Z[:, end] = z′    # update phase matrix
+            Ŷ_k[:, Δt_max+j] .= y′
+            Z_k[:, 1:end-1] .= Z_k[:, 2:end]    # shift phase matrix to the left
+            Z_k[:, end] .= z′    # update phase matrix
         end
 
-        return Ŷ_k
+        return Ŷ_k, Z_k
     end
 
     pm = progress ? Progress(n_samples) : nothing
     if parallel
         Threads.@threads for k ∈ 1:n_samples
-            Ŷ[:, :, k] = sample(Z[:, :, k])
+            sample!(view(Ŷ, :, :, k), view(Z, :, :, k))
             if progress next!(pm) end
         end
     else
         for k ∈ 1:n_samples
-            Ŷ[:, :, k] = sample(Z[:, :, k])
+            sample!(view(Ŷ, :, :, k), view(Z, :, :, k))
             if progress next!(pm) end
         end
     end
@@ -94,7 +94,7 @@ function forecast(
     return I == 1 ? cast[1] : cast
 end
 forecast(
-    dyn::DataDynamics{1, P, 1, 1},
+    dyn::DataDynamics{1, P, 1, T},
     y::AbstractVector{<:Real};
     horizon::Int=1,
     n_samples::Int=1,
@@ -103,7 +103,7 @@ forecast(
     parallel::Bool=false,
     data::AbstractVector{<:Real}=fill(NaN, horizon),
     sig::AbstractVector{<:Real}=[0.1:0.1:0.9; 0.95; 0.98]
-) where P = forecast(
+) where {P, T} = forecast(
     dyn,
     y',
     horizon=horizon,
@@ -134,31 +134,30 @@ function forecast(
     # Check dimensionality match
     @assert size(Z, 1) == P
     @assert length(y0) == D
-    y0 = y0 isa Real ? [y0] : y0
+    y0 = y0 isa Real ? (y0:y0) : y0
 
     # Commonly used objects and values
     dec = dyn.dec
     prop = dyn.prop
     Δt = prop.Δt
     Δt_max = maximum(Δt)
+    j_z = reverse(1 .+ (Δt_max .- Δt))    # in reverse chronological order
     agg = mixture ? mix : mean    # aggregation method: mixture model vs mean
 
     # Initialize data matrix
     Ŷ = zeros(D, 1+horizon, n_samples)
 
-    # Phase matrix (mutates during sampling)
+    # Mutating minimal phase matrix
     Z = repeat(Z[:, end-(Δt_max-1):end], 1, 1, n_samples)    # drop unnecessary data
 
-    function sample(Z_k)
-        Ŷ_k = zeros(D, 1+horizon)
-        Ŷ_k[:, 1] = y0
-        resample = isnan.(y0)
-        Ŷ_k[resample, 1] = decode(dec, Z_k[:, end])[resample]
+    function sample!(Ŷ_k, Z_k)
+        Ŷ_k[:, 1] .= y0
+        resample = (1:D)[isnan.(y0)]
+        Ŷ_k[resample, 1] .= decode(dec, Z_k[:, end], resample)
 
         for j ∈ 1:horizon
             # (1) Present states (phase)
-            j_z = reverse(1 .+ (Δt_max .- Δt))    # in reverse chronological order
-            Z_past = Z_k[:, j_z]    # past phase(s) to filter from
+            Z_past = view(Z_k, :, j_z)    # past phase(s) to propagate from
 
             # (2) Sample future phase
             z′ = propagate(prop, Z_past, agg=agg)
@@ -167,23 +166,23 @@ function forecast(
             y′ = decode(dec, z′)
 
             # (4) Update data and phase matrices
-            Ŷ_k[:, 1+j] = y′    # update data matrix
-            Z_k[:, 1:end-1] = Z_k[:, 2:end]    # shift phase matrix to the left
-            Z_k[:, end] = z′    # update phase matrix
+            Ŷ_k[:, 1+j] .= y′    # update data matrix
+            Z_k[:, 1:end-1] .= Z_k[:, 2:end]    # shift phase matrix to the left
+            Z_k[:, end] .= z′    # update phase matrix
         end
 
-        return Ŷ_k
+        return Ŷ_k, Z_k
     end
 
     pm = progress ? Progress(n_samples) : nothing
     if parallel
         Threads.@threads for k ∈ 1:n_samples
-            Ŷ[:, :, k] = sample(Z[:, :, k])
+            sample!(view(Ŷ, :, :, k), view(Z, :, :, k))
             if progress next!(pm) end
         end
     else
         for k ∈ 1:n_samples
-            Ŷ[:, :, k] = sample(Z[:, :, k])
+            sample!(view(Ŷ, :, :, k), view(Z, :, :, k))
             if progress next!(pm) end
         end
     end

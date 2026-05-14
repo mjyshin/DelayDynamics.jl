@@ -2,18 +2,26 @@
 #= Forecast struct =#
 #===================#
 
-struct Forecast{N}
+struct Forecast{N, D, T, S}
     samples::AbstractArray{<:Real, M} where M
-    stats::Stats{N}
+    stats::Stats{N, D, T, S}
 
-    function Forecast(samples::AbstractArray{<:Real, M}, stats::Stats{N}) where {N, M}
-        @assert M == N + 1 "Data size mismatch."
+    function Forecast(
+        samples::AbstractArray{<:Real, M},
+        stats::Stats{N, D, T, S}
+    ) where {N, D, T, S, M}
+        @assert M == N + 1 "Data dimensions mismatch."
         @assert size(samples)[end] == stats.n_samples "Sample size mismatch."
+        if !iszero(N)
+            @assert size(samples)[end-1] == T "Number of time points mismatch."
+            if N == 2
+                @assert size(samples, 1) == D "Variable size mismatch."
+            end
+        end
 
-        new{N}(samples, stats)
+        new{N, D, T, S}(samples, stats)
     end
 end
-# Forecast(samples::AbstractArray{<:Real, N+1}, stats::Stats{N}) where N = Forecast{N}(samples, stats)
 
 
 #======================#
@@ -36,7 +44,7 @@ end
 Forecast(cast::Forecast, f::Function=identity; sig::AbstractVector{<:Real}=cast.stats.sig) = begin
     f == identity && sig == cast.stats.sig ? cast : Forecast(cast.samples, f, sig=sig)
 end
-function Base.:+(cast1::Forecast{N}, cast2::Forecast{N}) where N
+function Base.:+(cast1::Forecast{N, D, T, S}, cast2::Forecast{N, D, T, S}) where {N, D, T, S}
     sig = union(cast1.stats.sig, cast2.stats.sig)
     return Forecast(cat(cast1.samples, cast2.samples, dims=N+1), sig=sig)
 end
@@ -46,9 +54,8 @@ end
 #= Utility functions =#
 #=====================#
 
-# Base.ndims(cast::Forecast) = ndims(cast.stats)
 Base.length(cast::Forecast) = length(cast.stats)
-Base.getindex(cast::Forecast{N}, i::Union{Int, AbstractVector{Int}}) where N = begin
+Base.getindex(cast::Forecast{N, D, T, S}, i::Union{Int, AbstractVector{Int}}) where {N, D, T, S} = begin
     checkbounds(cast, i)
     N == 2 ?    # multi var, multi time
         Forecast(cast.samples[i, :, :], cast.stats[i]) :

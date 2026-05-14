@@ -41,11 +41,18 @@ wis(
     α::AbstractVector{<:Real},
     w::Function=α -> α/2
 ) = wis.(y, m, eachrow(l), eachrow(u), Ref(α), w)
-wis(y::AbstractVector{<:Real}, stats::Stats{1}, w::Function=α -> α/2) = begin
+wis(y::AbstractVector{<:Real}, stats::Stats{1, 1, T, S}, w::Function=α -> α/2) where {T, S} = begin
     wis(y, stats.m, stats.l, stats.u, 1 .- stats.sig, w)
 end
-wis(Y::AbstractMatrix{<:Real}, stats::Stats{2}, w::Function=α -> α/2) = begin
-    wis.(eachrow(Y), eachrow(stats.m), eachslice(stats.l, dims=1), eachslice(stats.u, dims=1), Ref(1 .- stats.sig), w)
+wis(Y::AbstractMatrix{<:Real}, stats::Stats{2, D, T, S}, w::Function=α -> α/2) where {D, T, S} = begin
+    hcat(wis.(
+        eachrow(Y),
+        eachrow(stats.m),
+        eachslice(stats.l, dims=1),
+        eachslice(stats.u, dims=1),
+        Ref(1 .- stats.sig),
+        w
+    )...)'[:, :]
 end
 function wis(
     y::AbstractArray{<:Real},
@@ -56,11 +63,3 @@ function wis(
     stats = cast.stats.sig == sig ? cast.stats : Stats(cast.samples, sig=sig)
     wis(y, stats, w)
 end
-# function wis(
-#     Y::AbstractMatrix{<:Real},
-#     cast::Forecast{2},
-#     w::Function=α -> α/2;
-#     sig::AbstractVector{<:Real}=[0.1:0.1:0.9; 0.95; 0.98]
-# )
-#     hcat(wis.(eachrow(Y), cast, w, sig=sig)...)'[:, :]
-# end

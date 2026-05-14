@@ -1,41 +1,3 @@
-#=========================#
-#= Propagation functions =#
-#=========================#
-
-# """
-#     normalize(ρ_post::AbstractGPs.PosteriorGP, ϵ::Real, z::AbstractVector{<:Real}; vars)
-
-# Normalize GP evaluated at phase vector `z`.
-# """
-# normalize(ρ_post::AbstractGPs.PosteriorGP, ϵ::Real, z::AbstractVector{<:Real}) = Normal(
-#     mean(ρ_post(z[:, 1:1]))[1],
-#     sqrt(max(var(ρ_post(z[:, 1:1]))[1], 0) + ϵ^2)
-# )
-# """
-#     normalize(prop::Union{DeltaPropagator, DataPropagator}, Z::AbstractMatrix{<:Real}; vars)
-
-# Normalize GPs evaluated at 
-# """
-# normalize(
-#     prop::Union{DataDeltaPropagator, DataValuePropagator},
-#     Z::AbstractMatrix{<:Real};
-#     vars::Union{Int, AbstractVector{Int}}=prop.vars
-# ) = begin
-#     idx = prop.vars .∈ Ref(vars)
-#     hcat([
-#         normalize.(ρ[idx], ϵ[idx], Ref(z))
-#     for (ρ, ϵ, z) ∈ zip(eachcol(prop.model), eachcol(getindex.(prop.θ, :ϵ)), ColVecs(Z))]...)
-# end
-# normalize(
-#     prop::Union{PhaseDeltaPropagator, PhaseValuePropagator},
-#     Z::AbstractMatrix{<:Real};
-# ) = begin
-#     hcat([
-#         normalize.(ρ, ϵ, Ref(z))
-#     for (ρ, ϵ, z) ∈ zip(eachcol(prop.model), eachcol(getindex.(prop.θ, :ϵ)), ColVecs(Z))]...)
-# end
-
-
 #========================#
 #= Gaussian aggregators =#
 #========================#
@@ -133,7 +95,7 @@ function propagate(
     Z::AbstractMatrix{<:Real};
     agg::Function=mix
 )
-    𝒩 = normalize(prop, Z)
+    𝒩 = normalize(prop.model, Z)
     z′ = rand.(agg.(eachrow(𝒩)))
 end
 function propagate(

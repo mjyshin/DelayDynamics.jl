@@ -5,7 +5,7 @@
 Base.diff(A::AbstractVector{<:Real}, n::Int=1) = A[1+n:end] - A[1:end-n]
 Base.diff(A::AbstractMatrix{<:Real}, n::Int=1; dims::Int) = begin
     @assert dims ∈ [1, 2]
-    isone(dims) ? A[1+n:end, :] - A[1:end-n, :] : A[:, 1+n:end] - A[:, 1:end-n]
+    isone(dims) ? A[1+n:end, :] .- A[1:end-n, :] : A[:, 1+n:end] .- A[:, 1:end-n]
 end
 
 
@@ -88,18 +88,18 @@ function train_propagator(
         return JointPropagator(delta, value)
     end
 
-    dims_data = size(Y, 1)    # data dimensions
+    dims_data, n = size(Y)    # data dimensions
     @assert all(0 .< vars .≤ dims_data)
     vars = typeof(vars) == Int ? (vars:vars) : sort(unique(vars))
-    Δt = typeof(Δt) == Int ? [Δt] : sort(unique(Δt))
+    Δt = typeof(Δt) == Int ? (Δt:Δt) : sort(unique(Δt))
     progress_outer = length(Δt) == 1 ? false : progress
     progress_inner = progress && !progress_outer ? true : false
 
     # Train GPs
     pm = progress_outer ? Progress(length(Δt)) : nothing
     models = [begin
-        X = Z[:, 1:end-l]
-        y = method == :delta ? diff(Y[vars, :], l, dims=2) : Y[vars, 1+l:end]
+        X = Z[:, 1:n-l]
+        y = method == :delta ? diff(Y[vars, :], l, dims=2) : Y[vars, 1+l:n]
         model = train_predictor(X, y, het=het, moment=moment, θ_init=θ_init, kernel=kernel, δ=δ, δ_max=δ_max, progress=progress_inner; kwargs...)
         if progress_outer next!(pm) end
         model
@@ -159,15 +159,16 @@ function train_propagator(
         return JointPropagator(delta, value)
     end
 
-    Δt = typeof(Δt) == Int ? [Δt] : sort(unique(Δt))
+    Δt = typeof(Δt) == Int ? (Δt:Δt) : sort(unique(Δt))
     progress_outer = length(Δt) == 1 ? false : progress
     progress_inner = progress && !progress_outer ? true : false
+    n = size(Z, 2)
 
     # Train GPs
     pm = progress_outer ? Progress(length(Δt)) : nothing
     models = [begin
-        X = Z[:, 1:end-l]
-        y = method == :delta ? diff(Z, l, dims=2) : Z[:, 1+l:end]
+        X = view(Z, :, 1:n-l)
+        y = method == :delta ? diff(Z, l, dims=2) : view(Z, :, 1+l:n)
         model = train_predictor(X, y, het=het, moment=moment, θ_init=θ_init, kernel=kernel, δ=δ, δ_max=δ_max, progress=progress_inner; kwargs...)
         if progress_outer next!(pm) end
         model

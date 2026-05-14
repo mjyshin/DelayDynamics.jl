@@ -228,7 +228,7 @@ Statistics.var(
     σ² = (ρ, x) -> var(ρ(x[:, 1:1]))[1]
     hcat([
         σ².(model.ρ[i, j], Ref(X[:, j]))
-    for j ∈ 1:max(T, size(X, 2))]...) + getindex.(model.θ[i, :], :ϵ).^2
+    for j ∈ 1:max(T, size(X, 2))]...) .+ getindex.(model.θ[i, :], :ϵ).^2
 end
 Statistics.var(
     model::HomoscedasticGP{0, P, 1, 1},
@@ -299,7 +299,7 @@ StatsBase.mean_and_var(
     μ_σ² = (ρ, x) -> first.(mean_and_var(ρ(x[:, 1:1])))
     μ_σ² = [μ_σ².(model.ρ[i, j], Ref(X[:, j])) for j ∈ 1:max(T, size(X, 2))]
     μ, σ² = hcat([first.(μ) for μ ∈ μ_σ²]...), hcat([last.(σ²) for σ² ∈ μ_σ²]...)
-    σ² += getindex.(model.θ[i, :], :ϵ).^2
+    σ² .+= getindex.(model.θ[i, :], :ϵ).^2
 
     μ, σ²
 end

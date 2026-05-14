@@ -118,3 +118,5 @@ end
 
 Predictor(models::AbstractVector{<:HomoscedasticGP}) = HomoscedasticGP(models)
 Predictor(models::AbstractVector{<:HeteroscedasticGP}) = HeteroscedasticGP(models)
+
+Base.length(::Predictor{N, P, D, T}) where {N, P, D, T} = N == 0 ? 1 : N == 1 ? T : D

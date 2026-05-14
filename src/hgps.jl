@@ -104,7 +104,7 @@ Statistics.var(
     σ² = var(model.trend.ρ(ColVecs(X)))
     ϵ² = max.(0, mean(model.noise, X) * s_v) .^ (2/v)
 
-    abs.(σ² + ϵ²)
+    abs.(σ² .+ ϵ²)
 end
 Statistics.var(
     model::HeteroscedasticGP{1, P, D, 1},
@@ -118,7 +118,7 @@ Statistics.var(
     σ² = hcat(σ².(model.trend.ρ[i])...)'[:, :]
     ϵ² = max.(0, mean(model.noise, X, i) * s_v) .^ (2/v)
 
-    abs.(σ² + ϵ²)
+    abs.(σ² .+ ϵ²)
 end
 Statistics.var(
     model::HeteroscedasticGP{2, P, D, T},
@@ -137,7 +137,7 @@ Statistics.var(
         ϵ².(model.noise.ρ[i, j], Ref(X[:, j]))
     for j ∈ 1:max(T, size(X, 2))]...)
 
-    abs.(σ² + ϵ²)
+    abs.(σ² .+ ϵ²)
 end
 Statistics.var(
     model::HeteroscedasticGP{0, P, 1, 1},
@@ -181,7 +181,7 @@ StatsBase.mean_and_var(
     μ_σ² = mean_and_var(model.trend.ρ(ColVecs(X)))
     ϵ² = max.(0, mean(model.noise, X, i) * s_v) .^ (2/v)
 
-    μ_σ²[1], abs.(μ_σ²[end] + ϵ²)
+    μ_σ²[1], abs.(μ_σ²[end] .+ ϵ²)
 end
 StatsBase.mean_and_var(
     model::HeteroscedasticGP{1, P, D, 1},
@@ -196,7 +196,7 @@ StatsBase.mean_and_var(
     μ, σ² = hcat(first.(μ_σ²)...)'[:, :], hcat(last.(μ_σ²)...)'[:, :]
     ϵ² = max.(0, mean(model.noise, X, i) * s_v) .^ (2/v)
 
-    μ, abs.(σ² + ϵ²)
+    μ, abs.(σ² .+ ϵ²)
 end
 StatsBase.mean_and_var(
     model::HeteroscedasticGP{2, P, D, T},
@@ -214,7 +214,7 @@ StatsBase.mean_and_var(
         ϵ².(model.noise.ρ[i, j], Ref(X[:, j]))
     for j ∈ 1:max(T, size(X, 2))]...)
 
-    μ, abs.(σ² + ϵ²)
+    μ, abs.(σ² .+ ϵ²)
 end
 StatsBase.mean_and_var(
     model::HeteroscedasticGP{0, P, 1, 1},

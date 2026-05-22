@@ -1,8 +1,8 @@
 module DelayForecasts
 
-#============#
-#= Packages =#
-#============#
+#================#
+#= Dependencies =#
+#================#
 
 using Arpack
 using DifferentiationInterface
@@ -26,25 +26,57 @@ using UMAP
 using Zygote
 
 
-#===========#
-#= Structs =#
-#===========#
+#=======================#
+#= Internal submodules =#
+#=======================#
 
-include("structs/dmap.jl")
+include("DiffusionMaps/DiffusionMaps.jl")
+using .DiffusionMaps
 export DiffusionMap
+export fit_diffusion_map
 
-include("structs/encoder.jl")
+
+#======================#
+#= Stage 1: encoding =#
+#======================#
+
+include("encoding/encoder.jl")
 export Encoder
 
-include("structs/embedding.jl")
+include("encoding/embedding.jl")
 export Embedding
 
-include("structs/predictor.jl")
+include("encoding/delay.jl")
+include("encoding/umap.jl")
+
+include("encoding/embed.jl")
+export embed
+export encode
+
+
+#=========================================#
+#= Stage 2: predictors (shared GP layer) =#
+#=========================================#
+
+include("predictors/predictor.jl")
 export Predictor
 export HomoscedasticGP
 export HeteroscedasticGP
 
-include("structs/propagator.jl")
+include("predictors/homoscedastic.jl")
+include("predictors/heteroscedastic.jl")
+export mean_and_std
+export normalize
+
+include("predictors/train.jl")
+export train_predictor
+
+
+#=========================#
+#= Stage 3: propagation =#
+#=========================#
+
+include("propagation/propagator.jl")
 export Propagator
 export DataPropagator
 export DataDeltaPropagator
@@ -54,65 +86,60 @@ export PhasePropagator
 export PhaseDeltaPropagator
 export PhaseValuePropagator
 export JointPhasePropagator
+export DeltaPropagator
+export ValuePropagator
+export JointPropagator
 
-include("structs/decoder.jl")
+include("propagation/propagate.jl")
+export propagate
+
+include("propagation/train.jl")
+export train_propagator
+
+
+#======================#
+#= Stage 4: decoding =#
+#======================#
+
+include("decoding/decoder.jl")
 export Decoder
 
-include("structs/dynamics.jl")
+include("decoding/decode.jl")
+export decode
+
+include("decoding/train.jl")
+export train_decoder
+
+
+#======================#
+#= Stage 5: dynamics =#
+#======================#
+
+include("dynamics/dynamics.jl")
 export Dynamics
 export DataDynamics
 export SimpleDataDynamics
 export ExtendedDataDynamics
 export PhaseDynamics
 
-include("structs/stats.jl")
-export Stats
 
-include("structs/forecast.jl")
+#=========================#
+#= Stage 6: forecasting =#
+#=========================#
+
+include("forecasting/forecast.jl")
+export Stats
 export Forecast
 
-include("structs/utils.jl")
-
-
-#=============#
-#= Functions =#
-#=============#
-
-include("delay.jl")
-# hidden to user
-
-include("umap.jl")
-# hidden to user
-
-include("dmap.jl")
-# hidden to user
-
-include("encoding.jl")
-export embed
-export encode
-
-include("gps.jl")
-# hidden to user
-
-include("hgps.jl")
-export mean_and_std
-export normalize
-
-include("predictors.jl")
-export train_predictor
-export train_propagator
-export train_decoder
-
-include("propagation.jl")
-export propagate
-
-include("decoding.jl")
-export decode
-
-include("forecasting.jl")
+include("forecasting/rollout.jl")
 export forecast
 
-include("evaluation.jl")
+
+#=========================#
+#= Stage 7: evaluation   =#
+#=========================#
+
+include("evaluation/wis.jl")
 export wis
 
-end
+end  # module

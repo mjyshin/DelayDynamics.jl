@@ -26,6 +26,9 @@ Build a symmetric sparse kernel matrix using only the `k` nearest neighbors.
 This requires O(`nk`) storage instead of O(`n²`) for the dense kernel.
 """
 function sparse_kernel(X::AbstractMatrix{<:Real}, k::Int, ϵ::Real)
+    @assert k > 0
+    @assert ϵ ≥ 0
+
     n = size(X, 2)
     tree = KDTree(X)
     idx, dist = knn(tree, X, k+1, true)  # +1 includes self
@@ -65,21 +68,21 @@ For dynamical systems: `α = 0.5` recovers the generator of the dynamics.
 function normalize_kernel(K::SparseMatrixCSC{<:Real}, α::Real)
     @assert 0 ≤ α ≤ 1
 
-    # α-normalize K ↦ K̃ = Q^-α K Q^-α
+    # α-normalize K ↦ K̃ = Q⁻ᵅ K Q⁻ᵅ
     q = sum(K, dims=2)[:]    # save for Nyström in `transform`
     Q_α_inv = Diagonal(1 ./ q .^ α)
     K̃ = Q_α_inv * K * Q_α_inv    # K⁽ᵅ⁾ in paper
 
-    # Symmetric conjugate A of K̃:
-    #   (a) Markov matrix P = D^-1 K̃ ⟹ K̃ = D P
-    #   (b) Symmetric conjugate A = D^{-1/2} K̃ D^{-1/2}
+    # A ~ P ⟹ A = X⁻¹ P X
+    #   where X ≔ D^{-1/2} and P = D⁻¹ K̃
     #   ⟹ A = D^{1/2} P D^{-1/2}
-    #   ∴ A ϕ = λ ϕ ⟹ (D^{1/2} P D^{-1/2}) ϕ = D^{1/2} P ψ
+    #        = D^{-1/2} K̃ D^{-1/2}
+    # A is a symmetric conjugate of P : same eigenvalues λ
     d = sum(K̃, dims=2)[:]
     D_invsqrt = Diagonal(1 ./ sqrt.(d))
-    S = D_invsqrt * K̃ * D_invsqrt
+    A = D_invsqrt * K̃ * D_invsqrt
 
-    return S, D_invsqrt, q
+    return A, D_invsqrt, q
 end
 
 """
@@ -89,7 +92,7 @@ Fix sign convention of eigenvectors based on the sign of the largest dimension.
 """
 function fix_signs!(Φ::AbstractMatrix{<:Real})
     for j ∈ axes(Φ, 2)
-        # Find index of largest absolute value in column k
+        # Find index of largest absolute value in column j
         i_max = argmax(abs.(Φ[:, j]))
         if Φ[i_max, j] < 0
             Φ[:, j] .*= -1
@@ -104,10 +107,10 @@ end
 
 Eigendecompose the diffusion operator up to `r` values.
 """
-function spectral_decomp(S::SparseMatrixCSC{<:Real}, D_invsqrt::Diagonal{<:Real}, r::Int; iterations=1_000, tol=1e-12)
-    # Partial eigendecomposition - only need r+1 eigenpairs
+function spectral_decomp(A::SparseMatrixCSC{<:Real}, D_invsqrt::Diagonal{<:Real}, r::Int; iterations=1_000, tol=1e-12)
+    # Partial eigendecomposition - only need r + 1 eigenpairs
     # Arpack's eigs() works on sparse matrices directly, O(nr) not O(n²)
-    λ, Φ = eigs(S, nev=r+1, which=:LR, maxiter=iterations, tol=tol)
+    λ, Φ = eigs(A, nev=r+1, which=:LR, maxiter=iterations, tol=tol)
     λ, Φ = real.(λ), real.(Φ)    # just to make sure
 
     # Drop the trivial leading eigenvalue (λ = 1, constant eigenvector)
@@ -117,8 +120,11 @@ function spectral_decomp(S::SparseMatrixCSC{<:Real}, D_invsqrt::Diagonal{<:Real}
     # Fix sign ambiguity deterministically
     fix_signs!(Φ)
 
-    # Recover right eigenvectors of P: Ψ = D^{-1/2} Φ
-    # Diagonal(d_invsqrt) * Vs: scales row i by d_invsqrt[i] → Φ[i,k] = d_invsqrt[i]*Vs[i,k]
+    # A ϕ = λ ϕ
+    #   ⟹ D^{1/2} P D^{-1/2} ϕ = λ ϕ
+    #   ⟹ P D^{-1/2} ϕ = λ D^{-1/2} ϕ
+    #   Let ψ ≔ D^{-1/2} ϕ
+    #   ⟹ P ψ = λ ψ ∎
     Ψ = D_invsqrt * Φ    # n × r
 
     # L2-normalize columns of Ψ
@@ -144,20 +150,20 @@ function fit_diffusion_map(
     X::AbstractMatrix{<:Real},
     n_components::Int=2;
     n_neighbors::Int=64,
-    ϵ::Union{Nothing, Real}=nothing,
+    ϵ::Real=NaN,
     α::Real=0.5,
     t::Int=1,
     kwargs...
 )
     # Sparse kernel K
-    ϵ = isnothing(ϵ) ? select_bandwidth(X) : ϵ
+    ϵ = isnan(ϵ) ? select_bandwidth(X) : ϵ
     K = sparse_kernel(X, n_neighbors, ϵ)
 
     # α-normalize K
-    S, D_invsqrt, q = normalize_kernel(K, α)
+    A, D_invsqrt, q = normalize_kernel(K, α)
 
     # Spectral decomposition of Markov P (info stored in S)
-    λ, Ψ = spectral_decomp(S, D_invsqrt, n_components; kwargs...)
+    λ, Ψ = spectral_decomp(A, D_invsqrt, n_components; kwargs...)
 
     return DiffusionMap(X, λ, Ψ, q, n_neighbors, ϵ, α, t)
 end
@@ -196,6 +202,7 @@ function transform(dmap::DiffusionMap, X::AbstractMatrix{<:Real})
     idx, dist = knn(tree, X, dmap.n_neighbors, true)
 
     P = zeros(n, m)    # initialize Markov matrix
+    q_α = dmap.q .^ dmap.α
     for i ∈ 1:m
         # Build kernel row: k(xᵢ, xⱼ) for all xⱼ ∈ 𝒩(xᵢ)
         k = zeros(n)
@@ -207,7 +214,7 @@ function transform(dmap::DiffusionMap, X::AbstractMatrix{<:Real})
         q = sum(k)
 
         # k̃(xᵢ, xⱼ) = k(xᵢ, xⱼ) / (q(xᵢ)^α * q(xⱼ)^α)
-        k̃ = k ./ (q ^ dmap.α .* dmap.q .^ dmap.α)
+        k̃ = k ./ (q ^ dmap.α .* q_α)
 
         # Row-normalise ⟹ Markov row (sums to 1)
         P[:, i] = k̃ ./ sum(k̃)

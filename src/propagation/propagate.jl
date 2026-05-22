@@ -8,9 +8,10 @@
 Moment-matched mean Gaussian aggregator.
 """
 function Statistics.mean(𝒩::AbstractVector{<:Normal{<:Real}})
-    μ = mean(mean.(𝒩))
+    μs = mean.(𝒩)
+    μ = mean(μs)
     # Total variance = w/i (aleatoric) + b/w (epistemic) variance
-    σ = sqrt(mean(var.(𝒩)) + mean((mean.(𝒩) .- μ).^2))
+    σ = sqrt(mean(var.(𝒩)) + mean((μs .- μ).^2))
 
     return Normal(μ, σ)
 end

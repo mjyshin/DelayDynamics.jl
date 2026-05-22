@@ -28,7 +28,7 @@ struct DiffusionMap{D, R}
         @assert n_neighbors > 0 "Invalid n_neighbors: Must be greater than 0."
         @assert ϵ > 0 "Invalid ϵ: Must be greater than 0."
         @assert 0 ≤ α ≤ 1 "Invalid α: Must be 0 ≤ α ≤ 1."
-        @assert t ≥ 1 "Invalid t: Must be at least 1."
+        @assert t ≥ 0 "Invalid t: Must be nonnegative."
 
         new{D, R}(X, λ, Ψ, q, n_neighbors, ϵ, α, t)
     end

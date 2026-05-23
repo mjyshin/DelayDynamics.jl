@@ -1,200 +1,203 @@
-#=====================#
-#= Statistics struct =#
-#=====================#
+#====================#
+#= Data forecasting =#
+#====================#
 
-struct Stats{N, D, T, S}
-    μ::Union{Real, AbstractVecOrMat{<:Real}}
-    σ::Union{Real, AbstractVecOrMat{<:Real}}
-    m::Union{Real, AbstractVecOrMat{<:Real}}
-    l::AbstractArray{<:Real, M} where M
-    u::AbstractArray{<:Real, M} where M
-    n_samples::Int
-    sig::AbstractVector{<:Real}
-
-    function Stats{N, D, T, S}(
-        μ::Union{Real, AbstractVecOrMat{<:Real}},
-        σ::Union{Real, AbstractVecOrMat{<:Real}},
-        m::Union{Real, AbstractVecOrMat{<:Real}},
-        l::AbstractArray{<:Real, M},
-        u::AbstractArray{<:Real, M},
-        n_samples::Int,
-        sig::AbstractVector{<:Real}
-    ) where {N, D, T, S, M}
-        @assert ndims(m) == N "Data size mismatch."
-        @assert M == N + 1 "Data size mismatch."
-        @assert size(μ) == size(σ) == size(m) "Data size mismatch."
-        @assert size(l) == size(u) "Data size mismatch."
-        if !iszero(N)
-            if isone(N)
-                @assert length(m) == size(l, 1) == T "Data size mismatch."
-            else
-                @assert size(m) == size(l)[1:2] == (D, T) "Data size mismatch."
-            end
-        end
-        @assert length(sig) == length(unique(sig)) "Repeated PIs."
-        @assert size(l)[end] == size(u)[end] == length(sig) == S "Incomplete PIs."
-        @assert n_samples > 0 "Invalid sample size."
-        @assert all(0 .< sig .≤ 1) "Invalid percentile(s)."
-
-        new{N, D, T, S}(μ, σ, m, l, u, n_samples, sig)
-    end
-end
-Stats(
-    μ::Real,
-    σ::Real,
-    m::Real,
-    l::AbstractVector{<:Real},
-    u::AbstractVector{<:Real},
-    n_samples::Int,
-    sig::AbstractVector{<:Real},
-) = Stats{0, 1, 1, length(sig)}(μ, σ, m, l, u, n_samples, sig)
-Stats(
-    μ::AbstractVector{<:Real},
-    σ::AbstractVector{<:Real},
-    m::AbstractVector{<:Real},
-    l::AbstractMatrix{<:Real},
-    u::AbstractMatrix{<:Real},
-    n_samples::Int,
-    sig::AbstractVector{<:Real},
-) = Stats{1, 1, length(μ), length(sig)}(μ, σ, m, l, u, n_samples, sig)
-Stats(
-    μ::AbstractMatrix{<:Real},
-    σ::AbstractMatrix{<:Real},
-    m::AbstractMatrix{<:Real},
-    l::AbstractArray{<:Real, 3},
-    u::AbstractArray{<:Real, 3},
-    n_samples::Int,
-    sig::AbstractVector{<:Real},
-) = Stats{2, size(μ, 1), size(μ, 2), length(sig)}(μ, σ, m, l, u, n_samples, sig)
-
-
-#======================#
-#= Compute statistics =#
-#======================#
-
-function Stats(x::AbstractVector{<:Real}; sig::AbstractVector{<:Real}=[0.1:0.1:0.9; 0.95; 0.98])
-    sig = sort(unique(sig))
-    α = (1 .- sig)/2
-    μ = mean(x)
-    σ = std(x)
-    m = median(x)
-    l = quantile.(Ref(x), α)
-    u = quantile.(Ref(x), 1 .- α)
-    n_samples = length(x)
-
-    return Stats(μ, σ, m, l, u, n_samples, sig)
-end
-function Stats(X::AbstractMatrix{<:Real}; sig::AbstractVector{<:Real}=[0.1:0.1:0.9; 0.95; 0.98])
-    stats = Stats.(eachrow(X), sig=sig)
-    μ = getfield.(stats, :μ)
-    σ = getfield.(stats, :σ)
-    m = getfield.(stats, :m)
-    l = hcat(getfield.(stats, :l)...)'[:, :]
-    u = hcat(getfield.(stats, :u)...)'[:, :]
-    n_samples = size(X, 2)
-
-    return Stats(μ, σ, m, l, u, n_samples, sig)
-end
-function Stats(X::AbstractArray{<:Real, 3}; sig::AbstractVector{<:Real}=[0.1:0.1:0.9; 0.95; 0.98])
-    stats = Stats.(eachslice(X, dims=1), sig=sig)
-    μ = hcat(getfield.(stats, :μ)...)'[:, :]
-    σ = hcat(getfield.(stats, :σ)...)'[:, :]
-    m = hcat(getfield.(stats, :m)...)'[:, :]
-    l = permutedims(cat(getfield.(stats, :l)..., dims=3), (3, 1, 2))
-    u = permutedims(cat(getfield.(stats, :u)..., dims=3), (3, 1, 2))
-    n_samples = size(X, 3)
-
-    return Stats(μ, σ, m, l, u, n_samples, sig)
-end
-
-
-#===================#
-#= Forecast struct =#
-#===================#
-
-struct Forecast{N, D, T, S}
-    samples::AbstractArray{<:Real, M} where M
-    stats::Stats{N, D, T, S}
-
-    function Forecast(
-        samples::AbstractArray{<:Real, M},
-        stats::Stats{N, D, T, S}
-    ) where {N, D, T, S, M}
-        @assert M == N + 1 "Data dimensions mismatch."
-        @assert size(samples)[end] == stats.n_samples "Sample size mismatch."
-        if !iszero(N)
-            @assert size(samples)[end-1] == T "Number of time points mismatch."
-            if N == 2
-                @assert size(samples, 1) == D "Variable size mismatch."
-            end
-        end
-
-        new{N, D, T, S}(samples, stats)
-    end
-end
-
-
-#======================#
-#= Construct forecast =#
-#======================#
-
-Stats(cast::Forecast, f::Function=identity; sig::AbstractVector{<:Real}=cast.stats.sig) = begin
-    f == identity && sig == cast.stats.sig ? cast.stats : Stats(f.(cast.samples), sig=sig)
-end
-
-function Forecast(
-    samples::AbstractArray{<:Real},
-    f::Function=identity;
+function forecast(
+    dyn::DataDynamics{I, P, O, T},
+    Y::AbstractMatrix{<:Real};
+    horizon::Int=1,
+    n_samples::Int=1,
+    mixture::Bool=true,
+    progress::Bool=true,
+    parallel::Bool=false,
+    data::AbstractMatrix{<:Real}=fill(NaN, size(Y, 1), horizon),
     sig::AbstractVector{<:Real}=[0.1:0.1:0.9; 0.95; 0.98]
+) where {I, P, O, T}
+    parallel = uses_umap(dyn.enc) ? false : parallel    # UMAP isn't thread-safe
+
+    # Check dimensionality match
+    @assert size(Y, 1) == I
+    @assert size(data, 1) == I
+
+    # Commonly used objects and values
+    enc = dyn.enc
+    d = enc.d
+    τ = enc.τ
+    extend = dyn isa ExtendedDataDynamics
+    dims_phase = extend ? I + P : P
+    prop = dyn.prop
+    Δt = prop.Δt
+    Δt_max = maximum(Δt)
+    j_z = reverse(1 .+ (Δt_max .- Δt))    # in reverse chronological order
+    agg = mixture ? mix : mean    # aggregation method: mixture model vs mean
+
+    # Initialize data and output matrices
+    if size(data, 2) < horizon data = [data fill(NaN, I, horizon-size(data, 2))] end
+    Ŷ = zeros(I, Δt_max+horizon, n_samples)
+    Ŷ0 = Y[:, end-(Δt_max-1):end]    # initial values
+
+    # Mutating minimal phase matrix
+    n = (d - 1)τ + Δt_max    # data needed to encode last Δt_max time points
+    Z = zeros(dims_phase, Δt_max, n_samples)    # pre-allocate to avoid stack overflow
+    for k ∈ 1:n_samples Z[:, :, k] = encode(enc, (@view Y[:, end-(n-1):end]), extend=extend) end
+    n = (d - 1)τ + 1    # data needed to encode 1 time point
+
+    function sample!(Ŷ_k, Z_k)
+        Ŷ_k[:, 1:Δt_max] .= Ŷ0
+        Y_buf = copy(Y[:, end-(n-1):end])   # mutating Y buffer for encoding
+
+        # Per-sample step-encoding state — local for thread safety. The cache holds the
+        # pre-allocated scratch buffers used by `encode_step!` so the horizon loop runs
+        # allocation-free at the encoder layer.
+        enc_T     = eltype(enc)
+        z_step    = Vector{enc_T}(undef, dims_phase)
+        enc_cache = make_step_cache(enc)
+
+        for j ∈ 1:horizon
+            # (1) Present states (data and phase)
+            j_y = reverse(j .+ (Δt_max .- Δt))    # in reverse chronological order
+            Y_past = view(Ŷ_k, :, j_y)    # past data to propagate from
+            Z_past = view(Z_k, :, j_z)    # past phase(s) to propagate from
+
+            # (2) Sample future data
+            ignore = .!isnan.(data[:, j])    # DON'T SAMPLE THESE
+            i_prop = (1:I)[.!ignore]
+            y′ = propagate(prop, Z_past, Y_past, i_prop, agg=agg)
+            y′[ignore] .= data[ignore, j]    # fix values
+
+            # (3) Compute future phase
+            Y_buf[:, 1:end-1] .= Y_buf[:, 2:end]    # shift data buffer to the left
+            Y_buf[:, end] .= y′    # update data buffer
+            # Single-timestep encode: avoids re-encoding the whole buffer just to drop
+            # all but the last column (the prior allocation-heavy pattern).
+            if extend
+                encode_step_extended!(z_step, enc, Y_buf; cache=enc_cache)
+            else
+                encode_step!(z_step, enc, Y_buf; cache=enc_cache)
+            end
+
+            # (4) Update data and phase matrices
+            Ŷ_k[:, Δt_max+j] .= y′
+            Z_k[:, 1:end-1] .= Z_k[:, 2:end]    # shift phase matrix to the left
+            Z_k[:, end] .= z_step               # update phase matrix
+        end
+
+        return Ŷ_k, Z_k
+    end
+
+    pm = progress ? Progress(n_samples) : nothing
+    if parallel
+        Threads.@threads for k ∈ 1:n_samples
+            sample!(view(Ŷ, :, :, k), view(Z, :, :, k))
+            if progress next!(pm) end
+        end
+    else
+        for k ∈ 1:n_samples
+            sample!(view(Ŷ, :, :, k), view(Z, :, :, k))
+            if progress next!(pm) end
+        end
+    end
+    if progress finish!(pm) end
+    Ŷ = Ŷ[:, Δt_max:end, :]
+    cast = Forecast(Ŷ, sig=sig)
+
+    return I == 1 ? cast[1] : cast
+end
+forecast(
+    dyn::DataDynamics{1, P, 1, T},
+    y::AbstractVector{<:Real};
+    horizon::Int=1,
+    n_samples::Int=1,
+    mixture::Bool=true,
+    progress::Bool=true,
+    parallel::Bool=false,
+    data::AbstractVector{<:Real}=fill(NaN, horizon),
+    sig::AbstractVector{<:Real}=[0.1:0.1:0.9; 0.95; 0.98]
+) where {P, T} = forecast(
+    dyn,
+    y',
+    horizon=horizon,
+    n_samples=n_samples,
+    mixture=mixture,
+    progress=progress,
+    parallel=parallel,
+    data=data',
+    sig=sig
 )
-    samples = f.(samples)
-    stats = Stats(samples, sig=sig)
-    return Forecast(samples, stats)
-end
-Forecast(cast::Forecast, f::Function=identity; sig::AbstractVector{<:Real}=cast.stats.sig) = begin
-    f == identity && sig == cast.stats.sig ? cast : Forecast(cast.samples, f, sig=sig)
-end
-function Base.:+(cast1::Forecast{N, D, T, S}, cast2::Forecast{N, D, T, S}) where {N, D, T, S}
-    sig = union(cast1.stats.sig, cast2.stats.sig)
-    return Forecast(cat(cast1.samples, cast2.samples, dims=N+1), sig=sig)
-end
 
 
 #=====================#
-#= Utility functions =#
+#= Phase forecasting =#
 #=====================#
 
-Base.length(::Stats{N, D, T, S}) where {N, D, T, S} = N == 0 ? 1 : N == 1 ? T : D
-Base.length(cast::Forecast) = length(cast.stats)
+function forecast(
+    dyn::PhaseDynamics{P, D, T},
+    Z::AbstractMatrix{<:Real},
+    y0::Union{Real, AbstractVector{<:Real}}=fill(NaN, D);
+    horizon::Int=1,
+    n_samples::Int=1,
+    mixture::Bool=true,
+    progress::Bool=true,
+    parallel::Bool=false,
+    sig::AbstractVector{<:Real}=[0.1:0.1:0.9; 0.95; 0.98]
+) where {P, D, T}
+    # Check dimensionality match
+    @assert size(Z, 1) == P
+    @assert length(y0) == D
+    y0 = y0 isa Real ? (y0:y0) : y0
 
-Base.firstindex(x::Union{Stats, Forecast}) = 1
-Base.lastindex(x::Union{Stats, Forecast}) = length(x)
-Base.checkbounds(x::Union{Stats, Forecast}, i::Int) = begin
-    if i < firstindex(x) || i > lastindex(x)
-        throw(BoundsError(x, i))
-    end
-end
-Base.checkbounds(x::Union{Stats, Forecast}, i::AbstractVector{Int}) = begin
-    if any(i .< firstindex(x)) || any(i .> lastindex(x))
-        throw(BoundsError(x, i))
-    end
-end
-Base.iterate(x::Union{Stats, Forecast}) = (x[1], 2)
-Base.iterate(x::Union{Stats, Forecast}, i::Int) = i > length(x) ? nothing : (x[i], i+1)
+    # Commonly used objects and values
+    dec = dyn.dec
+    prop = dyn.prop
+    Δt = prop.Δt
+    Δt_max = maximum(Δt)
+    j_z = reverse(1 .+ (Δt_max .- Δt))    # in reverse chronological order
+    agg = mixture ? mix : mean    # aggregation method: mixture model vs mean
 
-Base.getindex(stats::Stats{N, D, T, S}, i::Union{Int, AbstractVector{Int}}) where {N, D, T, S} = begin
-    checkbounds(stats, i)
-    N == 2 ?    # multi var, multi time
-        Stats(stats.μ[i, :], stats.σ[i, :], stats.m[i, :], stats.l[i, :, :], stats.u[i, :, :], stats.n_samples, stats.sig) :
-    N == 1 ?    # single var, multi time
-        Stats(stats.μ[i], stats.σ[i], stats.m[i], stats.l[i, :], stats.u[i, :], stats.n_samples, stats.sig) :
-    stats    # scalar
-end
-Base.getindex(cast::Forecast{N, D, T, S}, i::Union{Int, AbstractVector{Int}}) where {N, D, T, S} = begin
-    checkbounds(cast, i)
-    N == 2 ?    # multi var, multi time
-        Forecast(cast.samples[i, :, :], cast.stats[i]) :
-    N == 1 ?    # single var, multi time
-        Forecast(cast.samples[i, :], cast.stats[i]) :
-    cast    # scalar
+    # Initialize data matrix
+    Ŷ = zeros(D, 1+horizon, n_samples)
+
+    # Mutating minimal phase matrix
+    Z = repeat(Z[:, end-(Δt_max-1):end], 1, 1, n_samples)    # drop unnecessary data
+
+    function sample!(Ŷ_k, Z_k)
+        Ŷ_k[:, 1] .= y0
+        resample = (1:D)[isnan.(y0)]
+        Ŷ_k[resample, 1] .= decode(dec, Z_k[:, end], resample)
+
+        for j ∈ 1:horizon
+            # (1) Present states (phase)
+            Z_past = view(Z_k, :, j_z)    # past phase(s) to propagate from
+
+            # (2) Sample future phase
+            z′ = propagate(prop, Z_past, agg=agg)
+
+            # (3) Sample future data
+            y′ = decode(dec, z′)
+
+            # (4) Update data and phase matrices
+            Ŷ_k[:, 1+j] .= y′    # update data matrix
+            Z_k[:, 1:end-1] .= Z_k[:, 2:end]    # shift phase matrix to the left
+            Z_k[:, end] .= z′    # update phase matrix
+        end
+
+        return Ŷ_k, Z_k
+    end
+
+    pm = progress ? Progress(n_samples) : nothing
+    if parallel
+        Threads.@threads for k ∈ 1:n_samples
+            sample!(view(Ŷ, :, :, k), view(Z, :, :, k))
+            if progress next!(pm) end
+        end
+    else
+        for k ∈ 1:n_samples
+            sample!(view(Ŷ, :, :, k), view(Z, :, :, k))
+            if progress next!(pm) end
+        end
+    end
+    if progress finish!(pm) end
+    cast = Forecast(Ŷ, sig=sig)
+
+    return D == 1 ? cast[1] : cast
 end

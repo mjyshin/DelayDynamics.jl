@@ -1,0 +1,329 @@
+#==================#
+#= EncoderCache   =#
+#==================#
+
+"""
+    EncoderCache{T}
+
+Pre-allocated scratch buffers for `encode!` / `encode_step!`. Allocate once per Encoder
+and reuse across many calls — the entire point of this type is to keep the hot path
+allocation-free.
+
+The cache stores its buffers at the *largest* width seen so far; each call takes views
+sized to the actual width it needs. Growing is rare in practice (forecast loops use a
+fixed window width), so this monotonic-growth strategy keeps repeated calls allocation-
+free without forcing the user to size the cache up front.
+"""
+mutable struct EncoderCache{T<:AbstractFloat}
+    # Batch buffers (grow as needed)
+    Y_std::Matrix{T}        # n_vars  × n
+    Z_delay::Matrix{T}      # delay_rows × n′
+    Z_reduce::Matrix{T}     # n_after_reduce × n′
+
+    # Step buffers (fixed width = (d-1)τ + 1)
+    Y_step::Matrix{T}       # n_vars × w
+    z_delay::Vector{T}      # delay_rows
+    z_reduce::Vector{T}     # n_after_reduce
+end
+
+"""
+    make_cache(enc::Encoder{T}, n::Int=0) -> EncoderCache{T}
+
+Build an encoder cache. The optional `n` pre-sizes the batch buffers; the cache will
+still grow on demand if a subsequent call passes a larger `n`. Pass `n=0` (the default)
+when you only need [`encode_step!`](@ref).
+"""
+function make_cache(enc::Encoder{T}, n::Int = 0) where {T}
+    d, τ = enc.d, enc.τ
+    n_vars = enc.n_vars
+    n′ = n > 0 ? n - (d - 1) * τ : 0
+    n′ ≥ 0 || throw(ArgumentError(
+        "n must exceed (d-1)τ = $((d-1)*τ) to have valid output columns, got n=$n"
+    ))
+    drows = delay_rows(n_vars, enc.vars, d)
+    rrows = _after_reduce_rows(enc)
+    w     = delay_window(d, τ)
+    return EncoderCache{T}(
+        Matrix{T}(undef, n_vars, n),
+        Matrix{T}(undef, drows,  n′),
+        Matrix{T}(undef, rrows,  n′),
+        Matrix{T}(undef, n_vars, w),
+        Vector{T}(undef, drows),
+        Vector{T}(undef, rrows),
+    )
+end
+
+# Backward-compatible alias for the common "step-only" cache
+make_step_cache(enc::Encoder) = make_cache(enc, 0)
+
+# Compute the number of rows after `reduce_vars` (used by cache sizing & `embed`)
+_after_reduce_rows(enc::Encoder) =
+    _after_reduce_rows(enc.reduce_vars, enc.n_vars, enc.vars, enc.d)
+
+_after_reduce_rows(vr::VarReducer, n_vars::Int, vars::Vector{Int}, ::Int) =
+    sum(vr.outdims; init = 0) + (n_vars - length(vars))
+
+_after_reduce_rows(::NoStage, n_vars::Int, vars::Vector{Int}, d::Int) =
+    delay_rows(n_vars, vars, d)
+
+
+#========================#
+#= encode! — full batch =#
+#========================#
+
+"""
+    encode!(Z, enc::Encoder, Y; cache=make_cache(enc, size(Y,2)))
+
+Encode `Y` (`n_vars × n`) into the pre-allocated phase matrix `Z` (`phase_dim × n′`)
+using the supplied cache. Returns `Z`.
+
+The pipeline is:
+
+    Y → std_data → delay-embed → reduce_vars → std_vars → reduce_phase → std_phase → Z
+
+A `NoStage` field in the encoder skips its stage with zero overhead. For repeated calls
+in a sampling loop, allocate the cache once with [`make_cache`](@ref) and pass it in.
+"""
+function encode!(
+    Z::AbstractMatrix{T},
+    enc::Encoder{T},
+    Y::AbstractMatrix;
+    cache::EncoderCache{T} = make_cache(enc, size(Y, 2)),
+) where {T}
+    size(Y, 1) == enc.n_vars || throw(DimensionMismatch(
+        "Y has $(size(Y, 1)) rows but enc.n_vars = $(enc.n_vars)"
+    ))
+    n  = size(Y, 2)
+    n′ = n - (enc.d - 1) * enc.τ
+    n′ > 0 || throw(ArgumentError("Y must have more than (d-1)τ = $((enc.d-1)*enc.τ) columns"))
+    size(Z, 1) == enc.phase_dim || throw(DimensionMismatch(
+        "Z has $(size(Z, 1)) rows, expected phase_dim = $(enc.phase_dim)"
+    ))
+    size(Z, 2) == n′ || throw(DimensionMismatch(
+        "Z has $(size(Z, 2)) columns, expected n′ = $n′"
+    ))
+
+    _ensure_batch_cache!(cache, enc, n, n′)
+
+    # Sized views into the (possibly oversized) cache buffers
+    Y_std    = view(cache.Y_std,    :, 1:n)
+    Z_delay  = view(cache.Z_delay,  :, 1:n′)
+    Z_reduce = view(cache.Z_reduce, :, 1:n′)
+
+    # (1) std_data
+    apply!(Y_std, enc.std_data, Y)
+
+    # (2) delay embed
+    delay_embed!(Z_delay, Y_std, enc.d, enc.τ, enc.vars)
+
+    # (3) reduce vars
+    apply_var_reduce!(Z_reduce, enc.reduce_vars, Z_delay, enc.d, enc.n_vars)
+
+    # (4) std_vars (in-place)
+    apply!(Z_reduce, enc.std_vars, Z_reduce)
+
+    # (5) reduce phase → caller's Z
+    apply_phase_reduce!(Z, enc.reduce_phase, Z_reduce)
+
+    # (6) std_phase (in-place on Z)
+    apply!(Z, enc.std_phase, Z)
+
+    return Z
+end
+
+
+#========================#
+#= encode — allocating  =#
+#========================#
+
+"""
+    encode(enc::Encoder, Y; extend=false) -> Matrix{T}
+
+Allocate and return the encoding of `Y`. With `extend=true`, returns a
+`(n_vars + phase_dim) × n′` matrix that stacks the standardized data on top of the
+phase embedding (used by `ExtendedDataDynamics`); otherwise returns the plain
+`phase_dim × n′` phase matrix.
+
+Use [`encode!`](@ref) / [`encode_extended!`](@ref) when you can supply pre-allocated
+output and scratch buffers.
+"""
+function encode(enc::Encoder{T}, Y::AbstractMatrix; extend::Bool = false) where {T}
+    n  = size(Y, 2)
+    n′ = n - (enc.d - 1) * enc.τ
+    if extend
+        YZ = Matrix{T}(undef, enc.n_vars + enc.phase_dim, n′)
+        return encode_extended!(YZ, enc, Y)
+    else
+        Z = Matrix{T}(undef, enc.phase_dim, n′)
+        return encode!(Z, enc, Y)
+    end
+end
+
+encode(enc::Encoder, y::AbstractVector; extend::Bool = false) =
+    encode(enc, reshape(y, 1, :); extend = extend)
+
+
+#========================#
+#= encode_step! — one column =#
+#========================#
+
+"""
+    encode_step!(z, enc::Encoder, Y_window; cache)
+
+Encode the *single* most recent timestep represented by `Y_window` (`n_vars × ((d-1)τ+1)`).
+`z` is a length-`phase_dim` vector that receives the phase point. Returns `z`.
+
+This replaces the `encode(enc, Y_buf)[:, end]` pattern in tight forecast loops, which
+previously encoded an entire buffer just to discard everything except the last column.
+"""
+function encode_step!(
+    z::AbstractVector{T},
+    enc::Encoder{T},
+    Y_window::AbstractMatrix;
+    cache::EncoderCache{T},
+) where {T}
+    size(Y_window, 1) == enc.n_vars || throw(DimensionMismatch(
+        "Y_window has $(size(Y_window, 1)) rows but enc.n_vars = $(enc.n_vars)"
+    ))
+    w = delay_window(enc.d, enc.τ)
+    size(Y_window, 2) == w || throw(DimensionMismatch(
+        "Y_window has $(size(Y_window, 2)) columns, expected $w"
+    ))
+    length(z) == enc.phase_dim || throw(DimensionMismatch(
+        "z has length $(length(z)), expected $(enc.phase_dim)"
+    ))
+
+    # (1) std_data on the window (per-row standardization needs all w columns)
+    apply!(cache.Y_step, enc.std_data, Y_window)
+
+    # (2) delay embed → single column
+    delay_embed_step!(cache.z_delay, cache.Y_step, enc.d, enc.τ, enc.vars)
+
+    # (3) reduce vars
+    apply_var_reduce_step!(cache.z_reduce, enc.reduce_vars, cache.z_delay,
+                           enc.d, enc.n_vars)
+
+    # (4) std_vars in-place
+    apply_step!(cache.z_reduce, enc.std_vars, cache.z_reduce)
+
+    # (5) reduce phase → caller's z
+    apply_phase_reduce_step!(z, enc.reduce_phase, cache.z_reduce)
+
+    # (6) std_phase in-place
+    apply_step!(z, enc.std_phase, z)
+
+    return z
+end
+
+"""
+    encode_step(enc::Encoder, Y_window) -> Vector{T}
+
+Allocating single-step variant. Allocates a fresh cache each call — prefer
+[`encode_step!`](@ref) inside loops.
+"""
+function encode_step(enc::Encoder{T}, Y_window::AbstractMatrix) where {T}
+    z = Vector{T}(undef, enc.phase_dim)
+    return encode_step!(z, enc, Y_window; cache = make_step_cache(enc))
+end
+
+
+#==========================#
+#= Extended-phase variants =#
+#==========================#
+#
+# `ExtendedDataDynamics` propagators consume a phase that concatenates the standardized
+# raw data with the reduced phase. These wrappers stack the two efficiently — they reuse
+# the standardized data buffer that `encode!`/`encode_step!` already produces, so no
+# additional standardization pass is needed.
+
+"""
+    encode_extended!(YZ, enc::Encoder, Y; cache) -> YZ
+
+Like [`encode!`](@ref) but writes `YZ` (`(n_vars + phase_dim) × n′`) where the top
+`n_vars` rows are the standardized, column-truncated input data and the bottom
+`phase_dim` rows are the phase embedding. Used by `ExtendedDataDynamics`.
+"""
+function encode_extended!(
+    YZ::AbstractMatrix{T},
+    enc::Encoder{T},
+    Y::AbstractMatrix;
+    cache::EncoderCache{T} = make_cache(enc, size(Y, 2)),
+) where {T}
+    expected_rows = enc.n_vars + enc.phase_dim
+    size(YZ, 1) == expected_rows || throw(DimensionMismatch(
+        "YZ has $(size(YZ, 1)) rows, expected n_vars + phase_dim = $expected_rows"
+    ))
+    n  = size(Y, 2)
+    n′ = n - (enc.d - 1) * enc.τ
+    size(YZ, 2) == n′ || throw(DimensionMismatch(
+        "YZ has $(size(YZ, 2)) columns, expected n′ = $n′"
+    ))
+
+    Y_top = view(YZ, 1:enc.n_vars,                 :)
+    Z_bot = view(YZ, enc.n_vars + 1:expected_rows, :)
+
+    # Encode into the bottom block; cache.Y_std now holds the standardized Y.
+    encode!(Z_bot, enc, Y; cache = cache)
+
+    # Copy the last n′ columns of the standardized input into the top block.
+    offset = n - n′
+    @inbounds for j in 1:n′, i in 1:enc.n_vars
+        Y_top[i, j] = cache.Y_std[i, offset + j]
+    end
+    return YZ
+end
+
+"""
+    encode_step_extended!(yz, enc::Encoder, Y_window; cache) -> yz
+
+Single-timestep variant of [`encode_extended!`](@ref). `yz` is a length-
+`(n_vars + phase_dim)` vector with the standardized latest data column on top and the
+phase point on the bottom.
+"""
+function encode_step_extended!(
+    yz::AbstractVector{T},
+    enc::Encoder{T},
+    Y_window::AbstractMatrix;
+    cache::EncoderCache{T},
+) where {T}
+    expected_len = enc.n_vars + enc.phase_dim
+    length(yz) == expected_len || throw(DimensionMismatch(
+        "yz has length $(length(yz)), expected $expected_len"
+    ))
+
+    y_top = view(yz, 1:enc.n_vars)
+    z_bot = view(yz, enc.n_vars + 1:expected_len)
+
+    encode_step!(z_bot, enc, Y_window; cache = cache)
+
+    w = delay_window(enc.d, enc.τ)
+    @inbounds for i in 1:enc.n_vars
+        y_top[i] = cache.Y_step[i, w]
+    end
+    return yz
+end
+
+
+#=================#
+#= Cache helpers =#
+#=================#
+
+# Grow batch buffers if needed. We never shrink — a single cache works across
+# variable-width calls with monotonic growth.
+function _ensure_batch_cache!(
+    cache::EncoderCache{T}, enc::Encoder{T}, n::Int, n′::Int,
+) where {T}
+    drows = delay_rows(enc.n_vars, enc.vars, enc.d)
+    rrows = _after_reduce_rows(enc)
+
+    if size(cache.Y_std, 2) < n || size(cache.Y_std, 1) != enc.n_vars
+        cache.Y_std = Matrix{T}(undef, enc.n_vars, n)
+    end
+    if size(cache.Z_delay, 2) < n′ || size(cache.Z_delay, 1) != drows
+        cache.Z_delay = Matrix{T}(undef, drows, n′)
+    end
+    if size(cache.Z_reduce, 2) < n′ || size(cache.Z_reduce, 1) != rrows
+        cache.Z_reduce = Matrix{T}(undef, rrows, n′)
+    end
+    return cache
+end

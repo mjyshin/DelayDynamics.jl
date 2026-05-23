@@ -4,6 +4,7 @@ module DelayForecasts
 #= Dependencies =#
 #================#
 
+using Reexport    # must come before any @reexport
 using Arpack
 using DifferentiationInterface
 using Distances
@@ -11,12 +12,11 @@ using Distributions
 # using Enzyme    # currently too buggy
 using LinearAlgebra
 # using Mooncake    # currently too slow
-using MultivariateStats
+@reexport using MultivariateStats    # to expose fit/predict/indim/outdim
 using NearestNeighbors
 using Optim
 using ParameterHandling
 using ProgressMeter
-using Reexport
 @reexport using AbstractGPs    # to be able to choose kernel
 using SparseArrays
 using SpecialFunctions
@@ -42,16 +42,31 @@ export fit_diffusion_map
 
 include("encoding/encoder.jl")
 export Encoder
+export NoStage
+export VarReducer
+export PhaseReducer
+export delay_rows
+export delay_window
 
 include("encoding/embedding.jl")
 export Embedding
 
-include("encoding/delay.jl")
 include("encoding/umap.jl")
+
+include("encoding/apply.jl")
+include("encoding/encode.jl")
+export encode
+export encode!
+export encode_extended!
+export encode_step
+export encode_step!
+export encode_step_extended!
+export EncoderCache
+export make_cache
+export make_step_cache
 
 include("encoding/embed.jl")
 export embed
-export encode
 
 
 #=========================================#
@@ -72,9 +87,9 @@ include("predictors/train.jl")
 export train_predictor
 
 
-#=========================#
+#========================#
 #= Stage 3: propagation =#
-#=========================#
+#========================#
 
 include("propagation/propagator.jl")
 export Propagator
@@ -127,11 +142,11 @@ export PhaseDynamics
 #= Stage 6: forecasting =#
 #=========================#
 
-include("forecasting/forecast.jl")
+include("forecasting/cast.jl")
 export Stats
 export Forecast
 
-include("forecasting/rollout.jl")
+include("forecasting/forecast.jl")
 export forecast
 
 

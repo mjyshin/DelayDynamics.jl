@@ -100,6 +100,18 @@ end
     predict(umap::UMAP.UMAPResult, X::AbstractVecOrMat{<:Real})
 
 Similar `predict` API to that of PCA.
+
+`UMAP.transform` dispatches on the *exact* concrete type of its training matrix
+(`UMAPResult{DS}` where `DS = typeof(umap.data)`), so we materialize the query into
+a fresh `DS`-typed matrix. This handles `SubArray` views (which broke dispatch under
+the new in-place encoder pipeline) and also catches the Float32→Float64 promotion
+that UMAP forces internally.
 """
-MultivariateStats.predict(umap::UMAP.UMAPResult, X::AbstractMatrix{<:Real}) = hcat(UMAP.transform(umap, X).embedding...)
-MultivariateStats.predict(umap::UMAP.UMAPResult, x::AbstractVector{<:Real}) = UMAP.transform(umap, x[:, 1:1]).embedding[1]
+function MultivariateStats.predict(umap::UMAP.UMAPResult, X::AbstractMatrix{<:Real})
+    Xq = X isa typeof(umap.data) ? X : convert(typeof(umap.data), X)
+    return hcat(UMAP.transform(umap, Xq).embedding...)
+end
+function MultivariateStats.predict(umap::UMAP.UMAPResult, x::AbstractVector{<:Real})
+    Xq = convert(typeof(umap.data), reshape(x, :, 1))
+    return UMAP.transform(umap, Xq).embedding[1]
+end

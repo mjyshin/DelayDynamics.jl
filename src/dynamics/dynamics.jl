@@ -9,42 +9,57 @@ Base.size(::DataDynamics{I, P, O, T}) where {I, P, O, T} = (I, P, O, T)
 Base.size(dyn::Dynamics, i::Int) = size(dyn)[i]
 
 struct SimpleDataDynamics{I, P, O, T} <: DataDynamics{I, P, O, T}
-    enc::Encoder{I, P}
+    enc::Encoder
     prop::DataPropagator{P, O, T}
 
     function SimpleDataDynamics(
-        enc::Encoder{I, P},
-        prop::DataPropagator{P, O, T}
-    ) where {I, P, O, T}
-        @assert I ≥ O
-        @assert all(prop.vars .≤ I)
+        enc::Encoder,
+        prop::DataPropagator{P, O, T},
+    ) where {P, O, T}
+        I = indim(enc)
+        outdim(enc) == P || throw(DimensionMismatch(
+            "encoder outdim $(outdim(enc)) must equal propagator phase dim P=$P"
+        ))
+        I ≥ O || throw(ArgumentError("indim(enc)=$I must be ≥ propagator output O=$O"))
+        all(prop.vars .≤ I) ||
+            throw(ArgumentError("propagator vars exceed indim(enc)=$I"))
 
         new{I, P, O, T}(enc, prop)
     end
 end
+
 struct ExtendedDataDynamics{I, P, O, T} <: DataDynamics{I, P, O, T}
-    enc::Encoder{I, P}
+    enc::Encoder
     prop::DataPropagator{Q, O, T} where Q
 
     function ExtendedDataDynamics(
-        enc::Encoder{I, P},
-        prop::DataPropagator{Q, O, T}
-    ) where {I, P, Q, O, T}
-        @assert Q == I + P
-        @assert O ≤ I
-        @assert all(prop.vars .≤ I)
+        enc::Encoder,
+        prop::DataPropagator{Q, O, T},
+    ) where {Q, O, T}
+        I = indim(enc)
+        P = outdim(enc)
+        Q == I + P || throw(DimensionMismatch(
+            "propagator phase dim Q=$Q must equal indim(enc) + outdim(enc) = $(I + P)"
+        ))
+        O ≤ I || throw(ArgumentError("propagator output O=$O must be ≤ indim(enc)=$I"))
+        all(prop.vars .≤ I) ||
+            throw(ArgumentError("propagator vars exceed indim(enc)=$I"))
 
         new{I, P, O, T}(enc, prop)
     end
 end
 
-DataDynamics(enc::Encoder{I, P}, prop::DataPropagator{Q, O, T}) where {I, P, Q, O, T} = begin
+function DataDynamics(enc::Encoder, prop::DataPropagator{Q, O, T}) where {Q, O, T}
+    I = indim(enc)
+    P = outdim(enc)
     if Q == P
         SimpleDataDynamics(enc, prop)
     elseif Q == I + P
         ExtendedDataDynamics(enc, prop)
     else
-        throw(DimensionMismatch("prop phase dim $Q must equal P = $P or I + P = $(I + P)."))
+        throw(DimensionMismatch(
+            "propagator phase dim Q=$Q must equal P=$P or I+P=$(I + P)"
+        ))
     end
 end
 
@@ -59,7 +74,7 @@ struct PhaseDynamics{P, D, T} <: Dynamics{P, T}
 
     function PhaseDynamics(
         prop::PhasePropagator{P, T},
-        dec::Decoder{P, D}
+        dec::Decoder{P, D},
     ) where {P, D, T}
         new{P, D, T}(prop, dec)
     end
@@ -67,6 +82,7 @@ end
 
 Base.size(::PhaseDynamics{P, D, T}) where {P, D, T} = (P, D, T)
 Base.size(dyn::PhaseDynamics, i::Int) = size(dyn)[i]
+
 
 #=========================#
 #= Dynamics constructors =#

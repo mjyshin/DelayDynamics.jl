@@ -33,7 +33,6 @@ using Zygote
 include("DiffusionMaps/DiffusionMaps.jl")
 using .DiffusionMaps
 export DiffusionMap
-export fit_diffusion_map
 
 
 #======================#
@@ -52,6 +51,9 @@ include("encoding/embedding.jl")
 export Embedding
 
 include("encoding/umap.jl")
+export ConsensusUMAP
+export fit_consensus_umap
+export spatial_median
 
 include("encoding/apply.jl")
 include("encoding/encode.jl")

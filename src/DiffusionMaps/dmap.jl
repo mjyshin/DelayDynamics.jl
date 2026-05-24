@@ -3,7 +3,7 @@
 #=================#
 
 """
-    DiffusionMap{T<:AbstractFloat, D, R}
+    DiffusionMap{T<:AbstractFloat, D, R, K}
 
 Fitted diffusion map model.
 
@@ -11,6 +11,7 @@ Fitted diffusion map model.
 - `T`: floating-point precision of the embedding, e.g. `Float32` or `Float64`.
 - `D`: dimensionality of the input (ambient) space.
 - `R`: number of retained diffusion components (output dimension).
+- `K`: concrete `NearestNeighbors.KDTree` type, inferred at construction.
 
 The model stores the training data for out-of-sample extension via the Nyström method.
 Use [`indim`](@ref), [`outdim`](@ref), and `Base.eltype` to query dimensions and precision.
@@ -25,6 +26,12 @@ Use [`indim`](@ref), [`outdim`](@ref), and `Base.eltype` to query dimensions and
 - `α`: density normalization exponent (0 = none, 0.5 = Fokker-Planck, 1 = Laplace-Beltrami).
 - `t`: diffusion time; eigenvalues are scaled as λᵗ when embedding.
 
+# Precomputed hot-path caches (built at construction)
+- `tree`: `KDTree(X)`, reused by every `transform` call (the dominant allocation if
+  it were rebuilt per call).
+- `q_α`: `q .^ α`, reused in Nyström α-normalization.
+- `λᵗ⁻¹`: `λ .^ (t-1)`, reused in the final Nyström scaling.
+
 # Example
 ```julia
 dmap = fit(DiffusionMap, X; n_components=3, α=0.5)   # Float64 (default)
@@ -33,7 +40,7 @@ Z    = transform(dmap)        # embed training data  (R × n)
 Z_new = transform(dmap, X_new) # embed new data via Nyström (R × m)
 ```
 """
-struct DiffusionMap{T<:AbstractFloat, D, R}
+struct DiffusionMap{T<:AbstractFloat, D, R, K}
     X::Matrix{T}        # Training data          (D × n)
     λ::Vector{T}        # Diffusion eigenvalues  (R,)
     Ψ::Matrix{T}        # Diffusion eigenvectors (n × R)
@@ -42,6 +49,11 @@ struct DiffusionMap{T<:AbstractFloat, D, R}
     ϵ::T
     α::T
     t::Int
+
+    # Hot-path caches
+    tree::K             # KDTree(X)
+    q_α::Vector{T}      # q .^ α
+    λᵗ⁻¹::Vector{T}     # λ .^ (t-1)
 
     function DiffusionMap{T, D, R}(
         X::Matrix{T},
@@ -86,7 +98,13 @@ struct DiffusionMap{T<:AbstractFloat, D, R}
             "Diffusion time t must be nonnegative, got $t"
         ))
 
-        new{T, D, R}(X, λ, Ψ, q, n_neighbors, ϵ, α, t)
+        # Precompute hot-path quantities. KDTree construction is O(n log n) and
+        # easily the dominant per-call cost if rebuilt inside `transform`.
+        tree  = KDTree(X)
+        q_α   = q .^ α
+        λᵗ⁻¹  = λ .^ (t - 1)
+
+        new{T, D, R, typeof(tree)}(X, λ, Ψ, q, n_neighbors, ϵ, α, t, tree, q_α, λᵗ⁻¹)
     end
 end
 

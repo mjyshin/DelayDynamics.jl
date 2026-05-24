@@ -46,7 +46,7 @@ function _fit_reduce_vars(
         [fit_consensus_umap(B, n_components[k]; n_consensus, n_median, kwargs_umap...)
          for (k, B) ∈ enumerate(blocks)]
     elseif method === :dmap
-        [fit_diffusion_map(B, n_components[k]; kwargs_dmap...)
+        [MultivariateStats.fit(DiffusionMap, B; n_components = n_components[k], kwargs_dmap...)
          for (k, B) ∈ enumerate(blocks)]
     else
         throw(ArgumentError("reduce_vars must be one of :none, :pca, :umap, :dmap; got $method"))
@@ -77,7 +77,7 @@ function _fit_reduce_phase(
     elseif method === :umap
         fit_consensus_umap(Z_in, n_components; n_consensus, n_median, kwargs_umap...)
     elseif method === :dmap
-        fit_diffusion_map(Z_in, n_components; kwargs_dmap...)
+        MultivariateStats.fit(DiffusionMap, Z_in; n_components = n_components, kwargs_dmap...)
     else
         throw(ArgumentError("reduce_phase must be one of :none, :pca, :umap, :dmap; got $method"))
     end

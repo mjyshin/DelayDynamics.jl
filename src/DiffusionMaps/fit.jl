@@ -323,31 +323,46 @@ function transform(
     # Promote to model precision so KDTree distances are in T
     Xq = X isa AbstractMatrix{T} ? X : Matrix{T}(X)
 
-    tree      = KDTree(dmap.X)
-    idx, dist = knn(tree, Xq, dmap.n_neighbors, true)
+    # All hot-path quantities are cached on the model — no rebuild per call.
+    idx, dist = knn(dmap.tree, Xq, dmap.n_neighbors, true)
+    Z = zeros(T, R, m)
 
-    q_α  = dmap.q .^ dmap.α        # n-vector — α-normalized training row sums
-    λᵗ⁻¹ = dmap.λ .^ (dmap.t - 1) # R-vector
-    Z    = zeros(T, R, m)
-
-    for i ∈ 1:m
+    @inbounds for i ∈ 1:m
         nb  = idx[i]    # indices of k nearest training points
         dij = dist[i]   # corresponding distances
+        k   = length(nb)
 
-        # Gaussian kernel values for the k neighbors
-        k_vals = T[exp(-d^2 / dmap.ϵ) for d ∈ dij]
-        q_new  = sum(k_vals)
+        # Gaussian kernel values for the k neighbors. We reuse the same buffer
+        # for k_vals → k̃ → p (Markov weights) to avoid three separate allocations.
+        k_vals = Vector{T}(undef, k)
+        @simd for j ∈ 1:k
+            k_vals[j] = exp(-T(dij[j])^2 / dmap.ϵ)
+        end
+        q_new   = sum(k_vals)
+        q_new_α = q_new^dmap.α
 
-        # α-normalize: k̃(x, xⱼ) = k(x, xⱼ) / (q(x)^α · q(xⱼ)^α)
-        k̃ = k_vals ./ (q_new^dmap.α .* q_α[nb])
+        # α-normalize in place: k̃(x, xⱼ) = k(x, xⱼ) / (q(x)^α · q(xⱼ)^α)
+        ksum = zero(T)
+        @simd for j ∈ 1:k
+            k_vals[j] /= q_new_α * dmap.q_α[nb[j]]
+            ksum += k_vals[j]
+        end
 
-        # Row-normalize to get a Markov (probability) weight vector
-        p = k̃ ./ sum(k̃)    # length-k vector, sums to 1
+        # Row-normalize: k_vals now holds the Markov weights p
+        @simd for j ∈ 1:k
+            k_vals[j] /= ksum
+        end
 
-        # Nyström embedding via k-neighbor submatrix of Ψ (O(k·R) rather than O(n·R))
-        #   Ψ[nb, :] is  k × R
-        #   Ψ[nb, :]' * p  is  R-vector
-        Z[:, i] = λᵗ⁻¹ .* (dmap.Ψ[nb, :]' * p)
+        # Nyström embedding: z = λᵗ⁻¹ ⊙ (Ψ[nb, :]' * p)
+        # Hand-roll the matrix-vector product over the k-neighbor submatrix to
+        # avoid allocating Ψ[nb, :] (k × R) on every query.
+        for r ∈ 1:R
+            acc = zero(T)
+            @simd for j ∈ 1:k
+                acc += dmap.Ψ[nb[j], r] * k_vals[j]
+            end
+            Z[r, i] = dmap.λᵗ⁻¹[r] * acc
+        end
     end
 
     return Z    # R × m

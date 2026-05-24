@@ -14,8 +14,6 @@ include("dmap.jl")
 include("fit.jl")
 
 export DiffusionMap
-export fit_diffusion_map
 export transform
-export indim, outdim
 
 end  # module DiffusionMaps

@@ -189,30 +189,35 @@ end
 #=======#
 
 """
-    fit_diffusion_map(X, n_components=2; kwargs...) -> DiffusionMap{T, D, R}
+    fit(DiffusionMap, X; n_components=2, n_neighbors=64, ϵ=nothing,
+        α=0.5, t=1, maxiter=300, tol=0.0) -> DiffusionMap{T, D, R}
 
-Fit a diffusion map to the data matrix `X` (`D × n`) and return a [`DiffusionMap`](@ref).
+Fit a diffusion map to the data matrix `X` (`D × n`) and return a
+[`DiffusionMap`](@ref). MultivariateStats-style entry point — analogous to
+`fit(PCA, X)` and `fit(ConsensusUMAP, X)`.
 
-The element type `T` of the returned model matches `eltype(X)`. To use single precision,
-pass a `Float32` matrix.
-
-# Arguments
-- `X::AbstractMatrix{<:AbstractFloat}`: data with observations as columns.
-- `n_components::Int=2`: number of diffusion coordinates to retain.
+The element type `T` of the returned model matches `eltype(X)`. To use single
+precision, pass a `Float32` matrix.
 
 # Keyword arguments
+- `n_components::Int=2`: number of diffusion coordinates to retain.
 - `n_neighbors::Int=64`: number of nearest neighbors for the sparse kernel.
-- `ϵ::Union{Nothing,Real}=nothing`: kernel bandwidth. `nothing` triggers the median heuristic via [`select_bandwidth`](@ref).
-- `α::Real=0.5`: density normalization (0 = graph Laplacian, 0.5 = Fokker-Planck, 1 = Laplace-Beltrami).
+- `ϵ::Union{Nothing,Real}=nothing`: kernel bandwidth. `nothing` triggers the
+  median heuristic via [`select_bandwidth`](@ref).
+- `α::Real=0.5`: density normalization (0 = graph Laplacian, 0.5 = Fokker-Planck,
+  1 = Laplace-Beltrami).
 - `t::Int=1`: diffusion time; eigenvalues are scaled as λᵗ in the embedding.
 - `maxiter::Int=300`: maximum ARPACK iterations.
 - `tol::Real=0.0`: ARPACK convergence tolerance (`0.0` = machine precision).
 
-See also: [`transform`](@ref), [`MultivariateStats.fit`](@ref).
+```julia
+dmap = fit(DiffusionMap, X; n_components=3, α=1.0)
+```
 """
-function fit_diffusion_map(
-    X::AbstractMatrix{<:AbstractFloat},
-    n_components::Int = 2;
+function fit(
+    ::Type{DiffusionMap},
+    X::AbstractMatrix{<:AbstractFloat};
+    n_components::Int = 2,
     n_neighbors::Int = 64,
     ϵ::Union{Nothing, Real} = nothing,
     α::Real = 0.5,
@@ -256,24 +261,6 @@ function fit_diffusion_map(
     λ, Ψ            = spectral_decomp(A, D_invsqrt, n_components; maxiter, tol)
 
     return DiffusionMap(Xmat, λ, Ψ, q, n_neighbors, ϵ_T, α_T, t)
-end
-
-"""
-    fit(DiffusionMap, X; n_components=2, kwargs...) -> DiffusionMap
-
-MultivariateStats-compatible entry point. Equivalent to [`fit_diffusion_map`](@ref).
-
-```julia
-dmap = fit(DiffusionMap, X; n_components=3, α=1.0)
-```
-"""
-function fit(
-    ::Type{DiffusionMap},
-    X::AbstractMatrix{<:AbstractFloat};
-    n_components::Int = 2,
-    kwargs...,
-)
-    return fit_diffusion_map(X, n_components; kwargs...)
 end
 
 #=============#

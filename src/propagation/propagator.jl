@@ -1,164 +1,247 @@
+#============#
+#= PropMode =#
+#============#
+
+"""
+    PropMode
+
+Singleton-trait supertype for the *rollout rule* of a [`Propagator`](@ref).
+Concrete subtypes:
+
+- [`DeltaMode`](@ref): `x' = x + f(x)` — the propagator GPs model increments.
+- [`ValueMode`](@ref): `x' = f(x)`     — the propagator GPs model raw values.
+
+Used as a phantom type parameter on `DataPropagator` / `PhasePropagator` to
+collapse the formerly-duplicated `*Delta*` / `*Value*` structs into one
+generic struct per family. Specialization on `M::PropMode` happens via Julia
+multiple dispatch in [`propagate`](@ref).
+"""
+abstract type PropMode end
+struct DeltaMode <: PropMode end
+struct ValueMode <: PropMode end
+
+
+#==============#
+#= Propagator =#
+#==============#
+
+abstract type Propagator{T<:AbstractFloat, P, K} end
+
+"""
+    AbstractDataPropagator{T, P, D, K} <: Propagator{T, P, K}
+
+Common supertype for both [`DataPropagator`](@ref) (single-mode) and
+[`JointDataPropagator`](@ref) (delta + value mixture). `Dynamics` types accept
+this abstract type as their `propagator` field so either flavour works.
+"""
+abstract type AbstractDataPropagator{T<:AbstractFloat, P, D, K} <: Propagator{T, P, K} end
+
+"""
+    AbstractPhasePropagator{T, P, K} <: Propagator{T, P, K}
+
+Phase-side analogue of [`AbstractDataPropagator`](@ref).
+"""
+abstract type AbstractPhasePropagator{T<:AbstractFloat, P, K} <: Propagator{T, P, K} end
+
+
 #====================#
-#= Data propagators =#
+#= Data propagator  =#
 #====================#
 
-abstract type Propagator{P, T} end
-abstract type DataPropagator{P, D, T} <: Propagator{P, T} end
+"""
+    DataPropagator{T, M<:PropMode, P, D, K}
 
-Base.size(::DataPropagator{P, D, T}) where {P, D, T} = (P, D, T)
-Base.size(prop::DataPropagator, i::Int) = size(prop)[i]
+Propagates data variables forward in time. Holds a `Predictor` of shape `(D × K)`
+(one GP per (output var, time lag)), plus the `vars` it predicts and the time
+lags `Δt` they correspond to. `M` is the rollout mode (`DeltaMode` ⇒ delta-style,
+`ValueMode` ⇒ value-style).
+"""
+struct DataPropagator{T<:AbstractFloat, M<:PropMode, P, D, K} <: AbstractDataPropagator{T, P, D, K}
+    model::Predictor{T, P, D, K}
+    vars::Vector{Int}
+    Δt::Vector{Int}
 
-struct DataDeltaPropagator{P, D, T} <: DataPropagator{P, D, T}
-    model::Predictor{2, P, D, T}
-    vars::AbstractVector{Int}
-    Δt::AbstractVector{Int}
-
-    function DataDeltaPropagator(
-        model::Predictor{2, P, D, T},
+    function DataPropagator{T, M, P, D, K}(
+        model::Predictor{T, P, D, K},
         vars::AbstractVector{Int},
-        Δt::AbstractVector{Int}
-    ) where {P, D, T}
-        @assert length(vars) == D "Model size mismatch."
-        @assert length(unique(vars)) == D "Repeated variables."
-        @assert issorted(vars) "Unordered variables."
-        @assert all(vars .> 0) "Invalid variables."
-        @assert length(Δt) == T "Model size mismatch."
-        @assert length(unique(Δt)) == T "Repeated time lags."
-        @assert issorted(Δt) "Unordered time lags."
-        @assert all(Δt .> 0) "Invalid time lags."
-
-        new{P, D, T}(model, vars, Δt)
+        Δt::AbstractVector{Int},
+    ) where {T, M<:PropMode, P, D, K}
+        _check_propagator_vars(vars, D)
+        _check_propagator_Δt(Δt, K)
+        return new{T, M, P, D, K}(model, Vector{Int}(vars), Vector{Int}(Δt))
     end
 end
+"""
+    DataPropagator(::Type{M<:PropMode}, model, vars, Δt) -> DataPropagator{T, M, P, D, K}
 
-struct DataValuePropagator{P, D, T} <: DataPropagator{P, D, T}
-    model::Predictor{2, P, D, T}
-    vars::AbstractVector{Int}
-    Δt::AbstractVector{Int}
-
-    function DataValuePropagator(
-        model::Predictor{2, P, D, T},
-        vars::AbstractVector{Int},
-        Δt::AbstractVector{Int}
-    ) where {P, D, T}
-        @assert length(vars) == D "Model size mismatch."
-        @assert length(unique(vars)) == D "Repeated variables."
-        @assert issorted(vars) "Unordered variables."
-        @assert all(vars .> 0) "Invalid variables."
-        @assert length(Δt) == T "Model size mismatch."
-        @assert length(unique(Δt)) == T "Repeated time lags."
-        @assert issorted(Δt) "Unordered time lags."
-        @assert all(Δt .> 0) "Invalid time lags."
-
-        new{P, D, T}(model, vars, Δt)
-    end
+Outer constructor that takes the mode `M` as a positional first argument rather
+than as a parametric prefix. This avoids the type-parameter ordering issue:
+`DataPropagator{DeltaMode}(…)` would try to set the leading `T<:AbstractFloat`
+parameter to `DeltaMode`.
+"""
+function DataPropagator(::Type{M}, model::Predictor{T, P, D, K},
+                        vars::AbstractVector{Int},
+                        Δt::AbstractVector{Int}) where {M<:PropMode, T, P, D, K}
+    return DataPropagator{T, M, P, D, K}(model, vars, Δt)
 end
 
-struct JointDataPropagator{P, D, T} <: DataPropagator{P, D, T}
-    delta::DataDeltaPropagator{P, E, U} where {E, U}
-    value::DataValuePropagator{P, F, V} where {F, V}
-    vars::AbstractVector{Int}
-    Δt::AbstractVector{Int}
+# User-facing aliases — preserved verbatim from the pre-dedup API.
+const DataDeltaPropagator{T, P, D, K} = DataPropagator{T, DeltaMode, P, D, K}
+const DataValuePropagator{T, P, D, K} = DataPropagator{T, ValueMode, P, D, K}
+
+# Constructor forms callers expect: `DataDeltaPropagator(model, vars, Δt)` etc.
+DataDeltaPropagator(model::Predictor, vars::AbstractVector{Int}, Δt::AbstractVector{Int}) =
+    DataPropagator(DeltaMode, model, vars, Δt)
+DataValuePropagator(model::Predictor, vars::AbstractVector{Int}, Δt::AbstractVector{Int}) =
+    DataPropagator(ValueMode, model, vars, Δt)
+
+
+#==============================#
+#= Joint data propagator      =#
+#==============================#
+
+"""
+    JointDataPropagator{T, P, D, K}
+
+Pair of `DataPropagator`s — one in `DeltaMode`, one in `ValueMode` — sharing the
+same output `vars` and time lags `Δt`. Used when the user wants to combine the
+two rollout styles at each step.
+"""
+struct JointDataPropagator{T<:AbstractFloat, P, D, K} <: AbstractDataPropagator{T, P, D, K}
+    delta::DataPropagator{T, DeltaMode, P}
+    value::DataPropagator{T, ValueMode, P}
+    vars::Vector{Int}
+    Δt::Vector{Int}
 
     function JointDataPropagator(
-        delta::DataDeltaPropagator{P, E, U},
-        value::DataValuePropagator{P, F, V},
+        delta::DataPropagator{T, DeltaMode, P},
+        value::DataPropagator{T, ValueMode, P},
         vars::AbstractVector{Int},
-        Δt::AbstractVector{Int}
-    ) where {P, E, F, U, V}
+        Δt::AbstractVector{Int},
+    ) where {T, P}
         D = length(vars)
-        @assert all([E, F] .≤ D)
-        @assert vars == union(delta.vars, value.vars) "Invalid variables."
-        T = length(Δt)
-        @assert all([U, V] .≤ T)
-        @assert Δt == union(delta.Δt, value.Δt) "Invalid time lags."
-
-        new{P, D, T}(delta, value, vars, Δt)
+        K = length(Δt)
+        vars == sort(union(delta.vars, value.vars)) ||
+            throw(ArgumentError("Invalid joint propagator vars."))
+        Δt == sort(union(delta.Δt, value.Δt)) ||
+            throw(ArgumentError("Invalid joint propagator time lags."))
+        return new{T, P, D, K}(delta, value, Vector{Int}(vars), Vector{Int}(Δt))
     end
 end
-JointDataPropagator(delta::DataDeltaPropagator, value::DataValuePropagator) = begin
-    JointDataPropagator(delta, value, union(delta.vars, value.vars), union(delta.Δt, value.Δt))
-end
+JointDataPropagator(delta::DataDeltaPropagator, value::DataValuePropagator) =
+    JointDataPropagator(delta, value, sort(union(delta.vars, value.vars)), sort(union(delta.Δt, value.Δt)))
 
 
 #=====================#
-#= Phase propagators =#
+#= Phase propagator  =#
 #=====================#
 
-abstract type PhasePropagator{P, T} <: Propagator{P, T} end
+"""
+    PhasePropagator{T, M<:PropMode, P, K}
 
-Base.size(::PhasePropagator{P, T}) where {P, T} = (P, P, T)
-Base.size(prop::PhasePropagator, i::Int) = size(prop)[i]
+Propagates phase-space coordinates. Predicts all `P` phase dimensions at each of
+`K` past time lags. `M` is the rollout mode.
+"""
+struct PhasePropagator{T<:AbstractFloat, M<:PropMode, P, K} <: AbstractPhasePropagator{T, P, K}
+    model::Predictor{T, P, P, K}
+    Δt::Vector{Int}
 
-struct PhaseDeltaPropagator{P, T} <: PhasePropagator{P, T}
-    model::Predictor{2, P, P, T}
-    Δt::AbstractVector{Int}
-
-    function PhaseDeltaPropagator(
-        model::Predictor{2, P, P, T},
-        Δt::AbstractVector{Int}
-    ) where {P, T}
-        @assert length(Δt) == T "Model size mismatch."
-        @assert length(unique(Δt)) == T "Repeated time lags."
-        @assert issorted(Δt) "Unordered time lags."
-        @assert all(Δt .> 0) "Invalid time lags."
-
-        new{P, T}(model, Δt)
+    function PhasePropagator{T, M, P, K}(
+        model::Predictor{T, P, P, K},
+        Δt::AbstractVector{Int},
+    ) where {T, M<:PropMode, P, K}
+        _check_propagator_Δt(Δt, K)
+        return new{T, M, P, K}(model, Vector{Int}(Δt))
     end
 end
-
-struct PhaseValuePropagator{P, T} <: PhasePropagator{P, T}
-    model::Predictor{2, P, P, T}
-    Δt::AbstractVector{Int}
-
-    function PhaseValuePropagator(
-        model::Predictor{2, P, P, T},
-        Δt::AbstractVector{Int}
-    ) where {P, T}
-        @assert length(Δt) == T "Model size mismatch."
-        @assert length(unique(Δt)) == T "Repeated time lags."
-        @assert issorted(Δt) "Unordered time lags."
-        @assert all(Δt .> 0) "Invalid time lags."
-
-        new{P, T}(model, Δt)
-    end
+function PhasePropagator(::Type{M}, model::Predictor{T, P, P, K},
+                         Δt::AbstractVector{Int}) where {M<:PropMode, T, P, K}
+    return PhasePropagator{T, M, P, K}(model, Δt)
 end
 
-struct JointPhasePropagator{P, T} <: PhasePropagator{P, T}
-    delta::PhaseDeltaPropagator{P, U} where U
-    value::PhaseValuePropagator{P, V} where V
-    Δt::AbstractVector{Int}
+const PhaseDeltaPropagator{T, P, K} = PhasePropagator{T, DeltaMode, P, K}
+const PhaseValuePropagator{T, P, K} = PhasePropagator{T, ValueMode, P, K}
+
+PhaseDeltaPropagator(model::Predictor, Δt::AbstractVector{Int}) =
+    PhasePropagator(DeltaMode, model, Δt)
+PhaseValuePropagator(model::Predictor, Δt::AbstractVector{Int}) =
+    PhasePropagator(ValueMode, model, Δt)
+
+
+#==============================#
+#= Joint phase propagator     =#
+#==============================#
+
+struct JointPhasePropagator{T<:AbstractFloat, P, K} <: AbstractPhasePropagator{T, P, K}
+    delta::PhasePropagator{T, DeltaMode, P}
+    value::PhasePropagator{T, ValueMode, P}
+    Δt::Vector{Int}
 
     function JointPhasePropagator(
-        delta::PhaseDeltaPropagator{P, U},
-        value::PhaseValuePropagator{P, V},
-        Δt::AbstractVector{Int}
-    ) where {P, U, V}
-        T = length(Δt)
-        @assert all([U, V] .≤ T)
-        @assert Δt == union(delta.Δt, value.Δt) "Invalid time lags."
-
-        new{P, T}(delta, value, Δt)
+        delta::PhasePropagator{T, DeltaMode, P},
+        value::PhasePropagator{T, ValueMode, P},
+        Δt::AbstractVector{Int},
+    ) where {T, P}
+        K = length(Δt)
+        Δt == sort(union(delta.Δt, value.Δt)) ||
+            throw(ArgumentError("Invalid joint propagator time lags."))
+        return new{T, P, K}(delta, value, Vector{Int}(Δt))
     end
 end
-JointPhasePropagator(delta::PhaseDeltaPropagator, value::PhaseValuePropagator) = begin
-    JointPhasePropagator(delta, value, union(delta.Δt, value.Δt))
-end
+JointPhasePropagator(delta::PhaseDeltaPropagator, value::PhaseValuePropagator) =
+    JointPhasePropagator(delta, value, sort(union(delta.Δt, value.Δt)))
 
 
-#===========================#
-#= Propagator constructors =#
-#===========================#
+#==========================#
+#= Friendly aliases       =#
+#==========================#
+#
+# `DeltaPropagator` / `ValuePropagator` / `JointPropagator` are sugar that
+# dispatches on whether `vars` is supplied (data vs phase).
 
-DeltaPropagator(model::Predictor, vars::AbstractVector{Int}, Δt::AbstractVector{Int}) = begin
+DeltaPropagator(model::Predictor, vars::AbstractVector{Int}, Δt::AbstractVector{Int}) =
     DataDeltaPropagator(model, vars, Δt)
-end
-DeltaPropagator(model::Predictor, Δt::AbstractVector{Int}) = PhaseDeltaPropagator(model, Δt)
+DeltaPropagator(model::Predictor, Δt::AbstractVector{Int}) =
+    PhaseDeltaPropagator(model, Δt)
 
-ValuePropagator(model::Predictor, vars::AbstractVector{Int}, Δt::AbstractVector{Int}) = begin
+ValuePropagator(model::Predictor, vars::AbstractVector{Int}, Δt::AbstractVector{Int}) =
     DataValuePropagator(model, vars, Δt)
-end
-ValuePropagator(model::Predictor, Δt::AbstractVector{Int}) = PhaseValuePropagator(model, Δt)
+ValuePropagator(model::Predictor, Δt::AbstractVector{Int}) =
+    PhaseValuePropagator(model, Δt)
 
-JointPropagator(delta::DataDeltaPropagator, value::DataValuePropagator) = JointDataPropagator(delta, value)
-JointPropagator(delta::PhaseDeltaPropagator, value::PhaseValuePropagator) = JointPhasePropagator(delta, value)
+JointPropagator(delta::DataDeltaPropagator, value::DataValuePropagator) =
+    JointDataPropagator(delta, value)
+JointPropagator(delta::PhaseDeltaPropagator, value::PhaseValuePropagator) =
+    JointPhasePropagator(delta, value)
+
+
+#============================#
+#= Validation helpers       =#
+#============================#
+
+function _check_propagator_vars(vars::AbstractVector{Int}, D::Int)
+    length(vars) == D            || throw(DimensionMismatch("vars must have length $D, got $(length(vars))"))
+    length(unique(vars)) == D    || throw(ArgumentError("Repeated variables."))
+    issorted(vars)               || throw(ArgumentError("Unordered variables."))
+    all(vars .> 0)               || throw(ArgumentError("Invalid variables."))
+    return nothing
+end
+
+function _check_propagator_Δt(Δt::AbstractVector{Int}, K::Int)
+    length(Δt) == K              || throw(DimensionMismatch("Δt must have length $K, got $(length(Δt))"))
+    length(unique(Δt)) == K      || throw(ArgumentError("Repeated time lags."))
+    issorted(Δt)                 || throw(ArgumentError("Unordered time lags."))
+    all(Δt .> 0)                 || throw(ArgumentError("Invalid time lags."))
+    return nothing
+end
+
+
+#============#
+#= Size API =#
+#============#
+
+Base.size(::DataPropagator{T, M, P, D, K}) where {T, M, P, D, K} = (P, D, K)
+Base.size(::PhasePropagator{T, M, P, K})  where {T, M, P, K}    = (P, P, K)
+Base.size(::JointDataPropagator{T, P, D, K})  where {T, P, D, K} = (P, D, K)
+Base.size(::JointPhasePropagator{T, P, K})    where {T, P, K}   = (P, P, K)
+Base.size(p::Propagator, i::Int) = size(p)[i]

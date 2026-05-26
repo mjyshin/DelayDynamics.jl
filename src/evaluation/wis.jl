@@ -2,64 +2,124 @@
 #= Weighted interval score =#
 #===========================#
 
-function score(y::Real, l::Real, u::Real, α::Real)
-    @assert 0 < α ≤ 1 "Invalid α value: Must be 0 < α ≤ 1."
-    @assert l ≤ u "Invalid PI: Must be l ≤ u."
-    if α == 1 @assert l == u "Invalid median: Must be l = m = u for α = 1." end
+"""
+    interval_score(y, l, u, α) -> Real
 
-    return α == 1 ? abs(l-y) : u-l + 2/α*((l-y)*(y ≤ l) + (y-u)*(y > u))
+Single-interval score (Bracher et al. 2021): width of the `(1-α)` predictive
+interval `[l, u]` plus over/under-coverage penalties. The special case `α=1`
+collapses to the median absolute error `|m - y|` with `l = m = u`.
+"""
+function interval_score(y::Real, l::Real, u::Real, α::Real)
+    0 < α ≤ 1 || throw(ArgumentError("α must satisfy 0 < α ≤ 1, got $α"))
+    l ≤ u     || throw(ArgumentError("Interval must satisfy l ≤ u."))
+    if α == 1
+        l == u || throw(ArgumentError("For α = 1 (median), l must equal u."))
+        return abs(l - y)
+    end
+    return (u - l) + 2/α * ((l - y) * (y ≤ l) + (y - u) * (y > u))
 end
-function wis(
+
+
+"""
+    wis_pointwise(y, m, l, u, α, w=α->α/2) -> Real
+
+Weighted interval score at a single (variable, time) cell. `m` is the median
+forecast, `l`/`u` are vectors of lower/upper quantile bounds for the `K`
+prediction intervals corresponding to `α_k`, and `w` is the weight function.
+"""
+function wis_pointwise(
     y::Real,
     m::Real,
     l::AbstractVector{<:Real},
     u::AbstractVector{<:Real},
     α::AbstractVector{<:Real},
-    w::Function=α -> α/2
+    w::Function = α -> α/2,
 )
-    @assert length(α) == length(unique(α)) "Repeated α value(s)."
-    @assert 1 ∉ α "Invalid α value: Do not include median (α = 1) in PIs."
+    length(α) == length(unique(α)) || throw(ArgumentError("Repeated α value(s)."))
+    1 ∉ α                          || throw(ArgumentError("Do not include median (α = 1) in α list."))
+    length(α) == length(l) == length(u) ||
+        throw(DimensionMismatch("α, l, u must have equal length."))
 
     K = length(α)
-    α, l, u = [α; 1], [l; m], [u; m]
+    αs = [α; 1]
+    ls = [l; m]
+    us = [u; m]
 
-    return 1/(K + 1/2) * sum(w.(α) .* score.(y, l, u, α))
+    return inv(K + 1/2) * sum(w.(αs) .* interval_score.(y, ls, us, αs))
 end
-wis(
-    y::AbstractVector{<:Real},
-    m::Real,
-    l::AbstractVector{<:Real},
-    u::AbstractVector{<:Real},
-    α::AbstractVector{<:Real},
-    w::Function=α -> α/2
-) = wis.(y, m, Ref(l), Ref(u), Ref(α), w)
-wis(
-    y::AbstractVector{<:Real},
-    m::AbstractVector{<:Real},
-    l::AbstractMatrix{<:Real},
-    u::AbstractMatrix{<:Real},
-    α::AbstractVector{<:Real},
-    w::Function=α -> α/2
-) = wis.(y, m, eachrow(l), eachrow(u), Ref(α), w)
-wis(y::AbstractVector{<:Real}, stats::Stats{1, 1, T, S}, w::Function=α -> α/2) where {T, S} = begin
-    wis(y, stats.m, stats.l, stats.u, 1 .- stats.sig, w)
-end
-wis(Y::AbstractMatrix{<:Real}, stats::Stats{2, D, T, S}, w::Function=α -> α/2) where {D, T, S} = begin
-    hcat(wis.(
-        eachrow(Y),
-        eachrow(stats.m),
-        eachslice(stats.l, dims=1),
-        eachslice(stats.u, dims=1),
-        Ref(1 .- stats.sig),
-        w
-    )...)'[:, :]
-end
+
+
+#=========================================#
+#= Trajectory-aware entry points        =#
+#=========================================#
+
+const DEFAULT_SIG = [0.1:0.1:0.9; 0.95; 0.98]
+
+"""
+    wis(y_true, traj::Trajectories; what=:y, sig=…, w=…) -> Matrix
+
+Compute WIS against the ensemble in `traj`. `y_true` is a `Do × T` matrix or
+a length-`T` vector (with `var` selecting the relevant component). `what`
+selects `:y` (data) or `:z` (phase). Returns a `Do × T` matrix (or length-`T`
+vector).
+"""
 function wis(
-    y::AbstractArray{<:Real},
-    cast::Forecast,
-    w::Function=α -> α/2;
-    sig::AbstractVector{<:Real}=[0.1:0.1:0.9; 0.95; 0.98]
+    y_true::AbstractMatrix,
+    traj::Trajectories;
+    what::Symbol = :y,
+    sig::AbstractVector{<:Real} = DEFAULT_SIG,
+    w::Function = α -> α/2,
 )
-    stats = cast.stats.sig == sig ? cast.stats : Stats(cast.samples, sig=sig)
-    wis(y, stats, w)
+    α   = sort(unique(1 .- sig))
+    Do, T = size(y_true)
+    out = Matrix{Float64}(undef, Do, T)
+    @inbounds for v ∈ 1:Do, t_idx ∈ 1:T
+        samples = _traj_samples(traj, what, v, t_idx)
+        m = quantile(samples, 0.5)
+        l = quantile.(Ref(samples), α ./ 2)
+        u = quantile.(Ref(samples), 1 .- α ./ 2)
+        out[v, t_idx] = wis_pointwise(y_true[v, t_idx], m, l, u, α, w)
+    end
+    return out
+end
+
+function wis(
+    y_true::AbstractVector,
+    traj::Trajectories;
+    what::Symbol = :y,
+    var::Int = 1,
+    sig::AbstractVector{<:Real} = DEFAULT_SIG,
+    w::Function = α -> α/2,
+)
+    α   = sort(unique(1 .- sig))
+    T   = length(y_true)
+    out = Vector{Float64}(undef, T)
+    @inbounds for t_idx ∈ 1:T
+        samples = _traj_samples(traj, what, var, t_idx)
+        m = quantile(samples, 0.5)
+        l = quantile.(Ref(samples), α ./ 2)
+        u = quantile.(Ref(samples), 1 .- α ./ 2)
+        out[t_idx] = wis_pointwise(y_true[t_idx], m, l, u, α, w)
+    end
+    return out
+end
+
+# Direct scalar entry — bypasses the trajectory machinery.
+wis(y::Real, m::Real,
+    l::AbstractVector{<:Real}, u::AbstractVector{<:Real},
+    α::AbstractVector{<:Real}; w::Function = α -> α/2) =
+    wis_pointwise(y, m, l, u, α, w)
+
+
+#==========================#
+#= Sample extraction     =#
+#==========================#
+
+# Pull the n_traj-long vector of values at component `what` (`:y` or `:z`),
+# variable `var`, saved-time-index `t_idx` (1-based into `traj.t`).
+function _traj_samples(traj::Trajectories, what::Symbol, var::Int, t_idx::Int)
+    arr = what === :y ? traj.y :
+          what === :z ? traj.z :
+          throw(ArgumentError("`what` must be :y or :z, got $what"))
+    @views collect(Float64, arr[t_idx, var, :])
 end

@@ -6,18 +6,36 @@ module DelayForecasts
 
 using Reexport    # must come before any @reexport
 using Arpack
+using ComponentArrays
 using DifferentiationInterface
+@reexport using DynamicalSystemsBase    # brings StateSpaceSet, trajectory, step!,
+                                         # reinit!, current_state, current_time,
+                                         # initial_state, initial_time, dimension, …
+# `import` (NOT `using`) lets us add methods to these without shadowing.
+import DynamicalSystemsBase: trajectory, step!, reinit!,
+    current_state, current_time, initial_state, initial_time,
+    current_parameters, initial_parameters, set_state!,
+    isdiscretetime
+import DynamicalSystemsBase.StateSpaceSets: dimension
 using Distances
 using Distributions
-# using Enzyme    # currently too buggy
+using JLD2
 using LinearAlgebra
-# using Mooncake    # currently too slow
-@reexport using MultivariateStats    # to expose fit/predict/indim/outdim
+@reexport using MultivariateStats    # to expose fit / predict / indim / outdim
+import MultivariateStats: fit         # we extend `fit` with new method tables
 using NearestNeighbors
 using Optim
+using OrdinaryDiffEq
+using Random
 using ParameterHandling
 using ProgressMeter
-@reexport using AbstractGPs    # to be able to choose kernel
+@reexport using AbstractGPs          # to expose kernel types and `Kernel`
+using SciMLBase
+# Re-export SciML problem types under DelayForecasts. We extend `DiscreteProblem`
+# and `solve` via *qualified* `SciMLBase.foo(...)` definitions in dynamics/sciml.jl
+# (no `import`, no shadowing — `using` already brings them into scope for calls
+# and re-export).
+export DiscreteProblem, EnsembleProblem, EnsembleSolution, solve, remake
 using SparseArrays
 using SpecialFunctions
 using Statistics
@@ -32,11 +50,26 @@ using Zygote
 
 include("DiffusionMaps/DiffusionMaps.jl")
 using .DiffusionMaps
+import .DiffusionMaps: transform     # extend `transform` for `Encoder` and friends
 export DiffusionMap
+# `transform` is also exported via the @reexport from DiffusionMaps below if
+# `transform` is exported there; we explicitly export here too since we extend it.
+export transform
+
+include("ConsensusUMAPs/ConsensusUMAPs.jl")
+using .ConsensusUMAPs
+export ConsensusUMAP, spatial_median
+
+include("HeteroscedasticGPs/HeteroscedasticGPs.jl")
+using .HeteroscedasticGPs
+export GPModel
+export HomoscedasticGP
+export HeteroscedasticGP, ImprovedMLHGP
+export save_gp, load_gp
 
 
 #======================#
-#= Stage 1: encoding =#
+#= Stage 1: encoding  =#
 #======================#
 
 include("encoding/encoder.jl")
@@ -46,23 +79,21 @@ export VarReducer
 export PhaseReducer
 export delay_rows
 export delay_window
+export uses_umap
+
+include("encoding/reducer_helpers.jl")
 
 include("encoding/embedding.jl")
 export Embedding
 
-include("encoding/umap.jl")
-export ConsensusUMAP
-export fit_consensus_umap
-export spatial_median
-
 include("encoding/apply.jl")
 include("encoding/encode.jl")
-export encode
-export encode!
-export encode_extended!
-export encode_step
-export encode_step!
-export encode_step_extended!
+# `transform` already exported above (extends DiffusionMaps.transform)
+export transform!
+export transform_extended!
+export transform_step
+export transform_step!
+export transform_step_extended!
 export EncoderCache
 export make_cache
 export make_step_cache
@@ -77,16 +108,8 @@ export embed
 
 include("predictors/predictor.jl")
 export Predictor
-export HomoscedasticGP
-export HeteroscedasticGP
-
-include("predictors/homoscedastic.jl")
-include("predictors/heteroscedastic.jl")
-export mean_and_std
-export normalize
 
 include("predictors/train.jl")
-export train_predictor
 
 
 #========================#
@@ -95,6 +118,7 @@ export train_predictor
 
 include("propagation/propagator.jl")
 export Propagator
+export PropMode, DeltaMode, ValueMode
 export DataPropagator
 export DataDeltaPropagator
 export DataValuePropagator
@@ -107,11 +131,10 @@ export DeltaPropagator
 export ValuePropagator
 export JointPropagator
 
-include("propagation/propagate.jl")
-export propagate
+include("propagation/sample.jl")
+export mixture
 
 include("propagation/train.jl")
-export train_propagator
 
 
 #======================#
@@ -121,11 +144,9 @@ export train_propagator
 include("decoding/decoder.jl")
 export Decoder
 
-include("decoding/decode.jl")
-export decode
+include("decoding/sample.jl")
 
 include("decoding/train.jl")
-export train_decoder
 
 
 #======================#
@@ -139,17 +160,19 @@ export SimpleDataDynamics
 export ExtendedDataDynamics
 export PhaseDynamics
 
+include("dynamics/problem.jl")
 
-#=========================#
-#= Stage 6: forecasting =#
-#=========================#
+include("dynamics/sciml.jl")   # DelayStepParams + DiscreteProblem/EnsembleProblem extensions
+                                # (needed by system.jl below)
 
-include("forecasting/cast.jl")
-export Stats
-export Forecast
-
-include("forecasting/forecast.jl")
-export forecast
+include("dynamics/system.jl")
+export DelayDynamicalSystem, Trajectories
+# Note: `step!`, `trajectory`, `reinit!`, `current_state`, `current_time`,
+# `initial_state`, `initial_time`, `dimension`, `ParallelDynamicalSystem`,
+# `StateSpaceSet` are all re-exported via `@reexport using DynamicalSystemsBase`
+# at the top of this module. We extend them via `import` — DO NOT export again
+# from here (would create competing bindings and clash if users also
+# `using DynamicalSystems` separately).
 
 
 #=========================#

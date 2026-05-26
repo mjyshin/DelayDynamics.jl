@@ -10,7 +10,7 @@ using Statistics
 # `using` only brings the names into scope; `import` is required to add methods.
 import MultivariateStats: fit, predict, indim, outdim
 
-include("dmap.jl")
+include("types.jl")
 include("fit.jl")
 
 export DiffusionMap

@@ -90,7 +90,7 @@ representation. The pipeline is:
     Y ─ std_data ─ delay-embed ─ reduce_vars ─ std_vars ─ reduce_phase ─ std_phase ─→ Z
 
 Each `Sᵢ`/`Rᵢ` is either a concrete fitted transform or `NoStage`. The type parameters
-let Julia specialize `encode!` to the exact pipeline at compile time.
+let Julia specialize `transform!` to the exact pipeline at compile time.
 
 # Type parameters
 - `T`: element type (e.g. `Float32`, `Float64`)
@@ -102,7 +102,7 @@ let Julia specialize `encode!` to the exact pipeline at compile time.
 - `d`, `τ`: delay-embedding dimension and lag
 - `n_vars`: number of input rows (ambient data dimension)
 - `vars`: indices of rows that get delay-embedded; non-`vars` rows pass through as 1×n′
-- `phase_dim`: cached phase-space dimension (output rows of `encode`)
+- `phase_dim`: cached phase-space dimension (output rows of `transform`)
 - `std_data`, `reduce_vars`, `std_vars`, `reduce_phase`, `std_phase`: the stages
 """
 struct Encoder{T<:AbstractFloat, S0, R0, S1, R1, S2}
@@ -163,7 +163,7 @@ MultivariateStats.indim(enc::Encoder) = enc.n_vars
 """
     outdim(enc::Encoder) -> Int
 
-Phase-space dimension (number of rows in `Z = encode(enc, Y)`).
+Phase-space dimension (number of rows in `Z = transform(enc, Y)`).
 """
 MultivariateStats.outdim(enc::Encoder) = enc.phase_dim
 
@@ -190,7 +190,7 @@ delay_rows(n_vars::Int, vars::AbstractVector{Int}, d::Int) =
     delay_window(d, τ) -> Int
 
 Number of input time points needed to produce ONE delay-embedded column. This is the
-minimum buffer width consumed by `encode_step!`.
+minimum buffer width consumed by `transform_step!`.
 """
 delay_window(d::Int, τ::Int) = (d - 1) * τ + 1
 

@@ -3,37 +3,95 @@
 #=============#
 
 """
-    Embedding{T<:AbstractFloat}
+    Embedding{T<:AbstractFloat, I, P}
 
-A fitted encoder paired with the training data `Y` and its phase-space representation
-`Z = encode(enc, Y)`. The element type is unified to `T` for type stability and to enable
-single-precision pipelines.
+A fitted encoder paired with the training data and its phase-space representation
+`z = transform(encoder, y)`. The element type is unified to `T` for type
+stability and to enable single-precision pipelines.
+
+`y` and `z` are `StateSpaceSet`s — ordered collections of fixed-dimensional
+points where each "point" is a time sample. Index `embedding.y[t]` returns an
+`SVector{I, T}`; `embedding.y[:, j]` returns the `j`-th variable's timeseries.
+
+# Type parameters
+- `T`: floating-point element type.
+- `I`: input (ambient) dimension — `indim(encoder)`.
+- `P`: phase-space dimension — `outdim(encoder)`.
 
 # Fields
-- `enc`: the fitted [`Encoder`](@ref)
-- `Y`: training data after the encoder's `std_data` and the column-truncation imposed by
-  delay embedding (`size(Y) = (n_vars, n′)` where `n′ = n - (d-1)τ`)
-- `Z`: phase-space embedding (`size(Z) = (phase_dim, n′)`)
+- `encoder::Encoder{T}` — the fitted encoder pipeline
+- `y::StateSpaceSet{I, T}` — truncated training data (`n′` time samples in `I` dims)
+- `z::StateSpaceSet{P, T}` — phase-space embedding (`n′` time samples in `P` dims)
 """
-struct Embedding{T<:AbstractFloat}
-    enc::Encoder{T}
-    Y::Matrix{T}
-    Z::Matrix{T}
+struct Embedding{T<:AbstractFloat, I, P}
+    encoder::Encoder{T}
+    y::StateSpaceSet{I, T}
+    z::StateSpaceSet{P, T}
 
-    function Embedding(enc::Encoder{T}, Y::Matrix{T}, Z::Matrix{T}) where {T<:AbstractFloat}
-        size(Y, 1) == indim(enc) || throw(DimensionMismatch(
-            "Y has $(size(Y, 1)) rows, expected indim(enc) = $(indim(enc))"
+    function Embedding(
+        encoder::Encoder{T},
+        y::StateSpaceSet{I, T},
+        z::StateSpaceSet{P, T},
+    ) where {T<:AbstractFloat, I, P}
+        indim(encoder)  == I || throw(DimensionMismatch(
+            "y has dim $I but indim(encoder) = $(indim(encoder))"
         ))
-        size(Z, 1) == outdim(enc) || throw(DimensionMismatch(
-            "Z has $(size(Z, 1)) rows, expected outdim(enc) = $(outdim(enc))"
+        outdim(encoder) == P || throw(DimensionMismatch(
+            "z has dim $P but outdim(encoder) = $(outdim(encoder))"
         ))
-        size(Y, 2) == size(Z, 2) || throw(DimensionMismatch(
-            "Y has $(size(Y, 2)) columns but Z has $(size(Z, 2)); they must agree"
+        length(y) == length(z) || throw(DimensionMismatch(
+            "y has $(length(y)) time samples but z has $(length(z))"
         ))
-        return new{T}(enc, Y, Z)
+        return new{T, I, P}(encoder, y, z)
     end
 end
 
+"""
+    Embedding(encoder, Y::AbstractMatrix, Z::AbstractMatrix)
+
+Convenience constructor that lifts the `(vars × time)` matrices `Y` (`I × n′`)
+and `Z` (`P × n′`) into `StateSpaceSet`s and constructs the `Embedding`.
+"""
+function Embedding(
+    encoder::Encoder{T},
+    Y::AbstractMatrix{T},
+    Z::AbstractMatrix{T},
+) where {T<:AbstractFloat}
+    return Embedding(encoder, StateSpaceSet(transpose(Y)), StateSpaceSet(transpose(Z)))
+end
+
 Base.eltype(::Embedding{T}) where {T} = T
-Base.size(emb::Embedding) = size(emb.enc)
+Base.size(emb::Embedding) = size(emb.encoder)
 Base.size(emb::Embedding, i::Int) = size(emb)[i]
+Base.length(emb::Embedding) = length(emb.y)
+
+
+#==========================#
+#= Convention helpers     =#
+#==========================#
+
+"""
+    _dimsxsamples(Y) -> AbstractMatrix
+
+Coerce a `StateSpaceSet` (samples × dims) or a `Matrix` already in `(dims ×
+samples)` form into a `(dims × samples)` matrix.
+"""
+_dimsxsamples(Y::StateSpaceSet) = Matrix(transpose(Matrix(Y)))
+_dimsxsamples(Y::AbstractMatrix) = Y
+
+
+#==========================#
+#= Embedding constructor  =#
+#==========================#
+
+"""
+    Embedding(Y, d, τ=1; reduce_phase=:none, …) -> Embedding
+
+Fit the encoding pipeline on training data `Y` (`StateSpaceSet` in samples ×
+dims, or `Matrix` in `(dims × samples)`) and return an [`Embedding`](@ref).
+"""
+Embedding(Y::Union{StateSpaceSet, AbstractMatrix}, d::Int, τ::Int = 1; kwargs...) =
+    _fit_embedding(_dimsxsamples(Y), d, τ; kwargs...)
+
+Embedding(y::AbstractVector, d::Int, τ::Int = 1; kwargs...) =
+    Embedding(reshape(y, 1, :), d, τ; kwargs...)

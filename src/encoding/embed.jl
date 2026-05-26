@@ -37,13 +37,15 @@ function _fit_reduce_vars(
     blocks = _extract_var_blocks(Z_delay, vars, n_vars, d)
 
     # Pick component count per block via PCA's pratio-driven choice
-    n_components = [MultivariateStats.outdim(MultivariateStats.fit(PCA, B; kwargs_pca...))
+    n_components = [size(MultivariateStats.fit(PCA, B; kwargs_pca...), 2)
                     for B ∈ blocks]
 
     reducers = if method === :pca
         [MultivariateStats.fit(PCA, B; kwargs_pca...) for B ∈ blocks]
     elseif method === :umap
-        [fit_consensus_umap(B, n_components[k]; n_consensus, n_median, kwargs_umap...)
+        [MultivariateStats.fit(ConsensusUMAP, B;
+                               n_components = n_components[k],
+                               n_consensus, n_median, kwargs_umap...)
          for (k, B) ∈ enumerate(blocks)]
     elseif method === :dmap
         [MultivariateStats.fit(DiffusionMap, B; n_components = n_components[k], kwargs_dmap...)
@@ -70,12 +72,14 @@ function _fit_reduce_phase(
 ) where {T<:AbstractFloat}
     method === :none && return _NO, copy(Z_in)
 
-    n_components = MultivariateStats.outdim(MultivariateStats.fit(PCA, Z_in; kwargs_pca...))
+    n_components = size(MultivariateStats.fit(PCA, Z_in; kwargs_pca...), 2)
 
     reducer = if method === :pca
         MultivariateStats.fit(PCA, Z_in; kwargs_pca...)
     elseif method === :umap
-        fit_consensus_umap(Z_in, n_components; n_consensus, n_median, kwargs_umap...)
+        MultivariateStats.fit(ConsensusUMAP, Z_in;
+                              n_components = n_components,
+                              n_consensus, n_median, kwargs_umap...)
     elseif method === :dmap
         MultivariateStats.fit(DiffusionMap, Z_in; n_components = n_components, kwargs_dmap...)
     else
@@ -129,7 +133,8 @@ end
 #=========================#
 
 """
-    embed(Y, d, τ=1; kwargs...) -> Embedding{T}
+    fit(Embedding, Y, d, τ=1; kwargs...) -> Embedding{T}
+    embed(Y, d, τ=1; kwargs...)         -> Embedding{T}
 
 Fit the encoding pipeline on training data `Y` (`n_vars × n`, element type `T`) and
 return an [`Embedding`](@ref) containing the fitted [`Encoder`](@ref), the truncated
@@ -156,7 +161,7 @@ The element type `T` of the returned `Embedding` matches `eltype(Y)` — pass a
 - `n_consensus::Int=1`, `n_median::Int=1`: UMAP consensus controls (see
   [`fit_consensus_umap`](@ref)).
 """
-function embed(
+function _fit_embedding(
     Y::AbstractMatrix{T},
     d::Int,
     τ::Int = 1;
@@ -228,9 +233,8 @@ function embed(
     return Embedding(enc, Y_trunc, Z_final)
 end
 
-# Convenience: vector → matrix
-embed(y::AbstractVector{T}, d::Int, τ::Int = 1; kwargs...) where {T<:AbstractFloat} =
-    embed(reshape(y, 1, :), d, τ; kwargs...)
+# `embed` sugar for the `Embedding(...)` constructor — the historical entry point.
+embed(Y, d::Int, τ::Int = 1; kwargs...) = Embedding(Y, d, τ; kwargs...)
 
 
 #=================#

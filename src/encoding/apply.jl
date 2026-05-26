@@ -9,8 +9,8 @@
 #  - `NoStage` is a no-op: dispatched directly so the call is elided after specialization.
 #
 # Two flavours are provided per stage:
-#  - matrix flavour: `apply!(Matrix, stage, Matrix)`  — used by `encode!` (full batch)
-#  - vector flavour: `apply_step!(Vector, stage, Vector)` — used by `encode_step!` (1 column)
+#  - matrix flavour: `apply!(Matrix, stage, Matrix)`  — used by `transform!` (full batch)
+#  - vector flavour: `apply_step!(Vector, stage, Vector)` — used by `transform_step!` (1 column)
 # The vector flavour avoids materializing single-column matrix views in the hot path.
 
 
@@ -194,7 +194,7 @@ function apply_var_reduce!(
     return Z_out === Z_in ? Z_out : copyto!(Z_out, Z_in)
 end
 
-# Single-column variants for encode_step!
+# Single-column variants for transform_step!
 function apply_var_reduce_step!(
     z_out::AbstractVector{T},
     vr::VarReducer{T, R},

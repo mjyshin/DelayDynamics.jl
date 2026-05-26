@@ -1,0 +1,535 @@
+#==============================#
+#= DelayDynamicalSystem      =#
+#==============================#
+#
+# Stateful, mutable wrapper around an immutable `Dynamics` model spec. Carries
+# `trajectories` independent stochastic realizations sharing the same model:
+#
+#     sys  = DynamicalSystem(dyn, Y)            # 1 trajectory by default
+#     traj = trajectory(sys, horizon; trajectories=100)
+#
+# Layout (SciML-style — shared metadata, per-trajectory data):
+#
+#     traj.data    :: Vector{StateSpaceSet}    # traj.data[k]    = sample k's data trajectory
+#     traj.phase   :: Vector{StateSpaceSet}    # traj.phase[k]   = sample k's phase trajectory
+#     traj.time    :: AbstractRange{Int}       # shared time indices (0:horizon by default)
+#     traj.vars    :: Vector{Int}              # which original data dims are in `data`
+#     traj[k]                                  # NamedTuple view of sample k
+#     length(traj) == trajectories
+#
+# Conceptually similar to `DynamicalSystemsBase.ParallelDynamicalSystem`, but
+# our state per copy is a rolling-buffer `ComponentArray` and each copy gets
+# its own stochastic draws (decoded GP samples).
+#
+# The DynamicalSystems-style interface is implemented:
+#
+#     current_state(sys)      → NamedTuple{data, phase} with Vector{Vector{T}} entries
+#     current_state(sys, k)   → NamedTuple{data, phase} for trajectory k
+#     current_time(sys)       → Int (step counter)
+#     initial_state(sys)      → the IC
+#     initial_time(sys)       → 0
+#     set_state!(sys, u, k=1) → write trajectory k's full ComponentArray state
+#     step!(sys[, n])         → advance all trajectories
+#     reinit!(sys; …)         → restore to IC; optionally resize trajectories
+
+"""
+    DelayDynamicalSystem
+
+Mutable system carrying one or more independent stochastic realizations of a
+[`Dynamics`](@ref). Built directly via [`DynamicalSystem`](@ref) or promoted from
+a [`DelayDynamicsProblem`](@ref).
+
+# Fields
+- `dynamics`     — the immutable model spec
+- `u0`           — the IC state (ComponentArray; shared by all samples on reset)
+- `u::Vector`    — current rolling buffers, one per active sample
+- `p::Vector`    — per-sample step parameters (caches, aggregator, data overlay)
+- `rng`          — RNG used for stochastic draws
+- `t::Int`       — step counter (resets to 0 on `reinit!`)
+"""
+mutable struct DelayDynamicalSystem{D<:Dynamics, U, P}
+    dynamics::D
+    u0::U
+    u::Vector{U}
+    p::Vector{P}
+    rng::Random.AbstractRNG
+    t::Int
+end
+
+# Number of currently-active samples
+Base.length(sys::DelayDynamicalSystem) = length(sys.u)
+
+
+#==========================#
+#= Constructor (direct)  =#
+#==========================#
+
+"""
+    DynamicalSystem(dynamics::Dynamics, Y; n_samples=1, aggregator=mixture,
+                    data=nothing, rng=Random.default_rng())
+
+Build a stateful [`DelayDynamicalSystem`](@ref) from an immutable model spec
+plus IC data. For `DataDynamics`, `Y` is the data history `(I × n_hist)` (or a
+`StateSpaceSet` in samples × dims). For `PhaseDynamics`, `Y` is the phase history.
+"""
+function DynamicalSystemsBase.DynamicalSystem(
+    dynamics::Union{SimpleDataDynamics, ExtendedDataDynamics},
+    Y::Union{StateSpaceSet, AbstractMatrix};
+    trajectories::Int = 1,
+    aggregator::Function = mixture,
+    data = nothing,
+    rng::Random.AbstractRNG = Random.default_rng(),
+)
+    F = eltype(dynamics)
+    Ymat = Matrix{F}(_dimsxsamples(Y))
+    u0 = build_initial_state(dynamics, Ymat)
+    return _build_system(dynamics, u0, trajectories, aggregator, data, rng)
+end
+
+function DynamicalSystemsBase.DynamicalSystem(
+    dynamics::PhaseDynamics,
+    Z::Union{StateSpaceSet, AbstractMatrix};
+    y0::AbstractVector = fill(eltype(dynamics)(NaN), size(dynamics, 2)),
+    trajectories::Int = 1,
+    aggregator::Function = mixture,
+    rng::Random.AbstractRNG = Random.default_rng(),
+)
+    F = eltype(dynamics)
+    Zmat = Matrix{F}(_dimsxsamples(Z))
+    y0_init = _resolve_phase_y0(dynamics, Zmat, Vector{F}(y0))
+    u0 = build_initial_state(dynamics, Zmat, y0_init)
+    return _build_system(dynamics, u0, trajectories, aggregator, nothing, rng)
+end
+
+function _build_system(dynamics, u0, trajectories, aggregator, data, rng)
+    trajectories ≥ 1 || throw(ArgumentError("trajectories must be ≥ 1, got $trajectories"))
+    u_vec = [copy(u0) for _ ∈ 1:trajectories]
+    p_vec = [make_step_params(dynamics; aggregator=aggregator, data=data)
+             for _ ∈ 1:trajectories]
+    return DelayDynamicalSystem(dynamics, u0, u_vec, p_vec, rng, 0)
+end
+
+function _resolve_phase_y0(dynamics::PhaseDynamics, Zmat, y0)
+    F = eltype(dynamics)
+    if any(isnan, y0)
+        resample = findall(isnan, y0)
+        y0_resolved = Vector{F}(y0)
+        y0_resolved[resample] .= rand(dynamics.decoder,
+                                      Vector{F}(view(Zmat, :, size(Zmat, 2))),
+                                      resample)
+        return y0_resolved
+    else
+        return Vector{F}(y0)
+    end
+end
+
+
+#==========================#
+#= Stepping              =#
+#==========================#
+
+"""
+    step!(sys::DelayDynamicalSystem) -> sys
+
+Advance every currently-active sample by one discrete tick.
+"""
+_apply_step!(du, u, p, t, ::SimpleDataDynamics)   = simple_data_step!(du, u, p, t)
+_apply_step!(du, u, p, t, ::ExtendedDataDynamics) = extended_data_step!(du, u, p, t)
+_apply_step!(du, u, p, t, ::PhaseDynamics)        = phase_step!(du, u, p, t)
+
+function step!(sys::DelayDynamicalSystem)
+    t_next = sys.t + 1
+    @inbounds for k ∈ eachindex(sys.u)
+        u_next = copy(sys.u[k])
+        _apply_step!(u_next, sys.u[k], sys.p[k], t_next, sys.dynamics)
+        sys.u[k] = u_next
+    end
+    sys.t = t_next
+    return sys
+end
+
+"""
+    step!(sys::DelayDynamicalSystem, n::Integer) -> sys
+"""
+function step!(sys::DelayDynamicalSystem, n::Integer)
+    n ≥ 0 || throw(ArgumentError("n must be non-negative, got $n"))
+    for _ ∈ 1:n
+        step!(sys)
+    end
+    return sys
+end
+
+
+#==========================#
+#= reinit! / get_state   =#
+#==========================#
+
+"""
+    reinit!(sys::DelayDynamicalSystem; trajectories=length(sys), rng=sys.rng) -> sys
+
+Reset all active trajectories to the IC. Optionally change `trajectories` and
+reseed the RNG.
+"""
+function reinit!(
+    sys::DelayDynamicalSystem;
+    trajectories::Int = length(sys),
+    rng::Random.AbstractRNG = sys.rng,
+)
+    trajectories ≥ 1 || throw(ArgumentError("trajectories must be ≥ 1, got $trajectories"))
+    sys.u = [copy(sys.u0) for _ ∈ 1:trajectories]
+    sys.p = [make_step_params_like(sys.p[1]) for _ ∈ 1:trajectories]
+    sys.rng = rng
+    sys.t = 0
+    return sys
+end
+
+
+#==========================================#
+#= DynamicalSystem common-interface API  =#
+#==========================================#
+
+"""
+    current_state(sys::DelayDynamicalSystem) -> NamedTuple
+
+Returns a `NamedTuple` `(data, phase)` whose entries are `Vector{Vector{T}}`
+laid out across trajectories. Indexing matches the [`Trajectory`](@ref)
+convention:
+
+    state = current_state(sys)
+    state.phase[k]    # trajectory k's current phase point (Vector{T})
+    state.data[k]     # trajectory k's current data point  (Vector{T})
+
+Without any `step!(sys)` runs after a `trajectory(sys, h; trajectories=N)`
+call, `current_state(sys).phase[k][end] == traj.phase[k][end]` (the last
+saved point of trajectory k).
+
+The construction is O(trajectories) (one collect per trajectory) — no
+quadratic per-trajectory iteration over the full state ensemble.
+"""
+function current_state(sys::DelayDynamicalSystem)
+    n = length(sys)
+    y_vec = Vector{Vector{eltype_of(sys.dynamics)}}(undef, n)
+    z_vec = Vector{Vector{eltype_of(sys.dynamics)}}(undef, n)
+    @inbounds for k ∈ 1:n
+        snap = _state_snapshot(sys.dynamics, sys.u[k])
+        y_vec[k] = snap.y
+        z_vec[k] = snap.z
+    end
+    return (y = y_vec, z = z_vec)
+end
+
+"""
+    current_state(sys::DelayDynamicalSystem, k::Int) -> NamedTuple
+
+Per-trajectory snapshot for trajectory `k`. Returns `(data::Vector{T},
+phase::Vector{T})`.
+"""
+function current_state(sys::DelayDynamicalSystem, k::Int)
+    1 ≤ k ≤ length(sys) || throw(BoundsError(sys, k))
+    return _state_snapshot(sys.dynamics, sys.u[k])
+end
+
+"""
+    current_time(sys::DelayDynamicalSystem) -> Int
+
+Step counter. Resets to `0` on `reinit!`.
+"""
+current_time(sys::DelayDynamicalSystem) = sys.t
+
+"""
+    initial_state(sys::DelayDynamicalSystem)
+
+The IC `u0` (a `ComponentArray`). Common across all trajectories.
+"""
+initial_state(sys::DelayDynamicalSystem) = sys.u0
+
+"""
+    initial_time(sys::DelayDynamicalSystem) -> Int = 0
+"""
+initial_time(::DelayDynamicalSystem) = 0
+
+"""
+    isdiscretetime(::DelayDynamicalSystem) -> true
+"""
+isdiscretetime(::DelayDynamicalSystem) = true
+
+# Internal: float eltype of the system
+eltype_of(dyn::Dynamics) = eltype(dyn)
+
+function _state_snapshot(::Union{SimpleDataDynamics, ExtendedDataDynamics}, u)
+    return (y = collect(u.Y_buf[:, end]),
+            z = collect(u.Z_buf[:, end]))
+end
+function _state_snapshot(::PhaseDynamics, u)
+    return (y = collect(u.y_last),
+            z = collect(u.Z_buf[:, end]))
+end
+
+
+#==========================#
+#= Trajectories type      =#
+#==========================#
+
+"""
+    Trajectories{T, Ny, Nz, R}
+
+Collection of independent stochastic realizations from a
+[`DelayDynamicalSystem`](@ref). Storage layout — compact, SciML-style:
+
+- `traj.y::Array{T, 3}`  — `(n_t, Ny, n_traj)` data array
+- `traj.z::Array{T, 3}`  — `(n_t, Nz, n_traj)` phase array
+- `traj.t::R`            — shared time indices (default `0:horizon`)
+- `traj.vars::Vector{Int}` — which original data dims appear in `y`
+
+# Slicing API
+
+```julia
+traj.t                  # times (range)
+traj.y                  # 3D data array (n_t × Ny × n_traj)
+traj.z                  # 3D phase array
+
+traj[i]                 # i-th sample as a TrajectorySlice
+traj[i].y               # i-th sample's data trajectory (StateSpaceSet{Ny, T})
+traj[i].z               # i-th sample's phase trajectory (StateSpaceSet{Nz, T})
+
+traj(t)                 # time slice as an EnsembleSlice
+traj(t).y               # ensemble data at time t  (Vector{SVector{Ny, T}})
+traj(t).z               # ensemble phase at time t (Vector{SVector{Nz, T}})
+
+traj[i](t)              # single point — NamedTuple{(:y, :z, :t)}
+traj[i](t).z            # i-th sample's phase at time t (SVector{Nz, T})
+```
+
+`length(traj)` returns the number of trajectories (mirroring SciML's
+`EnsembleSolution`).
+"""
+struct Trajectories{T<:AbstractFloat, Ny, Nz, R<:AbstractVector{Int}}
+    y::Array{T, 3}    # (n_t, Ny, n_traj)
+    z::Array{T, 3}    # (n_t, Nz, n_traj)
+    t::R
+    vars::Vector{Int}
+
+    function Trajectories(
+        y::Array{T, 3}, z::Array{T, 3}, t::R, vars::Vector{Int},
+    ) where {T<:AbstractFloat, R<:AbstractVector{Int}}
+        size(y, 1) == size(z, 1) == length(t) || throw(DimensionMismatch(
+            "y, z, t time dim mismatch: $(size(y, 1)), $(size(z, 1)), $(length(t))"
+        ))
+        size(y, 3) == size(z, 3) || throw(DimensionMismatch(
+            "y, z trajectory dim mismatch: $(size(y, 3)) vs $(size(z, 3))"
+        ))
+        Ny = size(y, 2); Nz = size(z, 2)
+        new{T, Ny, Nz, R}(y, z, t, vars)
+    end
+end
+
+Base.length(traj::Trajectories)             = size(traj.y, 3)
+Base.eltype(::Trajectories{T}) where {T}    = T
+Base.iterate(traj::Trajectories, state=1)   =
+    state > length(traj) ? nothing : (traj[state], state + 1)
+
+# Time-index lookup (linear search; the time ranges are tiny in practice)
+function _time_index(t_axis::AbstractVector{Int}, time::Integer)
+    i = findfirst(==(time), t_axis)
+    isnothing(i) && throw(ArgumentError(
+        "time $time not in saved time axis $(t_axis)"
+    ))
+    return i
+end
+
+
+# Per-trajectory slice: `traj[i]`
+"""
+    TrajectorySlice — `traj[i]`. Single sample's `y`, `z`, `t`. Call with
+    `(time)` to drill in to a single point.
+"""
+struct TrajectorySlice{T, Ny, Nz, R}
+    parent::Trajectories{T, Ny, Nz, R}
+    i::Int
+end
+
+function Base.getproperty(s::TrajectorySlice, name::Symbol)
+    if name === :y
+        p = getfield(s, :parent)
+        return StateSpaceSet(@view p.y[:, :, getfield(s, :i)])
+    elseif name === :z
+        p = getfield(s, :parent)
+        return StateSpaceSet(@view p.z[:, :, getfield(s, :i)])
+    elseif name === :t
+        return getfield(s, :parent).t
+    elseif name === :vars
+        return getfield(s, :parent).vars
+    else
+        return getfield(s, name)
+    end
+end
+Base.propertynames(::TrajectorySlice) = (:y, :z, :t, :vars)
+
+# `traj[i](time)` — single (y, z) point for sample i at the given time.
+function (s::TrajectorySlice{T, Ny, Nz})(time::Integer) where {T, Ny, Nz}
+    p   = getfield(s, :parent)
+    i   = getfield(s, :i)
+    idx = _time_index(p.t, time)
+    yv  = SVector{Ny, T}(view(p.y, idx, :, i))
+    zv  = SVector{Nz, T}(view(p.z, idx, :, i))
+    return (y = yv, z = zv, t = time)
+end
+
+Base.getindex(traj::Trajectories, i::Int) =
+    (1 ≤ i ≤ length(traj) || throw(BoundsError(traj, i)); TrajectorySlice(traj, i))
+
+
+# Time-slice across the ensemble: `traj(time)`
+"""
+    EnsembleSlice — `traj(time)`. Ensemble of `(y, z)` points across all
+    trajectories at a single time.
+"""
+struct EnsembleSlice{T, Ny, Nz}
+    y::Vector{SVector{Ny, T}}
+    z::Vector{SVector{Nz, T}}
+    t::Int
+end
+
+function (traj::Trajectories{T, Ny, Nz})(time::Integer) where {T, Ny, Nz}
+    idx    = _time_index(traj.t, time)
+    n_traj = length(traj)
+    yvec = [SVector{Ny, T}(view(traj.y, idx, :, k)) for k ∈ 1:n_traj]
+    zvec = [SVector{Nz, T}(view(traj.z, idx, :, k)) for k ∈ 1:n_traj]
+    return EnsembleSlice{T, Ny, Nz}(yvec, zvec, Int(time))
+end
+
+
+#==========================#
+#= trajectory()          =#
+#==========================#
+
+"""
+    trajectory(sys::DelayDynamicalSystem, horizon::Integer; trajectories=length(sys),
+               saveat=0:horizon) -> Trajectory
+
+Roll out `horizon` discrete steps starting from the IC. If `trajectories`
+differs from `length(sys)`, the system is reinitialized to that many
+independent realizations first.
+
+The returned `Trajectory` includes time index `0` (the IC) by default, so it
+has `horizon + 1` points per trajectory.
+
+This call **mutates** `sys`: after it returns, the system holds the latest
+state of every trajectory (so
+`current_state(sys).phase[k] == traj.phase[k][end]`).
+"""
+function trajectory(
+    sys::DelayDynamicalSystem,
+    horizon::Integer;
+    trajectories::Int = length(sys),
+    saveat = 0:horizon,
+)
+    horizon ≥ 0 || throw(ArgumentError("horizon must be non-negative, got $horizon"))
+    reinit!(sys; trajectories=trajectories)
+    return _rollout!(sys, horizon, saveat)
+end
+
+# `saveat` is preserved as-passed (kept as `AbstractRange{Int}` when possible).
+function _rollout!(
+    sys::DelayDynamicalSystem,
+    horizon::Integer,
+    saveat::AbstractVector{<:Integer},
+)
+    return _rollout!(sys, sys.dynamics, horizon, _normalize_saveat(saveat))
+end
+
+_normalize_saveat(r::AbstractRange{Int}) = r
+_normalize_saveat(v::AbstractVector{<:Integer}) = collect(Int, v)
+
+function _rollout!(
+    sys::DelayDynamicalSystem,
+    dynamics::Union{SimpleDataDynamics{F, I, P, O, K}, ExtendedDataDynamics{F, I, P, O, K}},
+    horizon::Integer,
+    saveat::AbstractVector{Int},
+) where {F, I, P, O, K}
+    n_traj   = length(sys)
+    n_save   = length(saveat)
+    saveset  = Set(saveat)
+
+    # 3D arrays: (n_t, dim, n_traj)
+    y_arr = Array{F, 3}(undef, n_save, I, n_traj)
+    z_arr = Array{F, 3}(undef, n_save, P, n_traj)
+
+    save_idx = 0
+    if 0 ∈ saveset
+        save_idx += 1
+        @inbounds for k ∈ 1:n_traj
+            y_arr[save_idx, :, k] .= sys.u[k].Y_buf[:, end]
+            z_arr[save_idx, :, k] .= sys.u[k].Z_buf[:, end]
+        end
+    end
+
+    for t ∈ 1:horizon
+        step!(sys)
+        if t ∈ saveset
+            save_idx += 1
+            @inbounds for k ∈ 1:n_traj
+                y_arr[save_idx, :, k] .= sys.u[k].Y_buf[:, end]
+                z_arr[save_idx, :, k] .= sys.u[k].Z_buf[:, end]
+            end
+        end
+    end
+
+    return Trajectories(y_arr, z_arr, saveat, collect(1:I))
+end
+
+function _rollout!(
+    sys::DelayDynamicalSystem,
+    dynamics::PhaseDynamics{F, P, D, K},
+    horizon::Integer,
+    saveat::AbstractVector{Int},
+) where {F, P, D, K}
+    n_traj   = length(sys)
+    n_save   = length(saveat)
+    saveset  = Set(saveat)
+
+    y_arr = Array{F, 3}(undef, n_save, D, n_traj)
+    z_arr = Array{F, 3}(undef, n_save, P, n_traj)
+
+    save_idx = 0
+    if 0 ∈ saveset
+        save_idx += 1
+        @inbounds for k ∈ 1:n_traj
+            y_arr[save_idx, :, k] .= sys.u[k].y_last
+            z_arr[save_idx, :, k] .= sys.u[k].Z_buf[:, end]
+        end
+    end
+
+    for t ∈ 1:horizon
+        step!(sys)
+        if t ∈ saveset
+            save_idx += 1
+            @inbounds for k ∈ 1:n_traj
+                y_arr[save_idx, :, k] .= sys.u[k].y_last
+                z_arr[save_idx, :, k] .= sys.u[k].Z_buf[:, end]
+            end
+        end
+    end
+
+    return Trajectories(y_arr, z_arr, saveat, collect(dynamics.decoder.vars))
+end
+
+
+#==========================#
+#= Promote from problem  =#
+#==========================#
+
+function DynamicalSystemsBase.DynamicalSystem(prob)    # ::DelayDynamicsProblem
+    dynamics = prob.dynamics
+    if dynamics isa Union{SimpleDataDynamics, ExtendedDataDynamics}
+        return DynamicalSystem(dynamics, prob.Y0;
+                               aggregator=prob.aggregator,
+                               data=prob.data,
+                               rng=prob.rng)
+    else
+        return DynamicalSystem(dynamics, prob.Z0;
+                               y0=prob.y0,
+                               aggregator=prob.aggregator,
+                               rng=prob.rng)
+    end
+end

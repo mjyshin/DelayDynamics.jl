@@ -1,31 +1,40 @@
-#=================#
-#= Train decoder =#
-#=================#
+#========================#
+#= Decoder constructor  =#
+#========================#
 
-function train_decoder(
-    Z::AbstractMatrix{<:Real},
-    Y::AbstractMatrix{<:Real};
-    het::Bool=true,
-    moment::Int=2,
-    θ_init::NamedTuple=NamedTuple(),
-    kernel::Kernel=SEKernel(),
-    δ::Real=1e-12,
-    δ_max::Real=1e-3,
-    progress::Bool=true,
-    kwargs...
+"""
+    Decoder(Z, Y; vars=1:size(Y, 1), heteroscedastic=true, …) -> Decoder
+
+Train a [`Decoder`](@ref) from phase coordinates `Z` (`P × n` or SSS) to data
+rows `Y` (`D × n` or SSS). One GP per row of `Y`.
+"""
+function Decoder(
+    Z::Union{StateSpaceSet, AbstractMatrix},
+    Y::Union{StateSpaceSet, AbstractMatrix};
+    vars::AbstractVector{Int} = 1:size(_dimsxsamples(Y), 1),
+    heteroscedastic::Union{Bool, Symbol} = true,
+    moment::Int = 2,
+    θ_init::NamedTuple = NamedTuple(),
+    kernel::Kernel = SEKernel(),
+    δ::Real = 1e-12,
+    δ_max::Real = 1e-3,
+    progress::Bool = true,
+    kwargs...,
 )
-    model = train_predictor(Z, Y, het=het, moment=moment, θ_init=θ_init, kernel=kernel, δ=δ, δ_max=δ_max, progress=progress; kwargs...)
-
-    return Decoder(model)
+    Zmat = _dimsxsamples(Z)
+    Ymat = _dimsxsamples(Y)
+    model = Predictor(Zmat, Ymat;
+                      heteroscedastic=heteroscedastic, moment=moment,
+                      θ_init=θ_init, kernel=kernel,
+                      δ=δ, δ_max=δ_max, progress=progress, kwargs...)
+    return Decoder(model, collect(vars))
 end
-train_decoder(
-    Z::AbstractMatrix{<:Real},
+
+function Decoder(
+    Z::Union{StateSpaceSet, AbstractMatrix},
     y::AbstractVector{<:Real};
-    het::Bool=true,
-    moment::Int=2,
-    θ_init::NamedTuple=NamedTuple(),
-    kernel::Kernel=SEKernel(),
-    δ::Real=1e-12,
-    δ_max::Real=1e-3,
-    kwargs...
-) = train_decoder(Z, y', het=het, moment=moment, θ_init=θ_init, kernel=kernel, δ=δ, δ_max=δ_max, progress=false; kwargs...)
+    vars::AbstractVector{Int} = [1],
+    kwargs...,
+)
+    return Decoder(Z, reshape(y, 1, :); vars=vars, progress=false, kwargs...)
+end

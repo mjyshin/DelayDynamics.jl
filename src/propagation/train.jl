@@ -29,12 +29,10 @@ end
 #     Propagator(Z;    method=:delta/:value/:joint, …) → PhasePropagator
 
 
-# Internal workhorse for data propagators
-function _fit_data_prop(mode::Symbol, Z, Y, vars, Δt,
-                        heteroscedastic, moment,
-                        θ_init, kernel, δ, δ_max, progress, kwargs)
-    Zmat = _dimsxsamples(Z)
-    Ymat = _dimsxsamples(Y)
+# Core: Zmat and Ymat are already in M×N (dims×samples) column-major format.
+function _fit_data_prop_mat(mode::Symbol, Zmat::AbstractMatrix, Ymat::AbstractMatrix, vars, Δt,
+                             heteroscedastic, moment,
+                             θ_init, kernel, δ, δ_max, progress, kwargs)
     dims_data, n = size(Ymat)
     @assert all(0 .< vars .≤ dims_data)
     vars = vars isa Int ? [vars] : sort(unique(collect(Int, vars)))
@@ -46,10 +44,10 @@ function _fit_data_prop(mode::Symbol, Z, Y, vars, Δt,
     models = [begin
         X_l = Zmat[:, 1:n-l]
         y_l = mode == :delta ? diff(Ymat[vars, :], l, dims=2) : Ymat[vars, 1+l:n]
-        m = Predictor(X_l, y_l;
-                      heteroscedastic=heteroscedastic, moment=moment,
-                      θ_init=θ_init, kernel=kernel,
-                      δ=δ, δ_max=δ_max, progress=progress_inner, kwargs...)
+        m = _fit_predictor(X_l, y_l;
+                           heteroscedastic=heteroscedastic, moment=moment,
+                           θ_init=θ_init, kernel=kernel,
+                           δ=δ, δ_max=δ_max, progress=progress_inner, kwargs...)
         if progress_outer next!(pm) end
         m
     end for l ∈ Δt]
@@ -57,6 +55,29 @@ function _fit_data_prop(mode::Symbol, Z, Y, vars, Δt,
 
     PropType = mode == :delta ? DataDeltaPropagator : DataValuePropagator
     return PropType(Predictor(models), vars, Δt)
+end
+
+# Align Ymat (M×N) to Zmat (M×N): warn if sizes differ, throw if Y is shorter.
+# Every public training entry that pairs Z with Y goes through this.
+function _align_yz(Zmat::AbstractMatrix, Ymat::AbstractMatrix)
+    n_z = size(Zmat, 2)
+    n_y = size(Ymat, 2)
+    n_y == n_z && return Ymat
+    n_y < n_z  && throw(DimensionMismatch(
+        "Y has $n_y samples but Z has $n_z; need at least as many Y samples as phase points"
+    ))
+    @warn "Y has $n_y samples but Z has $n_z; using the last $n_z Y samples."
+    return Ymat[:, end - n_z + 1 : end]
+end
+
+# Public entry for data propagators: converts N×M inputs to M×N, aligns, then delegates.
+function _fit_data_prop(mode::Symbol, Z, Y, vars, Δt,
+                        heteroscedastic, moment,
+                        θ_init, kernel, δ, δ_max, progress, kwargs)
+    Zmat = _dimsxsamples(Z)
+    Ymat = _align_yz(Zmat, _dimsxsamples(Y))
+    return _fit_data_prop_mat(mode, Zmat, Ymat, vars, Δt,
+                              heteroscedastic, moment, θ_init, kernel, δ, δ_max, progress, kwargs)
 end
 
 # Internal workhorse for phase propagators
@@ -73,10 +94,10 @@ function _fit_phase_prop(mode::Symbol, Z, Δt,
     models = [begin
         X_l = view(Zmat, :, 1:n-l)
         y_l = mode == :delta ? diff(Zmat, l, dims=2) : view(Zmat, :, 1+l:n)
-        m = Predictor(X_l, y_l;
-                      heteroscedastic=heteroscedastic, moment=moment,
-                      θ_init=θ_init, kernel=kernel,
-                      δ=δ, δ_max=δ_max, progress=progress_inner, kwargs...)
+        m = _fit_predictor(X_l, y_l;
+                           heteroscedastic=heteroscedastic, moment=moment,
+                           θ_init=θ_init, kernel=kernel,
+                           δ=δ, δ_max=δ_max, progress=progress_inner, kwargs...)
         if progress_outer next!(pm) end
         m
     end for l ∈ Δt]
@@ -156,29 +177,24 @@ end
 #============================#
 
 """
-    Propagator(Z, Y; method=:delta, extend=false, …) -> DataPropagator
-    Propagator(Z;    method=:delta, …)               -> PhasePropagator
+    Propagator(Z, Y; method=:delta, …) -> DataPropagator
+    Propagator(Z, y; method=:delta, …) -> DataPropagator  (y a vector)
+    Propagator(Z;    method=:delta, …) -> PhasePropagator
 
-Convenience constructor that dispatches to the concrete type based on `method`
-(`:delta`, `:value`, or `:joint`) and whether `Y` is supplied (data vs phase).
+Fit a propagator. `Z` and `Y` use the N×M (samples × features) convention; if
+sample counts differ, `Y` is auto-aligned to `Z` with a warning.
 
-`extend::Bool=false` — reserved for the extended-phase fit path (training a
-data propagator on `vcat(Y_std, Z)` instead of `Z`). Currently a no-op; only
-the default `false` is supported. Will be wired through with a future encoder
-argument.
+`method` selects `:delta`, `:value`, or `:joint`.
+
+To train an [`ExtendedDataPropagator`](@ref) on `vcat(Y_std, Z)` where `Y_std`
+is standardized via the encoder, use `Propagator(emb, Y; extend=true, …)`.
 """
 function Propagator(
     Z::Union{StateSpaceSet, AbstractMatrix},
     Y::Union{StateSpaceSet, AbstractMatrix};
     method::Symbol = :delta,
-    extend::Bool   = false,
     kwargs...,
 )
-    extend == false || throw(ArgumentError(
-        "extend=true is not yet supported on Propagator(...); construct the " *
-        "extended phase manually and call DataDeltaPropagator/.../JointDataPropagator " *
-        "with it directly."
-    ))
     if method == :delta
         return DataDeltaPropagator(Z, Y; kwargs...)
     elseif method == :value
@@ -189,6 +205,9 @@ function Propagator(
         throw(ArgumentError("method must be :delta, :value, or :joint, got $method"))
     end
 end
+
+Propagator(Z::Union{StateSpaceSet, AbstractMatrix}, y::AbstractVector; kwargs...) =
+    Propagator(Z, reshape(y, :, 1); kwargs...)
 
 function Propagator(
     Z::Union{StateSpaceSet, AbstractMatrix};
@@ -204,4 +223,56 @@ function Propagator(
     else
         throw(ArgumentError("method must be :delta, :value, or :joint, got $method"))
     end
+end
+
+"""
+    Propagator(emb::Embedding, Y; method=:delta, extend=false, …)
+
+Fit a data propagator using the phase coordinates from `emb` and training data
+`Y` (N×M). `Y` is auto-aligned to `emb.z`; a warning fires if sample counts
+differ.
+
+With `extend=false` (default), delegates to `Propagator(emb.z, Y; method, …)`.
+
+With `extend=true`, returns an [`ExtendedDataPropagator`](@ref) trained on
+`vcat(Y_std, Z)` where `Y_std` is `Y` standardised by the encoder's `std_data`
+stage — matching what [`transform_step_extended!`](@ref) produces at inference
+time. Not supported with `method=:joint`.
+"""
+function Propagator(
+    emb::Embedding,
+    Y::Union{StateSpaceSet, AbstractMatrix};
+    method::Symbol = :delta,
+    extend::Bool   = false,
+    kwargs...,
+)
+    extend || return Propagator(emb.z, Y; method, kwargs...)
+
+    Zmat  = _dimsxsamples(emb.z)
+    Y_al  = _align_yz(Zmat, _dimsxsamples(Y))           # Di × n′
+    Y_std = let out = copy(Y_al); apply!(out, emb.encoder.std_data, out); out; end
+    Z_ext = vcat(Y_std, Zmat)                            # (Di + P) × n′
+
+    Z_t = Matrix(transpose(Z_ext))
+    Y_t = Matrix(transpose(Y_al))
+
+    if method == :joint
+        delta = ExtendedDataPropagator(DataDeltaPropagator(Z_t, Y_t; kwargs...))
+        value = ExtendedDataPropagator(DataValuePropagator(Z_t, Y_t; kwargs...))
+        return JointExtendedDataPropagator(delta, value)
+    end
+
+    PropType = method == :delta ? DataDeltaPropagator : DataValuePropagator
+    return ExtendedDataPropagator(PropType(Z_t, Y_t; kwargs...))
+end
+
+Propagator(emb::Embedding, y::AbstractVector; kwargs...) =
+    Propagator(emb, reshape(y, :, 1); kwargs...)
+
+function JointExtendedDataPropagator(
+    emb::Embedding,
+    Y::Union{StateSpaceSet, AbstractMatrix};
+    kwargs...,
+)
+    return Propagator(emb, Y; method=:joint, extend=true, kwargs...)
 end

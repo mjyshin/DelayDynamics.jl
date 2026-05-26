@@ -1,6 +1,6 @@
-#=================================#
+#===================================#
 #= DiscreteProblem builders + step =#
-#=================================#
+#===================================#
 #
 # Each `Dynamics` subtype maps to a `DiscreteProblem(f!, u0, tspan, p)` where:
 #   • `u` is a `ComponentArray` of rolling buffers (`Y_buf`, `Z_buf`, …)
@@ -9,9 +9,9 @@
 #     per-trajectory scratch cache (thread-safe — freshly allocated per trajectory)
 
 
-#====================#
-#= State builders   =#
-#====================#
+#==================#
+#= State builders =#
+#==================#
 
 """
     build_initial_state(dynamics::Dynamics, Y::AbstractMatrix) -> ComponentArray
@@ -25,9 +25,9 @@ matrix `Y` (ambient rows × time columns). The returned `ComponentArray` exposes
 For `PhaseDynamics`, only `Z_buf` is carried plus a single `y_last` vector for
 the decoded output.
 """
-function build_initial_state(dynamics::SimpleDataDynamics{F, I, P, O, K}, Y::AbstractMatrix) where {F, I, P, O, K}
-    size(Y, 1) == I || throw(DimensionMismatch(
-        "Y has $(size(Y, 1)) rows, expected indim(enc) = $I"
+function build_initial_state(dynamics::DataDynamics{F, Di, P, Do, K}, Y::AbstractMatrix) where {F, Di, P, Do, K}
+    size(Y, 1) == Di || throw(DimensionMismatch(
+        "Y has $(size(Y, 1)) rows, expected indim(enc) = $Di"
     ))
     enc    = dynamics.encoder
     Δt_max = maximum(dynamics.propagator.Δt)
@@ -38,18 +38,18 @@ function build_initial_state(dynamics::SimpleDataDynamics{F, I, P, O, K}, Y::Abs
         "Y has $(size(Y, 2)) time columns, need at least $n_hist"
     ))
 
-    Y_buf = Matrix{F}(view(Y, :, size(Y, 2) - n_y + 1 : size(Y, 2)))
+    Y_buf  = Matrix{F}(view(Y, :, size(Y, 2) - n_y + 1 : size(Y, 2)))
 
-    # Encode the Δt_max most recent columns
-    Z_full = transform(enc, view(Y, :, size(Y, 2) - n_hist + 1 : size(Y, 2)); extend = false)
-    Z_buf  = Matrix{F}(view(Z_full, :, size(Z_full, 2) - n_z + 1 : size(Z_full, 2)))
+    Y_hist = view(Y, :, size(Y, 2) - n_hist + 1 : size(Y, 2))
+    Z_buf  = Matrix{F}(undef, enc.phase_dim, n_z)
+    transform!(Z_buf, enc, Y_hist)
 
     return ComponentArray(Y_buf = Y_buf, Z_buf = Z_buf)
 end
 
-function build_initial_state(dynamics::ExtendedDataDynamics{F, I, P, O, K}, Y::AbstractMatrix) where {F, I, P, O, K}
-    size(Y, 1) == I || throw(DimensionMismatch(
-        "Y has $(size(Y, 1)) rows, expected indim(enc) = $I"
+function build_initial_state(dynamics::ExtendedDataDynamics{F, Di, P, Do, K}, Y::AbstractMatrix) where {F, Di, P, Do, K}
+    size(Y, 1) == Di || throw(DimensionMismatch(
+        "Y has $(size(Y, 1)) rows, expected indim(enc) = $Di"
     ))
     enc    = dynamics.encoder
     Δt_max = maximum(dynamics.propagator.Δt)
@@ -60,10 +60,11 @@ function build_initial_state(dynamics::ExtendedDataDynamics{F, I, P, O, K}, Y::A
         "Y has $(size(Y, 2)) time columns, need at least $n_hist"
     ))
 
-    Y_buf = Matrix{F}(view(Y, :, size(Y, 2) - n_y + 1 : size(Y, 2)))
+    Y_buf  = Matrix{F}(view(Y, :, size(Y, 2) - n_y + 1 : size(Y, 2)))
 
-    Z_full = transform(enc, view(Y, :, size(Y, 2) - n_hist + 1 : size(Y, 2)); extend = true)
-    Z_buf  = Matrix{F}(view(Z_full, :, size(Z_full, 2) - n_z + 1 : size(Z_full, 2)))
+    Y_hist = view(Y, :, size(Y, 2) - n_hist + 1 : size(Y, 2))
+    Z_buf  = Matrix{F}(undef, enc.n_vars + enc.phase_dim, n_z)
+    transform_extended!(Z_buf, enc, Y_hist)
 
     return ComponentArray(Y_buf = Y_buf, Z_buf = Z_buf)
 end
@@ -85,14 +86,14 @@ function build_initial_state(dynamics::PhaseDynamics{F, P, D, K}, Z::AbstractMat
 end
 
 
-#====================#
-#= Step functions   =#
-#====================#
+#==================#
+#= Step functions =#
+#==================#
 
 """
     simple_data_step!(du, u, p, t)
 
-In-place discrete-time step for `SimpleDataDynamics`. Shifts the rolling
+In-place discrete-time step for [`DataDynamics`](@ref). Shifts the rolling
 `Y_buf`/`Z_buf` left and writes the new `y′` / `z′` to the last column of each.
 """
 function simple_data_step!(du, u, p, t)
@@ -201,9 +202,9 @@ function phase_step!(du, u, p, _t)
 end
 
 
-#========================#
-#= Step helpers         =#
-#========================#
+#================#
+#= Step helpers =#
+#================#
 
 # If a fixed-value override matrix `data` is supplied, copy the non-NaN entries
 # from column `t` over the freshly sampled `y_new`.
@@ -220,9 +221,9 @@ function _overlay_data!(y_new::AbstractVector, data::AbstractMatrix, t::Integer)
 end
 
 
-#========================#
-#= DiscreteProblem      =#
-#========================#
+#===================#
+#= DiscreteProblem =#
+#===================#
 
 # NB: the public `DiscreteProblem(dyn, y0, tspan; ...)` lives in `sciml.jl`
 # and extends `SciMLBase.DiscreteProblem` directly. The `build_initial_state`,

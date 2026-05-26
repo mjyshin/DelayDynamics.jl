@@ -228,9 +228,7 @@ function _fit_embedding(
         s0, r0, s1, r1, s2,
     )
 
-    # The Embedding holds the *truncated* Y (last n′ columns) aligned with Z
-    Y_trunc = Matrix{T}(view(Y, :, n - n′ + 1:n))
-    return Embedding(enc, Y_trunc, Z_final)
+    return Embedding(enc, Matrix(transpose(Z_final)))
 end
 
 # `embed` sugar for the `Embedding(...)` constructor — the historical entry point.

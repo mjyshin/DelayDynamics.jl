@@ -123,6 +123,10 @@ export DataPropagator
 export DataDeltaPropagator
 export DataValuePropagator
 export JointDataPropagator
+export ExtendedDataPropagator
+export ExtendedDataDeltaPropagator
+export ExtendedDataValuePropagator
+export JointExtendedDataPropagator
 export PhasePropagator
 export PhaseDeltaPropagator
 export PhaseValuePropagator
@@ -155,8 +159,9 @@ include("decoding/train.jl")
 
 include("dynamics/dynamics.jl")
 export Dynamics
+export AbstractDataDynamics
 export DataDynamics
-export SimpleDataDynamics
+export SimpleDataDynamics   # backward-compat alias for DataDynamics
 export ExtendedDataDynamics
 export PhaseDynamics
 

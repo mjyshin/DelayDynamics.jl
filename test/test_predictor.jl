@@ -8,12 +8,13 @@ using Test
 @testset "Predictor" begin
     Random.seed!(4)
     P, n = 2, 40
-    X = randn(P, n)
-    y1 = sin.(X[1, :]) .+ 0.1randn(n)
-    y2 = cos.(X[2, :]) .+ 0.1randn(n)
+    Xm = randn(P, n)                         # M×N: features × samples (for direct GP calls)
+    X  = Matrix(Xm')                          # N×M: samples × features (for Predictor calls)
+    y1 = sin.(Xm[1, :]) .+ 0.1randn(n)
+    y2 = cos.(Xm[2, :]) .+ 0.1randn(n)
 
-    m1 = fit(HomoscedasticGP, X, y1)
-    m2 = fit(HomoscedasticGP, X, y2)
+    m1 = fit(HomoscedasticGP, Xm, y1)
+    m2 = fit(HomoscedasticGP, Xm, y2)
 
     @testset "constructors collapse to 2D" begin
         # Scalar → (1, 1)
@@ -37,14 +38,13 @@ using Test
     @testset "Vector of Predictors → horizontal concatenation" begin
         p1 = Predictor([m1, m2])               # (2, 1)
         p2 = Predictor([m1, m2])               # (2, 1)
-        # Two single-lag Predictors → combined two-lag Predictor.
         pc = Predictor([p1, p2])
         @test size(pc) == (2, 2)
     end
 
     @testset "Statistics surface: shapes" begin
         p = Predictor([m1, m2])                # (2 × 1)
-        Xq = randn(P, 5)
+        Xq = randn(P, 5)                       # M×N format for direct GP queries
 
         μ  = mean(p, Xq)
         σ² = var(p, Xq)
@@ -66,7 +66,7 @@ using Test
 
     @testset "Normal constructor produces D × K matrix" begin
         p = Predictor([m1, m2])
-        Xq = randn(P, 3)
+        Xq = randn(P, 3)                       # M×N format for direct GP queries
         D = Normal(p, Xq)
         @test size(D) == (2, 3)
         @test all(d -> d isa Normal, D)
@@ -80,8 +80,8 @@ using Test
         m_scalar_het = Predictor(X, y1; heteroscedastic=true, progress=false)
         @test m_scalar_het isa ImprovedMLHGP
 
-        # Matrix target → returns Predictor of shape (D, 1)
-        Y = vcat(y1', y2')
+        # Matrix target (N×M) → returns Predictor of shape (D, 1)
+        Y = hcat(y1, y2)                       # N×M: n × 2
         p = Predictor(X, Y; heteroscedastic=false, progress=false)
         @test p isa Predictor
         @test size(p) == (2, 1)

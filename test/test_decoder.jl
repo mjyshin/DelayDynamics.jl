@@ -5,13 +5,13 @@ using Test
 @testset "Decoder" begin
     Random.seed!(7)
     n_vars, n = 2, 60
-    Y = randn(n_vars, n)
+    Y = randn(n, n_vars)   # N×M: samples × features
 
     emb = embed(Y, 2, 1; reduce_phase=:pca, pratio=0.99)
-    Z   = emb.z     # StateSpaceSet (samples × dims)
-    Yt  = emb.y      # StateSpaceSet (samples × dims)
+    Z   = emb.z                                          # StateSpaceSet (n′ × P)
+    n′  = length(emb.z)
+    Yt  = StateSpaceSet(Y[end-n′+1:end, :])             # aligned N×M slice → SSS
 
-    # New constructor: pass SSS directly.
     dec = Decoder(Z, Yt; heteroscedastic=false, progress=false)
     @test dec isa Decoder
     @test indim(dec)  == outdim(emb.encoder)

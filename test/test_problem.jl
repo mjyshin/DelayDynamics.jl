@@ -7,14 +7,12 @@ using Test
 
     n_vars, n = 2, 80
     t = range(0, 4π, length=n)
-    Y = vcat(sin.(t)' .+ 0.05randn(n)',
-             cos.(t)' .+ 0.05randn(n)')
+    Y = hcat(sin.(t) .+ 0.05randn(n), cos.(t) .+ 0.05randn(n))   # N×M
 
-    emb = Embedding(Y, 3; reduce_phase=:pca, pratio=0.99)
-    prop = Propagator(emb.z, emb.y;
-                      method=:delta, vars=1:2, Δt=1,
+    emb  = Embedding(Y, 3; reduce_phase=:pca, pratio=0.99)
+    prop = Propagator(emb.z, Y; method=:delta, vars=1:2, Δt=1,
                       heteroscedastic=false, progress=false)
-    dyn = Dynamics(prop, emb.encoder)
+    dyn  = Dynamics(prop, emb.encoder)
 
     @testset "DiscreteProblem(dyn, y0, tspan)" begin
         prob = DiscreteProblem(dyn, Y, (0, 4))

@@ -6,14 +6,14 @@ using Test
     Random.seed!(9)
     n_vars, n = 2, 80
     t = range(0, 4π, length=n)
-    Y = vcat(sin.(t)' .+ 0.05randn(n)', cos.(t)' .+ 0.05randn(n)')
+    Y = hcat(sin.(t) .+ 0.05randn(n), cos.(t) .+ 0.05randn(n))   # N×M
 
-    emb = embed(Y, 3, 1; reduce_phase=:pca, pratio=0.99)
-    prop = Propagator(emb.z, emb.y; method=:delta,
+    emb  = embed(Y, 3, 1; reduce_phase=:pca, pratio=0.99)
+    prop = Propagator(emb.z, Y; method=:delta,
                       vars=1:2, Δt=1,
                       heteroscedastic=false, progress=false)
-    dyn = Dynamics(prop, emb.encoder)
-    sys = DynamicalSystem(dyn, Y)
+    dyn  = Dynamics(prop, emb.encoder)
+    sys  = DynamicalSystem(dyn, Y)
     traj = trajectory(sys, 4; trajectories=12)
 
     @testset "interval_score primitive" begin
@@ -25,7 +25,6 @@ using Test
     end
 
     @testset "wis(y_true, traj) on a matrix of true values" begin
-        # y_true has shape (Do × T) where Do = 2 (data vars), T = horizon + 1 (IC + 4 steps)
         y_true = zeros(2, length(traj.t))
         ws = wis(y_true, traj; what=:y, sig=[0.5, 0.9])
         @test size(ws) == (2, length(traj.t))

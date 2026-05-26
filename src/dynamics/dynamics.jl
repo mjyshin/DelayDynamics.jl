@@ -3,89 +3,64 @@
 #=================#
 
 abstract type Dynamics{F<:AbstractFloat, P, K} end
-abstract type DataDynamics{F, I, P, O, K} <: Dynamics{F, P, K} end
+abstract type AbstractDataDynamics{F, Di, P, Do, K} <: Dynamics{F, P, K} end
 
-Base.size(::DataDynamics{F, I, P, O, K}) where {F, I, P, O, K} = (I, P, O, K)
+Base.size(::AbstractDataDynamics{F, Di, P, Do, K}) where {F, Di, P, Do, K} = (Di, P, Do, K)
 Base.size(dynamics::Dynamics, i::Int) = size(dynamics)[i]
 Base.eltype(::Dynamics{F}) where {F} = F
 
 """
-    SimpleDataDynamics{F, I, P, O, K}
+    DataDynamics{F, Di, P, Do, K}
 
 Data dynamics where the propagator consumes only the phase coordinates produced
-by the encoder. `I = indim(encoder)`, `P = outdim(encoder)`, `O` = output vars
+by the encoder. `Di = indim(encoder)`, `P = outdim(encoder)`, `Do` = output vars
 of the propagator, `K` = number of time-step lags.
 
-Accepts either a [`DataPropagator`](@ref) (single rollout mode) or a
-[`JointDataPropagator`](@ref) via the shared [`AbstractDataPropagator`](@ref)
-supertype.
+Accepts either a [`DataPropagator`](@ref) or a [`JointDataPropagator`](@ref).
 """
-struct SimpleDataDynamics{F<:AbstractFloat, I, P, O, K} <: DataDynamics{F, I, P, O, K}
-    propagator::AbstractDataPropagator{F, P, O, K}
+struct DataDynamics{F<:AbstractFloat, Di, P, Do, K} <: AbstractDataDynamics{F, Di, P, Do, K}
+    propagator::AbstractDataPropagator{F, P, Do, K}
     encoder::Encoder
 
-    function SimpleDataDynamics(;
-        propagator::AbstractDataPropagator{F, P, O, K},
+    function DataDynamics(
+        propagator::AbstractDataPropagator{F, P, Do, K},
         encoder::Encoder,
-    ) where {F, P, O, K}
-        I = indim(encoder)
+    ) where {F, P, Do, K}
+        Di = indim(encoder)
         outdim(encoder) == P || throw(DimensionMismatch(
             "encoder outdim $(outdim(encoder)) must equal propagator phase dim P=$P"
         ))
-        I ≥ O || throw(ArgumentError("indim(encoder)=$I must be ≥ propagator output O=$O"))
-        all(propagator.vars .≤ I) ||
-            throw(ArgumentError("propagator vars exceed indim(encoder)=$I"))
-
-        new{F, I, P, O, K}(propagator, encoder)
+        Di ≥ Do || throw(ArgumentError("indim(encoder)=$Di must be ≥ propagator output Do=$Do"))
+        all(propagator.vars .≤ Di) ||
+            throw(ArgumentError("propagator vars exceed indim(encoder)=$Di"))
+        new{F, Di, P, Do, K}(propagator, encoder)
     end
 end
 
 """
-    ExtendedDataDynamics{F, I, P, O, K}
+    ExtendedDataDynamics{F, Di, P, Do, K}
 
 Data dynamics where the propagator's input is the *concatenation* of the
-standardized raw data and the phase coordinates (size `I + P`). Accepts
-either a [`DataPropagator`](@ref) or a [`JointDataPropagator`](@ref).
+standardized raw data and the phase coordinates (size `Di + P`). Use
+`Propagator(emb, Y; extend=true)` to build the compatible propagator.
 """
-struct ExtendedDataDynamics{F<:AbstractFloat, I, P, O, K} <: DataDynamics{F, I, P, O, K}
-    propagator::AbstractDataPropagator{F, Q, O, K} where {Q}
+struct ExtendedDataDynamics{F<:AbstractFloat, Di, P, Do, K} <: AbstractDataDynamics{F, Di, P, Do, K}
+    propagator::AbstractDataPropagator{F, Pe, Do, K} where {Pe}
     encoder::Encoder
 
-    function ExtendedDataDynamics(;
-        propagator::AbstractDataPropagator{F, Q, O, K},
+    function ExtendedDataDynamics(
+        propagator::AbstractDataPropagator{F, Pe, Do, K},
         encoder::Encoder,
-    ) where {F, Q, O, K}
-        I = indim(encoder)
-        P = outdim(encoder)
-        Q == I + P || throw(DimensionMismatch(
-            "propagator phase dim Q=$Q must equal indim(encoder) + outdim(encoder) = $(I + P)"
+    ) where {F, Pe, Do, K}
+        Di = indim(encoder)
+        P  = outdim(encoder)
+        Pe == Di + P || throw(DimensionMismatch(
+            "propagator phase dim Pe=$Pe must equal indim + outdim = $(Di + P)"
         ))
-        O ≤ I || throw(ArgumentError("propagator output O=$O must be ≤ indim(encoder)=$I"))
-        all(propagator.vars .≤ I) ||
-            throw(ArgumentError("propagator vars exceed indim(encoder)=$I"))
-
-        new{F, I, P, O, K}(propagator, encoder)
-    end
-end
-
-"""
-    DataDynamics(; propagator, encoder)
-
-Dispatch to [`SimpleDataDynamics`](@ref) or [`ExtendedDataDynamics`](@ref) based
-on the propagator's phase dimension relative to the encoder's input/output dims.
-"""
-function DataDynamics(; propagator::AbstractDataPropagator{F, Q, O, K},
-                       encoder::Encoder) where {F, Q, O, K}
-    I = indim(encoder)
-    P = outdim(encoder)
-    if Q == P
-        SimpleDataDynamics(; propagator, encoder)
-    elseif Q == I + P
-        ExtendedDataDynamics(; propagator, encoder)
-    else
-        throw(DimensionMismatch(
-            "propagator phase dim Q=$Q must equal P=$P or I+P=$(I + P)"
-        ))
+        Do ≤ Di || throw(ArgumentError("propagator output Do=$Do must be ≤ indim(encoder)=$Di"))
+        all(propagator.vars .≤ Di) ||
+            throw(ArgumentError("propagator vars exceed indim(encoder)=$Di"))
+        new{F, Di, P, Do, K}(propagator, encoder)
     end
 end
 
@@ -99,13 +74,12 @@ end
 
 Phase-space dynamics: a phase propagator that advances the phase coordinates,
 plus a decoder that maps phase back to (a subset of) the data variables.
-Accepts either a [`PhasePropagator`](@ref) or a [`JointPhasePropagator`](@ref).
 """
 struct PhaseDynamics{F<:AbstractFloat, P, D, K} <: Dynamics{F, P, K}
     propagator::AbstractPhasePropagator{F, P, K}
     decoder::Decoder{F, P, D}
 
-    function PhaseDynamics(;
+    function PhaseDynamics(
         propagator::AbstractPhasePropagator{F, P, K},
         decoder::Decoder{F, P, D},
     ) where {F, P, D, K}
@@ -117,40 +91,28 @@ Base.size(::PhaseDynamics{F, P, D, K}) where {F, P, D, K} = (P, D, K)
 
 
 #=========================#
-#= Dynamics wrapper      =#
+#= Dynamics constructors =#
 #=========================#
 
 """
-    Dynamics(; propagator, encoder=nothing, decoder=nothing)
+    Dynamics(propagator, encoder::Encoder) -> DataDynamics or ExtendedDataDynamics
+    Dynamics(propagator, decoder::Decoder) -> PhaseDynamics
 
-Wrapper that dispatches to [`DataDynamics`](@ref) (when `encoder` is supplied)
-or [`PhaseDynamics`](@ref) (when `decoder` is supplied). Exactly one of
-`encoder` / `decoder` must be non-`nothing`.
+Dispatch to [`DataDynamics`](@ref) / [`ExtendedDataDynamics`](@ref) (when
+`encoder` is supplied) or [`PhaseDynamics`](@ref) (when `decoder` is supplied).
+
+Pass an [`ExtendedDataPropagator`](@ref) or [`JointExtendedDataPropagator`](@ref)
+as `propagator` to obtain `ExtendedDataDynamics`; any other
+`AbstractDataPropagator` gives `DataDynamics`.
 """
-function Dynamics(; propagator, encoder=nothing, decoder=nothing)
-    if !isnothing(encoder) && isnothing(decoder)
-        return DataDynamics(; propagator, encoder)
-    elseif isnothing(encoder) && !isnothing(decoder)
-        return PhaseDynamics(; propagator, decoder)
-    else
-        throw(ArgumentError(
-            "Supply exactly one of `encoder` (for data dynamics) or `decoder` (for phase dynamics)"
-        ))
-    end
-end
+Dynamics(propagator::JointExtendedDataPropagator, encoder::Encoder) = ExtendedDataDynamics(propagator, encoder)
+Dynamics(propagator::ExtendedDataPropagator,      encoder::Encoder) = ExtendedDataDynamics(propagator, encoder)
+Dynamics(propagator::AbstractDataPropagator,      encoder::Encoder) = DataDynamics(propagator, encoder)
+Dynamics(propagator::AbstractPhasePropagator,     decoder::Decoder) = PhaseDynamics(propagator, decoder)
 
-# Positional dispatch:
-#   Dynamics(propagator, encoder) → DataDynamics
-#   Dynamics(propagator, decoder) → PhaseDynamics
-Dynamics(propagator::AbstractDataPropagator, encoder::Encoder)  = DataDynamics(; propagator, encoder)
-Dynamics(propagator::AbstractPhasePropagator, decoder::Decoder) = PhaseDynamics(; propagator, decoder)
+# Type-promotion: DataDynamics(ExtendedDataPropagator, enc) → ExtendedDataDynamics
+DataDynamics(p::JointExtendedDataPropagator, enc::Encoder) = ExtendedDataDynamics(p, enc)
+DataDynamics(p::ExtendedDataPropagator,      enc::Encoder) = ExtendedDataDynamics(p, enc)
 
-# Positional sugar for the concrete types too
-SimpleDataDynamics(propagator::AbstractDataPropagator, encoder::Encoder) =
-    SimpleDataDynamics(; propagator, encoder)
-ExtendedDataDynamics(propagator::AbstractDataPropagator, encoder::Encoder) =
-    ExtendedDataDynamics(; propagator, encoder)
-PhaseDynamics(propagator::AbstractPhasePropagator, decoder::Decoder) =
-    PhaseDynamics(; propagator, decoder)
-DataDynamics(propagator::AbstractDataPropagator, encoder::Encoder) =
-    DataDynamics(; propagator, encoder)
+# Backward-compat alias
+const SimpleDataDynamics = DataDynamics

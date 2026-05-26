@@ -76,6 +76,21 @@ function Base.rand(
 end
 
 """
+    Base.rand(prop::ExtendedDataPropagator, Z, Y, vars=prop.vars; aggregator=mixture)
+
+Delegates to the inner `DataPropagator` — the caller passes the already-built
+extended phase `Z` (size `Pe × K`) directly.
+"""
+Base.rand(
+    prop::ExtendedDataPropagator,
+    Z::AbstractMatrix{<:Real},
+    Y::AbstractMatrix{<:Real},
+    vars = prop.vars;
+    kwargs...,
+) = rand(prop.inner, Z, Y, vars; kwargs...)
+
+
+"""
     Base.rand(prop::JointDataPropagator, Z, Y, vars=prop.vars; aggregator=mixture)
 
 Combines a delta-mode and a value-mode `DataPropagator` (with possibly different
@@ -101,6 +116,48 @@ function Base.rand(
 
     I  = size(Y, 1)
     T  = eltype(prop.delta.model)
+    out = fill(T(NaN), I)
+    @inbounds for i ∈ 1:I
+        i ∈ vars_vec || continue
+        d_idx = findfirst(==(i), vars_delta)
+        v_idx = findfirst(==(i), vars_value)
+        𝒩 = vcat(
+            isnothing(d_idx) ? Normal{T}[] : vec(𝒩_delta[d_idx, :]),
+            isnothing(v_idx) ? Normal{T}[] : vec(𝒩_value[v_idx, :]),
+        )
+        out[i] = rand(aggregator(𝒩))
+    end
+    return out
+end
+
+
+"""
+    Base.rand(prop::JointExtendedDataPropagator, Z, Y, vars=prop.vars; aggregator=mixture)
+
+Combines a delta-mode and a value-mode [`ExtendedDataPropagator`](@ref) into a
+single per-variable mixture and samples from it. `Z` must already be the
+extended phase (`Pe × K`), as produced by [`transform_step_extended!`](@ref).
+"""
+function Base.rand(
+    prop::JointExtendedDataPropagator,
+    Z::AbstractMatrix{<:Real},
+    Y::AbstractMatrix{<:Real},
+    vars::Union{Int, AbstractVector{Int}} = prop.vars;
+    aggregator::Function = mixture,
+)
+    vars_vec   = vars isa Int ? [vars] : vars
+    vars_delta = intersect(prop.delta.vars, vars_vec)
+    Δt_delta   = prop.Δt .∈ Ref(prop.delta.Δt)
+    sel_d_idx  = [findfirst(==(v), prop.delta.vars) for v ∈ vars_delta]
+    𝒩_delta = Distributions.Normal(prop.delta.model, Z[:, Δt_delta], sel_d_idx) .+ Y[vars_delta, Δt_delta]
+
+    vars_value = intersect(prop.value.vars, vars_vec)
+    Δt_value   = prop.Δt .∈ Ref(prop.value.Δt)
+    sel_v_idx  = [findfirst(==(v), prop.value.vars) for v ∈ vars_value]
+    𝒩_value = Distributions.Normal(prop.value.model, Z[:, Δt_value], sel_v_idx)
+
+    I   = size(Y, 1)
+    T   = eltype(prop.delta.model)
     out = fill(T(NaN), I)
     @inbounds for i ∈ 1:I
         i ∈ vars_vec || continue

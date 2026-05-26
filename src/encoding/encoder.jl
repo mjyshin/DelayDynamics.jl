@@ -163,7 +163,7 @@ MultivariateStats.indim(enc::Encoder) = enc.n_vars
 """
     outdim(enc::Encoder) -> Int
 
-Phase-space dimension (number of rows in `Z = transform(enc, Y)`).
+Phase-space dimension (`dimension` of the `StateSpaceSet` returned by `transform(enc, Y)`).
 """
 MultivariateStats.outdim(enc::Encoder) = enc.phase_dim
 

@@ -5,20 +5,18 @@ using Test
 @testset "DelayDynamicalSystem + trajectory" begin
     Random.seed!(20260525)
 
-    # Synthetic 2-D AR-ish data, (n_vars × n_samples) layout
+    # Synthetic 2-D AR-ish data, N×M (samples × features) layout
     n_vars, n = 2, 100
     t = range(0, 4π, length=n)
-    Ymat = vcat(sin.(t)' .+ 0.05randn(n)',
-                cos.(t)' .+ 0.05randn(n)')
+    Ymat = hcat(sin.(t) .+ 0.05randn(n), cos.(t) .+ 0.05randn(n))   # N×M
 
     @testset "user-stated flow with Matrix input" begin
         emb = Embedding(Ymat, 3; reduce_phase=:pca, pratio=0.99)
         @test emb isa Embedding
-        @test emb.y isa StateSpaceSet
         @test emb.z isa StateSpaceSet
-        @test length(emb.y) == length(emb.z) > 0
+        @test length(emb.z) > 0
 
-        prop = Propagator(emb.z, emb.y;
+        prop = Propagator(emb.z, Ymat;
                           method=:joint, vars=1:2, Δt=1,
                           heteroscedastic=false, progress=false)
         @test prop isa JointDataPropagator
@@ -63,7 +61,6 @@ using Test
         @test pt.t == 2
 
         # After trajectory, current_state returns latest per-trajectory state.
-        # Layout: (y=Vector{Vector{T}}, z=Vector{Vector{T}})
         snap = current_state(sys)
         @test length(snap.y) == 4
         @test length(snap.z) == 4
@@ -72,18 +69,16 @@ using Test
             @test snap.y[k] ≈ Vector(traj.y[end, :, k])
         end
 
-        # traj[i](t).z matches snap.z[k] when t == last saved time
         @test Vector(traj[1](horizon).z) ≈ snap.z[1]
     end
 
     @testset "StateSpaceSet input (samples × dims)" begin
-        Y_sss = StateSpaceSet(transpose(Ymat))
+        Y_sss = StateSpaceSet(Ymat)   # Ymat is N×M; SSS treats rows as samples
         @test Y_sss isa StateSpaceSet
 
         emb = Embedding(Y_sss, 3; reduce_phase=:pca, pratio=0.99)
-        @test emb.y isa StateSpaceSet
 
-        prop = Propagator(emb.z, emb.y;
+        prop = Propagator(emb.z, Y_sss;
                           method=:delta, vars=1:2, Δt=1,
                           heteroscedastic=false, progress=false)
         @test prop isa DataDeltaPropagator
@@ -95,8 +90,8 @@ using Test
     end
 
     @testset "step! advances all trajectories" begin
-        emb = Embedding(Ymat, 3; reduce_phase=:pca, pratio=0.99)
-        prop = Propagator(emb.z, emb.y;
+        emb  = Embedding(Ymat, 3; reduce_phase=:pca, pratio=0.99)
+        prop = Propagator(emb.z, Ymat;
                           method=:delta, vars=1:2, Δt=1,
                           heteroscedastic=false, progress=false)
         sys = DynamicalSystem(Dynamics(prop, emb.encoder), Ymat; trajectories=3)
@@ -111,7 +106,6 @@ using Test
         @test length(snap1.z) == 3
         @test any(snap0.z[k] != snap1.z[k] for k ∈ 1:3)
 
-        # reinit! restores
         reinit!(sys)
         @test current_time(sys) == 0
         snap_r = current_state(sys)

@@ -137,30 +137,25 @@ end
 #========================#
 
 """
-    transform(enc::Encoder, Y; extend=false) -> Matrix{T}
+    transform(enc::Encoder, Y) -> StateSpaceSet{P, T}
 
-Allocate and return the encoding of `Y`. With `extend=true`, returns a
-`(n_vars + phase_dim) × n′` matrix that stacks the standardized data on top of the
-phase embedding (used by `ExtendedDataDynamics`); otherwise returns the plain
-`phase_dim × n′` phase matrix.
+Encode `Y` (N×M: samples × features, or a `StateSpaceSet`) and return the phase
+embedding as a `StateSpaceSet` with `n′ = n - (d-1)τ` points of dimension `P`.
 
-Use [`transform!`](@ref) / [`transform_extended!`](@ref) when you can supply pre-allocated
-output and scratch buffers.
+For repeated calls in tight loops, use [`transform!`](@ref) with a pre-allocated
+output matrix and [`EncoderCache`](@ref) to avoid allocation.
 """
-function transform(enc::Encoder{T}, Y::AbstractMatrix; extend::Bool = false) where {T}
-    n  = size(Y, 2)
+function transform(enc::Encoder{T}, Y::Union{StateSpaceSet, AbstractMatrix}) where {T}
+    Ym = _dimsxsamples(Y)  # M×N internal format
+    n  = size(Ym, 2)
     n′ = n - (enc.d - 1) * enc.τ
-    if extend
-        YZ = Matrix{T}(undef, enc.n_vars + enc.phase_dim, n′)
-        return transform_extended!(YZ, enc, Y)
-    else
-        Z = Matrix{T}(undef, enc.phase_dim, n′)
-        return transform!(Z, enc, Y)
-    end
+    Z  = Matrix{T}(undef, enc.phase_dim, n′)
+    transform!(Z, enc, Ym)
+    return StateSpaceSet(Matrix{T}(transpose(Z)))
 end
 
-transform(enc::Encoder, y::AbstractVector; extend::Bool = false) =
-    transform(enc, reshape(y, 1, :); extend = extend)
+transform(enc::Encoder, y::AbstractVector) =
+    transform(enc, reshape(y, :, 1))
 
 
 #========================#

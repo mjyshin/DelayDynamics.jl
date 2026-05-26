@@ -73,7 +73,7 @@ plus IC data. For `DataDynamics`, `Y` is the data history `(I × n_hist)` (or a
 `StateSpaceSet` in samples × dims). For `PhaseDynamics`, `Y` is the phase history.
 """
 function DynamicalSystemsBase.DynamicalSystem(
-    dynamics::Union{SimpleDataDynamics, ExtendedDataDynamics},
+    dynamics::AbstractDataDynamics,
     Y::Union{StateSpaceSet, AbstractMatrix};
     trajectories::Int = 1,
     aggregator::Function = mixture,
@@ -86,17 +86,20 @@ function DynamicalSystemsBase.DynamicalSystem(
     return _build_system(dynamics, u0, trajectories, aggregator, data, rng)
 end
 
+DynamicalSystemsBase.DynamicalSystem(dyn::AbstractDataDynamics, y::AbstractVector; kwargs...) =
+    DynamicalSystemsBase.DynamicalSystem(dyn, reshape(y, :, 1); kwargs...)
+
 function DynamicalSystemsBase.DynamicalSystem(
     dynamics::PhaseDynamics,
     Z::Union{StateSpaceSet, AbstractMatrix};
-    y0::AbstractVector = fill(eltype(dynamics)(NaN), size(dynamics, 2)),
+    y0::Union{AbstractVector, Real} = fill(eltype(dynamics)(NaN), size(dynamics, 2)),
     trajectories::Int = 1,
     aggregator::Function = mixture,
     rng::Random.AbstractRNG = Random.default_rng(),
 )
     F = eltype(dynamics)
     Zmat = Matrix{F}(_dimsxsamples(Z))
-    y0_init = _resolve_phase_y0(dynamics, Zmat, Vector{F}(y0))
+    y0_init = _resolve_phase_y0(dynamics, Zmat, y0 isa Real ? F[y0] : Vector{F}(y0))
     u0 = build_initial_state(dynamics, Zmat, y0_init)
     return _build_system(dynamics, u0, trajectories, aggregator, nothing, rng)
 end
@@ -133,7 +136,7 @@ end
 
 Advance every currently-active sample by one discrete tick.
 """
-_apply_step!(du, u, p, t, ::SimpleDataDynamics)   = simple_data_step!(du, u, p, t)
+_apply_step!(du, u, p, t, ::DataDynamics)          = simple_data_step!(du, u, p, t)
 _apply_step!(du, u, p, t, ::ExtendedDataDynamics) = extended_data_step!(du, u, p, t)
 _apply_step!(du, u, p, t, ::PhaseDynamics)        = phase_step!(du, u, p, t)
 
@@ -256,9 +259,9 @@ isdiscretetime(::DelayDynamicalSystem) = true
 # Internal: float eltype of the system
 eltype_of(dyn::Dynamics) = eltype(dyn)
 
-function _state_snapshot(::Union{SimpleDataDynamics, ExtendedDataDynamics}, u)
+function _state_snapshot(::AbstractDataDynamics{F, Di, P}, u) where {F, Di, P}
     return (y = collect(u.Y_buf[:, end]),
-            z = collect(u.Z_buf[:, end]))
+            z = collect(u.Z_buf[end-P+1:end, end]))
 end
 function _state_snapshot(::PhaseDynamics, u)
     return (y = collect(u.y_last),
@@ -443,16 +446,16 @@ _normalize_saveat(v::AbstractVector{<:Integer}) = collect(Int, v)
 
 function _rollout!(
     sys::DelayDynamicalSystem,
-    dynamics::Union{SimpleDataDynamics{F, I, P, O, K}, ExtendedDataDynamics{F, I, P, O, K}},
+    dynamics::AbstractDataDynamics{F, Di, P, Do, K},
     horizon::Integer,
     saveat::AbstractVector{Int},
-) where {F, I, P, O, K}
+) where {F, Di, P, Do, K}
     n_traj   = length(sys)
     n_save   = length(saveat)
     saveset  = Set(saveat)
 
     # 3D arrays: (n_t, dim, n_traj)
-    y_arr = Array{F, 3}(undef, n_save, I, n_traj)
+    y_arr = Array{F, 3}(undef, n_save, Di, n_traj)
     z_arr = Array{F, 3}(undef, n_save, P, n_traj)
 
     save_idx = 0
@@ -460,7 +463,7 @@ function _rollout!(
         save_idx += 1
         @inbounds for k ∈ 1:n_traj
             y_arr[save_idx, :, k] .= sys.u[k].Y_buf[:, end]
-            z_arr[save_idx, :, k] .= sys.u[k].Z_buf[:, end]
+            z_arr[save_idx, :, k] .= sys.u[k].Z_buf[end-P+1:end, end]
         end
     end
 
@@ -470,12 +473,12 @@ function _rollout!(
             save_idx += 1
             @inbounds for k ∈ 1:n_traj
                 y_arr[save_idx, :, k] .= sys.u[k].Y_buf[:, end]
-                z_arr[save_idx, :, k] .= sys.u[k].Z_buf[:, end]
+                z_arr[save_idx, :, k] .= sys.u[k].Z_buf[end-P+1:end, end]
             end
         end
     end
 
-    return Trajectories(y_arr, z_arr, saveat, collect(1:I))
+    return Trajectories(y_arr, z_arr, saveat, collect(1:Di))
 end
 
 function _rollout!(
@@ -496,7 +499,7 @@ function _rollout!(
         save_idx += 1
         @inbounds for k ∈ 1:n_traj
             y_arr[save_idx, :, k] .= sys.u[k].y_last
-            z_arr[save_idx, :, k] .= sys.u[k].Z_buf[:, end]
+            z_arr[save_idx, :, k] .= sys.u[k].Z_buf[end-P+1:end, end]
         end
     end
 
@@ -506,7 +509,7 @@ function _rollout!(
             save_idx += 1
             @inbounds for k ∈ 1:n_traj
                 y_arr[save_idx, :, k] .= sys.u[k].y_last
-                z_arr[save_idx, :, k] .= sys.u[k].Z_buf[:, end]
+                z_arr[save_idx, :, k] .= sys.u[k].Z_buf[end-P+1:end, end]
             end
         end
     end
@@ -521,7 +524,7 @@ end
 
 function DynamicalSystemsBase.DynamicalSystem(prob)    # ::DelayDynamicsProblem
     dynamics = prob.dynamics
-    if dynamics isa Union{SimpleDataDynamics, ExtendedDataDynamics}
+    if dynamics isa AbstractDataDynamics
         return DynamicalSystem(dynamics, prob.Y0;
                                aggregator=prob.aggregator,
                                data=prob.data,

@@ -61,7 +61,7 @@ but a fresh `cache`. Used when spawning additional trajectories.
 make_step_params_like(p::DelayStepParams) =
     DelayStepParams(p.dynamics, p.aggregator, p.data, _make_cache(p.dynamics))
 
-function _make_cache(dyn::Union{SimpleDataDynamics, ExtendedDataDynamics})
+function _make_cache(dyn::AbstractDataDynamics)
     F = eltype(dyn)
     z_len = dyn isa ExtendedDataDynamics ? indim(dyn.encoder) + outdim(dyn.encoder) :
                                             outdim(dyn.encoder)
@@ -97,7 +97,7 @@ Returned object is a plain `SciMLBase.DiscreteProblem`; wrap with
 `DynamicalSystem(prob_disc)` for the DynamicalSystems-style API.
 """
 function SciMLBase.DiscreteProblem(
-    dyn::Union{SimpleDataDynamics, ExtendedDataDynamics},
+    dyn::AbstractDataDynamics,
     y0::Union{StateSpaceSet, AbstractMatrix},
     tspan::Tuple{<:Integer, <:Integer};
     aggregator::Function = mixture,

@@ -132,6 +132,72 @@ JointDataPropagator(delta::DataDeltaPropagator, value::DataValuePropagator) =
     JointDataPropagator(delta, value, sort(union(delta.vars, value.vars)), sort(union(delta.Δt, value.Δt)))
 
 
+#==================================#
+#= Extended data propagator       =#
+#==================================#
+
+"""
+    ExtendedDataPropagator{T, M<:PropMode, Pe, Do, K}
+
+Typed wrapper around a [`DataPropagator`](@ref) trained on extended phase input
+`vcat(Y_std, Z)` (size `Pe = Di + P`). The wrapper signals to
+`Dynamics(propagator, encoder)` that [`ExtendedDataDynamics`](@ref) should be
+built rather than [`DataDynamics`](@ref).
+"""
+struct ExtendedDataPropagator{T<:AbstractFloat, M<:PropMode, Pe, Do, K} <: AbstractDataPropagator{T, Pe, Do, K}
+    inner::DataPropagator{T, M, Pe, Do, K}
+end
+
+ExtendedDataPropagator(inner::DataPropagator{T, M, Pe, Do, K}) where {T, M<:PropMode, Pe, Do, K} =
+    ExtendedDataPropagator{T, M, Pe, Do, K}(inner)
+
+const ExtendedDataDeltaPropagator{T, Pe, Do, K} = ExtendedDataPropagator{T, DeltaMode, Pe, Do, K}
+const ExtendedDataValuePropagator{T, Pe, Do, K} = ExtendedDataPropagator{T, ValueMode, Pe, Do, K}
+
+Base.getproperty(p::ExtendedDataPropagator, s::Symbol) =
+    s === :inner ? getfield(p, :inner) : getproperty(getfield(p, :inner), s)
+
+
+#=========================================#
+#= Joint extended data propagator         =#
+#=========================================#
+
+"""
+    JointExtendedDataPropagator{T, Pe, Do, K}
+
+Pair of [`ExtendedDataPropagator`](@ref)s — one in `DeltaMode`, one in
+`ValueMode` — sharing the same extended phase input dimension `Pe = Di + P`.
+Used when joint delta+value rollout is desired in the extended phase space.
+Build via `Propagator(emb, Y; method=:joint, extend=true)`.
+"""
+struct JointExtendedDataPropagator{T<:AbstractFloat, Pe, Do, K} <: AbstractDataPropagator{T, Pe, Do, K}
+    delta::ExtendedDataPropagator{T, DeltaMode, Pe}
+    value::ExtendedDataPropagator{T, ValueMode, Pe}
+    vars::Vector{Int}
+    Δt::Vector{Int}
+
+    function JointExtendedDataPropagator(
+        delta::ExtendedDataPropagator{T, DeltaMode, Pe},
+        value::ExtendedDataPropagator{T, ValueMode, Pe},
+        vars::AbstractVector{Int},
+        Δt::AbstractVector{Int},
+    ) where {T, Pe}
+        Do = length(vars)
+        K  = length(Δt)
+        vars == sort(union(delta.vars, value.vars)) ||
+            throw(ArgumentError("Invalid joint extended propagator vars."))
+        Δt == sort(union(delta.Δt, value.Δt)) ||
+            throw(ArgumentError("Invalid joint extended propagator time lags."))
+        new{T, Pe, Do, K}(delta, value, Vector{Int}(vars), Vector{Int}(Δt))
+    end
+end
+
+JointExtendedDataPropagator(delta, value) =
+    JointExtendedDataPropagator(delta, value,
+        sort(union(delta.vars, value.vars)),
+        sort(union(delta.Δt,   value.Δt)))
+
+
 #=====================#
 #= Phase propagator  =#
 #=====================#
@@ -240,8 +306,10 @@ end
 #= Size API =#
 #============#
 
-Base.size(::DataPropagator{T, M, P, D, K}) where {T, M, P, D, K} = (P, D, K)
-Base.size(::PhasePropagator{T, M, P, K})  where {T, M, P, K}    = (P, P, K)
-Base.size(::JointDataPropagator{T, P, D, K})  where {T, P, D, K} = (P, D, K)
-Base.size(::JointPhasePropagator{T, P, K})    where {T, P, K}   = (P, P, K)
+Base.size(::DataPropagator{T, M, P, D, K})         where {T, M, P, D, K}    = (P, D, K)
+Base.size(::ExtendedDataPropagator{T, M, Pe, Do, K}) where {T, M, Pe, Do, K} = (Pe, Do, K)
+Base.size(::PhasePropagator{T, M, P, K})           where {T, M, P, K}       = (P, P, K)
+Base.size(::JointDataPropagator{T, P, D, K})           where {T, P, D, K}       = (P, D, K)
+Base.size(::JointExtendedDataPropagator{T, Pe, Do, K}) where {T, Pe, Do, K}     = (Pe, Do, K)
+Base.size(::JointPhasePropagator{T, P, K})         where {T, P, K}          = (P, P, K)
 Base.size(p::Propagator, i::Int) = size(p)[i]

@@ -1,4 +1,22 @@
 #==============================#
+#= StateSpaceSet arithmetic  =#
+#==============================#
+# Type piracy: adding Base arithmetic for a DynamicalSystemsBase type.
+# Risk: ambiguity if StateSpaceSets.jl adds the same methods in the future.
+
+# diff(X, n=1) → X[1+n:end] - X[1:end-n]  (lag-based; shadows n-th order diff for SSS)
+Base.diff(X::StateSpaceSet, n::Integer=1)    = X[1+n:end] - X[1:end-n]
+
+Base.:+(X::StateSpaceSet, Y::StateSpaceSet)  = StateSpaceSet(vec(X) .+ vec(Y))
+Base.:-(X::StateSpaceSet, Y::StateSpaceSet)  = StateSpaceSet(vec(X) .- vec(Y))
+Base.:-(X::StateSpaceSet)                    = StateSpaceSet(.-vec(X))
+Base.:*(a::Number, X::StateSpaceSet)         = StateSpaceSet(a .* vec(X))
+Base.:*(X::StateSpaceSet, a::Number)         = StateSpaceSet(vec(X) .* a)
+Base.:/(X::StateSpaceSet, a::Number)         = StateSpaceSet(vec(X) ./ a)
+Base.:\(a::Number, X::StateSpaceSet)         = StateSpaceSet(a .\ vec(X))
+
+
+#==============================#
 #= DelayDynamicalSystem      =#
 #==============================#
 #
@@ -400,6 +418,93 @@ function (traj::Trajectories{T, Ny, Nz})(time::Integer) where {T, Ny, Nz}
     zvec = [SVector{Nz, T}(view(traj.z, idx, :, k)) for k ∈ 1:n_traj]
     return EnsembleSlice{T, Ny, Nz}(yvec, zvec, Int(time))
 end
+
+
+#==============================#
+#= TrajectoryStat            =#
+#==============================#
+
+"""
+    TrajectoryStat — result of reducing `Trajectories` along the ensemble dimension.
+
+Shares the `.y`, `.z`, `.t`, `.vars` interface of `TrajectorySlice`, so downstream
+code can treat statistics and individual samples uniformly.
+"""
+struct TrajectoryStat{T, Ny, Nz, R}
+    y::StateSpaceSet{Ny, T}
+    z::StateSpaceSet{Nz, T}
+    t::R
+    vars::Vector{Int}
+end
+
+# Reduce ensemble dim-3 with f, return StateSpaceSet.
+_stat_sss(arr3d::AbstractArray{T,3}, f) where {T} =
+    StateSpaceSet(dropdims(f(arr3d, dims=3), dims=3))
+
+function Statistics.mean(traj::Trajectories)
+    TrajectoryStat(
+        _stat_sss(traj.y, mean), _stat_sss(traj.z, mean),
+        traj.t, traj.vars,
+    )
+end
+
+function Statistics.std(traj::Trajectories; corrected::Bool=true)
+    f = (a; dims) -> std(a; dims, corrected)
+    TrajectoryStat(
+        _stat_sss(traj.y, f), _stat_sss(traj.z, f),
+        traj.t, traj.vars,
+    )
+end
+
+function Statistics.var(traj::Trajectories; corrected::Bool=true)
+    f = (a; dims) -> var(a; dims, corrected)
+    TrajectoryStat(
+        _stat_sss(traj.y, f), _stat_sss(traj.z, f),
+        traj.t, traj.vars,
+    )
+end
+
+function Statistics.median(traj::Trajectories)
+    TrajectoryStat(
+        _stat_sss(traj.y, median), _stat_sss(traj.z, median),
+        traj.t, traj.vars,
+    )
+end
+
+# One-pass joint computation via StatsBase.mean_and_std / mean_and_var.
+function StatsBase.mean_and_std(traj::Trajectories; corrected::Bool=true)
+    my, sy = StatsBase.mean_and_std(traj.y, 3; corrected)
+    mz, sz = StatsBase.mean_and_std(traj.z, 3; corrected)
+    t, vars = traj.t, traj.vars
+    (
+        mean = TrajectoryStat(StateSpaceSet(dropdims(my, dims=3)), StateSpaceSet(dropdims(mz, dims=3)), t, vars),
+        std  = TrajectoryStat(StateSpaceSet(dropdims(sy, dims=3)), StateSpaceSet(dropdims(sz, dims=3)), t, vars),
+    )
+end
+
+function StatsBase.mean_and_var(traj::Trajectories; corrected::Bool=true)
+    my, vy = StatsBase.mean_and_var(traj.y, 3; corrected)
+    mz, vz = StatsBase.mean_and_var(traj.z, 3; corrected)
+    t, vars = traj.t, traj.vars
+    (
+        mean = TrajectoryStat(StateSpaceSet(dropdims(my, dims=3)), StateSpaceSet(dropdims(mz, dims=3)), t, vars),
+        var  = TrajectoryStat(StateSpaceSet(dropdims(vy, dims=3)), StateSpaceSet(dropdims(vz, dims=3)), t, vars),
+    )
+end
+
+function Statistics.quantile(traj::Trajectories{T, Ny, Nz}, q::Real) where {T, Ny, Nz}
+    n_t = length(traj.t)
+    yq  = Matrix{T}(undef, n_t, Ny)
+    zq  = Matrix{T}(undef, n_t, Nz)
+    for ti in 1:n_t
+        for v in 1:Ny; yq[ti, v] = quantile(view(traj.y, ti, v, :), q); end
+        for v in 1:Nz; zq[ti, v] = quantile(view(traj.z, ti, v, :), q); end
+    end
+    TrajectoryStat(StateSpaceSet(yq), StateSpaceSet(zq), traj.t, traj.vars)
+end
+
+Statistics.quantile(traj::Trajectories, qs::AbstractVector) =
+    [quantile(traj, q) for q in qs]
 
 
 #==========================#

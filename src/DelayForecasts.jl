@@ -38,8 +38,8 @@ using SciMLBase
 export DiscreteProblem, EnsembleProblem, EnsembleSolution, solve, remake
 using SparseArrays
 using SpecialFunctions
-using Statistics
-using StatsBase
+@reexport using Statistics
+@reexport using StatsBase
 using UMAP
 using Zygote
 
@@ -171,7 +171,7 @@ include("dynamics/sciml.jl")   # DelayStepParams + DiscreteProblem/EnsembleProbl
                                 # (needed by system.jl below)
 
 include("dynamics/system.jl")
-export DelayDynamicalSystem, Trajectories
+export DelayDynamicalSystem, Trajectories, TrajectoryStat
 # Note: `step!`, `trajectory`, `reinit!`, `current_state`, `current_time`,
 # `initial_state`, `initial_time`, `dimension`, `ParallelDynamicalSystem`,
 # `StateSpaceSet` are all re-exported via `@reexport using DynamicalSystemsBase`

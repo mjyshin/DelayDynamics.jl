@@ -1,4 +1,4 @@
-name = "DelayForecasts"
+name = "DelayDynamics"
 uuid = "10121ae1-0351-4de0-9bb0-208675a23dfd"
 version = "1.0.0-DEV"
 authors = ["Matthew J. Y. Shin"]

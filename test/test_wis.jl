@@ -1,4 +1,4 @@
-using DelayForecasts
+using DelayDynamics
 using Random
 using Test
 
@@ -17,11 +17,11 @@ using Test
     traj = trajectory(sys, 4; trajectories=12)
 
     @testset "interval_score primitive" begin
-        @test DelayForecasts.interval_score(0.0, -1.0, 1.0, 0.5) ≈ 2.0
-        @test DelayForecasts.interval_score(2.0, -1.0, 1.0, 0.5) ≈ 2.0 + 2/0.5 * (2.0 - 1.0)
-        @test DelayForecasts.interval_score(0.5, 1.0, 1.0, 1.0) ≈ 0.5
-        @test_throws ArgumentError DelayForecasts.interval_score(0.0, 1.0, 0.0, 0.5)
-        @test_throws ArgumentError DelayForecasts.interval_score(0.0, 0.0, 1.0, 1.0)
+        @test DelayDynamics.interval_score(0.0, -1.0, 1.0, 0.5) ≈ 2.0
+        @test DelayDynamics.interval_score(2.0, -1.0, 1.0, 0.5) ≈ 2.0 + 2/0.5 * (2.0 - 1.0)
+        @test DelayDynamics.interval_score(0.5, 1.0, 1.0, 1.0) ≈ 0.5
+        @test_throws ArgumentError DelayDynamics.interval_score(0.0, 1.0, 0.0, 0.5)
+        @test_throws ArgumentError DelayDynamics.interval_score(0.0, 0.0, 1.0, 1.0)
     end
 
     @testset "wis(y_true, traj) on a matrix of true values" begin

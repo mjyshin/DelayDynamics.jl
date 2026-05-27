@@ -1,4 +1,4 @@
-module DelayForecasts
+module DelayDynamics
 
 #================#
 #= Dependencies =#
@@ -31,7 +31,7 @@ using ParameterHandling
 using ProgressMeter
 @reexport using AbstractGPs          # to expose kernel types and `Kernel`
 using SciMLBase
-# Re-export SciML problem types under DelayForecasts. We extend `DiscreteProblem`
+# Re-export SciML problem types under DelayDynamics. We extend `DiscreteProblem`
 # and `solve` via *qualified* `SciMLBase.foo(...)` definitions in dynamics/sciml.jl
 # (no `import`, no shadowing — `using` already brings them into scope for calls
 # and re-export).

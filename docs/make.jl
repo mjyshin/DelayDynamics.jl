@@ -1,10 +1,10 @@
 using Documenter
-using DelayForecasts
+using DelayDynamics
 
 makedocs(
-    sitename = "DelayForecasts",
+    sitename = "DelayDynamics",
     format = Documenter.HTML(),
-    modules = [DelayForecasts]
+    modules = [DelayDynamics]
 )
 
 # Documenter can also automatically deploy documentation to gh-pages.

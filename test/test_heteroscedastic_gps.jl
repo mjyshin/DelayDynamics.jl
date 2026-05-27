@@ -1,4 +1,4 @@
-using DelayForecasts
+using DelayDynamics
 using Random
 using Statistics
 using StatsBase
@@ -19,7 +19,7 @@ using Distributions: Normal
         @test m isa HomoscedasticGP
         @test m isa GPModel{Float64, P}
         @test eltype(m) == Float64
-        @test DelayForecasts.HeteroscedasticGPs.indim(m) == P
+        @test DelayDynamics.HeteroscedasticGPs.indim(m) == P
     end
 
     @testset "JuliaGPs-style query surface: scalar vs batch" begin

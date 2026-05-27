@@ -1,5 +1,5 @@
-using DelayForecasts
-using DelayForecasts.DiffusionMaps: DiffusionMap, transform
+using DelayDynamics
+using DelayDynamics.DiffusionMaps: DiffusionMap, transform
 using LinearAlgebra
 using Random
 using Statistics

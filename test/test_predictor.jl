@@ -1,4 +1,4 @@
-using DelayForecasts
+using DelayDynamics
 using Distributions: Normal
 using Random
 using Statistics

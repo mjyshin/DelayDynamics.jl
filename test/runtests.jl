@@ -1,10 +1,10 @@
-using DelayForecasts
+using DelayDynamics
 using Test
 
 using Random
 Random.seed!(20260525)
 
-@testset "DelayForecasts" begin
+@testset "DelayDynamics" begin
     include("test_diffusion_maps.jl")
     include("test_consensus_umap.jl")
     include("test_heteroscedastic_gps.jl")

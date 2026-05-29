@@ -106,7 +106,7 @@ function Statistics.mean(
     @assert size(X, 1) == P
     out = Matrix{T}(undef, length(is), size(X, 2))
     @inbounds for j ∈ axes(X, 2), (ii, i) ∈ enumerate(is)
-        out[ii, j] = mean(p.models[i, min(j, K)], view(X, :, j))
+        out[ii, j] = mean(p.models[i, min(j, K)](view(X, :, j)))
     end
     return out
 end
@@ -127,7 +127,7 @@ function Statistics.var(
     @assert size(X, 1) == P
     out = Matrix{T}(undef, length(is), size(X, 2))
     @inbounds for j ∈ axes(X, 2), (ii, i) ∈ enumerate(is)
-        out[ii, j] = var(p.models[i, min(j, K)], view(X, :, j))
+        out[ii, j] = var(p.models[i, min(j, K)](view(X, :, j)))
     end
     return out
 end
@@ -159,9 +159,9 @@ function StatsBase.mean_and_var(
     μ  = Matrix{T}(undef, length(is), size(X, 2))
     σ² = Matrix{T}(undef, length(is), size(X, 2))
     @inbounds for j ∈ axes(X, 2), (ii, i) ∈ enumerate(is)
-        m, v = mean_and_var(p.models[i, min(j, K)], view(X, :, j))
-        μ[ii, j]  = m
-        σ²[ii, j] = v
+        d = p.models[i, min(j, K)](view(X, :, j))
+        μ[ii, j]  = mean(d)
+        σ²[ii, j] = var(d)
     end
     return μ, σ²
 end

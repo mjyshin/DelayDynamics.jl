@@ -95,9 +95,10 @@ function _fit_predictor_single(
     method = _normalize_method(heteroscedastic)
     GPClass = _resolve_method(Val(method))
     base_kwargs = (; θ_init, kernel, δ, δ_max, kwargs...)
+    vecs = ColVecs(Zmat)    # explicit convention; avoids @warn from _to_colmajor
     if GPClass === ImprovedMLHGP
-        return fit(GPClass, Zmat, y; v=moment, base_kwargs...)
+        return fit(GPClass, vecs, y; v=moment, base_kwargs...)
     else
-        return fit(GPClass, Zmat, y; base_kwargs...)
+        return fit(GPClass, vecs, y; base_kwargs...)
     end
 end

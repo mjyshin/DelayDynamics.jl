@@ -38,6 +38,24 @@ struct ImprovedMLHGP{T<:AbstractFloat, P} <: HeteroscedasticGP{T, P}
 end
 
 
+#===============================#
+#= Callable (JuliaGPs style)  =#
+#===============================#
+
+"""
+    (gp::ImprovedMLHGP)(vecs::AbstractVector{<:AbstractVector}) -> FiniteGP
+
+Evaluate the predictive distribution at `vecs` (e.g. `ColVecs(X)` or `RowVecs(X)`).
+The het noise `ϵ²` at each query point is predicted by the noise GP using the
+[`correction_factor`](@ref), then used as diagonal noise for the trend posterior.
+"""
+function (gp::ImprovedMLHGP)(vecs::AbstractVector{<:AbstractVector})
+    s_v = correction_factor(gp.v)
+    ϵ²  = max.(0, mean(gp.noise.ρ(vecs)) .* s_v) .^ (2/gp.v)
+    return gp.trend.ρ(vecs, Diagonal(ϵ²))
+end
+
+
 #====================#
 #= Training         =#
 #====================#
@@ -46,8 +64,11 @@ end
     fit(::Type{ImprovedMLHGP}, X, y; v=2, θ_init=NamedTuple(), kernel=SEKernel(),
         δ=1e-12, δ_max=1e-3, kwargs...)
 
-Train an improved-MLHGP heteroscedastic GP (Zhang & Ni 2020) on inputs `X` (`P × n`)
-and targets `y` (`n`). Returns an [`ImprovedMLHGP`](@ref).
+Train an improved-MLHGP heteroscedastic GP (Zhang & Ni 2020) on inputs `X` and
+targets `y` (`n`). Returns an [`ImprovedMLHGP`](@ref).
+
+`X` can be `ColVecs(M)`, `RowVecs(M)`, or a plain `AbstractMatrix` (column-major
+assumed, with a deprecation warning).
 
 Algorithm:
 1. Fit a trend GP `gp_1` on `(X, y)` (homoscedastic).
@@ -58,7 +79,7 @@ Algorithm:
 """
 function fit(
     ::Type{ImprovedMLHGP},
-    X::AbstractMatrix{<:Real},
+    X_raw::Union{AbstractMatrix{<:Real}, AbstractVector{<:AbstractVector}},
     y::AbstractVector{<:Real};
     v::Int=2,
     θ_init::NamedTuple=NamedTuple(),
@@ -67,13 +88,14 @@ function fit(
     δ_max::Real=1e-3,
     kwargs...,
 )
+    X   = _to_colmajor(X_raw)
     s_v = correction_factor(v)
 
     # ── Step 1: GP1 — standard homoscedastic fit on signal ────────────────────
     gp_1 = fit(HomoscedasticGP, X, y; θ_init=θ_init, kernel=kernel, δ=δ, δ_max=δ_max, kwargs...)
 
     # ── Step 2: pseudo-targets  zᵢ ≔ |rᵢ|ᵛ ────────────────────────────────────
-    μ_y = mean(gp_1, X)
+    μ_y = mean(gp_1.ρ(ColVecs(X)))
     r   = y .- μ_y
     z   = abs.(r) .^ v
 
@@ -81,7 +103,7 @@ function fit(
     gp_2 = fit(HomoscedasticGP, X, z; θ_init=θ_init, kernel=kernel, δ=δ, δ_max=δ_max, kwargs...)
 
     # ── Step 4: heteroscedastic noise at training points ──────────────────────
-    μ_z = mean(gp_2, X)
+    μ_z = mean(gp_2.ρ(ColVecs(X)))
     ϵ   = max.(0, μ_z .* s_v) .^ (1/v)
 
     # ── Step 5: refit trend with diagonal het noise ──────────────────────────

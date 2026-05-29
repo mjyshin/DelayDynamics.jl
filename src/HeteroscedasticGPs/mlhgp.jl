@@ -28,6 +28,23 @@ struct MLHGP{T<:AbstractFloat, P} <: HeteroscedasticGP{T, P}
 end
 
 
+#===============================#
+#= Callable (JuliaGPs style)  =#
+#===============================#
+
+"""
+    (gp::MLHGP)(vecs::AbstractVector{<:AbstractVector}) -> FiniteGP
+
+Evaluate the predictive distribution at `vecs` (e.g. `ColVecs(X)` or `RowVecs(X)`).
+The het noise `ϵ²` at each query point is `exp(μ_log_noise(x))` predicted by the
+noise GP, used as diagonal noise for the trend posterior.
+"""
+function (gp::MLHGP)(vecs::AbstractVector{<:AbstractVector})
+    ϵ² = max.(0, exp.(mean(gp.noise.ρ(vecs))))
+    return gp.trend.ρ(vecs, Diagonal(ϵ²))
+end
+
+
 #====================#
 #= Training         =#
 #====================#
@@ -37,6 +54,9 @@ end
         kernel=SEKernel(), δ=1e-12, δ_max=1e-3, kwargs...)
 
 Train a MLHGP (Kersting et al. 2007) via the EM-like loop in Algorithm 1.
+
+`X` can be `ColVecs(M)`, `RowVecs(M)`, or a plain `AbstractMatrix` (column-major
+assumed, with a deprecation warning).
 
 Algorithm per iteration:
 1. Get posterior mean `μ_y` and latent variance `σ²_f` from the current trend GP.
@@ -51,7 +71,7 @@ Stops after `max_iter` iterations regardless of convergence.
 """
 function fit(
     ::Type{MLHGP},
-    X::AbstractMatrix{<:Real},
+    X_raw::Union{AbstractMatrix{<:Real}, AbstractVector{<:AbstractVector}},
     y::AbstractVector{<:Real};
     max_iter::Int=20,
     tol::Real=1e-4,
@@ -61,6 +81,7 @@ function fit(
     δ_max::Real=1e-3,
     kwargs...,
 )
+    X = _to_colmajor(X_raw)
     n = length(y)
 
     # ── Iteration 0: initial homoscedastic trend GP ──────────────────────────
@@ -88,7 +109,7 @@ function fit(
         gp_2 = fit(HomoscedasticGP, X, z; θ_init=θ_init, kernel=kernel, δ=δ, δ_max=δ_max, kwargs...)
 
         # ── Step 4: most likely noise at training points ─────────────────────
-        g̃² = max.(0, exp.(mean(gp_2, X)))
+        g̃² = max.(0, exp.(mean(gp_2.ρ(ColVecs(X)))))
 
         # ── Step 5: refit trend with diagonal het noise ──────────────────────
         θ_f = (gp_1.θ..., ϵ=g̃²)
@@ -115,41 +136,4 @@ function fit(
     end
 
     return MLHGP(gp_1, gp_2)
-end
-
-
-#============================#
-#= Statistics overrides     =#
-#============================#
-#
-# The noise GP predicts log noise variances, so the predicted noise variance at
-# x* is exp(μ_z(x*)). This differs from ImprovedMLHGP which uses the moment
-# correction factor on |residuals|^v.
-
-"""
-    var(gp::MLHGP, X::AbstractMatrix)
-
-Posterior predictive variance: latent variance plus `exp(μ_log_noise(x))`.
-"""
-function Statistics.var(gp::MLHGP, X::AbstractMatrix{<:Real})
-    σ² = var(gp.trend.ρ(ColVecs(X)))              # latent only, no trend ϵ²
-    ϵ² = max.(0, exp.(mean(gp.noise, X)))          # exp(μ_log_noise)
-    return max.(zero(eltype(σ²)), σ² .+ ϵ²)
-end
-Statistics.var(gp::MLHGP, x::AbstractVector{<:Real}) =
-    var(gp, reshape(x, :, 1))[1]
-
-"""
-    mean_and_var(gp::MLHGP, X::AbstractMatrix)
-
-Joint posterior mean and predictive variance.
-"""
-function StatsBase.mean_and_var(gp::MLHGP, X::AbstractMatrix{<:Real})
-    μ, σ² = mean_and_var(gp.trend.ρ(ColVecs(X)))
-    ϵ²    = max.(0, exp.(mean(gp.noise, X)))
-    return μ, max.(zero(eltype(σ²)), σ² .+ ϵ²)
-end
-StatsBase.mean_and_var(gp::MLHGP, x::AbstractVector{<:Real}) = begin
-    μ, σ² = mean_and_var(gp, reshape(x, :, 1))
-    return μ[1], σ²[1]
 end

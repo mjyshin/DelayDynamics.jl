@@ -20,7 +20,6 @@ include("heteroscedastic.jl")
 include("mlhgp.jl")
 include("improved_mlhgp.jl")
 include("statistics.jl")
-include("distributions.jl")
 include("io.jl")
 include("fit.jl")    # must be last — depends on all concrete types
 

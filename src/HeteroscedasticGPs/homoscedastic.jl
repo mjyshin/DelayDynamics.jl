@@ -8,15 +8,12 @@
 Common abstract supertype for all GP-style predictors in this submodule. `T` is the
 floating-point precision; `P` is the dimensionality of the input space.
 
-Concrete subtypes implement the JuliaGPs-style query surface:
+Concrete subtypes are callable:
 
 ```julia
-mean(gp, x)            # scalar (x::Vector) or vector (X::Matrix)
-var(gp, x)
-std(gp, x)
-mean_and_var(gp, x)
-mean_and_std(gp, x)
-Distributions.Normal(gp, x)
+gp(ColVecs(X))   # batch → AbstractGPs.FiniteGP (mean, var, rand, marginals, …)
+gp(RowVecs(X))   # batch, row-major inputs
+gp(x)            # single point (AbstractVector{<:Real}) → Distributions.Normal
 ```
 """
 abstract type GaussianProcess{T<:AbstractFloat, P} end
@@ -67,6 +64,41 @@ HomoscedasticGP(ρ::AbstractGPs.PosteriorGP, θ::NamedTuple, lml::Real, kernel::
     P = length(ρ.data.x[1])
     HomoscedasticGP{T, P}(ρ, θ, T(lml), kernel, Matrix{T}(X), Vector{T}(y))
 end
+
+
+#===============================#
+#= Callable (JuliaGPs style)  =#
+#===============================#
+
+"""
+    (gp::HomoscedasticGP)(vecs::AbstractVector{<:AbstractVector}) -> FiniteGP
+
+Evaluate the predictive distribution at the query inputs `vecs` (e.g. `ColVecs(X)` or
+`RowVecs(X)`). Returns an `AbstractGPs.FiniteGP` with homoscedastic noise `θ.ϵ²` so that
+`mean`, `var`, `rand`, `marginals`, `logpdf`, etc. all work via AbstractGPs.
+"""
+(gp::HomoscedasticGP)(vecs::AbstractVector{<:AbstractVector}) = gp.ρ(vecs, gp.θ.ϵ^2)
+
+
+#================================#
+#= Input normalization helper   =#
+#================================#
+#
+# All `fit` methods call `_to_colmajor` at entry so that:
+#   - raw AbstractMatrix  → @warn + use as-is (column-major assumed)
+#   - ColVecs(X)          → extract underlying P×n matrix, no warning
+#   - RowVecs(X)          → transpose to P×n, no warning
+#   - generic Vector{Vector} → hcat to P×n, no warning
+
+function _to_colmajor(X::AbstractMatrix{<:Real})
+    @warn "Passing a raw `AbstractMatrix` for X is ambiguous. " *
+          "Use `ColVecs(X)` for column-major or `RowVecs(X)` for row-major inputs " *
+          "to suppress this warning."
+    return X
+end
+_to_colmajor(v::ColVecs) = v.X                      # P×n — already column-major
+_to_colmajor(v::RowVecs) = permutedims(v.X)         # n×P → P×n
+_to_colmajor(v::AbstractVector{<:AbstractVector}) = reduce(hcat, v)
 
 
 #==========================#
@@ -180,15 +212,18 @@ end
 """
     fit(::Type{HomoscedasticGP}, X, y; θ_init=NamedTuple(), kernel=SEKernel(), δ=1e-12, δ_max=1e-3, kwargs...)
 
-Train a single-output homoscedastic GP on inputs `X` (`P × n`) and targets `y` (`n`).
+Train a single-output homoscedastic GP on inputs `X` and targets `y` (`n`).
 Returns a [`HomoscedasticGP`](@ref).
+
+`X` can be `ColVecs(M)` (column-major, P×n), `RowVecs(M)` (row-major, n×P), or a plain
+`AbstractMatrix` (column-major assumed, with a deprecation warning).
 
 `δ` is the initial jitter added to the diagonal of the kernel matrix; if Cholesky
 factorization fails, the jitter is bumped up by 10× until success or `δ > δ_max`.
 """
 function fit(
     ::Type{HomoscedasticGP},
-    X::AbstractMatrix{<:Real},
+    X_raw::Union{AbstractMatrix{<:Real}, AbstractVector{<:AbstractVector}},
     y::AbstractVector{<:Real};
     θ_init::NamedTuple=NamedTuple(),
     kernel::Kernel=SEKernel(),
@@ -196,6 +231,7 @@ function fit(
     δ_max::Real=1e-3,
     kwargs...,
 )
+    X = _to_colmajor(X_raw)
     P = size(X, 1)
     θ_init = (; θ_default..., θ_init...)
     θ_init = (

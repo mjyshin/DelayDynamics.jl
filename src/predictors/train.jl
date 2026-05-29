@@ -12,15 +12,16 @@ _normalize_method(m::Bool)   = m ? :heteroscedastic : :homoscedastic
 _resolve_method(::Val{:homoscedastic})  = HomoscedasticGP
 _resolve_method(::Val{:heteroscedastic}) = ImprovedMLHGP    # default het variant
 _resolve_method(::Val{:imlhgp})         = ImprovedMLHGP
+_resolve_method(::Val{:mlhgp})          = MLHGP
 _resolve_method(::Val{m}) where {m}      = throw(ArgumentError(
-    "Unknown heteroscedastic method `:$m`. Valid: :homoscedastic, :heteroscedastic, :imlhgp."
+    "Unknown heteroscedastic method `:$m`. Valid: :homoscedastic, :heteroscedastic, :imlhgp, :mlhgp."
 ))
 
 """
-    Predictor(Z, y; heteroscedastic=true, moment=2, kwargs...) -> GPModel
+    Predictor(Z, y; heteroscedastic=true, moment=2, kwargs...) -> GaussianProcess
     Predictor(Z, Y; heteroscedastic=true, moment=2, kwargs...) -> Predictor
 
-Train one or more GPs. With a vector target `y`, returns a single `GPModel`.
+Train one or more GPs. With a vector target `y`, returns a single `GaussianProcess`.
 With a matrix target `Y`, returns a `Predictor` wrapping one fitted GP per row
 of `Y`.
 

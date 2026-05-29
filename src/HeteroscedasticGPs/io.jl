@@ -13,55 +13,76 @@
 const _GP_FORMAT_VERSION = 1
 
 """
-    save_gp(path::AbstractString, m::GPModel)
+    save_gp(path::AbstractString, gp::GaussianProcess)
 
-Serialize a [`GPModel`](@ref) (currently [`HomoscedasticGP`](@ref) or
-[`ImprovedMLHGP`](@ref)) to `path` using JLD2. The stored payload is the minimum
-needed to reconstruct the posterior via `build_post` / `build_het_post`.
+Serialize a [`GaussianProcess`](@ref) to `path` using JLD2. The stored payload is
+the minimum needed to reconstruct the posterior via `build_post` / `build_het_post`.
+Currently supports [`HomoscedasticGP`](@ref), [`ImprovedMLHGP`](@ref), and
+[`MLHGP`](@ref).
 """
-function save_gp(path::AbstractString, m::HomoscedasticGP{T, P}) where {T, P}
+function save_gp(path::AbstractString, gp::HomoscedasticGP{T, P}) where {T, P}
     JLD2.jldsave(path;
         format = _GP_FORMAT_VERSION,
         kind   = :homoscedastic,
         T      = T,
         P      = P,
-        θ      = m.θ,
-        X      = m.X,
-        y      = m.y,
-        lml    = m.lml,
-        kernel = m.kernel,
+        θ      = gp.θ,
+        X      = gp.X,
+        y      = gp.y,
+        lml    = gp.lml,
+        kernel = gp.kernel,
     )
     return path
 end
 
-function save_gp(path::AbstractString, m::ImprovedMLHGP{T, P}) where {T, P}
+function save_gp(path::AbstractString, gp::ImprovedMLHGP{T, P}) where {T, P}
     JLD2.jldsave(path;
         format        = _GP_FORMAT_VERSION,
         kind          = :improved_mlhgp,
         T             = T,
         P             = P,
-        θ_trend       = m.trend.θ,
-        X_trend       = m.trend.X,
-        y_trend       = m.trend.y,
-        lml_trend     = m.trend.lml,
-        kernel_trend  = m.trend.kernel,
-        θ_noise       = m.noise.θ,
-        X_noise       = m.noise.X,
-        y_noise       = m.noise.y,
-        lml_noise     = m.noise.lml,
-        kernel_noise  = m.noise.kernel,
-        v             = m.v,
+        θ_trend       = gp.trend.θ,
+        X_trend       = gp.trend.X,
+        y_trend       = gp.trend.y,
+        lml_trend     = gp.trend.lml,
+        kernel_trend  = gp.trend.kernel,
+        θ_noise       = gp.noise.θ,
+        X_noise       = gp.noise.X,
+        y_noise       = gp.noise.y,
+        lml_noise     = gp.noise.lml,
+        kernel_noise  = gp.noise.kernel,
+        v             = gp.v,
+    )
+    return path
+end
+
+function save_gp(path::AbstractString, gp::MLHGP{T, P}) where {T, P}
+    JLD2.jldsave(path;
+        format        = _GP_FORMAT_VERSION,
+        kind          = :mlhgp,
+        T             = T,
+        P             = P,
+        θ_trend       = gp.trend.θ,
+        X_trend       = gp.trend.X,
+        y_trend       = gp.trend.y,
+        lml_trend     = gp.trend.lml,
+        kernel_trend  = gp.trend.kernel,
+        θ_noise       = gp.noise.θ,
+        X_noise       = gp.noise.X,
+        y_noise       = gp.noise.y,
+        lml_noise     = gp.noise.lml,
+        kernel_noise  = gp.noise.kernel,
     )
     return path
 end
 
 """
-    load_gp(path::AbstractString) -> GPModel
+    load_gp(path::AbstractString) -> GaussianProcess
 
-Inverse of [`save_gp`](@ref). Reconstructs a `HomoscedasticGP` or `ImprovedMLHGP`
-from a JLD2 file.
+Inverse of [`save_gp`](@ref). Reconstructs a [`HomoscedasticGP`](@ref),
+[`ImprovedMLHGP`](@ref), or [`MLHGP`](@ref) from a JLD2 file.
 """
-function load_gp(path::AbstractString)::GPModel
+function load_gp(path::AbstractString)::GaussianProcess
     JLD2.jldopen(path, "r") do f
         format = f["format"]
         format == _GP_FORMAT_VERSION || throw(ArgumentError(
@@ -77,7 +98,7 @@ function load_gp(path::AbstractString)::GPModel
             y   = f["y"]
             lml = f["lml"]
             k   = f["kernel"]
-            ρ   = build_post(θ, X, y, k, 0)
+            ρ   = build_post(k, θ, X, y, 0)
             return HomoscedasticGP{T, P}(ρ, θ, T(lml), k, X, y)
 
         elseif kind === :improved_mlhgp
@@ -87,16 +108,25 @@ function load_gp(path::AbstractString)::GPModel
             lml_n = f["lml_noise"]; k_n = f["kernel_noise"]
             v   = f["v"]
 
-            # The trend GP for ImprovedMLHGP uses a *diagonal* het noise — must
-            # reconstruct via build_het_post.
-            ρ_t   = build_het_post(θ_t, X_t, y_t, k_t, 0)
+            # Trend GP uses diagonal het noise; noise GP is plain homoscedastic.
+            ρ_t   = build_het_post(k_t, θ_t, X_t, y_t, 0)
             trend = HomoscedasticGP{T, P}(ρ_t, θ_t, T(lml_t), k_t, X_t, y_t)
-
-            # The noise GP is plain homoscedastic.
-            ρ_n   = build_post(θ_n, X_n, y_n, k_n, 0)
+            ρ_n   = build_post(k_n, θ_n, X_n, y_n, 0)
             noise = HomoscedasticGP{T, P}(ρ_n, θ_n, T(lml_n), k_n, X_n, y_n)
-
             return ImprovedMLHGP(trend, noise, v)
+
+        elseif kind === :mlhgp
+            θ_t = f["θ_trend"];   X_t = f["X_trend"];   y_t = f["y_trend"]
+            lml_t = f["lml_trend"]; k_t = f["kernel_trend"]
+            θ_n = f["θ_noise"];   X_n = f["X_noise"];   y_n = f["y_noise"]
+            lml_n = f["lml_noise"]; k_n = f["kernel_noise"]
+
+            # Trend GP uses diagonal het noise; noise GP models log noise variances.
+            ρ_t   = build_het_post(k_t, θ_t, X_t, y_t, 0)
+            trend = HomoscedasticGP{T, P}(ρ_t, θ_t, T(lml_t), k_t, X_t, y_t)
+            ρ_n   = build_post(k_n, θ_n, X_n, y_n, 0)
+            noise = HomoscedasticGP{T, P}(ρ_n, θ_n, T(lml_n), k_n, X_n, y_n)
+            return MLHGP(trend, noise)
 
         else
             throw(ArgumentError("Unknown GP kind: $kind"))

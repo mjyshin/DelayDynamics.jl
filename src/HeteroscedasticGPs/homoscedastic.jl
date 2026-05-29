@@ -3,26 +3,27 @@
 #==============================#
 
 """
-    GPModel{T<:AbstractFloat, P}
+    GaussianProcess{T<:AbstractFloat, P}
 
 Common abstract supertype for all GP-style predictors in this submodule. `T` is the
-floating-point precision; `P` is the dimensionality of the input (phase) space.
+floating-point precision; `P` is the dimensionality of the input space.
 
 Concrete subtypes implement the JuliaGPs-style query surface:
 
 ```julia
-mean(m, x)            # scalar (x::Vector) or vector (X::Matrix)
-var(m, x)
-std(m, x)
-mean_and_var(m, x)
-mean_and_std(m, x)
-Distributions.Normal(m, x)
+mean(gp, x)            # scalar (x::Vector) or vector (X::Matrix)
+var(gp, x)
+std(gp, x)
+mean_and_var(gp, x)
+mean_and_std(gp, x)
+Distributions.Normal(gp, x)
 ```
 """
-abstract type GPModel{T<:AbstractFloat, P} end
+abstract type GaussianProcess{T<:AbstractFloat, P} end
 
-Base.eltype(::GPModel{T}) where {T} = T
-indim(::GPModel{T, P}) where {T, P} = P
+Base.eltype(::GaussianProcess{T}) where {T} = T
+indim(::GaussianProcess{T, P}) where {T, P} = P
+outdim(::GaussianProcess) = 1
 
 """
     HomoscedasticGP{T, P}
@@ -32,7 +33,7 @@ additive Gaussian noise of standard deviation `θ.ϵ`. Wraps an `AbstractGPs.Pos
 plus the fitted hyperparameter `NamedTuple` and the log-marginal-likelihood at the
 optimum.
 """
-struct HomoscedasticGP{T<:AbstractFloat, P} <: GPModel{T, P}
+struct HomoscedasticGP{T<:AbstractFloat, P} <: GaussianProcess{T, P}
     ρ::AbstractGPs.PosteriorGP
     θ::NamedTuple
     lml::T
@@ -129,6 +130,32 @@ function optimize_loss(
 end
 
 
+#==============================#
+#= Jitter retry helper        =#
+#==============================#
+
+"""
+    _fit_with_jitter(builder, δ_start, δ_max) -> (result, δ_used)
+
+Call `builder(δ)` with increasing jitter until it succeeds (Cholesky doesn't
+throw `PosDefException`) or the jitter exceeds `δ_max`. Non-Cholesky exceptions
+are re-thrown immediately.
+"""
+function _fit_with_jitter(builder, δ_start::Real, δ_max::Real)
+    δ = float(δ_start)
+    while δ ≤ δ_max
+        try
+            return builder(δ), δ
+        catch e
+            e isa LinearAlgebra.PosDefException || rethrow(e)
+            # Advance from zero to the first nonzero jitter, then multiply by 10.
+            δ = δ > 0 ? δ * 10 : 1e-12
+        end
+    end
+    error("Cholesky decomposition failed at all jitter levels up to δ_max=$δ_max")
+end
+
+
 #====================#
 #= Training         =#
 #====================#
@@ -144,7 +171,7 @@ function train_post(
     kwargs...,
 )
     J = θ -> loss(k, θ, X, ỹ, δ)
-    θ_opt, _ = optimize_loss(J, θ_init; kwargs...)
+    θ_opt = first(optimize_loss(J, θ_init; kwargs...))
     θ_opt = (θ_opt..., ϵ=sqrt(θ_opt.ϵ^2 + δ))    # absorb jitter into reported noise
 
     return θ_opt
@@ -180,24 +207,20 @@ function fit(
     )
 
     # Standardize targets for stable optimization
-    m = mean(y)
-    s = std(y)
-    scale = s > 1e-5
-    ỹ = scale ? (y .- m) / s : y
+    m_y = mean(y)
+    s_y = std(y)
+    scale = s_y > 1e-5
+    ỹ = scale ? (y .- m_y) ./ s_y : y
 
-    θ_opt = nothing
-    while δ ≤ δ_max
-        try
-            θ_opt = train_post(kernel, θ_init, X, ỹ, δ; kwargs...)
-            break
-        catch
-            δ = 10δ
-        end
-    end
+    θ_opt = first(_fit_with_jitter(δ, δ_max) do δ_curr
+        train_post(kernel, θ_init, X, ỹ, δ_curr; kwargs...)
+    end)
+
+    # De-standardize: signal amplitude and noise std scale linearly with s_y
     if scale
-        θ_opt = (θ_opt..., σ=θ_opt.σ * s, ϵ=θ_opt.ϵ * s)
+        θ_opt = (θ_opt..., σ=θ_opt.σ * s_y, ϵ=θ_opt.ϵ * s_y)
     end
-    θ_opt = (θ_opt..., m=m)
+    θ_opt = (θ_opt..., m=m_y)
 
     ρ_post = build_post(kernel, θ_opt, X, y, 0)
     lml    = -loss(kernel, θ_opt, X, y, 0)

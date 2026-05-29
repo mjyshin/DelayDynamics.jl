@@ -17,15 +17,17 @@ import MultivariateStats: fit, indim, outdim
 
 include("homoscedastic.jl")
 include("heteroscedastic.jl")
+include("mlhgp.jl")
 include("improved_mlhgp.jl")
 include("statistics.jl")
 include("distributions.jl")
 include("io.jl")
+include("fit.jl")    # must be last — depends on all concrete types
 
 # Public surface
-export GPModel
+export GaussianProcess
 export HomoscedasticGP
-export HeteroscedasticGP, ImprovedMLHGP
+export HeteroscedasticGP, MLHGP, ImprovedMLHGP
 export save_gp, load_gp
 
 # Helpers that downstream Predictor + tests reach for

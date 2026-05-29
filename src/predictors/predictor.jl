@@ -3,7 +3,7 @@
 #============================#
 
 """
-    Predictor{T<:AbstractFloat, P, D, K, G<:GPModel{T, P}}
+    Predictor{T<:AbstractFloat, P, D, K, G<:GaussianProcess{T, P}}
 
 Ensemble of GPs arranged as a `(D × K)` matrix: `D` is the number of *output*
 variables (one GP per variable), `K` is the number of past/present time-step
@@ -23,10 +23,10 @@ case).
 - `K`: number of time-step lags (columns of `models`)
 - `G`: concrete GP element type
 """
-struct Predictor{T<:AbstractFloat, P, D, K, G<:GPModel{T, P}}
+struct Predictor{T<:AbstractFloat, P, D, K, G<:GaussianProcess{T, P}}
     models::Matrix{G}        # (D × K)
 
-    function Predictor{T, P, D, K, G}(models::Matrix{G}) where {T, P, D, K, G<:GPModel{T, P}}
+    function Predictor{T, P, D, K, G}(models::Matrix{G}) where {T, P, D, K, G<:GaussianProcess{T, P}}
         size(models) == (D, K) || throw(DimensionMismatch(
             "models has size $(size(models)) but Predictor declared (D, K) = ($D, $K)"
         ))
@@ -35,18 +35,18 @@ struct Predictor{T<:AbstractFloat, P, D, K, G<:GPModel{T, P}}
 end
 
 # Outer constructor: infer all parameters from a 2D matrix of GPs.
-function Predictor(models::AbstractMatrix{G}) where {T, P, G<:GPModel{T, P}}
+function Predictor(models::AbstractMatrix{G}) where {T, P, G<:GaussianProcess{T, P}}
     D, K = size(models)
     return Predictor{T, P, D, K, G}(Matrix(models))
 end
 
 # Convenience: a vector of GPs becomes a (D × 1) matrix (one GP per output var,
 # single lag). Used by `Decoder`.
-Predictor(models::AbstractVector{G}) where {T, P, G<:GPModel{T, P}} =
+Predictor(models::AbstractVector{G}) where {T, P, G<:GaussianProcess{T, P}} =
     Predictor(reshape(Vector(models), :, 1))
 
 # Convenience: a single GP becomes a (1 × 1) matrix.
-Predictor(model::G) where {T, P, G<:GPModel{T, P}} =
+Predictor(model::G) where {T, P, G<:GaussianProcess{T, P}} =
     Predictor(reshape([model], 1, 1))
 
 # Combine a vector of equally-shaped Predictors (one per time lag) into a single
@@ -88,7 +88,7 @@ MultivariateStats.outdim(::Predictor{T, P, D}) where {T, P, D} = D
 #
 # All batch queries return `(D × K)` matrices when `X` is a (P × K) matrix of
 # query points, or `(D,)` vectors when `x` is a single query point. These build
-# directly on the `GPModel` surface defined in HeteroscedasticGPs/statistics.jl.
+# directly on the `GaussianProcess` surface defined in HeteroscedasticGPs/statistics.jl.
 
 """
     mean(p::Predictor, X::AbstractMatrix, vars=1:outdim(p)) -> Matrix

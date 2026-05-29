@@ -68,9 +68,9 @@ transform(c::ConsensusUMAP, x::AbstractVector{<:Real}) = predict(c, x)
 
 include("HeteroscedasticGPs/HeteroscedasticGPs.jl")
 using .HeteroscedasticGPs
-export GPModel
+export GaussianProcess
 export HomoscedasticGP
-export HeteroscedasticGP, ImprovedMLHGP
+export HeteroscedasticGP, MLHGP, ImprovedMLHGP
 export save_gp, load_gp
 
 

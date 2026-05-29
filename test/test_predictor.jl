@@ -73,7 +73,7 @@ using Test
     end
 
     @testset "fit(Predictor,: scalar and vector" begin
-        # Scalar target → returns a GPModel (not wrapped)
+        # Scalar target → returns a GaussianProcess (not wrapped)
         m_scalar = Predictor(X, y1; heteroscedastic=false, progress=false)
         @test m_scalar isa HomoscedasticGP
 

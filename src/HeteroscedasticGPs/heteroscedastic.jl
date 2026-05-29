@@ -12,9 +12,10 @@ the JuliaGPs-style query surface (`mean`, `var`, `std`, `mean_and_var`,
 
 Different concrete subtypes correspond to different inference algorithms for the
 noise process: MLHGP (Kersting et al. 2007), improved MLHGP (Zhang & Ni 2020),
-variational HGP, log-Gaussian-noise GP, etc.
+variational HGP, etc. The default (via `fit(HeteroscedasticGP, ...)`) is
+[`ImprovedMLHGP`](@ref).
 """
-abstract type HeteroscedasticGP{T<:AbstractFloat, P} <: GPModel{T, P} end
+abstract type HeteroscedasticGP{T<:AbstractFloat, P} <: GaussianProcess{T, P} end
 
 
 #=========================#

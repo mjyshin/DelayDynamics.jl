@@ -19,6 +19,8 @@ Two homoscedastic GPs are trained:
 - `noise::HomoscedasticGP{T, P}`
 - `v::Int`: absolute-moment order (`v=2` matches conditional variance; `v=1` is
   more outlier-robust)
+
+See also [`MLHGP`](@ref) for the original iterative algorithm.
 """
 struct ImprovedMLHGP{T<:AbstractFloat, P} <: HeteroscedasticGP{T, P}
     trend::HomoscedasticGP{T, P}
@@ -63,7 +65,7 @@ function fit(
     kernel::Kernel=SEKernel(),
     δ::Real=1e-12,
     δ_max::Real=1e-3,
-    progress::Bool=false,   # accepted for uniformity; unused here
+    progress::Bool=false,
     kwargs...,
 )
     s_v = correction_factor(v)
@@ -73,7 +75,7 @@ function fit(
 
     # ── Step 2: pseudo-targets  zᵢ ≔ |rᵢ|ᵛ ────────────────────────────────────
     μ_y = mean(gp_1, X)
-    r   = y - μ_y
+    r   = y .- μ_y
     z   = abs.(r) .^ v
 
     # ── Step 3: GP2 — standard homoscedastic fit on pseudo-targets ────────────
@@ -85,29 +87,20 @@ function fit(
 
     # ── Step 5: refit trend with diagonal het noise ──────────────────────────
     θ_f = (gp_1.θ..., ϵ=ϵ)
-    ρ_f = try
-        build_het_post(kernel, θ_f, X, y, 0)
-    catch
-        nothing
+    # Try δ=0 first; only absorb jitter into ϵ if Cholesky required it.
+    ρ_f, δ_used = _fit_with_jitter(0, δ_max) do δ_curr
+        build_het_post(kernel, θ_f, X, y, δ_curr)
     end
-    if isnothing(ρ_f)
-        while δ ≤ δ_max
-            try
-                ρ_f = build_het_post(kernel, θ_f, X, y, δ)
-                θ_f = (θ_f..., ϵ=sqrt.(θ_f.ϵ.^2 .+ δ))
-                break
-            catch
-                δ = 10δ
-            end
-        end
+    if δ_used > 0
+        θ_f = (θ_f..., ϵ=sqrt.(θ_f.ϵ .^ 2 .+ δ_used))
     end
     lml_f = -het_loss(kernel, θ_f, X, y, 0)
+
     T = typeof(float(lml_f))
     P = size(X, 1)
     Xt = Matrix{T}(X)
     yt = Vector{T}(y)
     trend = HomoscedasticGP{T, P}(ρ_f, θ_f, T(lml_f), kernel, Xt, yt)
 
-    # ── Noise GP retained as a HomoscedasticGP ───────────────────────────────
     return ImprovedMLHGP(trend, gp_2, v)
 end

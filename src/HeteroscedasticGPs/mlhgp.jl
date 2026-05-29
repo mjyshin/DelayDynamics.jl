@@ -33,15 +33,15 @@ end
 #===============================#
 
 """
-    (gp::MLHGP)(vecs::AbstractVector{<:AbstractVector}) -> FiniteGP
+    (gp::MLHGP)(X::AbstractVector{<:AbstractVector}) -> FiniteGP
 
-Evaluate the predictive distribution at `vecs` (e.g. `ColVecs(X)` or `RowVecs(X)`).
+Evaluate the predictive distribution at `X` (e.g. `ColVecs(Xmat)` or `RowVecs(Xmat)`).
 The het noise `ϵ²` at each query point is `exp(μ_log_noise(x))` predicted by the
 noise GP, used as diagonal noise for the trend posterior.
 """
-function (gp::MLHGP)(vecs::AbstractVector{<:AbstractVector})
-    ϵ² = max.(0, exp.(mean(gp.noise.ρ(vecs))))
-    return gp.trend.ρ(vecs, Diagonal(ϵ²))
+function (gp::MLHGP)(X::AbstractVector{<:AbstractVector})
+    ϵ² = max.(0, exp.(mean(gp.noise.ρ(X))))
+    return gp.trend.ρ(X, Diagonal(ϵ²))
 end
 
 
@@ -81,13 +81,12 @@ function fit(
     δ_max::Real=1e-3,
     kwargs...,
 )
-    X = _to_colmajor(X_raw)
-    n = length(y)
-
-    vecs = ColVecs(X)   # wrap once; internal sub-fits use this to avoid re-warning
+    Xmat = _to_colmajor(X_raw)
+    X    = ColVecs(Xmat)   # wrap once; never re-wrapped inside primitives
+    n    = length(y)
 
     # ── Iteration 0: initial homoscedastic trend GP ──────────────────────────
-    gp_1 = fit(HomoscedasticGP, vecs, y; θ_init=θ_init, kernel=kernel, δ=δ, δ_max=δ_max, kwargs...)
+    gp_1 = fit(HomoscedasticGP, X, y; θ_init=θ_init, kernel=kernel, δ=δ, δ_max=δ_max, kwargs...)
     θ_f  = gp_1.θ
     # Per-point noise for iteration 0: scalar ϵ broadcast to vector
     ϵ² = fill(θ_f.ϵ^2, n)
@@ -102,16 +101,16 @@ function fit(
         # Use AbstractGPs directly for latent-only σ²_f; then add per-point ϵ²
         # explicitly so the formula is correct regardless of θ_f.ϵ being scalar
         # or vector.
-        μ_y, σ²_f = AbstractGPs.mean_and_var(gp_1.ρ(ColVecs(X)))
+        μ_y, σ²_f = AbstractGPs.mean_and_var(gp_1.ρ(X))
         σ²_y = σ²_f .+ ϵ²
         g²   = @. (abs2(y - μ_y) + σ²_y) / 2
         z    = log.(max.(g², eps(eltype(g²))))
 
         # ── Step 3: noise GP on log noise variances ──────────────────────────
-        gp_2 = fit(HomoscedasticGP, vecs, z; θ_init=θ_init, kernel=kernel, δ=δ, δ_max=δ_max, kwargs...)
+        gp_2 = fit(HomoscedasticGP, X, z; θ_init=θ_init, kernel=kernel, δ=δ, δ_max=δ_max, kwargs...)
 
         # ── Step 4: most likely noise at training points ─────────────────────
-        g̃² = max.(0, exp.(mean(gp_2.ρ(ColVecs(X)))))
+        g̃² = max.(0, exp.(mean(gp_2.ρ(X))))
 
         # ── Step 5: refit trend with diagonal het noise ──────────────────────
         θ_f = (gp_1.θ..., ϵ=g̃²)
@@ -126,8 +125,8 @@ function fit(
         lml_f = -het_loss(kernel, θ_f, X, y, 0)
 
         T = typeof(float(lml_f))
-        P = size(X, 1)
-        gp_1 = HomoscedasticGP{T, P}(ρ_f, θ_f, T(lml_f), kernel, Matrix{T}(X), Vector{T}(y))
+        P = size(Xmat, 1)
+        gp_1 = HomoscedasticGP{T, P}(ρ_f, θ_f, T(lml_f), kernel, Matrix{T}(Xmat), Vector{T}(y))
         ϵ² = g̃²
 
         # ── Step 6: convergence check in log-space ───────────────────────────

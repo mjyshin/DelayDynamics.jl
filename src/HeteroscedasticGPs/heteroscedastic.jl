@@ -22,14 +22,14 @@ abstract type HeteroscedasticGP{T<:AbstractFloat, P} <: GaussianProcess{T, P} en
 #= Shared het primitives =#
 #=========================#
 
-build_het_post(k::Kernel, θ::NamedTuple, X::AbstractMatrix{<:Real}, y::AbstractVector{<:Real}, δ::Real) = begin
+build_het_post(k::Kernel, θ::NamedTuple, X::AbstractVector, y::AbstractVector{<:Real}, δ::Real) = begin
     ρ_prior = build_prior(k, θ)
-    posterior(ρ_prior(ColVecs(X), Diagonal(θ.ϵ.^2 .+ δ)), y)
+    posterior(ρ_prior(X, Diagonal(θ.ϵ.^2 .+ δ)), y)
 end
 
-het_loss(k::Kernel, θ::NamedTuple, X::AbstractMatrix{<:Real}, y::AbstractVector{<:Real}, δ::Real) = begin
+het_loss(k::Kernel, θ::NamedTuple, X::AbstractVector, y::AbstractVector{<:Real}, δ::Real) = begin
     ρ_prior = build_prior(k, θ)
-    -logpdf(ρ_prior(ColVecs(X), Diagonal(θ.ϵ.^2 .+ δ)), y)
+    -logpdf(ρ_prior(X, Diagonal(θ.ϵ.^2 .+ δ)), y)
 end
 
 """

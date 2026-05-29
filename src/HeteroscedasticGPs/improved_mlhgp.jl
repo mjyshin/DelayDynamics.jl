@@ -43,16 +43,16 @@ end
 #===============================#
 
 """
-    (gp::ImprovedMLHGP)(vecs::AbstractVector{<:AbstractVector}) -> FiniteGP
+    (gp::ImprovedMLHGP)(X::AbstractVector{<:AbstractVector}) -> FiniteGP
 
-Evaluate the predictive distribution at `vecs` (e.g. `ColVecs(X)` or `RowVecs(X)`).
+Evaluate the predictive distribution at `X` (e.g. `ColVecs(Xmat)` or `RowVecs(Xmat)`).
 The het noise `ϵ²` at each query point is predicted by the noise GP using the
 [`correction_factor`](@ref), then used as diagonal noise for the trend posterior.
 """
-function (gp::ImprovedMLHGP)(vecs::AbstractVector{<:AbstractVector})
+function (gp::ImprovedMLHGP)(X::AbstractVector{<:AbstractVector})
     s_v = correction_factor(gp.v)
-    ϵ²  = max.(0, mean(gp.noise.ρ(vecs)) .* s_v) .^ (2/gp.v)
-    return gp.trend.ρ(vecs, Diagonal(ϵ²))
+    ϵ²  = max.(0, mean(gp.noise.ρ(X)) .* s_v) .^ (2/gp.v)
+    return gp.trend.ρ(X, Diagonal(ϵ²))
 end
 
 
@@ -88,24 +88,23 @@ function fit(
     δ_max::Real=1e-3,
     kwargs...,
 )
-    X   = _to_colmajor(X_raw)
-    s_v = correction_factor(v)
-
-    vecs = ColVecs(X)   # wrap once; internal sub-fits use this to avoid re-warning
+    Xmat = _to_colmajor(X_raw)
+    X    = ColVecs(Xmat)   # wrap once; never re-wrapped inside primitives
+    s_v  = correction_factor(v)
 
     # ── Step 1: GP1 — standard homoscedastic fit on signal ────────────────────
-    gp_1 = fit(HomoscedasticGP, vecs, y; θ_init=θ_init, kernel=kernel, δ=δ, δ_max=δ_max, kwargs...)
+    gp_1 = fit(HomoscedasticGP, X, y; θ_init=θ_init, kernel=kernel, δ=δ, δ_max=δ_max, kwargs...)
 
     # ── Step 2: pseudo-targets  zᵢ ≔ |rᵢ|ᵛ ────────────────────────────────────
-    μ_y = mean(gp_1.ρ(vecs))
+    μ_y = mean(gp_1.ρ(X))
     r   = y .- μ_y
     z   = abs.(r) .^ v
 
     # ── Step 3: GP2 — standard homoscedastic fit on pseudo-targets ────────────
-    gp_2 = fit(HomoscedasticGP, vecs, z; θ_init=θ_init, kernel=kernel, δ=δ, δ_max=δ_max, kwargs...)
+    gp_2 = fit(HomoscedasticGP, X, z; θ_init=θ_init, kernel=kernel, δ=δ, δ_max=δ_max, kwargs...)
 
     # ── Step 4: heteroscedastic noise at training points ──────────────────────
-    μ_z = mean(gp_2.ρ(ColVecs(X)))
+    μ_z = mean(gp_2.ρ(X))
     ϵ   = max.(0, μ_z .* s_v) .^ (1/v)
 
     # ── Step 5: refit trend with diagonal het noise ──────────────────────────
@@ -120,8 +119,8 @@ function fit(
     lml_f = -het_loss(kernel, θ_f, X, y, 0)
 
     T = typeof(float(lml_f))
-    P = size(X, 1)
-    Xt = Matrix{T}(X)
+    P = size(Xmat, 1)
+    Xt = Matrix{T}(Xmat)
     yt = Vector{T}(y)
     trend = HomoscedasticGP{T, P}(ρ_f, θ_f, T(lml_f), kernel, Xt, yt)
 

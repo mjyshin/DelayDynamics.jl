@@ -98,7 +98,7 @@ function load_gp(path::AbstractString)::GaussianProcess
             y   = f["y"]
             lml = f["lml"]
             k   = f["kernel"]
-            ρ   = build_post(k, θ, X, y, 0)
+            ρ   = build_post(k, θ, ColVecs(X), y, 0)
             return HomoscedasticGP{T, P}(ρ, θ, T(lml), k, X, y)
 
         elseif kind === :improved_mlhgp
@@ -109,9 +109,9 @@ function load_gp(path::AbstractString)::GaussianProcess
             v   = f["v"]
 
             # Trend GP uses diagonal het noise; noise GP is plain homoscedastic.
-            ρ_t   = build_het_post(k_t, θ_t, X_t, y_t, 0)
+            ρ_t   = build_het_post(k_t, θ_t, ColVecs(X_t), y_t, 0)
             trend = HomoscedasticGP{T, P}(ρ_t, θ_t, T(lml_t), k_t, X_t, y_t)
-            ρ_n   = build_post(k_n, θ_n, X_n, y_n, 0)
+            ρ_n   = build_post(k_n, θ_n, ColVecs(X_n), y_n, 0)
             noise = HomoscedasticGP{T, P}(ρ_n, θ_n, T(lml_n), k_n, X_n, y_n)
             return ImprovedMLHGP(trend, noise, v)
 
@@ -122,9 +122,9 @@ function load_gp(path::AbstractString)::GaussianProcess
             lml_n = f["lml_noise"]; k_n = f["kernel_noise"]
 
             # Trend GP uses diagonal het noise; noise GP models log noise variances.
-            ρ_t   = build_het_post(k_t, θ_t, X_t, y_t, 0)
+            ρ_t   = build_het_post(k_t, θ_t, ColVecs(X_t), y_t, 0)
             trend = HomoscedasticGP{T, P}(ρ_t, θ_t, T(lml_t), k_t, X_t, y_t)
-            ρ_n   = build_post(k_n, θ_n, X_n, y_n, 0)
+            ρ_n   = build_post(k_n, θ_n, ColVecs(X_n), y_n, 0)
             noise = HomoscedasticGP{T, P}(ρ_n, θ_n, T(lml_n), k_n, X_n, y_n)
             return MLHGP(trend, noise)
 

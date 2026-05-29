@@ -108,17 +108,13 @@ _to_colmajor(v::AbstractVector{<:AbstractVector}) = reduce(hcat, v)
 build_prior(k::Kernel, θ::NamedTuple) =
     GP(θ.m, θ.σ^2 * with_lengthscale(k, θ.l))
 
-build_post(k::Kernel, θ::NamedTuple, X::AbstractVector, y::AbstractVector{<:Real}, δ::Real) = begin
+build_post(k::Kernel, θ::NamedTuple, X::ColVecs, y::AbstractVector{<:Real}, δ::Real) = begin
     ρ_prior = build_prior(k, θ)
     posterior(ρ_prior(X, θ.ϵ^2 + δ), y)
 end
 
-loss(k::Kernel, θ::NamedTuple, X::AbstractVector, y::AbstractVector{<:Real}, δ::Real) = begin
-    # Use ZeroMean GP to avoid a FillArrays/Zygote shape mismatch that arises
-    # from GP(ConstMean(θ.m), k) when θ.m is a fixed zero during training.
-    # Training always runs on standardized targets (θ.m ≈ 0), so ZeroMean is exact.
-    # X must already be a ColVecs/RowVecs — do NOT re-wrap in ColVecs here.
-    ρ_prior = GP(θ.σ^2 * with_lengthscale(k, θ.l))
+loss(k::Kernel, θ::NamedTuple, X::ColVecs, y::AbstractVector{<:Real}, δ::Real) = begin
+    ρ_prior = build_prior(k, θ)
     -logpdf(ρ_prior(X, θ.ϵ^2 + δ), y)    # negative log marginal likelihood
 end
 
@@ -201,7 +197,7 @@ const θ_default = (σ=1, l=1, ϵ=1e-1)
 function train_post(
     k::Kernel,
     θ_init::NamedTuple,
-    X::AbstractVector,
+    X::ColVecs,
     ỹ::AbstractVector{<:Real},
     δ::Real;
     kwargs...,
@@ -240,10 +236,10 @@ function fit(
     P    = size(Xmat, 1)
     θ_init = (; θ_default..., θ_init...)
     θ_init = (
-        σ=positive(float(θ_init.σ)),
-        l=positive(float.(fill(θ_init.l, P))),
-        ϵ=positive(float(θ_init.ϵ)),
-        m=fixed(0.0),
+        σ = positive(float(θ_init.σ)),
+        l = positive(float.(fill(θ_init.l, P))),
+        ϵ = positive(float(θ_init.ϵ)),
+        m = fixed(0.0),
     )
 
     # Standardize targets for stable optimization

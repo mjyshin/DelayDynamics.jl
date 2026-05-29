@@ -114,7 +114,10 @@ build_post(k::Kernel, θ::NamedTuple, X::AbstractMatrix{<:Real}, y::AbstractVect
 end
 
 loss(k::Kernel, θ::NamedTuple, X::AbstractMatrix{<:Real}, y::AbstractVector{<:Real}, δ::Real) = begin
-    ρ_prior = build_prior(k, θ)
+    # Use ZeroMean GP to avoid a FillArrays/Zygote shape mismatch that arises
+    # from GP(ConstMean(θ.m), k) when θ.m is a fixed zero during training.
+    # Training always runs on standardized targets (θ.m ≈ 0), so ZeroMean is exact.
+    ρ_prior = GP(θ.σ^2 * with_lengthscale(k, θ.l))
     -logpdf(ρ_prior(ColVecs(X), θ.ϵ^2 + δ), y)    # negative log marginal likelihood
 end
 

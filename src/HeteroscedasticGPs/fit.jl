@@ -9,7 +9,9 @@ Train a heteroscedastic GP using the default algorithm (currently [`ImprovedMLHG
 This is the single definition that controls which algorithm `:heteroscedastic` maps to;
 changing it here automatically propagates to `fit(GaussianProcess, ...; method=:heteroscedastic)`.
 """
-fit(::Type{HeteroscedasticGP}, X::AbstractMatrix{<:Real}, y::AbstractVector{<:Real}; kwargs...) =
+fit(::Type{HeteroscedasticGP},
+    X::Union{AbstractMatrix{<:Real}, AbstractVector{<:AbstractVector}},
+    y::AbstractVector{<:Real}; kwargs...) =
     fit(ImprovedMLHGP, X, y; kwargs...)
 
 """
@@ -26,7 +28,7 @@ Unified entry point for all GP algorithms.
 """
 function fit(
     ::Type{GaussianProcess},
-    X::AbstractMatrix{<:Real},
+    X::Union{AbstractMatrix{<:Real}, AbstractVector{<:AbstractVector}},
     y::AbstractVector{<:Real};
     method::Symbol=:heteroscedastic,
     kwargs...,

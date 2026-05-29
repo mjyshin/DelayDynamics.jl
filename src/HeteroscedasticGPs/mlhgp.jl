@@ -84,8 +84,10 @@ function fit(
     X = _to_colmajor(X_raw)
     n = length(y)
 
+    vecs = ColVecs(X)   # wrap once; internal sub-fits use this to avoid re-warning
+
     # ── Iteration 0: initial homoscedastic trend GP ──────────────────────────
-    gp_1 = fit(HomoscedasticGP, X, y; θ_init=θ_init, kernel=kernel, δ=δ, δ_max=δ_max, kwargs...)
+    gp_1 = fit(HomoscedasticGP, vecs, y; θ_init=θ_init, kernel=kernel, δ=δ, δ_max=δ_max, kwargs...)
     θ_f  = gp_1.θ
     # Per-point noise for iteration 0: scalar ϵ broadcast to vector
     ϵ² = fill(θ_f.ϵ^2, n)
@@ -106,7 +108,7 @@ function fit(
         z    = log.(max.(g², eps(eltype(g²))))
 
         # ── Step 3: noise GP on log noise variances ──────────────────────────
-        gp_2 = fit(HomoscedasticGP, X, z; θ_init=θ_init, kernel=kernel, δ=δ, δ_max=δ_max, kwargs...)
+        gp_2 = fit(HomoscedasticGP, vecs, z; θ_init=θ_init, kernel=kernel, δ=δ, δ_max=δ_max, kwargs...)
 
         # ── Step 4: most likely noise at training points ─────────────────────
         g̃² = max.(0, exp.(mean(gp_2.ρ(ColVecs(X)))))

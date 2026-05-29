@@ -194,7 +194,6 @@ function fit(
     kernel::Kernel=SEKernel(),
     δ::Real=1e-12,
     δ_max::Real=1e-3,
-    progress::Bool=false,   # accepted for uniformity with fit(Predictor, ...); not used here
     kwargs...,
 )
     P = size(X, 1)

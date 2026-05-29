@@ -65,7 +65,6 @@ function fit(
     kernel::Kernel=SEKernel(),
     δ::Real=1e-12,
     δ_max::Real=1e-3,
-    progress::Bool=false,
     kwargs...,
 )
     s_v = correction_factor(v)

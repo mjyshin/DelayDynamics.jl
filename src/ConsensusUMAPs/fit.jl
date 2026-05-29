@@ -3,16 +3,18 @@
 #======================#
 
 """
-    fit(ConsensusUMAP, X; n_components=2, n_consensus=1, n_median=1, op=:median, kwargs...)
+    fit(ConsensusUMAP, X, n_components=2; n_consensus=1, n_median=1, op=:median, kwargs...)
 
 Fit a [`ConsensusUMAP`](@ref) on data `X` (`D × n`). MultivariateStats-style entry
 point — analogous to `fit(PCA, X)` and `fit(DiffusionMap, X)`.
 
+`n_components` is a positional argument with default 2.
+
 # Stochasticity controls
 - `n_consensus::Int=1`: number of independent UMAP fits to combine via Procrustes
-  consensus (Wang & Mahadevan 2008, Scoccola et al. 2024). Each fit gets a fresh
-  random init, so the consensus averages out the basin-to-basin variance.
-- `n_median::Int=1`: number of `UMAP.transform` calls medianed per `predict`
+  consensus (Wang & Mahadevan 2008, ICML). Each fit gets a fresh random init, so the
+  consensus averages out basin-to-basin variance.
+- `n_median::Int=1`: number of `UMAP.transform` calls medianed per `transform`
   invocation. Smooths the per-call SGD (negative-sampling) noise.
 - `op::Symbol=:median`: consensus operator across the `n_consensus` fits. `:median`
   uses the Frobenius geometric median (50% breakdown — recommended); `:mean` uses
@@ -21,14 +23,15 @@ point — analogous to `fit(PCA, X)` and `fit(DiffusionMap, X)`.
 Remaining kwargs are forwarded to `UMAP.fit`.
 
 ```julia
-c = fit(ConsensusUMAP, X; n_components=3, n_consensus=5, n_median=3)
-Z = predict(c, X)
+c = fit(ConsensusUMAP, X)                        # 2 components (default)
+c = fit(ConsensusUMAP, X, 3; n_consensus=5, n_median=3)
+Z = transform(c, X)
 ```
 """
 function fit(
     ::Type{ConsensusUMAP},
-    X::AbstractMatrix{<:Real};
-    n_components::Int=2,
+    X::AbstractMatrix{<:Real},
+    n_components::Int=2;
     n_consensus::Int=1,
     n_median::Int=1,
     op::Symbol=:median,
@@ -104,7 +107,7 @@ function _median_predict_matrix(u::UMAP.UMAPResult, X::AbstractMatrix, n_median:
     samples_buf = Vector{Vector{eltype(stack[1])}}(undef, n_median)
     @inbounds for j ∈ 1:n
         for k ∈ 1:n_median
-            samples_buf[k] = stack[k][:, j]
+            samples_buf[k] = view(stack[k], :, j)
         end
         out[:, j] = spatial_median(samples_buf)
     end
@@ -148,3 +151,17 @@ function predict(c::ConsensusUMAP, x::AbstractVector{<:Real})
     samples = [UMAP.transform(c.base, Xq).embedding[1] for _ ∈ 1:c.n_median]
     return spatial_median(samples)
 end
+
+#=========================#
+#= transform — primary API =#
+#=========================#
+
+"""
+    transform(c::ConsensusUMAP, X) -> Matrix
+    transform(c::ConsensusUMAP, x) -> Vector
+
+Primary out-of-sample embedding method. Equivalent to [`predict`](@ref) and follows
+the MLJ / UMAP.jl convention for unsupervised dimensionality reduction.
+"""
+transform(c::ConsensusUMAP, X::AbstractMatrix{<:Real}) = predict(c, X)
+transform(c::ConsensusUMAP, x::AbstractVector{<:Real}) = predict(c, x)

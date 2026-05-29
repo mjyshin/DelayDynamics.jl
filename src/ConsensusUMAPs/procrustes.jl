@@ -48,7 +48,7 @@ matrix is treated as a single point in `ℝ^{d⋅n}` and Weiszfeld is applied di
 function frobenius_median(Xs::AbstractVector{<:AbstractMatrix{T}}; maxiter::Int=200, tol::Real=1e-9) where {T<:Real}
     M = mean(Xs)
     for _ ∈ 1:maxiter
-        ws = [one(T) / max(norm(X .- M), eps(T)) for X ∈ Xs]
+        ws = [one(T) / max(sqrt(sum(abs2, X .- M)), eps(T)) for X ∈ Xs]
         Σw = sum(ws)
         M_new = sum(w .* X for (w, X) ∈ zip(ws, Xs)) ./ Σw
         norm(M_new .- M) < tol && return M_new
@@ -89,7 +89,9 @@ function procrustes(
     tol::Real=1e-9,
     op::Symbol=:median,
 ) where {T<:Real}
-    @assert all(size.(X) .== Ref(size(X[1])))
+    all(size.(X) .== Ref(size(X[1]))) || throw(DimensionMismatch(
+        "All embeddings must have the same shape; got sizes $(unique(size.(X)))"
+    ))
     op ∈ (:mean, :median) || throw(ArgumentError("op must be :mean or :median, got $op"))
 
     # (1) Center + scale-normalize each embedding (the standard Procrustes "shape"

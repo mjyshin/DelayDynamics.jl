@@ -173,7 +173,7 @@ Joint mean and standard deviation.
 """
 StatsBase.mean_and_std(p::Predictor, X::AbstractMatrix{<:Real}, vars::Union{Int, AbstractVector{Int}} = 1:size(p, 1)) = begin
     μ, σ² = mean_and_var(p, X, vars)
-    return μ, sqrt.(σ²)
+    return μ, sqrt.(max.(σ², zero(eltype(σ²))))
 end
 
 

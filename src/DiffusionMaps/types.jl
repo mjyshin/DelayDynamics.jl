@@ -1,169 +1,212 @@
-#=================#
-#= Diffusion map =#
-#=================#
+#===================#
+#= Abstract type   =#
+#===================#
 
 """
-    DiffusionMap{T<:AbstractFloat, D, R, K}
+    DiffusionMap{T<:AbstractFloat}
 
-Fitted diffusion map model.
+Abstract supertype for diffusion map models. Concrete subtypes:
+- [`FixedBwDiffusionMap`](@ref) — Coifman & Lafon (2006), fixed-bandwidth Gaussian kernel.
+- [`VariableBwDiffusionMap`](@ref) — Berry & Harlim (2016), variable-bandwidth kernel.
 
-# Type parameters
-- `T`: floating-point precision of the embedding, e.g. `Float32` or `Float64`.
-- `D`: dimensionality of the input (ambient) space.
-- `R`: number of retained diffusion components (output dimension).
-- `K`: concrete `NearestNeighbors.KDTree` type, inferred at construction.
+Use `fit(DiffusionMap, X; kernel=:fixed)` (default) or `kernel=:variable` for dispatch.
+"""
+abstract type DiffusionMap{T<:AbstractFloat} end
 
-The model stores the training data for out-of-sample extension via the Nyström method.
-Use [`indim`](@ref), [`outdim`](@ref), and `Base.eltype` to query dimensions and precision.
+#========================#
+#= FixedBwDiffusionMap  =#
+#========================#
+
+"""
+    FixedBwDiffusionMap{T<:AbstractFloat, K}
+
+Fitted diffusion map using the fixed-bandwidth Gaussian kernel of Coifman & Lafon (2006).
+
+# References
+- Coifman & Lafon (2006) *Appl Comput Harmon Anal* 21:5–30.
 
 # Fields
-- `X`: training data matrix (`D × n`), retained for Nyström extension.
-- `λ`: top-`R` non-trivial eigenvalues of the diffusion operator.
-- `Ψ`: diffusion coordinates at training points (`n × R`); columns are eigenvectors.
-- `q`: raw kernel row sums (`n`-vector), used for Nyström α-normalization.
-- `n_neighbors`: number of nearest neighbors used to build the sparse kernel.
-- `ϵ`: Gaussian kernel bandwidth.
-- `α`: density normalization exponent (0 = none, 0.5 = Fokker-Planck, 1 = Laplace-Beltrami).
-- `t`: diffusion time; eigenvalues are scaled as λᵗ when embedding.
-
-# Precomputed hot-path caches (built at construction)
-- `tree`: `KDTree(X)`, reused by every `transform` call (the dominant allocation if
-  it were rebuilt per call).
-- `q_α`: `q .^ α`, reused in Nyström α-normalization.
-- `λᵗ⁻¹`: `λ .^ (t-1)`, reused in the final Nyström scaling.
-
-# Example
-```julia
-dmap = fit(DiffusionMap, X; n_components=3, α=0.5)   # Float64 (default)
-dmap = fit(DiffusionMap, Float32.(X); n_components=3) # Float32 — half memory, faster on GPU
-Z    = transform(dmap)        # embed training data  (R × n)
-Z_new = transform(dmap, X_new) # embed new data via Nyström (R × m)
-```
+- `X`: training data matrix (`n_in × n`), retained for Nyström extension.
+- `λ`: top-`n_out` non-trivial Markov eigenvalues, sorted descending ∈ (0,1).
+- `Ψ`: Markov eigenvectors at training points (`n × n_out`); `ψ = D^{-1/2}ϕ`.
+- `q_α`: `q_ϵ(xᵢ)^α` where `q_ϵ(xᵢ) = Σⱼ K_ϵ(xᵢ,xⱼ)`. Cached for Nyström α-normalization.
+- `n_in`, `n_out`: ambient and embedding dimensions.
+- `n_neighbors`: k-NN size; reused in Nyström.
+- `ϵ`: Gaussian bandwidth in `K_ϵ(xᵢ,xⱼ) = exp(-‖xᵢ-xⱼ‖²/ϵ)`.
+- `α`: density normalization exponent (0 = graph Laplacian, 0.5 = Fokker-Planck, 1 = Laplace-Beltrami).
+- `t`: diffusion time; embedding is `[λ₁ᵗψ₁(xᵢ), …, λᵣᵗψᵣ(xᵢ)]`.
+- `tree`: `KDTree(X)`, precomputed for Nyström.
 """
-struct DiffusionMap{T<:AbstractFloat, D, R, K}
-    X::Matrix{T}        # Training data          (D × n)
-    λ::Vector{T}        # Diffusion eigenvalues  (R,)
-    Ψ::Matrix{T}        # Diffusion eigenvectors (n × R)
-    q::Vector{T}        # Kernel row sums        (n,)
+struct FixedBwDiffusionMap{T<:AbstractFloat, K} <: DiffusionMap{T}
+    X          ::Matrix{T}    # n_in × n
+    λ          ::Vector{T}    # n_out
+    Ψ          ::Matrix{T}    # n × n_out
+    q_α        ::Vector{T}    # n  — q_ϵ(xᵢ)^α for Nyström
+    n_in       ::Int
+    n_out      ::Int
     n_neighbors::Int
-    ϵ::T
-    α::T
-    t::Int
+    ϵ          ::T
+    α          ::T
+    t          ::Int
+    tree       ::K
 
-    # Hot-path caches
-    tree::K             # KDTree(X)
-    q_α::Vector{T}      # q .^ α
-    λᵗ⁻¹::Vector{T}     # λ .^ (t-1)
-
-    function DiffusionMap{T, D, R}(
-        X::Matrix{T},
-        λ::Vector{T},
-        Ψ::Matrix{T},
-        q::Vector{T},
+    function FixedBwDiffusionMap{T}(
+        X          ::Matrix{T},
+        λ          ::Vector{T},
+        Ψ          ::Matrix{T},
+        q_α        ::Vector{T},
         n_neighbors::Int,
-        ϵ::T,
-        α::T,
-        t::Int,
-    ) where {T<:AbstractFloat, D, R}
-        n = size(X, 2)
+        ϵ          ::T,
+        α          ::T,
+        t          ::Int,
+    ) where {T<:AbstractFloat}
+        n_in  = size(X, 1)
+        n     = size(X, 2)
+        n_out = length(λ)
 
-        # Dimension consistency checks
-        size(X, 1) == D || throw(DimensionMismatch(
-            "Training data has $(size(X, 1)) features but DiffusionMap was declared with D=$D"
-        ))
-        length(λ) == R || throw(DimensionMismatch(
-            "Got $(length(λ)) eigenvalues but DiffusionMap was declared with R=$R components"
-        ))
-        size(Ψ, 2) == R || throw(DimensionMismatch(
-            "Eigenvector matrix has $(size(Ψ, 2)) columns but expected R=$R"
-        ))
-        size(Ψ, 1) == n || throw(DimensionMismatch(
-            "Eigenvector matrix has $(size(Ψ, 1)) rows but training data has $n points"
-        ))
-        length(q) == n || throw(DimensionMismatch(
-            "Kernel row-sum vector has length $(length(q)) but training data has $n points"
-        ))
+        size(Ψ, 1) == n      || throw(DimensionMismatch("Ψ has $(size(Ψ,1)) rows but X has $n columns"))
+        size(Ψ, 2) == n_out  || throw(DimensionMismatch("Ψ has $(size(Ψ,2)) columns but λ has length $n_out"))
+        length(q_α) == n     || throw(DimensionMismatch("q_α has length $(length(q_α)) but X has $n columns"))
+        n_neighbors > 0      || throw(ArgumentError("n_neighbors must be positive, got $n_neighbors"))
+        ϵ > zero(T)          || throw(ArgumentError("ϵ must be positive, got $ϵ"))
+        zero(T) ≤ α ≤ one(T) || throw(ArgumentError("α must satisfy 0 ≤ α ≤ 1, got $α"))
+        t ≥ 0                || throw(ArgumentError("t must be nonneg, got $t"))
 
-        # Hyperparameter validity checks
-        n_neighbors > 0 || throw(ArgumentError(
-            "n_neighbors must be a positive integer, got $n_neighbors"
-        ))
-        ϵ > zero(T) || throw(ArgumentError(
-            "Kernel bandwidth ϵ must be positive, got $ϵ"
-        ))
-        zero(T) ≤ α ≤ one(T) || throw(ArgumentError(
-            "Density normalization exponent α must satisfy 0 ≤ α ≤ 1, got $α"
-        ))
-        t ≥ 0 || throw(ArgumentError(
-            "Diffusion time t must be nonnegative, got $t"
-        ))
-
-        # Precompute hot-path quantities. KDTree construction is O(n log n) and
-        # easily the dominant per-call cost if rebuilt inside `transform`.
-        tree  = KDTree(X)
-        q_α   = q .^ α
-        λᵗ⁻¹  = λ .^ (t - 1)
-
-        new{T, D, R, typeof(tree)}(X, λ, Ψ, q, n_neighbors, ϵ, α, t, tree, q_α, λᵗ⁻¹)
+        tree = KDTree(X)
+        new{T, typeof(tree)}(X, λ, Ψ, q_α, n_in, n_out, n_neighbors, ϵ, α, t, tree)
     end
 end
 
-"""
-    DiffusionMap(X, λ, Ψ, q, n_neighbors, ϵ, α, t)
-
-Outer convenience constructor that infers `T`, `D`, and `R` from the supplied arrays.
-All array arguments must share the same element type `T<:AbstractFloat`.
-"""
-function DiffusionMap(
-    X::Matrix{T},
-    λ::Vector{T},
-    Ψ::Matrix{T},
-    q::Vector{T},
-    n_neighbors::Int,
-    ϵ::T,
-    α::T,
-    t::Int,
+function FixedBwDiffusionMap(
+    X::Matrix{T}, λ::Vector{T}, Ψ::Matrix{T}, q_α::Vector{T},
+    n_neighbors::Int, ϵ::T, α::T, t::Int,
 ) where {T<:AbstractFloat}
-    D = size(X, 1)
-    R = length(λ)
-    return DiffusionMap{T, D, R}(X, λ, Ψ, q, n_neighbors, ϵ, α, t)
+    return FixedBwDiffusionMap{T}(X, λ, Ψ, q_α, n_neighbors, ϵ, α, t)
+end
+
+#===========================#
+#= VariableBwDiffusionMap  =#
+#===========================#
+
+"""
+    VariableBwDiffusionMap{T<:AbstractFloat, K}
+
+Fitted diffusion map using the variable-bandwidth kernel of Berry & Harlim (2016).
+Implementation follows the author's MATLAB reference code (VBDM.m in Diffusion-Forecast).
+
+# References
+- Berry & Harlim (2016) *Appl Comput Harmon Anal* 40:68–96.
+- Berry, Giannakis & Harlim (2015) *Phys Rev E* 91:032915 — BGH bandwidth selection.
+
+# Fields
+- `X`: training data (`n_in × n`).
+- `λ`: top-`n_out` non-trivial eigenvalues of L̂, sorted descending ∈ (0,1).
+- `Ψ`: eigenvectors of L̂ at training points (`n × n_out`).
+- `ρ0`: pilot bandwidths `ρ₀(xᵢ)`. Stored for Nyström pilot density computation.
+- `ρ`: normalized bandwidth function `ρ(xᵢ) = q₀(xᵢ)^β / mean(q₀^β)`.
+- `q0`: pilot density `q₀(xᵢ)` at training points. Used in Nyström projection.
+- `ρ_mean`: `mean(q₀^β)` before normalization; used to normalize `ρ(x̃)` for new points.
+- `ϵ0`: pilot bandwidth (from pre-kernel BGH); used in Nyström pilot density computation.
+- `d_int`: intrinsic dimension d (estimated by BGH or user-supplied).
+- `n_in`, `n_out`: ambient and embedding dimensions.
+- `n_neighbors`: k-NN size for main kernel; reused in Nyström.
+- `k0`: k-NN size for pilot bandwidth (default 8).
+- `ϵ`: main kernel bandwidth.
+- `α`: density normalization exponent.
+- `β`: density estimation exponent; `ρ(xᵢ) ∝ q₀(xᵢ)^β`.
+- `t`: diffusion time.
+- `tree`: `KDTree(X)`, precomputed for Nyström.
+"""
+struct VariableBwDiffusionMap{T<:AbstractFloat, K} <: DiffusionMap{T}
+    X          ::Matrix{T}    # n_in × n
+    λ          ::Vector{T}    # n_out
+    Ψ          ::Matrix{T}    # n × n_out
+    ρ0         ::Vector{T}    # n  — pilot bandwidths
+    ρ          ::Vector{T}    # n  — normalized bandwidth function
+    q0         ::Vector{T}    # n  — pilot density
+    ρ_mean     ::T            # mean(q0^β) before normalization
+    ϵ0         ::T            # pilot bandwidth (pre-kernel BGH)
+    d_int      ::T
+    n_in       ::Int
+    n_out      ::Int
+    n_neighbors::Int
+    k0         ::Int
+    ϵ          ::T
+    α          ::T
+    β          ::T
+    t          ::Int
+    tree       ::K
+
+    function VariableBwDiffusionMap{T}(
+        X          ::Matrix{T},
+        λ          ::Vector{T},
+        Ψ          ::Matrix{T},
+        ρ0         ::Vector{T},
+        ρ          ::Vector{T},
+        q0         ::Vector{T},
+        ρ_mean     ::T,
+        ϵ0         ::T,
+        d_int      ::T,
+        n_neighbors::Int,
+        k0         ::Int,
+        ϵ          ::T,
+        α          ::T,
+        β          ::T,
+        t          ::Int,
+    ) where {T<:AbstractFloat}
+        n_in  = size(X, 1)
+        n     = size(X, 2)
+        n_out = length(λ)
+
+        size(Ψ, 1) == n      || throw(DimensionMismatch("Ψ has $(size(Ψ,1)) rows but X has $n columns"))
+        size(Ψ, 2) == n_out  || throw(DimensionMismatch("Ψ has $(size(Ψ,2)) columns but λ has length $n_out"))
+        length(ρ0) == n      || throw(DimensionMismatch("ρ0 has length $(length(ρ0)) but X has $n columns"))
+        length(ρ) == n       || throw(DimensionMismatch("ρ has length $(length(ρ)) but X has $n columns"))
+        length(q0) == n      || throw(DimensionMismatch("q0 has length $(length(q0)) but X has $n columns"))
+        d_int > zero(T)      || throw(ArgumentError("d_int must be positive, got $d_int"))
+        n_neighbors > 0      || throw(ArgumentError("n_neighbors must be positive, got $n_neighbors"))
+        k0 > 1               || throw(ArgumentError("k0 must be > 1, got $k0"))
+        ϵ0 > zero(T)         || throw(ArgumentError("ϵ0 must be positive, got $ϵ0"))
+        ϵ > zero(T)          || throw(ArgumentError("ϵ must be positive, got $ϵ"))
+        zero(T) ≤ α ≤ one(T) || throw(ArgumentError("α must satisfy 0 ≤ α ≤ 1, got $α"))
+        t ≥ 0                || throw(ArgumentError("t must be nonneg, got $t"))
+
+        tree = KDTree(X)
+        new{T, typeof(tree)}(
+            X, λ, Ψ, ρ0, ρ, q0, ρ_mean, ϵ0, d_int,
+            n_in, n_out, n_neighbors, k0, ϵ, α, β, t, tree,
+        )
+    end
+end
+
+function VariableBwDiffusionMap(
+    X::Matrix{T}, λ::Vector{T}, Ψ::Matrix{T},
+    ρ0::Vector{T}, ρ::Vector{T}, q0::Vector{T},
+    ρ_mean::T, ϵ0::T, d_int::T,
+    n_neighbors::Int, k0::Int, ϵ::T, α::T, β::T, t::Int,
+) where {T<:AbstractFloat}
+    return VariableBwDiffusionMap{T}(X, λ, Ψ, ρ0, ρ, q0, ρ_mean, ϵ0, d_int, n_neighbors, k0, ϵ, α, β, t)
 end
 
 #===================#
 #= Query interface =#
 #===================#
 
-"""
-    indim(dmap::DiffusionMap) -> Int
+indim(m::DiffusionMap)                    = m.n_in
+outdim(m::DiffusionMap)                   = m.n_out
+Base.eltype(::DiffusionMap{T}) where {T}  = T
+Base.size(m::DiffusionMap)               = (m.n_in, m.n_out)
+Base.size(m::DiffusionMap, i::Int)       = size(m)[i]
 
-Return the dimensionality of the input (ambient) space.
-"""
-indim(::DiffusionMap{T, D, R}) where {T, D, R} = D
+function Base.show(io::IO, m::FixedBwDiffusionMap{T}) where {T}
+    n = size(m.X, 2)
+    print(io, "FixedBwDiffusionMap{$T} $(m.n_in) → $(m.n_out)  ",
+          "(n=$n, ϵ=$(round(m.ϵ; sigdigits=3)), α=$(m.α), t=$(m.t))")
+end
 
-"""
-    outdim(dmap::DiffusionMap) -> Int
-
-Return the number of retained diffusion components.
-"""
-outdim(::DiffusionMap{T, D, R}) where {T, D, R} = R
-
-"""
-    Base.eltype(dmap::DiffusionMap) -> Type
-
-Return the floating-point element type `T` of the model.
-"""
-Base.eltype(::DiffusionMap{T}) where {T} = T
-
-"""
-    Base.size(dmap::DiffusionMap) -> (D, R)
-    Base.size(dmap::DiffusionMap, i::Int) -> Int
-
-Return `(indim(dmap), outdim(dmap))`, or a single dimension.
-"""
-Base.size(::DiffusionMap{T, D, R}) where {T, D, R} = (D, R)
-Base.size(dmap::DiffusionMap, i::Int) = size(dmap)[i]
-
-function Base.show(io::IO, dmap::DiffusionMap{T, D, R}) where {T, D, R}
-    n = size(dmap.X, 2)
-    print(io, "DiffusionMap{$T} $D → $R components  (n=$n training points, ϵ=$(round(dmap.ϵ; sigdigits=3)), α=$(dmap.α), t=$(dmap.t))")
+function Base.show(io::IO, m::VariableBwDiffusionMap{T}) where {T}
+    n = size(m.X, 2)
+    print(io, "VariableBwDiffusionMap{$T} $(m.n_in) → $(m.n_out)  ",
+          "(n=$n, ϵ=$(round(m.ϵ; sigdigits=3)), α=$(m.α), β=$(m.β), ",
+          "d=$(round(m.d_int; sigdigits=3)), t=$(m.t))")
 end

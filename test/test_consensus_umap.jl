@@ -1,4 +1,5 @@
 using DelayDynamics
+using DelayDynamics.ConsensusUMAPs: spatial_median    # private utility; imported explicitly for testing
 using LinearAlgebra
 using Random
 using Statistics
@@ -11,7 +12,7 @@ using UMAP
     X = randn(n_vars, n)
 
     @testset "fit / indim / outdim / eltype" begin
-        c = fit(ConsensusUMAP, X; n_components=2)
+        c = fit(ConsensusUMAP, X, 2)
         @test c isa ConsensusUMAP
         @test indim(c)  == n_vars
         @test outdim(c) == 2
@@ -25,7 +26,7 @@ using UMAP
         emb_raw = reduce(hcat, u_raw.embedding)
 
         Random.seed!(42)
-        c = fit(ConsensusUMAP, X; n_components=2, n_consensus=1, n_median=1)
+        c = fit(ConsensusUMAP, X, 2; n_consensus=1, n_median=1)
         emb_c = reduce(hcat, c.base.embedding)
 
         # Fast path preserves the underlying UMAP.fit embedding byte-for-byte.
@@ -35,16 +36,26 @@ using UMAP
 
     @testset "predict on training data, natural scale" begin
         Random.seed!(7)
-        c = fit(ConsensusUMAP, X; n_components=2, n_consensus=1, n_median=1)
+        c = fit(ConsensusUMAP, X, 2; n_consensus=1, n_median=1)
         Z = predict(c, X)
         @test size(Z) == (2, n)
         # UMAP natural per-axis spread should be O(1) — at least not collapsed.
         @test all(s -> 0.1 < s < 100, std(Z, dims=2))
     end
 
+    @testset "transform alias" begin
+        Random.seed!(7)
+        c = fit(ConsensusUMAP, X, 2; n_consensus=1, n_median=1)
+        # Both calls must use the same seed — UMAP.transform is stochastic.
+        Random.seed!(0); Z_t = transform(c, X)
+        Random.seed!(0); Z_p = predict(c, X)
+        @test Z_t == Z_p
+        @test size(Z_t) == (2, n)
+    end
+
     @testset "n_consensus=3, n_median=2 preserves scale" begin
         Random.seed!(11)
-        c3 = fit(ConsensusUMAP, X; n_components=2, n_consensus=3, n_median=2)
+        c3 = fit(ConsensusUMAP, X, 2; n_consensus=3, n_median=2)
         emb_c3 = reduce(hcat, c3.base.embedding)
         @test size(emb_c3) == (2, n)
         @test all(s -> 0.5 < s < 20, std(emb_c3, dims=2))

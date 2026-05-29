@@ -58,7 +58,13 @@ export transform
 
 include("ConsensusUMAPs/ConsensusUMAPs.jl")
 using .ConsensusUMAPs
-export ConsensusUMAP, spatial_median
+export ConsensusUMAP
+
+# Extend DiffusionMaps.transform (the package's canonical transform generic) with
+# ConsensusUMAP dispatch. Both methods delegate to predict, which is defined in
+# ConsensusUMAPs and extended on MultivariateStats.predict.
+transform(c::ConsensusUMAP, X::AbstractMatrix{<:Real}) = predict(c, X)
+transform(c::ConsensusUMAP, x::AbstractVector{<:Real}) = predict(c, x)
 
 include("HeteroscedasticGPs/HeteroscedasticGPs.jl")
 using .HeteroscedasticGPs

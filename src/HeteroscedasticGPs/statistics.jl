@@ -82,7 +82,7 @@ function Statistics.var(m::HeteroscedasticGP, X::AbstractMatrix{<:Real})
     s_v = correction_factor(m.v)
     σ²  = var(m.trend.ρ(ColVecs(X)))                  # latent only (no trend ϵ²)
     ϵ²  = max.(0, mean(m.noise, X) .* s_v) .^ (2/m.v)
-    return abs.(σ² .+ ϵ²)
+    return max.(zero(eltype(σ²)), σ² .+ ϵ²)
 end
 Statistics.var(m::HeteroscedasticGP, x::AbstractVector{<:Real}) =
     var(m, reshape(x, :, 1))[1]
@@ -96,7 +96,7 @@ function StatsBase.mean_and_var(m::HeteroscedasticGP, X::AbstractMatrix{<:Real})
     s_v   = correction_factor(m.v)
     μ, σ² = mean_and_var(m.trend.ρ(ColVecs(X)))       # latent only
     ϵ²    = max.(0, mean(m.noise, X) .* s_v) .^ (2/m.v)
-    return μ, abs.(σ² .+ ϵ²)
+    return μ, max.(zero(eltype(σ²)), σ² .+ ϵ²)
 end
 StatsBase.mean_and_var(m::HeteroscedasticGP, x::AbstractVector{<:Real}) = begin
     μ, σ² = mean_and_var(m, reshape(x, :, 1))
@@ -123,9 +123,9 @@ Joint posterior predictive mean and standard deviation.
 """
 StatsBase.mean_and_std(m::GPModel, X::AbstractMatrix{<:Real}) = begin
     μ, σ² = mean_and_var(m, X)
-    return μ, sqrt.(σ²)
+    return μ, sqrt.(max.(σ², zero(eltype(σ²))))
 end
 StatsBase.mean_and_std(m::GPModel, x::AbstractVector{<:Real}) = begin
     μ, σ² = mean_and_var(m, x)
-    return μ, sqrt(σ²)
+    return μ, sqrt(max(σ², zero(σ²)))
 end

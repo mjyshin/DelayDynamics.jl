@@ -29,7 +29,7 @@ embedding. `vars` enumerates the input rows that are reduced; `reducers` holds o
 fitted reducer per entry of `vars`, all of identical concrete type `R`. The shared `R`
 lets Julia generate one specialized inner loop for the whole sweep.
 
-`R` will typically be `PCA{T}`, `DiffusionMap{T, D, R_out}`, or `UMAP.UMAPResult`.
+`R` will typically be `PCA{T}`, `DiffusionMap{T}`, or `UMAP.UMAPResult`.
 """
 struct VarReducer{T<:AbstractFloat, R}
     vars::Vector{Int}

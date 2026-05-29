@@ -43,12 +43,11 @@ function _fit_reduce_vars(
     reducers = if method === :pca
         [MultivariateStats.fit(PCA, B; kwargs_pca...) for B ∈ blocks]
     elseif method === :umap
-        [MultivariateStats.fit(ConsensusUMAP, B;
-                               n_components = n_components[k],
+        [MultivariateStats.fit(ConsensusUMAP, B, n_components[k];
                                n_consensus, n_median, kwargs_umap...)
          for (k, B) ∈ enumerate(blocks)]
     elseif method === :dmap
-        [MultivariateStats.fit(DiffusionMap, B; n_components = n_components[k], kwargs_dmap...)
+        [MultivariateStats.fit(DiffusionMap, B, n_components[k]; kwargs_dmap...)
          for (k, B) ∈ enumerate(blocks)]
     else
         throw(ArgumentError("reduce_vars must be one of :none, :pca, :umap, :dmap; got $method"))
@@ -77,11 +76,10 @@ function _fit_reduce_phase(
     reducer = if method === :pca
         MultivariateStats.fit(PCA, Z_in; kwargs_pca...)
     elseif method === :umap
-        MultivariateStats.fit(ConsensusUMAP, Z_in;
-                              n_components = n_components,
+        MultivariateStats.fit(ConsensusUMAP, Z_in, n_components;
                               n_consensus, n_median, kwargs_umap...)
     elseif method === :dmap
-        MultivariateStats.fit(DiffusionMap, Z_in; n_components = n_components, kwargs_dmap...)
+        MultivariateStats.fit(DiffusionMap, Z_in, n_components; kwargs_dmap...)
     else
         throw(ArgumentError("reduce_phase must be one of :none, :pca, :umap, :dmap; got $method"))
     end

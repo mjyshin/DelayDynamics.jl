@@ -497,8 +497,14 @@ function Statistics.quantile(traj::Trajectories{T, Ny, Nz}, q::Real) where {T, N
     yq  = Matrix{T}(undef, n_t, Ny)
     zq  = Matrix{T}(undef, n_t, Nz)
     for ti in 1:n_t
-        for v in 1:Ny; yq[ti, v] = quantile(view(traj.y, ti, v, :), q); end
-        for v in 1:Nz; zq[ti, v] = quantile(view(traj.z, ti, v, :), q); end
+        for v in 1:Ny
+            vals = filter(!isnan, view(traj.y, ti, v, :))
+            yq[ti, v] = isempty(vals) ? T(NaN) : quantile(vals, q)
+        end
+        for v in 1:Nz
+            vals = filter(!isnan, view(traj.z, ti, v, :))
+            zq[ti, v] = isempty(vals) ? T(NaN) : quantile(vals, q)
+        end
     end
     TrajectoryStat(StateSpaceSet(yq), StateSpaceSet(zq), traj.t, traj.vars)
 end

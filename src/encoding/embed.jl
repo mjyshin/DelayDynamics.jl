@@ -17,10 +17,10 @@ function _fit_std(Y::AbstractMatrix{T}, enable::Bool) where {T<:AbstractFloat}
 end
 
 
-# Per-variable reducer. Operates on the delay-embedded matrix Z_delay
+# Per-variable reducer. Operates on the delay-embedded matrix X
 # (delay_rows × n′) and reduces each var's d-row block.
 function _fit_reduce_vars(
-    Z_delay::AbstractMatrix{T},
+    X::AbstractMatrix{T},
     vars::Vector{Int},
     n_vars::Int,
     d::Int,
@@ -31,10 +31,10 @@ function _fit_reduce_vars(
     n_consensus::Int,
     n_median::Int,
 ) where {T<:AbstractFloat}
-    (isempty(vars) || method === :none) && return _NO, copy(Z_delay)
+    (isempty(vars) || method === :none) && return _NO, copy(X)
 
     # Extract each var's d-row block
-    blocks = _extract_var_blocks(Z_delay, vars, n_vars, d)
+    blocks = _extract_var_blocks(X, vars, n_vars, d)
 
     # Pick component count per block via PCA's pratio-driven choice
     n_components = [size(MultivariateStats.fit(PCA, B; kwargs_pca...), 2)
@@ -50,11 +50,11 @@ function _fit_reduce_vars(
         [MultivariateStats.fit(DiffusionMap, B, n_components[k]; kwargs_dmap...)
          for (k, B) ∈ enumerate(blocks)]
     else
-        throw(ArgumentError("reduce_vars must be one of :none, :pca, :umap, :dmap; got $method"))
+        throw(ArgumentError("reducer_vars must be one of :none, :pca, :umap, :dmap; got $method"))
     end
 
     vr   = VarReducer(T, vars, reducers)
-    Zout = _apply_var_reduce_alloc(vr, Z_delay, d, n_vars)
+    Zout = _apply_var_reduce_alloc(vr, X, d, n_vars)
     return vr, Zout
 end
 
@@ -81,7 +81,7 @@ function _fit_reduce_phase(
     elseif method === :dmap
         MultivariateStats.fit(DiffusionMap, Z_in, n_components; kwargs_dmap...)
     else
-        throw(ArgumentError("reduce_phase must be one of :none, :pca, :umap, :dmap; got $method"))
+        throw(ArgumentError("reducer_phase must be one of :none, :pca, :umap, :dmap; got $method"))
     end
 
     pr = PhaseReducer(T, reducer)
@@ -97,14 +97,14 @@ end
 # Pull out each var's d-row block from the delay-embedded matrix. Returns a Vector of
 # Matrix{T} blocks of shape d × n′, in `vars` order.
 function _extract_var_blocks(
-    Z_delay::AbstractMatrix{T}, vars::Vector{Int}, n_vars::Int, d::Int,
+    X::AbstractMatrix{T}, vars::Vector{Int}, n_vars::Int, d::Int,
 ) where {T}
     blocks = Vector{Matrix{T}}(undef, length(vars))
     row = 1
     vi = 1
     for i in 1:n_vars
         if vi ≤ length(vars) && vars[vi] == i
-            blocks[vi] = Matrix{T}(view(Z_delay, row:row + d - 1, :))
+            blocks[vi] = Matrix{T}(view(X, row:row + d - 1, :))
             row += d
             vi += 1
         else
@@ -132,7 +132,6 @@ end
 
 """
     fit(Embedding, Y, d, τ=1; kwargs...) -> Embedding{T}
-    embed(Y, d, τ=1; kwargs...)         -> Embedding{T}
 
 Fit the encoding pipeline on training data `Y` (`n_vars × n`, element type `T`) and
 return an [`Embedding`](@ref) containing the fitted [`Encoder`](@ref), the truncated
@@ -145,19 +144,18 @@ The element type `T` of the returned `Embedding` matches `eltype(Y)` — pass a
 - `vars`: indices of input rows to delay-embed; non-listed rows pass through as a single
   row of their most recent `n′` values. Default: all rows.
 - `std_data::Bool=true`: z-score the raw input rows.
-- `reduce_vars::Symbol=:none`: per-variable reduction — `:none`, `:pca`, `:umap`, `:dmap`.
+- `reducer_vars::Symbol=:none`: per-variable reduction — `:none`, `:pca`, `:umap`, `:dmap`.
 - `std_vars::Bool=true`: z-score after concatenating the reduced var blocks.
-- `reduce_phase::Symbol=:none`: global reduction across the concatenated representation.
+- `reducer_phase::Symbol=:none`: global reduction across the concatenated representation.
 - `std_phase::Bool=true`: z-score the final phase coordinates.
 
 # Per-reducer options
 - `kwargs_pca`, `kwargs_umap`, `kwargs_dmap`: NamedTuples passed through to the
-  respective fit calls.
-- `pratio::Real=0.96`: default explained-variance ratio for PCA; merged into `kwargs_pca`.
-- `n_neighbors::Int=64`: default nearest-neighbor count for UMAP / diffusion maps; merged
+  respective fit calls. Pass `n_consensus` and `n_median` via `kwargs_umap` to control
+  UMAP consensus fitting (see [`fit_consensus_umap`](@ref)).
+- `pratio::Real=0.9`: default explained-variance ratio for PCA; merged into `kwargs_pca`.
+- `n_neighbors::Int=32`: default nearest-neighbor count for UMAP / diffusion maps; merged
   into both `kwargs_umap` and `kwargs_dmap`.
-- `n_consensus::Int=1`, `n_median::Int=1`: UMAP consensus controls (see
-  [`fit_consensus_umap`](@ref)).
 """
 function _fit_embedding(
     Y::AbstractMatrix{T},
@@ -165,14 +163,12 @@ function _fit_embedding(
     τ::Int = 1;
     vars::Union{Nothing, Int, AbstractVector{Int}} = 1:size(Y, 1),
     std_data::Bool = true,
-    reduce_vars::Symbol = :none,
+    reducer_vars::Symbol = :none,
     std_vars::Bool = true,
-    reduce_phase::Symbol = :none,
+    reducer_phase::Symbol = :none,
     std_phase::Bool = true,
-    pratio::Real = 0.96,
-    n_neighbors::Int = 64,
-    n_consensus::Int = 1,
-    n_median::Int = 1,
+    pratio::Real = 0.9,
+    n_neighbors::Int = 32,
     kwargs_pca::NamedTuple = NamedTuple(),
     kwargs_umap::NamedTuple = NamedTuple(),
     kwargs_dmap::NamedTuple = NamedTuple(),
@@ -182,9 +178,6 @@ function _fit_embedding(
     n′     = n - (d - 1) * τ
     n′ > 0 || throw(ArgumentError("Y must have more than (d-1)τ = $((d-1)*τ) columns"))
 
-    n_consensus > 0 || throw(ArgumentError("n_consensus must be positive"))
-    n_median    > 0 || throw(ArgumentError("n_median must be positive"))
-
     # Normalise `vars` to a sorted Vector{Int}
     vars_vec = _normalise_vars(vars, n_vars)
 
@@ -193,26 +186,29 @@ function _fit_embedding(
     kwargs_umap = haskey(kwargs_umap, :n_neighbors) ? kwargs_umap : (kwargs_umap..., n_neighbors = n_neighbors)
     kwargs_dmap = haskey(kwargs_dmap, :n_neighbors) ? kwargs_dmap : (kwargs_dmap..., n_neighbors = n_neighbors)
 
+    n_consensus = get(kwargs_umap, :n_consensus, 1)
+    n_median    = get(kwargs_umap, :n_median,    1)
+
     # (1) std_data
     s0, Y_std = _fit_std(Y, std_data)
 
     # (2) delay embed  (allocating fit-time wrapper around delay_embed!)
-    drows   = delay_rows(n_vars, vars_vec, d)
-    Z_delay = Matrix{T}(undef, drows, n′)
-    delay_embed!(Z_delay, Y_std, d, τ, vars_vec)
+    drows = delay_rows(n_vars, vars_vec, d)
+    X     = Matrix{T}(undef, drows, n′)
+    delay_embed!(X, Y_std, d, τ, vars_vec)
 
-    # (3) reduce vars
-    r0, Z_reduced = _fit_reduce_vars(
-        Z_delay, vars_vec, n_vars, d, reduce_vars,
+    # (3) reducer_vars
+    r0, Z_vars = _fit_reduce_vars(
+        X, vars_vec, n_vars, d, reducer_vars,
         kwargs_pca, kwargs_umap, kwargs_dmap, n_consensus, n_median,
     )
 
     # (4) std_vars
-    s1, Z_stdvars = _fit_std(Z_reduced, std_vars)
+    s1, Z_stdvars = _fit_std(Z_vars, std_vars)
 
-    # (5) reduce phase
+    # (5) reducer_phase
     r1, Z_phase = _fit_reduce_phase(
-        Z_stdvars, reduce_phase,
+        Z_stdvars, reducer_phase,
         kwargs_pca, kwargs_umap, kwargs_dmap, n_consensus, n_median,
     )
 
@@ -226,11 +222,8 @@ function _fit_embedding(
         s0, r0, s1, r1, s2,
     )
 
-    return Embedding(enc, Matrix(transpose(Z_final)))
+    return Embedding(enc, StateSpaceSet(Matrix{T}(transpose(Z_final))))
 end
-
-# `embed` sugar for the `Embedding(...)` constructor — the historical entry point.
-embed(Y, d::Int, τ::Int = 1; kwargs...) = Embedding(Y, d, τ; kwargs...)
 
 
 #=================#

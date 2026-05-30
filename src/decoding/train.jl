@@ -3,18 +3,27 @@
 #========================#
 
 """
-    Decoder(Z, Y; vars=1:size(Y, 2), heteroscedastic=true, …) -> Decoder
+    Decoder(Z, Y; vars=nothing, heteroscedastic=true, …) -> Decoder
 
 Train a [`Decoder`](@ref) from phase coordinates `Z` to data `Y`. One GP per
-column of `Y` (each column is a data variable). `Z` and `Y` are accepted as
-`StateSpaceSet` (samples × dims) or `Matrix` in `(samples × dims)` convention.
+output variable (column of the internal `(D × 1)` Predictor).
+
+Accepts the same input forms as [`Predictor`](@ref):
+- `StateSpaceSet` (preferred, no warning)
+- `ColVecs` / `RowVecs` (preferred, no warning)
+- `AbstractVector{<:AbstractVector}` (no warning)
+- raw `AbstractMatrix` (dims × samples, emits an ambiguity warning)
+- `AbstractVector{<:Real}` for `Y` only (single-output, treated as `1 × N`)
+
+`vars` selects which ambient data indices this decoder maps to (default: `1:D`
+inferred from `Y`). `Z` and `Y` are auto-aligned; a warning fires if sample
+counts differ.
 """
 function Decoder(
-    Z::Union{StateSpaceSet, AbstractMatrix},
-    Y::Union{StateSpaceSet, AbstractMatrix};
-    vars::AbstractVector{Int} = 1:size(_dimsxsamples(Y), 1),
+    Z::_XInput,
+    Y::_YInput;
+    vars::Union{AbstractVector{Int}, Nothing} = nothing,
     heteroscedastic::Union{Bool, Symbol} = true,
-    moment::Int = 2,
     θ_init::NamedTuple = NamedTuple(),
     kernel::Kernel = SEKernel(),
     δ::Real = 1e-12,
@@ -22,20 +31,12 @@ function Decoder(
     progress::Bool = true,
     kwargs...,
 )
-    Zmat = _dimsxsamples(Z)
-    Ymat = _align_yz(Zmat, _dimsxsamples(Y))
+    Zmat = _inputs_to_colmajor(Z)
+    Ymat = _align_yz(Zmat, _targets_to_colmajor(Y))
+    resolved_vars = isnothing(vars) ? collect(1:size(Ymat, 1)) : collect(vars)
     model = _fit_predictor(Zmat, Ymat;
-                           heteroscedastic=heteroscedastic, moment=moment,
+                           heteroscedastic=heteroscedastic,
                            θ_init=θ_init, kernel=kernel,
                            δ=δ, δ_max=δ_max, progress=progress, kwargs...)
-    return Decoder(model, collect(vars))
-end
-
-function Decoder(
-    Z::Union{StateSpaceSet, AbstractMatrix},
-    y::AbstractVector{<:Real};
-    vars::AbstractVector{Int} = [1],
-    kwargs...,
-)
-    return Decoder(Z, reshape(y, :, 1); vars=vars, progress=false, kwargs...)
+    return Decoder(model, resolved_vars)
 end

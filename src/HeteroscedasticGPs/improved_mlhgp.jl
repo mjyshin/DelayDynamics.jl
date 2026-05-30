@@ -38,9 +38,9 @@ struct ImprovedMLHGP{T<:AbstractFloat, P} <: HeteroscedasticGP{T, P}
 end
 
 
-#===============================#
+#==============================#
 #= Callable (JuliaGPs style)  =#
-#===============================#
+#==============================#
 
 """
     (gp::ImprovedMLHGP)(X::AbstractVector{<:AbstractVector}) -> FiniteGP

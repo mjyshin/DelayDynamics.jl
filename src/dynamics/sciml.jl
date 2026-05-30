@@ -98,13 +98,13 @@ Returned object is a plain `SciMLBase.DiscreteProblem`; wrap with
 """
 function SciMLBase.DiscreteProblem(
     dyn::AbstractDataDynamics,
-    y0::Union{StateSpaceSet, AbstractMatrix},
+    y0::_XInput,
     tspan::Tuple{<:Integer, <:Integer};
     aggregator::Function = mixture,
     data = nothing,
 )
     F   = eltype(dyn)
-    Y0m = Matrix{F}(_dimsxsamples(y0))
+    Y0m = Matrix{F}(_inputs_to_colmajor(y0))
     horizon = tspan[2] - tspan[1]
     u0  = build_initial_state(dyn, Y0m)
     p   = make_step_params(dyn; aggregator=aggregator, data=data)
@@ -114,13 +114,13 @@ end
 
 function SciMLBase.DiscreteProblem(
     dyn::PhaseDynamics,
-    z0::Union{StateSpaceSet, AbstractMatrix},
+    z0::_XInput,
     tspan::Tuple{<:Integer, <:Integer};
     y0::AbstractVector = fill(eltype(dyn)(NaN), size(dyn, 2)),
     aggregator::Function = mixture,
 )
     F   = eltype(dyn)
-    Z0m = Matrix{F}(_dimsxsamples(z0))
+    Z0m = Matrix{F}(_inputs_to_colmajor(z0))
     y0_init = _resolve_phase_y0(dyn, Z0m, y0)
     u0 = build_initial_state(dyn, Z0m, y0_init)
     p  = make_step_params(dyn; aggregator=aggregator)

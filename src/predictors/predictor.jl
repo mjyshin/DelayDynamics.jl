@@ -1,20 +1,12 @@
-#============================#
+#==============================#
 #= Predictor: ensemble of GPs =#
-#============================#
+#==============================#
 
 """
     Predictor{T<:AbstractFloat, P, D, K, G<:GaussianProcess{T, P}}
 
-Ensemble of GPs arranged as a `(D × K)` matrix: `D` is the number of *output*
-variables (one GP per variable), `K` is the number of past/present time-step
-lags considered (one GP per lag). Element type `G` is the concrete GP type
-(typically [`HomoscedasticGP`](@ref) or [`ImprovedMLHGP`](@ref)).
-
-Used as the inner storage of [`Decoder`](@ref) and the propagator types. The
-single 2D layout replaces the older `Predictor{N, P, D, T}` scheme where `N ∈
-{0, 1, 2}` encoded scalar/vector/matrix storage — all three cases collapse to
-this `(D, K)` matrix (with `D=K=1` for the scalar case, `K=1` for the vector
-case).
+Ensemble of GPs arranged as a `(D × K)` matrix: `D` output variables (rows),
+`K` time-step lags (columns). Element type `G` is the concrete GP type.
 
 # Type parameters
 - `T`: floating-point precision shared by every GP
@@ -34,23 +26,17 @@ struct Predictor{T<:AbstractFloat, P, D, K, G<:GaussianProcess{T, P}}
     end
 end
 
-# Outer constructor: infer all parameters from a 2D matrix of GPs.
+# Infer all parameters from a 2D matrix of GPs.
 function Predictor(models::AbstractMatrix{G}) where {T, P, G<:GaussianProcess{T, P}}
     D, K = size(models)
     return Predictor{T, P, D, K, G}(Matrix(models))
 end
 
-# Convenience: a vector of GPs becomes a (D × 1) matrix (one GP per output var,
-# single lag). Used by `Decoder`.
+# Vector of GPs → (D × 1) matrix (one GP per output var, single lag).
 Predictor(models::AbstractVector{G}) where {T, P, G<:GaussianProcess{T, P}} =
     Predictor(reshape(Vector(models), :, 1))
 
-# Convenience: a single GP becomes a (1 × 1) matrix.
-Predictor(model::G) where {T, P, G<:GaussianProcess{T, P}} =
-    Predictor(reshape([model], 1, 1))
-
-# Combine a vector of equally-shaped Predictors (one per time lag) into a single
-# `(D × ΣK)` Predictor by horizontal concatenation.
+# Vector of equally-shaped Predictors → (D × ΣK) by horizontal concatenation.
 function Predictor(preds::AbstractVector{<:Predictor{T, P}}) where {T, P}
     isempty(preds) && throw(ArgumentError("Cannot build Predictor from empty list."))
     return Predictor(reduce(hcat, [p.models for p ∈ preds]))
@@ -82,115 +68,364 @@ Number of output variables (rows of the GP matrix).
 MultivariateStats.outdim(::Predictor{T, P, D}) where {T, P, D} = D
 
 
-#====================#
-#= Batch statistics  =#
-#====================#
+#==============================#
+#= Input coercion helpers     =#
+#==============================#
 #
-# All batch queries return `(D × K)` matrices when `X` is a (P × K) matrix of
-# query points, or `(D,)` vectors when `x` is a single query point. These build
-# directly on the `GaussianProcess` surface defined in HeteroscedasticGPs/statistics.jl.
+# Mirrors HeteroscedasticGPs._to_colmajor but adds StateSpaceSet dispatch.
+# Produces a (dims × samples) column-major AbstractMatrix.
+# Used by both the callable below and train.jl.
+
+function _inputs_to_colmajor(X::AbstractMatrix{<:Real})
+    @warn "Passing a raw `AbstractMatrix` for X is ambiguous. " *
+          "Use `ColVecs(X)` for column-major (dims × samples) or " *
+          "`RowVecs(X)` / `StateSpaceSet(X)` for row-major (samples × dims) " *
+          "to suppress this warning."
+    return X
+end
+_inputs_to_colmajor(v::ColVecs)                          = Matrix(v)
+_inputs_to_colmajor(v::RowVecs)                          = Matrix(ColVecs(v))
+_inputs_to_colmajor(v::AbstractVector{<:AbstractVector}) = reduce(hcat, v)
+_inputs_to_colmajor(v::StateSpaceSet)                    = Matrix(ColVecs(v))
+
+# Accepted multi-point input types (preferred forms suppress the warning).
+const _XInput = Union{
+    AbstractMatrix{<:Real},
+    AbstractVector{<:AbstractVector},
+    ColVecs,
+    RowVecs,
+    StateSpaceSet,
+}
+
+
+#==============================#
+#= Callable / FinitePredictor =#
+#==============================#
 
 """
-    mean(p::Predictor, X::AbstractMatrix, vars=1:outdim(p)) -> Matrix
+    FinitePredictor{T, P, D, K, G}
 
-Posterior mean. With `X` of size `P × K`, the `(i, j)` entry is the mean of
-`p.models[vars[i], j]` evaluated at `X[:, j]`. The default `vars = 1:D` selects
-every output variable.
+A [`Predictor`](@ref) pinned at K input points, one per lag column, stored as
+a `P × K` matrix `xs`. Returned by `pred(x)` (single point broadcast across
+lags) or `pred(X)` (one point per lag column).
+
+Use `i` to select output-variable rows and `j` to select lag columns.
 """
+struct FinitePredictor{T<:AbstractFloat, P, D, K, G<:GaussianProcess{T, P}}
+    predictor::Predictor{T, P, D, K, G}
+    xs::Matrix{T}   # P × K; column j is the input for GP column j
+
+    function FinitePredictor(
+        p::Predictor{T, P, D, K, G},
+        xs::AbstractMatrix{<:Real},
+    ) where {T, P, D, K, G}
+        size(xs) == (P, K) || throw(DimensionMismatch(
+            "xs has size $(size(xs)) but expected (P=$P) × (K=$K)"
+        ))
+        new{T, P, D, K, G}(p, Matrix{T}(xs))
+    end
+end
+
+"""
+    (p::Predictor)(x::AbstractVector{<:Real}) -> FinitePredictor
+
+Pin at a single input point `x` (broadcast to all K lags). Use `i` and `j`
+kwargs to select a sub-block of the `(D × K)` GP matrix.
+
+    (p::Predictor{…, K})(X) -> FinitePredictor      (K > 1)
+
+Pin at K input points, one per lag column. `X` is accepted as `ColVecs(M)`,
+`RowVecs(M)`, `StateSpaceSet`, `AbstractVector{<:AbstractVector}`, or a raw
+`AbstractMatrix` (dims × K, with an ambiguity warning).
+
+    (p::Predictor{…, 1})(X) -> BatchFinitePredictor
+
+Evaluate the single-lag GPs at all N input points in `X`. Same accepted forms
+as above, with dims × N. Stat methods return `length(i) × N`; no `j` keyword.
+
+# Examples
+```julia
+mean(pred(x))                      # (D × K) — same point for all lags
+mean(pred(x); i=2:3, j=1:2)       # (2 × 2) sub-block
+
+mean(pred(ColVecs(X)))             # (D × K) — column j evaluated at X[:,j]  (K > 1)
+mean(pred(ColVecs(X)); i=1:D)     # (D × N) — all N samples  (K = 1)
+```
+"""
+function (p::Predictor{T, P, D, K})(x::AbstractVector{<:Real}) where {T, P, D, K}
+    return FinitePredictor(p, repeat(convert(Vector{T}, x), 1, K))
+end
+
+function (p::Predictor{T, P, D, K})(X::_XInput) where {T, P, D, K}
+    Xmat = _inputs_to_colmajor(X)
+    size(Xmat, 1) == P || throw(DimensionMismatch(
+        "X is $(size(Xmat, 1))-dimensional but Predictor expects P = $P"
+    ))
+    size(Xmat, 2) == K || throw(DimensionMismatch(
+        "X has $(size(Xmat, 2)) samples but Predictor expects K = $K"
+    ))
+    return FinitePredictor(p, Matrix{T}(Xmat))
+end
+
+# K=1: batch evaluation over N samples → BatchFinitePredictor
+function (p::Predictor{T, P, D, 1})(X::_XInput) where {T, P, D}
+    Xmat = _inputs_to_colmajor(X)
+    size(Xmat, 1) == P || throw(DimensionMismatch(
+        "X is $(size(Xmat, 1))-dimensional but Predictor expects P = $P"
+    ))
+    return BatchFinitePredictor(p, Xmat)
+end
+
+Base.size(::FinitePredictor{T, P, D, K}) where {T, P, D, K} = (D, K)
+Base.size(fp::FinitePredictor, d::Int) = size(fp)[d]
+
+# Coerce Int selectors to unit ranges so length() and enumerate() work uniformly.
+_idx(s::Int)                    = s:s
+_idx(s::AbstractVector{<:Int}) = s
+
+
+#================================#
+#= FinitePredictor statistics    =#
+#================================#
+#
+# All methods return a StateSpaceSet: length(j) points of dim length(i).
+# The working matrix is allocated as length(j) × length(i) (n × dims) so
+# StateSpaceSet(out) needs no transpose.
+
 function Statistics.mean(
-    p::Predictor{T, P, D, K},
-    X::AbstractMatrix{<:Real},
-    vars::Union{Int, AbstractVector{Int}} = 1:D,
+    fp::FinitePredictor{T, P, D, K};
+    i::Union{Int, AbstractVector{<:Int}} = 1:D,
+    j::Union{Int, AbstractVector{<:Int}} = 1:K,
 ) where {T, P, D, K}
-    is = vars isa Int ? (vars:vars) : vars
-    @assert size(X, 1) == P
-    out = Matrix{T}(undef, length(is), size(X, 2))
-    @inbounds for j ∈ axes(X, 2), (ii, i) ∈ enumerate(is)
-        out[ii, j] = mean(p.models[i, min(j, K)](view(X, :, j)))
+    is, js = _idx(i), _idx(j)
+    out = Matrix{T}(undef, length(js), length(is))
+    @inbounds for (ii, iv) ∈ enumerate(is), (jj, jv) ∈ enumerate(js)
+        out[jj, ii] = mean(fp.predictor.models[iv, jv](view(fp.xs, :, jv)))
     end
-    return out
+    return StateSpaceSet(out; warn=false)
 end
-Statistics.mean(p::Predictor, x::AbstractVector{<:Real}, vars::Union{Int, AbstractVector{Int}} = 1:size(p, 1)) =
-    mean(p, reshape(x, :, 1), vars)[:, 1]
 
-"""
-    var(p::Predictor, X::AbstractMatrix, vars=1:outdim(p)) -> Matrix
-
-Posterior predictive variance, same shape rules as `mean`.
-"""
 function Statistics.var(
-    p::Predictor{T, P, D, K},
-    X::AbstractMatrix{<:Real},
-    vars::Union{Int, AbstractVector{Int}} = 1:D,
+    fp::FinitePredictor{T, P, D, K};
+    i::Union{Int, AbstractVector{<:Int}} = 1:D,
+    j::Union{Int, AbstractVector{<:Int}} = 1:K,
 ) where {T, P, D, K}
-    is = vars isa Int ? (vars:vars) : vars
-    @assert size(X, 1) == P
-    out = Matrix{T}(undef, length(is), size(X, 2))
-    @inbounds for j ∈ axes(X, 2), (ii, i) ∈ enumerate(is)
-        out[ii, j] = var(p.models[i, min(j, K)](view(X, :, j)))
+    is, js = _idx(i), _idx(j)
+    out = Matrix{T}(undef, length(js), length(is))
+    @inbounds for (ii, iv) ∈ enumerate(is), (jj, jv) ∈ enumerate(js)
+        out[jj, ii] = var(fp.predictor.models[iv, jv](view(fp.xs, :, jv)))
     end
-    return out
+    return StateSpaceSet(out; warn=false)
 end
-Statistics.var(p::Predictor, x::AbstractVector{<:Real}, vars::Union{Int, AbstractVector{Int}} = 1:size(p, 1)) =
-    var(p, reshape(x, :, 1), vars)[:, 1]
 
-"""
-    std(p::Predictor, X, vars=1:outdim(p)) -> Matrix
+function Statistics.std(
+    fp::FinitePredictor{T, P, D, K};
+    i::Union{Int, AbstractVector{<:Int}} = 1:D,
+    j::Union{Int, AbstractVector{<:Int}} = 1:K,
+) where {T, P, D, K}
+    is, js = _idx(i), _idx(j)
+    out = Matrix{T}(undef, length(js), length(is))
+    @inbounds for (ii, iv) ∈ enumerate(is), (jj, jv) ∈ enumerate(js)
+        out[jj, ii] = sqrt(var(fp.predictor.models[iv, jv](view(fp.xs, :, jv))))
+    end
+    return StateSpaceSet(out; warn=false)
+end
 
-Square root of `var`.
-"""
-Statistics.std(p::Predictor, X::AbstractMatrix{<:Real}, vars::Union{Int, AbstractVector{Int}} = 1:size(p, 1)) =
-    sqrt.(var(p, X, vars))
-Statistics.std(p::Predictor, x::AbstractVector{<:Real}, vars::Union{Int, AbstractVector{Int}} = 1:size(p, 1)) =
-    sqrt.(var(p, x, vars))
-
-"""
-    mean_and_var(p::Predictor, X, vars=1:outdim(p)) -> (μ, σ²)
-
-Joint posterior mean and predictive variance.
-"""
 function StatsBase.mean_and_var(
-    p::Predictor{T, P, D, K},
-    X::AbstractMatrix{<:Real},
-    vars::Union{Int, AbstractVector{Int}} = 1:D,
+    fp::FinitePredictor{T, P, D, K};
+    i::Union{Int, AbstractVector{<:Int}} = 1:D,
+    j::Union{Int, AbstractVector{<:Int}} = 1:K,
 ) where {T, P, D, K}
-    is = vars isa Int ? (vars:vars) : vars
-    @assert size(X, 1) == P
-    μ  = Matrix{T}(undef, length(is), size(X, 2))
-    σ² = Matrix{T}(undef, length(is), size(X, 2))
-    @inbounds for j ∈ axes(X, 2), (ii, i) ∈ enumerate(is)
-        d = p.models[i, min(j, K)](view(X, :, j))
-        μ[ii, j]  = mean(d)
-        σ²[ii, j] = var(d)
+    is, js = _idx(i), _idx(j)
+    μ_out  = Matrix{T}(undef, length(js), length(is))
+    σ²_out = Matrix{T}(undef, length(js), length(is))
+    @inbounds for (ii, iv) ∈ enumerate(is), (jj, jv) ∈ enumerate(js)
+        d = fp.predictor.models[iv, jv](view(fp.xs, :, jv))
+        μ_out[jj, ii]  = mean(d)
+        σ²_out[jj, ii] = var(d)
     end
-    return μ, σ²
+    return StateSpaceSet(μ_out; warn=false), StateSpaceSet(σ²_out; warn=false)
 end
 
-"""
-    mean_and_std(p::Predictor, X, vars=1:outdim(p)) -> (μ, σ)
-
-Joint mean and standard deviation.
-"""
-StatsBase.mean_and_std(p::Predictor, X::AbstractMatrix{<:Real}, vars::Union{Int, AbstractVector{Int}} = 1:size(p, 1)) = begin
-    μ, σ² = mean_and_var(p, X, vars)
-    return μ, sqrt.(max.(σ², zero(eltype(σ²))))
+function StatsBase.mean_and_std(
+    fp::FinitePredictor{T, P, D, K};
+    i::Union{Int, AbstractVector{<:Int}} = 1:D,
+    j::Union{Int, AbstractVector{<:Int}} = 1:K,
+) where {T, P, D, K}
+    is, js = _idx(i), _idx(j)
+    μ_out = Matrix{T}(undef, length(js), length(is))
+    σ_out = Matrix{T}(undef, length(js), length(is))
+    @inbounds for (ii, iv) ∈ enumerate(is), (jj, jv) ∈ enumerate(js)
+        d = fp.predictor.models[iv, jv](view(fp.xs, :, jv))
+        μ_out[jj, ii] = mean(d)
+        σ_out[jj, ii] = sqrt(max(var(d), zero(T)))
+    end
+    return StateSpaceSet(μ_out; warn=false), StateSpaceSet(σ_out; warn=false)
 end
 
+function Base.rand(
+    rng::Random.AbstractRNG,
+    fp::FinitePredictor{T, P, D, K};
+    i::Union{Int, AbstractVector{<:Int}} = 1:D,
+    j::Union{Int, AbstractVector{<:Int}} = 1:K,
+) where {T, P, D, K}
+    is, js = _idx(i), _idx(j)
+    out = Matrix{T}(undef, length(js), length(is))
+    @inbounds for (ii, iv) ∈ enumerate(is), (jj, jv) ∈ enumerate(js)
+        out[jj, ii] = rand(rng, fp.predictor.models[iv, jv](view(fp.xs, :, jv)))
+    end
+    return StateSpaceSet(out; warn=false)
+end
+Base.rand(fp::FinitePredictor; kwargs...) = rand(Random.default_rng(), fp; kwargs...)
 
-#======================#
-#= Normal constructor =#
-#======================#
+
+#====================================#
+#= FinitePredictor Normal building  =#
+#====================================#
+#
+# Returns a (length(is) × length(js)) matrix of marginal Normal distributions.
+# Used as the core building block by FiniteDataPropagator and FinitePhasePropagator
+# stats methods to avoid duplicating GP evaluation logic.
 
 """
-    Distributions.Normal(p::Predictor, X::AbstractMatrix, vars=1:outdim(p)) -> Matrix{Normal}
+    Distributions.Normal(fp::FinitePredictor; i, j) -> Matrix{Normal{T}}
 
-Per-(variable, lag) posterior predictive Gaussian.
+Return a `length(i) × length(j)` matrix of marginal `Normal` distributions, one
+per (output-variable row, lag column) pair. The `i` and `j` kwargs select
+sub-blocks of the `(D × K)` GP matrix (default: all).
 """
 function Distributions.Normal(
-    p::Predictor,
-    X::AbstractMatrix{<:Real},
-    vars::Union{Int, AbstractVector{Int}} = 1:size(p, 1),
-)
-    μ, σ = mean_and_std(p, X, vars)
-    return Normal.(μ, σ)
+    fp::FinitePredictor{T, P, D, K};
+    i::Union{Int, AbstractVector{<:Int}} = 1:D,
+    j::Union{Int, AbstractVector{<:Int}} = 1:K,
+) where {T, P, D, K}
+    is, js = _idx(i), _idx(j)
+    out = Matrix{Normal{T}}(undef, length(is), length(js))
+    @inbounds for (ii, iv) ∈ enumerate(is), (jj, jv) ∈ enumerate(js)
+        d = fp.predictor.models[iv, jv](view(fp.xs, :, jv))
+        out[ii, jj] = Normal(mean(d), sqrt(max(var(d), zero(T))))
+    end
+    return out
 end
+
+
+#==========================================#
+#= BatchFinitePredictor (D × 1, N points) =#
+#==========================================#
+
+"""
+    BatchFinitePredictor{T, P, D, G}
+
+A `(D × 1)` [`Predictor`](@ref) evaluated at `N` input points. Returned by
+`pred(X)` when `pred` has `K = 1`. Each of the `D` output-variable GPs is
+queried at every column of `xs`.
+
+Use the `i` keyword to select a subset of output rows; output is a
+`StateSpaceSet` of N points of dim `length(i)`.
+"""
+struct BatchFinitePredictor{T<:AbstractFloat, P, D, G<:GaussianProcess{T, P}}
+    predictor::Predictor{T, P, D, 1, G}
+    xs::Matrix{T}   # P × N; column n is the n-th evaluation point
+
+    function BatchFinitePredictor(
+        p::Predictor{T, P, D, 1, G},
+        xs::AbstractMatrix{<:Real},
+    ) where {T, P, D, G}
+        size(xs, 1) == P || throw(DimensionMismatch(
+            "xs has $(size(xs, 1)) rows but Predictor expects P = $P"
+        ))
+        new{T, P, D, G}(p, Matrix{T}(xs))
+    end
+end
+
+Base.size(bfp::BatchFinitePredictor) = size(bfp.predictor)
+Base.size(bfp::BatchFinitePredictor, d::Int) = size(bfp)[d]
+
+# All methods return a StateSpaceSet: N points of dim length(i).
+# Working matrix is N × length(i) so StateSpaceSet(out) needs no transpose.
+
+function Statistics.mean(
+    bfp::BatchFinitePredictor{T, P, D};
+    i::Union{Int, AbstractVector{<:Int}} = 1:D,
+) where {T, P, D}
+    is = _idx(i)
+    N = size(bfp.xs, 2)
+    out = Matrix{T}(undef, N, length(is))
+    @inbounds for (ii, iv) in enumerate(is), n in 1:N
+        out[n, ii] = mean(bfp.predictor.models[iv, 1](view(bfp.xs, :, n)))
+    end
+    return StateSpaceSet(out; warn=false)
+end
+
+function Statistics.var(
+    bfp::BatchFinitePredictor{T, P, D};
+    i::Union{Int, AbstractVector{<:Int}} = 1:D,
+) where {T, P, D}
+    is = _idx(i)
+    N = size(bfp.xs, 2)
+    out = Matrix{T}(undef, N, length(is))
+    @inbounds for (ii, iv) in enumerate(is), n in 1:N
+        out[n, ii] = var(bfp.predictor.models[iv, 1](view(bfp.xs, :, n)))
+    end
+    return StateSpaceSet(out; warn=false)
+end
+
+function Statistics.std(
+    bfp::BatchFinitePredictor{T, P, D};
+    i::Union{Int, AbstractVector{<:Int}} = 1:D,
+) where {T, P, D}
+    is = _idx(i)
+    N = size(bfp.xs, 2)
+    out = Matrix{T}(undef, N, length(is))
+    @inbounds for (ii, iv) in enumerate(is), n in 1:N
+        out[n, ii] = sqrt(var(bfp.predictor.models[iv, 1](view(bfp.xs, :, n))))
+    end
+    return StateSpaceSet(out; warn=false)
+end
+
+function StatsBase.mean_and_var(
+    bfp::BatchFinitePredictor{T, P, D};
+    i::Union{Int, AbstractVector{<:Int}} = 1:D,
+) where {T, P, D}
+    is = _idx(i)
+    N = size(bfp.xs, 2)
+    μ_out  = Matrix{T}(undef, N, length(is))
+    σ²_out = Matrix{T}(undef, N, length(is))
+    @inbounds for (ii, iv) in enumerate(is), n in 1:N
+        d = bfp.predictor.models[iv, 1](view(bfp.xs, :, n))
+        μ_out[n, ii]  = mean(d)
+        σ²_out[n, ii] = var(d)
+    end
+    return StateSpaceSet(μ_out; warn=false), StateSpaceSet(σ²_out; warn=false)
+end
+
+function StatsBase.mean_and_std(
+    bfp::BatchFinitePredictor{T, P, D};
+    i::Union{Int, AbstractVector{<:Int}} = 1:D,
+) where {T, P, D}
+    is = _idx(i)
+    N = size(bfp.xs, 2)
+    μ_out = Matrix{T}(undef, N, length(is))
+    σ_out = Matrix{T}(undef, N, length(is))
+    @inbounds for (ii, iv) in enumerate(is), n in 1:N
+        d = bfp.predictor.models[iv, 1](view(bfp.xs, :, n))
+        μ_out[n, ii] = mean(d)
+        σ_out[n, ii] = sqrt(max(var(d), zero(T)))
+    end
+    return StateSpaceSet(μ_out; warn=false), StateSpaceSet(σ_out; warn=false)
+end
+
+function Base.rand(
+    rng::Random.AbstractRNG,
+    bfp::BatchFinitePredictor{T, P, D};
+    i::Union{Int, AbstractVector{<:Int}} = 1:D,
+) where {T, P, D}
+    is = _idx(i)
+    N = size(bfp.xs, 2)
+    out = Matrix{T}(undef, N, length(is))
+    @inbounds for (ii, iv) in enumerate(is), n in 1:N
+        out[n, ii] = rand(rng, bfp.predictor.models[iv, 1](view(bfp.xs, :, n)))
+    end
+    return StateSpaceSet(out; warn=false)
+end
+Base.rand(bfp::BatchFinitePredictor; kwargs...) = rand(Random.default_rng(), bfp; kwargs...)

@@ -17,13 +17,13 @@ free without forcing the user to size the cache up front.
 mutable struct EncoderCache{T<:AbstractFloat}
     # Batch buffers (grow as needed)
     Y_std::Matrix{T}        # n_vars  × n
-    Z_delay::Matrix{T}      # delay_rows × n′
-    Z_reduce::Matrix{T}     # n_after_reduce × n′
+    X::Matrix{T}            # delay_rows × n′
+    Z_vars::Matrix{T}       # n_after_reduce × n′
 
     # Step buffers (fixed width = (d-1)τ + 1)
-    Y_step::Matrix{T}       # n_vars × w
-    z_delay::Vector{T}      # delay_rows
-    z_reduce::Vector{T}     # n_after_reduce
+    y_std::Matrix{T}        # n_vars × w
+    x::Vector{T}            # delay_rows
+    z_vars::Vector{T}       # n_after_reduce
 end
 
 """
@@ -56,9 +56,9 @@ end
 # Backward-compatible alias for the common "step-only" cache
 make_step_cache(enc::Encoder) = make_cache(enc, 0)
 
-# Compute the number of rows after `reduce_vars` (used by cache sizing & `embed`)
+# Compute the number of rows after `reducer_vars` (used by cache sizing)
 _after_reduce_rows(enc::Encoder) =
-    _after_reduce_rows(enc.reduce_vars, enc.n_vars, enc.vars, enc.d)
+    _after_reduce_rows(enc.reducer_vars, enc.n_vars, enc.vars, enc.d)
 
 _after_reduce_rows(vr::VarReducer, n_vars::Int, vars::Vector{Int}, ::Int) =
     sum(vr.outdims; init = 0) + (n_vars - length(vars))
@@ -79,7 +79,7 @@ using the supplied cache. Returns `Z`.
 
 The pipeline is:
 
-    Y → std_data → delay-embed → reduce_vars → std_vars → reduce_phase → std_phase → Z
+    Y → std_data → delay-embed → reducer_vars → std_vars → reducer_phase → std_phase → Z
 
 A `NoStage` field in the encoder skips its stage with zero overhead. For repeated calls
 in a sampling loop, allocate the cache once with [`make_cache`](@ref) and pass it in.
@@ -106,24 +106,24 @@ function transform!(
     _ensure_batch_cache!(cache, enc, n, n′)
 
     # Sized views into the (possibly oversized) cache buffers
-    Y_std    = view(cache.Y_std,    :, 1:n)
-    Z_delay  = view(cache.Z_delay,  :, 1:n′)
-    Z_reduce = view(cache.Z_reduce, :, 1:n′)
+    Y_std  = view(cache.Y_std,   :, 1:n)
+    X      = view(cache.X,       :, 1:n′)
+    Z_vars = view(cache.Z_vars,  :, 1:n′)
 
     # (1) std_data
     apply!(Y_std, enc.std_data, Y)
 
     # (2) delay embed
-    delay_embed!(Z_delay, Y_std, enc.d, enc.τ, enc.vars)
+    delay_embed!(X, Y_std, enc.d, enc.τ, enc.vars)
 
-    # (3) reduce vars
-    apply_var_reduce!(Z_reduce, enc.reduce_vars, Z_delay, enc.d, enc.n_vars)
+    # (3) reducer_vars
+    apply_var_reduce!(Z_vars, enc.reducer_vars, X, enc.d, enc.n_vars)
 
     # (4) std_vars (in-place)
-    apply!(Z_reduce, enc.std_vars, Z_reduce)
+    apply!(Z_vars, enc.std_vars, Z_vars)
 
-    # (5) reduce phase → caller's Z
-    apply_phase_reduce!(Z, enc.reduce_phase, Z_reduce)
+    # (5) reducer_phase → caller's Z
+    apply_phase_reduce!(Z, enc.reducer_phase, Z_vars)
 
     # (6) std_phase (in-place on Z)
     apply!(Z, enc.std_phase, Z)
@@ -189,20 +189,20 @@ function transform_step!(
     ))
 
     # (1) std_data on the window (per-row standardization needs all w columns)
-    apply!(cache.Y_step, enc.std_data, Y_window)
+    apply!(cache.y_std, enc.std_data, Y_window)
 
     # (2) delay embed → single column
-    delay_embed_step!(cache.z_delay, cache.Y_step, enc.d, enc.τ, enc.vars)
+    delay_embed_step!(cache.x, cache.y_std, enc.d, enc.τ, enc.vars)
 
-    # (3) reduce vars
-    apply_var_reduce_step!(cache.z_reduce, enc.reduce_vars, cache.z_delay,
+    # (3) reducer_vars
+    apply_var_reduce_step!(cache.z_vars, enc.reducer_vars, cache.x,
                            enc.d, enc.n_vars)
 
     # (4) std_vars in-place
-    apply_step!(cache.z_reduce, enc.std_vars, cache.z_reduce)
+    apply_step!(cache.z_vars, enc.std_vars, cache.z_vars)
 
-    # (5) reduce phase → caller's z
-    apply_phase_reduce_step!(z, enc.reduce_phase, cache.z_reduce)
+    # (5) reducer_phase → caller's z
+    apply_phase_reduce_step!(z, enc.reducer_phase, cache.z_vars)
 
     # (6) std_phase in-place
     apply_step!(z, enc.std_phase, z)
@@ -304,7 +304,7 @@ function transform_step_extended!(
 
     w = delay_window(enc.d, enc.τ)
     @inbounds for i in 1:enc.n_vars
-        y_top[i] = cache.Y_step[i, w]
+        y_top[i] = cache.y_std[i, w]
     end
     return yz
 end
@@ -325,11 +325,11 @@ function _ensure_batch_cache!(
     if size(cache.Y_std, 2) < n || size(cache.Y_std, 1) != enc.n_vars
         cache.Y_std = Matrix{T}(undef, enc.n_vars, n)
     end
-    if size(cache.Z_delay, 2) < n′ || size(cache.Z_delay, 1) != drows
-        cache.Z_delay = Matrix{T}(undef, drows, n′)
+    if size(cache.X, 2) < n′ || size(cache.X, 1) != drows
+        cache.X = Matrix{T}(undef, drows, n′)
     end
-    if size(cache.Z_reduce, 2) < n′ || size(cache.Z_reduce, 1) != rrows
-        cache.Z_reduce = Matrix{T}(undef, rrows, n′)
+    if size(cache.Z_vars, 2) < n′ || size(cache.Z_vars, 1) != rrows
+        cache.Z_vars = Matrix{T}(undef, rrows, n′)
     end
     return cache
 end

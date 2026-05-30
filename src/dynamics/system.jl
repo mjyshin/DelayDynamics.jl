@@ -92,14 +92,14 @@ plus IC data. For `DataDynamics`, `Y` is the data history `(I × n_hist)` (or a
 """
 function DynamicalSystemsBase.DynamicalSystem(
     dynamics::AbstractDataDynamics,
-    Y::Union{StateSpaceSet, AbstractMatrix};
+    Y::_XInput;
     trajectories::Int = 1,
     aggregator::Function = mixture,
     data = nothing,
     rng::Random.AbstractRNG = Random.default_rng(),
 )
     F = eltype(dynamics)
-    Ymat = Matrix{F}(_dimsxsamples(Y))
+    Ymat = Matrix{F}(_inputs_to_colmajor(Y))
     u0 = build_initial_state(dynamics, Ymat)
     return _build_system(dynamics, u0, trajectories, aggregator, data, rng)
 end
@@ -109,14 +109,14 @@ DynamicalSystemsBase.DynamicalSystem(dyn::AbstractDataDynamics, y::AbstractVecto
 
 function DynamicalSystemsBase.DynamicalSystem(
     dynamics::PhaseDynamics,
-    Z::Union{StateSpaceSet, AbstractMatrix};
+    Z::_XInput;
     y0::Union{AbstractVector, Real} = fill(eltype(dynamics)(NaN), size(dynamics, 2)),
     trajectories::Int = 1,
     aggregator::Function = mixture,
     rng::Random.AbstractRNG = Random.default_rng(),
 )
     F = eltype(dynamics)
-    Zmat = Matrix{F}(_dimsxsamples(Z))
+    Zmat = Matrix{F}(_inputs_to_colmajor(Z))
     y0_init = _resolve_phase_y0(dynamics, Zmat, y0 isa Real ? F[y0] : Vector{F}(y0))
     u0 = build_initial_state(dynamics, Zmat, y0_init)
     return _build_system(dynamics, u0, trajectories, aggregator, nothing, rng)
@@ -133,11 +133,12 @@ end
 function _resolve_phase_y0(dynamics::PhaseDynamics, Zmat, y0)
     F = eltype(dynamics)
     if any(isnan, y0)
-        resample = findall(isnan, y0)
-        y0_resolved = Vector{F}(y0)
-        y0_resolved[resample] .= rand(dynamics.decoder,
-                                      Vector{F}(view(Zmat, :, size(Zmat, 2))),
-                                      resample)
+        resample  = findall(isnan, y0)
+        z_last    = Vector{F}(view(Zmat, :, size(Zmat, 2)))
+        fd        = dynamics.decoder(z_last)               # FiniteDecoder at last phase
+        y_sample  = only(rand(fd; vars = fd.vars[resample])) # SVector — decoded selected dims
+        y0_resolved          = Vector{F}(y0)
+        y0_resolved[resample] .= y_sample
         return y0_resolved
     else
         return Vector{F}(y0)

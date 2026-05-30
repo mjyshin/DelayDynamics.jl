@@ -39,18 +39,6 @@ struct Embedding{T<:AbstractFloat, Di, P}
     end
 end
 
-"""
-    Embedding(encoder, Z::AbstractMatrix)
-
-Convenience constructor that lifts a `(samples × phase_dim)` matrix `Z`
-(`n′ × P`) into a `StateSpaceSet` and constructs the `Embedding`.
-"""
-function Embedding(
-    encoder::Encoder{T},
-    Z::AbstractMatrix{T},
-) where {T<:AbstractFloat}
-    return Embedding(encoder, StateSpaceSet(Z))
-end
 
 Base.eltype(::Embedding{T}) where {T} = T
 Base.size(emb::Embedding) = size(emb.encoder)
@@ -77,7 +65,7 @@ _dimsxsamples(Y::AbstractMatrix) = Matrix(transpose(Y))
 #==========================#
 
 """
-    Embedding(Y, d, τ=1; reduce_phase=:none, …) -> Embedding
+    Embedding(Y, d, τ=1; reducer_phase=:none, …) -> Embedding
 
 Fit the encoding pipeline on training data `Y` (`StateSpaceSet` in samples ×
 dims, or `Matrix` in `(samples × dims)`) and return an [`Embedding`](@ref).

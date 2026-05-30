@@ -8,6 +8,7 @@ using Reexport    # must come before any @reexport
 using Arpack
 using ComponentArrays
 using DifferentiationInterface
+import DynamicalSystemsBase: StateSpaceSet  # import before @reexport to allow constructor extension in utils.jl
 @reexport using DynamicalSystemsBase    # brings StateSpaceSet, trajectory, step!,
                                          # reinit!, current_state, current_time,
                                          # initial_state, initial_time, dimension, …
@@ -29,6 +30,7 @@ using OrdinaryDiffEq
 using Random
 using ParameterHandling
 using ProgressMeter
+import AbstractGPs: ColVecs, RowVecs  # import before @reexport to allow constructor extension in utils.jl
 @reexport using AbstractGPs          # to expose kernel types and `Kernel`
 using SciMLBase
 # Re-export SciML problem types under DelayDynamics. We extend `DiscreteProblem`
@@ -47,6 +49,8 @@ using Zygote
 #=======================#
 #= Internal submodules =#
 #=======================#
+
+include("utils.jl")
 
 include("DiffusionMaps/DiffusionMaps.jl")
 using .DiffusionMaps
@@ -105,7 +109,6 @@ export make_cache
 export make_step_cache
 
 include("encoding/embed.jl")
-export embed
 
 
 #=========================================#
@@ -113,7 +116,7 @@ export embed
 #=========================================#
 
 include("predictors/predictor.jl")
-export Predictor
+export Predictor, FinitePredictor, BatchFinitePredictor
 
 include("predictors/train.jl")
 
@@ -140,6 +143,7 @@ export JointPhasePropagator
 export DeltaPropagator
 export ValuePropagator
 export JointPropagator
+export FiniteDataPropagator, FinitePhasePropagator
 
 include("propagation/sample.jl")
 export mixture
@@ -153,6 +157,7 @@ include("propagation/train.jl")
 
 include("decoding/decoder.jl")
 export Decoder
+export FiniteDecoder
 
 include("decoding/sample.jl")
 

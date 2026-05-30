@@ -31,3 +31,27 @@ function (gp::GaussianProcess)(X::AbstractMatrix{<:Real})
           "inputs to suppress this warning."
     return gp(ColVecs(X))
 end
+
+
+#==================================#
+#= Normal constructors on GPs     =#
+#==================================#
+#
+# These mirror the `gp(x) → Normal` callable but use explicit function syntax,
+# making the intent clear when passing inputs separately from the GP.
+
+"""
+    Distributions.Normal(gp::GaussianProcess, x::AbstractVector{<:Real}) -> Normal
+
+Marginal predictive distribution at a single input `x`. Equivalent to `gp(x)`.
+"""
+Distributions.Normal(gp::GaussianProcess, x::AbstractVector{<:Real}) = gp(x)
+
+"""
+    Distributions.Normal(gp::GaussianProcess, X::AbstractVector{<:AbstractVector}) -> Vector{Normal}
+
+Marginal predictive distributions at multiple input points. Returns the vector of
+per-point marginal `Normal` distributions from the GP posterior.
+"""
+Distributions.Normal(gp::GaussianProcess, X::AbstractVector{<:AbstractVector}) =
+    marginals(gp(X))

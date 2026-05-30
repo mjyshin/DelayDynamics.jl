@@ -106,28 +106,31 @@ function simple_data_step!(du, u, p, t)
     n_y = size(u.Y_buf, 2)
     n_z = size(u.Z_buf, 2)
 
-    # Past Y/Z values at the propagator's time lags (reverse chronological)
+    # Past Y/Z values at the propagator's time lags (reverse chronological).
+    # ColVecs wraps the view without copying — _inputs_to_colmajor(ColVecs) returns cv.X.
     j_y = reverse(n_y .- (Δt_max .- Δt))
     j_z = reverse(n_z .- (Δt_max .- Δt))
-    Y_past = view(u.Y_buf, :, j_y)
-    Z_past = view(u.Z_buf, :, j_z)
+    Y_past = ColVecs(view(u.Y_buf, :, j_y))
+    Z_past = ColVecs(view(u.Z_buf, :, j_z))
 
-    # Sample next data vector (non-selected vars come back as NaN)
-    y_new = rand(prop, Z_past, Y_past; aggregator = p.aggregator)
+    # Sample next data state for the predicted variables.
+    y_sss = rand(prop(Z_past), Y_past; aggregator = p.aggregator)   # StateSpaceSet{D}
+    y_sv  = only(y_sss)                                              # SVector{D}
 
-    # Overlay any user-supplied fixed values for this horizon step
-    _overlay_data!(y_new, p.data, t)
-
-    # Shift Y_buf left, append y_new
+    # Shift Y_buf left, then carry non-selected vars forward and write selected.
     @views du.Y_buf[:, 1:end-1] .= u.Y_buf[:, 2:end]
-    @views du.Y_buf[:, end]     .= y_new
+    @views du.Y_buf[:, end]     .= u.Y_buf[:, end]      # carry all (overwritten below)
+    @views du.Y_buf[prop.vars, end] .= y_sv
 
-    # Encode new phase column from the last delay_window columns of Y_buf
+    # Overlay any user-supplied fixed values for this horizon step.
+    _overlay_data!(du.Y_buf, p.data, t)
+
+    # Encode new phase column from the last delay_window columns of Y_buf.
     w  = delay_window(enc.d, enc.τ)
     Yw = view(du.Y_buf, :, size(du.Y_buf, 2) - w + 1 : size(du.Y_buf, 2))
     transform_step!(cache.z_step, enc, Yw; cache = cache.enc_cache)
 
-    # Shift Z_buf left, append z_new
+    # Shift Z_buf left, append z_new.
     @views du.Z_buf[:, 1:end-1] .= u.Z_buf[:, 2:end]
     @views du.Z_buf[:, end]     .= cache.z_step
 
@@ -153,14 +156,17 @@ function extended_data_step!(du, u, p, t)
 
     j_y = reverse(n_y .- (Δt_max .- Δt))
     j_z = reverse(n_z .- (Δt_max .- Δt))
-    Y_past = view(u.Y_buf, :, j_y)
-    Z_past = view(u.Z_buf, :, j_z)
+    Y_past = ColVecs(view(u.Y_buf, :, j_y))
+    Z_past = ColVecs(view(u.Z_buf, :, j_z))
 
-    y_new = rand(prop, Z_past, Y_past; aggregator = p.aggregator)
-    _overlay_data!(y_new, p.data, t)
+    y_sss = rand(prop(Z_past), Y_past; aggregator = p.aggregator)
+    y_sv  = only(y_sss)
 
     @views du.Y_buf[:, 1:end-1] .= u.Y_buf[:, 2:end]
-    @views du.Y_buf[:, end]     .= y_new
+    @views du.Y_buf[:, end]     .= u.Y_buf[:, end]
+    @views du.Y_buf[prop.vars, end] .= y_sv
+
+    _overlay_data!(du.Y_buf, p.data, t)
 
     w  = delay_window(enc.d, enc.τ)
     Yw = view(du.Y_buf, :, size(du.Y_buf, 2) - w + 1 : size(du.Y_buf, 2))
@@ -186,17 +192,18 @@ function phase_step!(du, u, p, _t)
 
     n_z = size(u.Z_buf, 2)
     j_z = reverse(n_z .- (Δt_max .- Δt))
-    Z_past = view(u.Z_buf, :, j_z)
+    Z_past = ColVecs(view(u.Z_buf, :, j_z))
 
     # Sample next phase
-    z_new = rand(prop, Z_past; aggregator = p.aggregator)
+    z_sss = rand(prop(Z_past); aggregator = p.aggregator)   # StateSpaceSet{P}
+    z_sv  = only(z_sss)                                      # SVector{P}
 
     # Decode to data
-    y_new = rand(dec, z_new)
+    y_sss = rand(dec(z_sv))                                  # StateSpaceSet{D}
 
     @views du.Z_buf[:, 1:end-1] .= u.Z_buf[:, 2:end]
-    @views du.Z_buf[:, end]     .= z_new
-    du.y_last .= y_new
+    du.Z_buf[:, end] .= z_sv
+    du.y_last .= only(y_sss)
 
     return du
 end
@@ -206,18 +213,17 @@ end
 #= Step helpers =#
 #================#
 
-# If a fixed-value override matrix `data` is supplied, copy the non-NaN entries
-# from column `t` over the freshly sampled `y_new`.
-# No-op fast path when no override matrix was supplied.
-_overlay_data!(y_new::AbstractVector, ::Nothing, ::Integer) = y_new
+# If a fixed-value override matrix `data` is supplied, copy non-NaN entries from
+# column `t` into the last column of `Y_buf`. No-op when no override supplied.
+_overlay_data!(::AbstractMatrix, ::Nothing, ::Integer) = nothing
 
-function _overlay_data!(y_new::AbstractVector, data::AbstractMatrix, t::Integer)
-    (isempty(data) || t < 1 || t > size(data, 2)) && return y_new
-    @inbounds for i ∈ eachindex(y_new)
+function _overlay_data!(Y_buf::AbstractMatrix, data::AbstractMatrix, t::Integer)
+    (isempty(data) || t < 1 || t > size(data, 2)) && return nothing
+    @inbounds for i ∈ axes(Y_buf, 1)
         v = data[i, t]
-        isnan(v) || (y_new[i] = v)
+        isnan(v) || (Y_buf[i, end] = v)
     end
-    return y_new
+    return nothing
 end
 
 

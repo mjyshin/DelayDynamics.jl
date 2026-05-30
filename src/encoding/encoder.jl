@@ -66,9 +66,9 @@ end
 PhaseReducer(::Type{T}, reducer::R) where {T<:AbstractFloat, R} = PhaseReducer{T, R}(reducer)
 
 
-#=================#
+#==================#
 #= Reducer outdim =#
-#=================#
+#==================#
 
 # Each supported reducer type exposes its output dimension. Defined here so the same
 # helper can be used in both VarReducer and PhaseReducer layout math.
@@ -87,7 +87,7 @@ _reducer_outdim(r::UMAP.UMAPResult) = length(r.embedding[1])
 A typed pipeline of encoding stages from `n_vars`-dimensional raw data to a phase-space
 representation. The pipeline is:
 
-    Y ─ std_data ─ delay-embed ─ reduce_vars ─ std_vars ─ reduce_phase ─ std_phase ─→ Z
+    Y ─ std_data ─ delay-embed ─ reducer_vars ─ std_vars ─ reducer_phase ─ std_phase ─→ Z
 
 Each `Sᵢ`/`Rᵢ` is either a concrete fitted transform or `NoStage`. The type parameters
 let Julia specialize `transform!` to the exact pipeline at compile time.
@@ -103,7 +103,7 @@ let Julia specialize `transform!` to the exact pipeline at compile time.
 - `n_vars`: number of input rows (ambient data dimension)
 - `vars`: indices of rows that get delay-embedded; non-`vars` rows pass through as 1×n′
 - `phase_dim`: cached phase-space dimension (output rows of `transform`)
-- `std_data`, `reduce_vars`, `std_vars`, `reduce_phase`, `std_phase`: the stages
+- `std_data`, `reducer_vars`, `std_vars`, `reducer_phase`, `std_phase`: the stages
 """
 struct Encoder{T<:AbstractFloat, S0, R0, S1, R1, S2}
     d::Int
@@ -113,9 +113,9 @@ struct Encoder{T<:AbstractFloat, S0, R0, S1, R1, S2}
     phase_dim::Int
 
     std_data::S0
-    reduce_vars::R0
+    reducer_vars::R0
     std_vars::S1
-    reduce_phase::R1
+    reducer_phase::R1
     std_phase::S2
 
     function Encoder{T}(
@@ -125,9 +125,9 @@ struct Encoder{T<:AbstractFloat, S0, R0, S1, R1, S2}
         vars::Vector{Int},
         phase_dim::Int,
         std_data::S0,
-        reduce_vars::R0,
+        reducer_vars::R0,
         std_vars::S1,
-        reduce_phase::R1,
+        reducer_phase::R1,
         std_phase::S2,
     ) where {T<:AbstractFloat, S0, R0, S1, R1, S2}
         d > 0 || throw(ArgumentError("d must be a positive integer, got $d"))
@@ -141,7 +141,7 @@ struct Encoder{T<:AbstractFloat, S0, R0, S1, R1, S2}
 
         new{T, S0, R0, S1, R1, S2}(
             d, τ, n_vars, vars, phase_dim,
-            std_data, reduce_vars, std_vars, reduce_phase, std_phase,
+            std_data, reducer_vars, std_vars, reducer_phase, std_phase,
         )
     end
 end
@@ -213,4 +213,4 @@ _stage_uses_umap(::PhaseReducer) = false
 True if any pipeline stage (var or phase reduction) uses UMAP. Caller code that wants
 to thread the encoder must disable parallelism in that case.
 """
-uses_umap(enc::Encoder) = _stage_uses_umap(enc.reduce_vars) || _stage_uses_umap(enc.reduce_phase)
+uses_umap(enc::Encoder) = _stage_uses_umap(enc.reducer_vars) || _stage_uses_umap(enc.reducer_phase)

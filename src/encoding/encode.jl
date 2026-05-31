@@ -1,11 +1,11 @@
-#==================#
-#= EncoderCache   =#
-#==================#
+#================#
+#= EncoderCache =#
+#================#
 
 """
     EncoderCache{T}
 
-Pre-allocated scratch buffers for `transform!` / `transform_step!`. Allocate once per Encoder
+Pre-allocated scratch buffers for `predict!` / `predict_step!`. Allocate once per Encoder
 and reuse across many calls — the entire point of this type is to keep the hot path
 allocation-free.
 
@@ -13,6 +13,7 @@ The cache stores its buffers at the *largest* width seen so far; each call takes
 sized to the actual width it needs. Growing is rare in practice (forecast loops use a
 fixed window width), so this monotonic-growth strategy keeps repeated calls allocation-
 free without forcing the user to size the cache up front.
+
 """
 mutable struct EncoderCache{T<:AbstractFloat}
     # Batch buffers (grow as needed)
@@ -31,7 +32,7 @@ end
 
 Build an encoder cache. The optional `n` pre-sizes the batch buffers; the cache will
 still grow on demand if a subsequent call passes a larger `n`. Pass `n=0` (the default)
-when you only need [`transform_step!`](@ref).
+when you only need [`predict_step!`](@ref).
 """
 function make_cache(enc::Encoder{T}, n::Int = 0) where {T}
     d, τ = enc.d, enc.τ
@@ -67,12 +68,12 @@ _after_reduce_rows(::NoStage, n_vars::Int, vars::Vector{Int}, d::Int) =
     delay_rows(n_vars, vars, d)
 
 
-#========================#
-#= transform! — full batch =#
-#========================#
+#=========================#
+#= predict! — full batch =#
+#=========================#
 
 """
-    transform!(Z, enc::Encoder, Y; cache=make_cache(enc, size(Y,2)))
+    predict!(Z, enc::Encoder, Y; cache=make_cache(enc, size(Y,2)))
 
 Encode `Y` (`n_vars × n`) into the pre-allocated phase matrix `Z` (`phase_dim × n′`)
 using the supplied cache. Returns `Z`.
@@ -84,7 +85,7 @@ The pipeline is:
 A `NoStage` field in the encoder skips its stage with zero overhead. For repeated calls
 in a sampling loop, allocate the cache once with [`make_cache`](@ref) and pass it in.
 """
-function transform!(
+function predict!(
     Z::AbstractMatrix{T},
     enc::Encoder{T},
     Y::AbstractMatrix;
@@ -132,46 +133,57 @@ function transform!(
 end
 
 
-#========================#
-#= transform — allocating  =#
-#========================#
+#==============================#
+#= predict — allocating       =#
+#==============================#
 
 """
-    transform(enc::Encoder, Y) -> StateSpaceSet{P, T}
+    predict(enc::Encoder, Y) -> StateSpaceSet{P, T}
 
-Encode `Y` (N×M: samples × features, or a `StateSpaceSet`) and return the phase
-embedding as a `StateSpaceSet` with `n′ = n - (d-1)τ` points of dimension `P`.
+Encode `Y` and return the phase embedding as a `StateSpaceSet` with
+`n′ = n - (d-1)τ` points of dimension `P`.
 
-For repeated calls in tight loops, use [`transform!`](@ref) with a pre-allocated
-output matrix and [`EncoderCache`](@ref) to avoid allocation.
+Preferred inputs: `StateSpaceSet`, `ColVecs`, `RowVecs`, or
+`AbstractVector{<:AbstractVector}` (each element is one sample). A plain
+`AbstractMatrix` is accepted but interpreted as `(dims × samples)` and triggers
+a warning. For repeated calls in tight loops, use [`predict!`](@ref) with a
+pre-allocated output matrix and [`EncoderCache`](@ref) to avoid allocation.
 """
-function transform(enc::Encoder{T}, Y::Union{StateSpaceSet, AbstractMatrix}) where {T}
-    Ym = _dimsxsamples(Y)  # M×N internal format
+function predict(
+    enc::Encoder{T},
+    Y::Union{StateSpaceSet, ColVecs, RowVecs, AbstractVector{<:AbstractVector}, AbstractMatrix},
+) where {T}
+    Ym = _dimsxsamples(Y)
     n  = size(Ym, 2)
     n′ = n - (enc.d - 1) * enc.τ
     Z  = Matrix{T}(undef, enc.phase_dim, n′)
-    transform!(Z, enc, Ym)
+    predict!(Z, enc, Ym)
     return StateSpaceSet(Matrix{T}(transpose(Z)))
 end
 
-transform(enc::Encoder, y::AbstractVector) =
-    transform(enc, reshape(y, :, 1))
+function predict(enc::Encoder{T}, y::AbstractVector{<:Real}) where {T}
+    n  = length(y)
+    n′ = n - (enc.d - 1) * enc.τ
+    Z  = Matrix{T}(undef, enc.phase_dim, n′)
+    predict!(Z, enc, reshape(y, 1, :))
+    return StateSpaceSet(Matrix{T}(transpose(Z)))
+end
 
 
-#========================#
-#= transform_step! — one column =#
-#========================#
+#===============================#
+#= predict_step! — one column  =#
+#===============================#
 
 """
-    transform_step!(z, enc::Encoder, Y_window; cache)
+    predict_step!(z, enc::Encoder, Y_window; cache)
 
 Encode the *single* most recent timestep represented by `Y_window` (`n_vars × ((d-1)τ+1)`).
 `z` is a length-`phase_dim` vector that receives the phase point. Returns `z`.
 
-This replaces the `transform(enc, Y_buf)[:, end]` pattern in tight forecast loops, which
-previously encoded an entire buffer just to discard everything except the last column.
+This replaces the `predict(enc, Y_buf)[end]` pattern in tight forecast loops, which
+previously encoded an entire buffer just to discard everything except the last point.
 """
-function transform_step!(
+function predict_step!(
     z::AbstractVector{T},
     enc::Encoder{T},
     Y_window::AbstractMatrix;
@@ -211,17 +223,17 @@ function transform_step!(
 end
 
 """
-    transform_step(enc::Encoder, Y; cache=make_step_cache(enc)) -> Vector{T}
+    predict_step(enc::Encoder, Y; cache=make_step_cache(enc)) -> Vector{T}
 
 Allocating single-step variant. If `Y` has more columns than `delay_window(enc.d,
 enc.τ)`, the most recent window is sliced off and encoded — handy for forecast
 user code that has a longer history matrix on hand. Allocates a fresh cache by
 default; pass a reusable `EncoderCache` to avoid per-call allocation.
 
-Prefer [`transform_step!`](@ref) inside tight loops to also skip the output-vector
+Prefer [`predict_step!`](@ref) inside tight loops to also skip the output-vector
 allocation.
 """
-function transform_step(
+function predict_step(
     enc::Encoder{T},
     Y::AbstractMatrix;
     cache::EncoderCache{T} = make_step_cache(enc),
@@ -229,27 +241,27 @@ function transform_step(
     w = delay_window(enc.d, enc.τ)
     Yw = size(Y, 2) == w ? Y : view(Y, :, lastindex(Y, 2) - w + 1 : lastindex(Y, 2))
     z = Vector{T}(undef, enc.phase_dim)
-    return transform_step!(z, enc, Yw; cache = cache)
+    return predict_step!(z, enc, Yw; cache = cache)
 end
 
 
-#==========================#
+#===========================#
 #= Extended-phase variants =#
-#==========================#
+#===========================#
 #
 # `ExtendedDataDynamics` propagators consume a phase that concatenates the standardized
 # raw data with the reduced phase. These wrappers stack the two efficiently — they reuse
-# the standardized data buffer that `transform!`/`transform_step!` already produces, so no
+# the standardized data buffer that `predict!`/`predict_step!` already produces, so no
 # additional standardization pass is needed.
 
 """
-    transform_extended!(YZ, enc::Encoder, Y; cache) -> YZ
+    predict_extended!(YZ, enc::Encoder, Y; cache) -> YZ
 
-Like [`transform!`](@ref) but writes `YZ` (`(n_vars + phase_dim) × n′`) where the top
+Like [`predict!`](@ref) but writes `YZ` (`(n_vars + phase_dim) × n′`) where the top
 `n_vars` rows are the standardized, column-truncated input data and the bottom
 `phase_dim` rows are the phase embedding. Used by `ExtendedDataDynamics`.
 """
-function transform_extended!(
+function predict_extended!(
     YZ::AbstractMatrix{T},
     enc::Encoder{T},
     Y::AbstractMatrix;
@@ -269,7 +281,7 @@ function transform_extended!(
     Z_bot = view(YZ, enc.n_vars + 1:expected_rows, :)
 
     # Encode into the bottom block; cache.Y_std now holds the standardized Y.
-    transform!(Z_bot, enc, Y; cache = cache)
+    predict!(Z_bot, enc, Y; cache = cache)
 
     # Copy the last n′ columns of the standardized input into the top block.
     offset = n - n′
@@ -280,13 +292,13 @@ function transform_extended!(
 end
 
 """
-    transform_step_extended!(yz, enc::Encoder, Y_window; cache) -> yz
+    predict_step_extended!(yz, enc::Encoder, Y_window; cache) -> yz
 
-Single-timestep variant of [`transform_extended!`](@ref). `yz` is a length-
+Single-timestep variant of [`predict_extended!`](@ref). `yz` is a length-
 `(n_vars + phase_dim)` vector with the standardized latest data column on top and the
 phase point on the bottom.
 """
-function transform_step_extended!(
+function predict_step_extended!(
     yz::AbstractVector{T},
     enc::Encoder{T},
     Y_window::AbstractMatrix;
@@ -300,7 +312,7 @@ function transform_step_extended!(
     y_top = view(yz, 1:enc.n_vars)
     z_bot = view(yz, enc.n_vars + 1:expected_len)
 
-    transform_step!(z_bot, enc, Y_window; cache = cache)
+    predict_step!(z_bot, enc, Y_window; cache = cache)
 
     w = delay_window(enc.d, enc.τ)
     @inbounds for i in 1:enc.n_vars

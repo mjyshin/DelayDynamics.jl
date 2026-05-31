@@ -1,5 +1,5 @@
 using DelayDynamics
-using DelayDynamics.DiffusionMaps: DiffusionMap, FixedBwDiffusionMap, VariableBwDiffusionMap, transform
+using DelayDynamics.DiffusionMaps: DiffusionMap, FixedBwDiffusionMap, VariableBwDiffusionMap
 using LinearAlgebra
 using Random
 using Statistics
@@ -21,10 +21,10 @@ using Test
         @test size(m)   == (n_vars, 3)
     end
 
-    @testset "FixedBwDiffusionMap — transform shapes" begin
+    @testset "FixedBwDiffusionMap — predict shapes" begin
         m = fit(FixedBwDiffusionMap, X, 2; n_neighbors=15)
-        Z_train = transform(m)
-        Z_oos   = transform(m, X)
+        Z_train = predict(m)
+        Z_oos   = predict(m, X)
         @test size(Z_train) == (2, n)
         @test size(Z_oos)   == (2, n)
         @test all(isfinite, Z_train)
@@ -36,7 +36,7 @@ using Test
     @testset "FixedBwDiffusionMap — new points Nyström" begin
         m    = fit(FixedBwDiffusionMap, X, 2; n_neighbors=15)
         Xnew = randn(n_vars, 7)
-        Znew = transform(m, Xnew)
+        Znew = predict(m, Xnew)
         @test size(Znew) == (2, 7)
         @test all(isfinite, Znew)
     end
@@ -56,7 +56,7 @@ using Test
         X32 = Float32.(X)
         m32 = fit(FixedBwDiffusionMap, X32, 3; n_neighbors=15)
         @test eltype(m32) == Float32
-        Z32 = transform(m32)
+        Z32 = predict(m32)
         @test eltype(Z32) == Float32
         @test size(Z32) == (3, n)
     end
@@ -72,10 +72,10 @@ using Test
         @test size(m)   == (n_vars, 3)
     end
 
-    @testset "VariableBwDiffusionMap — transform shapes" begin
+    @testset "VariableBwDiffusionMap — predict shapes" begin
         m = fit(VariableBwDiffusionMap, X, 2; n_neighbors=15)
-        Z_train = transform(m)
-        Z_oos   = transform(m, X)
+        Z_train = predict(m)
+        Z_oos   = predict(m, X)
         @test size(Z_train) == (2, n)
         @test size(Z_oos)   == (2, n)
         @test all(isfinite, Z_train)
@@ -86,7 +86,7 @@ using Test
     @testset "VariableBwDiffusionMap — new points Nyström" begin
         m    = fit(VariableBwDiffusionMap, X, 2; n_neighbors=15)
         Xnew = randn(n_vars, 7)
-        Znew = transform(m, Xnew)
+        Znew = predict(m, Xnew)
         @test size(Znew) == (2, 7)
         @test all(isfinite, Znew)
     end
@@ -106,14 +106,14 @@ using Test
     @testset "VariableBwDiffusionMap — explicit ϵ bypasses BGH" begin
         m = fit(VariableBwDiffusionMap, X, 2; n_neighbors=15, ϵ=1.0)
         @test m.ϵ == 1.0
-        @test all(isfinite, transform(m))
+        @test all(isfinite, predict(m))
     end
 
     @testset "VariableBwDiffusionMap — Float32" begin
         X32 = Float32.(X)
         m32 = fit(VariableBwDiffusionMap, X32, 2; n_neighbors=15)
         @test eltype(m32) == Float32
-        @test size(transform(m32)) == (2, n)
+        @test size(predict(m32)) == (2, n)
     end
 
     # ── fit(DiffusionMap, ...) convenience dispatcher ───────────────────────────

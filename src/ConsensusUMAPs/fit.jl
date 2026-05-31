@@ -14,7 +14,7 @@ point — analogous to `fit(PCA, X)` and `fit(DiffusionMap, X)`.
 - `n_consensus::Int=1`: number of independent UMAP fits to combine via Procrustes
   consensus (Wang & Mahadevan 2008, ICML). Each fit gets a fresh random init, so the
   consensus averages out basin-to-basin variance.
-- `n_median::Int=1`: number of `UMAP.transform` calls medianed per `transform`
+- `n_median::Int=1`: number of `UMAP.transform` calls medianed per `predict`
   invocation. Smooths the per-call SGD (negative-sampling) noise.
 - `op::Symbol=:median`: consensus operator across the `n_consensus` fits. `:median`
   uses the Frobenius geometric median (50% breakdown — recommended); `:mean` uses
@@ -25,7 +25,7 @@ Remaining kwargs are forwarded to `UMAP.fit`.
 ```julia
 c = fit(ConsensusUMAP, X)                        # 2 components (default)
 c = fit(ConsensusUMAP, X, 3; n_consensus=5, n_median=3)
-Z = transform(c, X)
+Z = predict(c, X)
 ```
 """
 function fit(
@@ -128,7 +128,7 @@ _match_umap_dtype(u::UMAP.UMAPResult, X::AbstractMatrix) =
 
 Embed `X` into the consensus space. With `n_median > 1`, runs `UMAP.transform`
 `n_median` times and returns the per-column spatial median to suppress the SGD
-negative-sampling noise. With `n_median == 1`, a single transform.
+negative-sampling noise. With `n_median == 1`, a single call.
 
 Note that `UMAP.transform` is stochastic even on training data — successive calls
 on identical input give slightly different coordinates. The spatial median (per
@@ -151,17 +151,3 @@ function predict(c::ConsensusUMAP, x::AbstractVector{<:Real})
     samples = [UMAP.transform(c.base, Xq).embedding[1] for _ ∈ 1:c.n_median]
     return spatial_median(samples)
 end
-
-#=========================#
-#= transform — primary API =#
-#=========================#
-
-"""
-    transform(c::ConsensusUMAP, X) -> Matrix
-    transform(c::ConsensusUMAP, x) -> Vector
-
-Primary out-of-sample embedding method. Equivalent to [`predict`](@ref) and follows
-the MLJ / UMAP.jl convention for unsupervised dimensionality reduction.
-"""
-transform(c::ConsensusUMAP, X::AbstractMatrix{<:Real}) = predict(c, X)
-transform(c::ConsensusUMAP, x::AbstractVector{<:Real}) = predict(c, x)

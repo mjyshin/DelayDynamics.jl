@@ -43,16 +43,6 @@ using UMAP
         @test all(s -> 0.1 < s < 100, std(Z, dims=2))
     end
 
-    @testset "transform alias" begin
-        Random.seed!(7)
-        c = fit(ConsensusUMAP, X, 2; n_consensus=1, n_median=1)
-        # Both calls must use the same seed — UMAP.transform is stochastic.
-        Random.seed!(0); Z_t = transform(c, X)
-        Random.seed!(0); Z_p = predict(c, X)
-        @test Z_t == Z_p
-        @test size(Z_t) == (2, n)
-    end
-
     @testset "n_consensus=3, n_median=2 preserves scale" begin
         Random.seed!(11)
         c3 = fit(ConsensusUMAP, X, 2; n_consensus=3, n_median=2)

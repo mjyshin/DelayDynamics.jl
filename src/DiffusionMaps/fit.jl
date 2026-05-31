@@ -488,28 +488,28 @@ function fit(
 end
 
 #=============#
-#= Transform =#
+#= predict   =#
 #=============#
 
 """
-    transform(m::DiffusionMap) -> Matrix{T}
+    predict(m::DiffusionMap) -> Matrix{T}
 
 Return the diffusion embedding of the training data (`n_out × n`).
 Each column i: `z(xᵢ) = [λ₁ᵗΨ₁(xᵢ), …, λᵣᵗΨᵣ(xᵢ)]`.
 """
-function transform(m::DiffusionMap{T}) where {T}
+function predict(m::DiffusionMap{T}) where {T}
     return (m.λ .^ m.t) .* m.Ψ'    # n_out × n
 end
 
 """
-    transform(m::FixedBwDiffusionMap, X_new) -> Matrix{T}
+    predict(m::FixedBwDiffusionMap, X_new) -> Matrix{T}
 
 Nyström out-of-sample embedding. For each new point x̃: α-normalizes the Gaussian kernel
 against training neighbors, row-normalizes to Markov weights, extends via:
 `ψ̃ₖ(x̃) = (1/λₖ) · Σᵢ p̃(xᵢ) · Ψₖ(xᵢ)`.
 Returns `n_out × m`.
 """
-function transform(
+function predict(
     m    ::FixedBwDiffusionMap{T},
     X_new::AbstractMatrix{<:Real},
 ) where {T}
@@ -565,7 +565,7 @@ function transform(
 end
 
 """
-    transform(m::VariableBwDiffusionMap, X_new) -> Matrix{T}
+    predict(m::VariableBwDiffusionMap, X_new) -> Matrix{T}
 
 Nyström out-of-sample embedding following the projection formula from the author's
 MATLAB code (L63Example.m): `c_r(x̃) = (1/N)·Σⱼ k(x̃,xⱼ)·Ψ_r(xⱼ)/q₀(xⱼ)`.
@@ -574,7 +574,7 @@ For each new point x̃ the pilot density is recomputed using stored `m.ρ0` to o
 `ρ(x̃)`, then the main kernel is evaluated and projected onto the eigenfunction basis.
 Returns `n_out × m`.
 """
-function transform(
+function predict(
     m    ::VariableBwDiffusionMap{T},
     X_new::AbstractMatrix{<:Real},
 ) where {T}
@@ -658,15 +658,10 @@ function transform(
     return Z
 end
 
-#=================================#
-#= MultivariateStats predict API =#
-#=================================#
-
 """
-    predict(m::DiffusionMap, X) -> Matrix{T}
-    predict(m::DiffusionMap, x) -> Vector{T}
+    predict(m::DiffusionMap, x::AbstractVector) -> Vector{T}
 
-Alias for [`transform`](@ref) following the MultivariateStats `predict` convention.
+Single-point convenience: reshapes `x` to a column matrix, calls the matrix method,
+and returns the result as a vector.
 """
-predict(m::DiffusionMap, X::AbstractMatrix{<:Real}) = transform(m, X)
-predict(m::DiffusionMap, x::AbstractVector{<:Real}) = transform(m, reshape(x, :, 1))[:]
+predict(m::DiffusionMap, x::AbstractVector{<:Real}) = predict(m, reshape(x, :, 1))[:]

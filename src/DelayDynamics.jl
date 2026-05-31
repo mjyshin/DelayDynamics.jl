@@ -22,8 +22,9 @@ using Distances
 using Distributions
 using JLD2
 using LinearAlgebra
-@reexport using MultivariateStats    # to expose fit / predict / indim / outdim
-import MultivariateStats: fit         # we extend `fit` with new method tables
+using MultivariateStats             # NOT @reexport: avoids pulling in MultivariateStats names we don't need
+import MultivariateStats: fit, predict  # we extend `fit` and `predict` with new method tables
+export indim, outdim                 # exposed here because StatsBase doesn't export them
 using NearestNeighbors
 using Optim
 using OrdinaryDiffEq
@@ -54,21 +55,11 @@ include("utils.jl")
 
 include("DiffusionMaps/DiffusionMaps.jl")
 using .DiffusionMaps
-import .DiffusionMaps: transform     # extend `transform` for `Encoder` and friends
 export DiffusionMap
-# `transform` is also exported via the @reexport from DiffusionMaps below if
-# `transform` is exported there; we explicitly export here too since we extend it.
-export transform
 
 include("ConsensusUMAPs/ConsensusUMAPs.jl")
 using .ConsensusUMAPs
 export ConsensusUMAP
-
-# Extend DiffusionMaps.transform (the package's canonical transform generic) with
-# ConsensusUMAP dispatch. Both methods delegate to predict, which is defined in
-# ConsensusUMAPs and extended on MultivariateStats.predict.
-transform(c::ConsensusUMAP, X::AbstractMatrix{<:Real}) = predict(c, X)
-transform(c::ConsensusUMAP, x::AbstractVector{<:Real}) = predict(c, x)
 
 include("HeteroscedasticGPs/HeteroscedasticGPs.jl")
 using .HeteroscedasticGPs
@@ -98,12 +89,11 @@ export Embedding
 
 include("encoding/apply.jl")
 include("encoding/encode.jl")
-# `transform` already exported above (extends DiffusionMaps.transform)
-export transform!
-export transform_extended!
-export transform_step
-export transform_step!
-export transform_step_extended!
+export predict!
+export predict_extended!
+export predict_step
+export predict_step!
+export predict_step_extended!
 export EncoderCache
 export make_cache
 export make_step_cache

@@ -97,6 +97,22 @@ const _XInput = Union{
     StateSpaceSet,
 }
 
+# yt overlay coercion: normalise user-supplied time-overlay data to a (dims × times)
+# column-major Matrix, or return nothing.  Preferred input types are StateSpaceSet
+# (times × dims), ColVecs (dims × times), or AbstractVector{<:AbstractVector}
+# (each element is the override vector for one timestep).
+_normalize_yt(::Nothing,                          ::Type)  = nothing
+_normalize_yt(yt::ColVecs,                        F::Type) = Matrix{F}(yt.X)
+_normalize_yt(yt::StateSpaceSet,                  F::Type) = Matrix{F}(ColVecs(yt).X)
+_normalize_yt(yt::RowVecs,                        F::Type) = Matrix{F}(ColVecs(yt).X)
+_normalize_yt(yt::AbstractVector{<:AbstractVector}, F::Type) = Matrix{F}(reduce(hcat, yt))
+function _normalize_yt(yt::AbstractMatrix, F::Type)
+    @warn "Passing a raw `AbstractMatrix` for yt is ambiguous. " *
+          "Use `StateSpaceSet(yt)` (times × dims, row-major) or " *
+          "`ColVecs(yt)` (dims × times, column-major) to suppress this warning."
+    return Matrix{F}(yt)
+end
+
 
 #==============================#
 #= Callable / FinitePredictor =#
@@ -180,7 +196,7 @@ Base.size(::FinitePredictor{T, P, D, K}) where {T, P, D, K} = (D, K)
 Base.size(fp::FinitePredictor, d::Int) = size(fp)[d]
 
 # Coerce Int selectors to unit ranges so length() and enumerate() work uniformly.
-_idx(s::Int)                    = s:s
+_idx(s::Int)                   = s:s
 _idx(s::AbstractVector{<:Int}) = s
 
 

@@ -41,8 +41,8 @@ end
 
 # Core: Zmat and Ymat are already in (dims × samples) column-major format.
 function _fit_data_prop_mat(mode::Symbol, Zmat::AbstractMatrix, Ymat::AbstractMatrix, vars, Δt,
-                             heteroscedastic,
-                             θ_init, kernel, δ, δ_max, progress, kwargs)
+                            heteroscedastic,
+                            θ_init, kernel, δ, δ_max, progress, kwargs)
     dims_data, n = size(Ymat)
     @assert all(0 .< vars .≤ dims_data)
     vars = vars isa Int ? [vars] : sort(unique(collect(Int, vars)))
@@ -244,7 +244,7 @@ With `extend=false` (default), delegates to `Propagator(emb.z, Y; method, …)`.
 
 With `extend=true`, returns an [`ExtendedDataPropagator`](@ref) trained on
 `vcat(Y_std, Z)` where `Y_std` is `Y` standardised by the encoder's `std_data`
-stage — matching what [`transform_step_extended!`](@ref) produces at inference
+stage — matching what [`predict_step_extended!`](@ref) produces at inference
 time. Not supported with `method=:joint`.
 """
 function Propagator(

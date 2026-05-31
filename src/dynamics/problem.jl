@@ -42,7 +42,7 @@ function build_initial_state(dynamics::DataDynamics{F, Di, P, Do, K}, Y::Abstrac
 
     Y_hist = view(Y, :, size(Y, 2) - n_hist + 1 : size(Y, 2))
     Z_buf  = Matrix{F}(undef, enc.phase_dim, n_z)
-    transform!(Z_buf, enc, Y_hist)
+    predict!(Z_buf, enc, Y_hist)
 
     return ComponentArray(Y_buf = Y_buf, Z_buf = Z_buf)
 end
@@ -64,7 +64,7 @@ function build_initial_state(dynamics::ExtendedDataDynamics{F, Di, P, Do, K}, Y:
 
     Y_hist = view(Y, :, size(Y, 2) - n_hist + 1 : size(Y, 2))
     Z_buf  = Matrix{F}(undef, enc.n_vars + enc.phase_dim, n_z)
-    transform_extended!(Z_buf, enc, Y_hist)
+    predict_extended!(Z_buf, enc, Y_hist)
 
     return ComponentArray(Y_buf = Y_buf, Z_buf = Z_buf)
 end
@@ -114,21 +114,21 @@ function simple_data_step!(du, u, p, t)
     Z_past = ColVecs(view(u.Z_buf, :, j_z))
 
     # Sample next data state for the predicted variables.
-    y_sss = rand(prop(Z_past), Y_past; aggregator = p.aggregator)   # StateSpaceSet{D}
+    y_sss = rand(prop(Z_past), Y_past; aggregator = p.aggregator)    # StateSpaceSet{D}
     y_sv  = only(y_sss)                                              # SVector{D}
 
     # Shift Y_buf left, then carry non-selected vars forward and write selected.
-    @views du.Y_buf[:, 1:end-1] .= u.Y_buf[:, 2:end]
-    @views du.Y_buf[:, end]     .= u.Y_buf[:, end]      # carry all (overwritten below)
+    @views du.Y_buf[:, 1:end-1]     .= u.Y_buf[:, 2:end]
+    @views du.Y_buf[:, end]         .= u.Y_buf[:, end]      # carry all (overwritten below)
     @views du.Y_buf[prop.vars, end] .= y_sv
 
     # Overlay any user-supplied fixed values for this horizon step.
-    _overlay_data!(du.Y_buf, p.data, t)
+    _overlay_yt!(du.Y_buf, p.yt, t)
 
     # Encode new phase column from the last delay_window columns of Y_buf.
     w  = delay_window(enc.d, enc.τ)
     Yw = view(du.Y_buf, :, size(du.Y_buf, 2) - w + 1 : size(du.Y_buf, 2))
-    transform_step!(cache.z_step, enc, Yw; cache = cache.enc_cache)
+    predict_step!(cache.z_step, enc, Yw; cache = cache.enc_cache)
 
     # Shift Z_buf left, append z_new.
     @views du.Z_buf[:, 1:end-1] .= u.Z_buf[:, 2:end]
@@ -141,7 +141,7 @@ end
     extended_data_step!(du, u, p, t)
 
 In-place step for `ExtendedDataDynamics` — same as `simple_data_step!` but
-encodes via [`transform_step_extended!`](@ref) so `Z_buf` carries the
+encodes via [`predict_step_extended!`](@ref) so `Z_buf` carries the
 `(I + P)`-dimensional extended phase.
 """
 function extended_data_step!(du, u, p, t)
@@ -166,11 +166,11 @@ function extended_data_step!(du, u, p, t)
     @views du.Y_buf[:, end]     .= u.Y_buf[:, end]
     @views du.Y_buf[prop.vars, end] .= y_sv
 
-    _overlay_data!(du.Y_buf, p.data, t)
+    _overlay_yt!(du.Y_buf, p.yt, t)
 
     w  = delay_window(enc.d, enc.τ)
     Yw = view(du.Y_buf, :, size(du.Y_buf, 2) - w + 1 : size(du.Y_buf, 2))
-    transform_step_extended!(cache.z_step, enc, Yw; cache = cache.enc_cache)
+    predict_step_extended!(cache.z_step, enc, Yw; cache = cache.enc_cache)
 
     @views du.Z_buf[:, 1:end-1] .= u.Z_buf[:, 2:end]
     @views du.Z_buf[:, end]     .= cache.z_step
@@ -213,14 +213,14 @@ end
 #= Step helpers =#
 #================#
 
-# If a fixed-value override matrix `data` is supplied, copy non-NaN entries from
+# If a fixed-value override matrix `yt` is supplied, copy non-NaN entries from
 # column `t` into the last column of `Y_buf`. No-op when no override supplied.
-_overlay_data!(::AbstractMatrix, ::Nothing, ::Integer) = nothing
+_overlay_yt!(::AbstractMatrix, ::Nothing, ::Integer) = nothing
 
-function _overlay_data!(Y_buf::AbstractMatrix, data::AbstractMatrix, t::Integer)
-    (isempty(data) || t < 1 || t > size(data, 2)) && return nothing
+function _overlay_yt!(Y_buf::AbstractMatrix, yt::AbstractMatrix, t::Integer)
+    (isempty(yt) || t < 1 || t > size(yt, 2)) && return nothing
     @inbounds for i ∈ axes(Y_buf, 1)
-        v = data[i, t]
+        v = yt[i, t]
         isnan(v) || (Y_buf[i, end] = v)
     end
     return nothing
@@ -233,6 +233,6 @@ end
 
 # NB: the public `DiscreteProblem(dyn, y0, tspan; ...)` lives in `sciml.jl`
 # and extends `SciMLBase.DiscreteProblem` directly. The `build_initial_state`,
-# `*_step!`, and `_overlay_data!` helpers above are the shared step-logic
+# `*_step!`, and `_overlay_yt!` helpers above are the shared step-logic
 # primitives used by both the SciML path and the DynSys-style
 # `DelayDynamicalSystem` path in `system.jl`.

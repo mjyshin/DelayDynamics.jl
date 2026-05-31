@@ -15,6 +15,5 @@ include("fit.jl")
 export DiffusionMap            # abstract type + convenience fit dispatcher
 export FixedBwDiffusionMap
 export VariableBwDiffusionMap
-export transform
 
 end  # module DiffusionMaps

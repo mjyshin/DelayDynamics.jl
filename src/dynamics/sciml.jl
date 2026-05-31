@@ -41,25 +41,25 @@ allocated per trajectory to avoid thread races.
 struct DelayStepParams{D<:Dynamics, F, M<:Union{Nothing, AbstractMatrix}, C<:DelayCache}
     dynamics::D
     aggregator::F
-    data::M
+    yt::M
     cache::C
 end
 
 """
-    make_step_params(dyn; aggregator=mixture, data=nothing) -> DelayStepParams
+    make_step_params(dyn; aggregator=mixture, yt=nothing) -> DelayStepParams
 """
-function make_step_params(dyn::Dynamics; aggregator::Function = mixture, data = nothing)
-    return DelayStepParams(dyn, aggregator, data, _make_cache(dyn))
+function make_step_params(dyn::Dynamics; aggregator::Function = mixture, yt = nothing)
+    return DelayStepParams(dyn, aggregator, _normalize_yt(yt, eltype(dyn)), _make_cache(dyn))
 end
 
 """
     make_step_params_like(p) -> DelayStepParams
 
-New `DelayStepParams` with the same `dynamics`, `aggregator`, and `data` as `p`
+New `DelayStepParams` with the same `dynamics`, `aggregator`, and `yt` as `p`
 but a fresh `cache`. Used when spawning additional trajectories.
 """
 make_step_params_like(p::DelayStepParams) =
-    DelayStepParams(p.dynamics, p.aggregator, p.data, _make_cache(p.dynamics))
+    DelayStepParams(p.dynamics, p.aggregator, p.yt, _make_cache(p.dynamics))
 
 function _make_cache(dyn::AbstractDataDynamics)
     F = eltype(dyn)
@@ -71,12 +71,12 @@ function _make_cache(dyn::PhaseDynamics)
     F = eltype(dyn)
     P = outdim(dyn.decoder)
     return DelayCache{F}(EncoderCache{F}(Matrix{F}(undef, 0, 0),
-                                          Matrix{F}(undef, 0, 0),
-                                          Matrix{F}(undef, 0, 0),
-                                          Matrix{F}(undef, 0, 0),
-                                          Vector{F}(undef, 0),
-                                          Vector{F}(undef, 0)),
-                          Vector{F}(undef, P))
+                                         Matrix{F}(undef, 0, 0),
+                                         Matrix{F}(undef, 0, 0),
+                                         Matrix{F}(undef, 0, 0),
+                                         Vector{F}(undef, 0),
+                                         Vector{F}(undef, 0)),
+                         Vector{F}(undef, P))
 end
 
 
@@ -85,7 +85,7 @@ end
 #==========================#
 
 """
-    DiscreteProblem(dyn::Dynamics, y0, tspan; aggregator=mixture, data=nothing) -> DiscreteProblem
+    DiscreteProblem(dyn::Dynamics, y0, tspan; aggregator=mixture, yt=nothing) -> DiscreteProblem
 
 Build a standard `SciMLBase.DiscreteProblem` for one trajectory of the delay
 dynamics. `y0` is the IC: data history `(I × n)` for `DataDynamics` (or a
@@ -101,13 +101,13 @@ function SciMLBase.DiscreteProblem(
     y0::_XInput,
     tspan::Tuple{<:Integer, <:Integer};
     aggregator::Function = mixture,
-    data = nothing,
+    yt = nothing,
 )
     F   = eltype(dyn)
-    Y0m = Matrix{F}(_inputs_to_colmajor(y0))
+    Y0 = Matrix{F}(_inputs_to_colmajor(y0))
     horizon = tspan[2] - tspan[1]
-    u0  = build_initial_state(dyn, Y0m)
-    p   = make_step_params(dyn; aggregator=aggregator, data=data)
+    u0  = build_initial_state(dyn, Y0)
+    p   = make_step_params(dyn; aggregator=aggregator, yt=yt)
     step_fn = dyn isa ExtendedDataDynamics ? extended_data_step! : simple_data_step!
     return DiscreteProblem(step_fn, u0, tspan, p)
 end
@@ -120,9 +120,9 @@ function SciMLBase.DiscreteProblem(
     aggregator::Function = mixture,
 )
     F   = eltype(dyn)
-    Z0m = Matrix{F}(_inputs_to_colmajor(z0))
-    y0_init = _resolve_phase_y0(dyn, Z0m, y0)
-    u0 = build_initial_state(dyn, Z0m, y0_init)
+    Z0 = Matrix{F}(_inputs_to_colmajor(z0))
+    y0_init = _resolve_phase_y0(dyn, Z0, y0)
+    u0 = build_initial_state(dyn, Z0, y0_init)
     p  = make_step_params(dyn; aggregator=aggregator)
     return DiscreteProblem(phase_step!, u0, tspan, p)
 end

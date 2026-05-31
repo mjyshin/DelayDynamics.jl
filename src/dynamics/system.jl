@@ -58,15 +58,15 @@ Mutable system carrying one or more independent stochastic realizations of a
 a [`DelayDynamicsProblem`](@ref).
 
 # Fields
-- `dynamics`     — the immutable model spec
-- `u0`           — the IC state (ComponentArray; shared by all samples on reset)
+- `f`        — the immutable model spec (named `f` following SciML convention)
+- `u0`       — the IC state (ComponentArray; shared by all samples on reset)
 - `u::Vector`    — current rolling buffers, one per active sample
-- `p::Vector`    — per-sample step parameters (caches, aggregator, data overlay)
+- `p::Vector`    — per-sample step parameters (caches, aggregator, yt overlay)
 - `rng`          — RNG used for stochastic draws
 - `t::Int`       — step counter (resets to 0 on `reinit!`)
 """
 mutable struct DelayDynamicalSystem{D<:Dynamics, U, P}
-    dynamics::D
+    f::D
     u0::U
     u::Vector{U}
     p::Vector{P}
@@ -78,64 +78,64 @@ end
 Base.length(sys::DelayDynamicalSystem) = length(sys.u)
 
 
-#==========================#
+#=========================#
 #= Constructor (direct)  =#
-#==========================#
+#=========================#
 
 """
     DynamicalSystem(dynamics::Dynamics, Y; n_samples=1, aggregator=mixture,
-                    data=nothing, rng=Random.default_rng())
+                    yt=nothing, rng=Random.default_rng())
 
 Build a stateful [`DelayDynamicalSystem`](@ref) from an immutable model spec
 plus IC data. For `DataDynamics`, `Y` is the data history `(I × n_hist)` (or a
 `StateSpaceSet` in samples × dims). For `PhaseDynamics`, `Y` is the phase history.
 """
 function DynamicalSystemsBase.DynamicalSystem(
-    dynamics::AbstractDataDynamics,
-    Y::_XInput;
+    dyn::AbstractDataDynamics,
+    y0::_XInput;
     trajectories::Int = 1,
     aggregator::Function = mixture,
-    data = nothing,
+    yt = nothing,
     rng::Random.AbstractRNG = Random.default_rng(),
 )
-    F = eltype(dynamics)
-    Ymat = Matrix{F}(_inputs_to_colmajor(Y))
-    u0 = build_initial_state(dynamics, Ymat)
-    return _build_system(dynamics, u0, trajectories, aggregator, data, rng)
+    F = eltype(dyn)
+    Y0 = Matrix{F}(_inputs_to_colmajor(y0))
+    u0 = build_initial_state(dyn, Y0)
+    return _build_system(dyn, u0, trajectories, aggregator, yt, rng)
 end
 
-DynamicalSystemsBase.DynamicalSystem(dyn::AbstractDataDynamics, y::AbstractVector; kwargs...) =
-    DynamicalSystemsBase.DynamicalSystem(dyn, reshape(y, :, 1); kwargs...)
+DynamicalSystemsBase.DynamicalSystem(dyn::AbstractDataDynamics, y0::AbstractVector; kwargs...) =
+    DynamicalSystemsBase.DynamicalSystem(dyn, reshape(y0, :, 1); kwargs...)
 
 function DynamicalSystemsBase.DynamicalSystem(
-    dynamics::PhaseDynamics,
-    Z::_XInput;
-    y0::Union{AbstractVector, Real} = fill(eltype(dynamics)(NaN), size(dynamics, 2)),
+    dyn::PhaseDynamics,
+    z0::_XInput;
+    y0::Union{AbstractVector, Real} = fill(eltype(dyn)(NaN), size(dyn, 2)),
     trajectories::Int = 1,
     aggregator::Function = mixture,
     rng::Random.AbstractRNG = Random.default_rng(),
 )
-    F = eltype(dynamics)
-    Zmat = Matrix{F}(_inputs_to_colmajor(Z))
-    y0_init = _resolve_phase_y0(dynamics, Zmat, y0 isa Real ? F[y0] : Vector{F}(y0))
-    u0 = build_initial_state(dynamics, Zmat, y0_init)
-    return _build_system(dynamics, u0, trajectories, aggregator, nothing, rng)
+    F = eltype(dyn)
+    Z0 = Matrix{F}(_inputs_to_colmajor(z0))
+    y0_init = _resolve_phase_y0(dyn, Z0, y0 isa Real ? F[y0] : Vector{F}(y0))
+    u0 = build_initial_state(dyn, Z0, y0_init)
+    return _build_system(dyn, u0, trajectories, aggregator, nothing, rng)
 end
 
-function _build_system(dynamics, u0, trajectories, aggregator, data, rng)
+function _build_system(dyn, u0, trajectories, agg, yt, rng)
     trajectories ≥ 1 || throw(ArgumentError("trajectories must be ≥ 1, got $trajectories"))
     u_vec = [copy(u0) for _ ∈ 1:trajectories]
-    p_vec = [make_step_params(dynamics; aggregator=aggregator, data=data)
+    p_vec = [make_step_params(dyn; aggregator=agg, yt=yt)
              for _ ∈ 1:trajectories]
-    return DelayDynamicalSystem(dynamics, u0, u_vec, p_vec, rng, 0)
+    return DelayDynamicalSystem(dyn, u0, u_vec, p_vec, rng, 0)
 end
 
-function _resolve_phase_y0(dynamics::PhaseDynamics, Zmat, y0)
-    F = eltype(dynamics)
+function _resolve_phase_y0(dyn::PhaseDynamics, Z, y0)
+    F = eltype(dyn)
     if any(isnan, y0)
         resample  = findall(isnan, y0)
-        z_last    = Vector{F}(view(Zmat, :, size(Zmat, 2)))
-        fd        = dynamics.decoder(z_last)               # FiniteDecoder at last phase
+        z_last    = Vector{F}(view(Z, :, size(Z, 2)))
+        fd        = dyn.decoder(z_last)               # FiniteDecoder at last phase
         y_sample  = only(rand(fd; vars = fd.vars[resample])) # SVector — decoded selected dims
         y0_resolved          = Vector{F}(y0)
         y0_resolved[resample] .= y_sample
@@ -163,7 +163,7 @@ function step!(sys::DelayDynamicalSystem)
     t_next = sys.t + 1
     @inbounds for k ∈ eachindex(sys.u)
         u_next = copy(sys.u[k])
-        _apply_step!(u_next, sys.u[k], sys.p[k], t_next, sys.dynamics)
+        _apply_step!(u_next, sys.u[k], sys.p[k], t_next, sys.f)
         sys.u[k] = u_next
     end
     sys.t = t_next
@@ -230,10 +230,10 @@ quadratic per-trajectory iteration over the full state ensemble.
 """
 function current_state(sys::DelayDynamicalSystem)
     n = length(sys)
-    y_vec = Vector{Vector{eltype_of(sys.dynamics)}}(undef, n)
-    z_vec = Vector{Vector{eltype_of(sys.dynamics)}}(undef, n)
+    y_vec = Vector{Vector{eltype_of(sys.f)}}(undef, n)
+    z_vec = Vector{Vector{eltype_of(sys.f)}}(undef, n)
     @inbounds for k ∈ 1:n
-        snap = _state_snapshot(sys.dynamics, sys.u[k])
+        snap = _state_snapshot(sys.f, sys.u[k])
         y_vec[k] = snap.y
         z_vec[k] = snap.z
     end
@@ -248,7 +248,7 @@ phase::Vector{T})`.
 """
 function current_state(sys::DelayDynamicalSystem, k::Int)
     1 ≤ k ≤ length(sys) || throw(BoundsError(sys, k))
-    return _state_snapshot(sys.dynamics, sys.u[k])
+    return _state_snapshot(sys.f, sys.u[k])
 end
 
 """
@@ -550,7 +550,7 @@ function _rollout!(
     horizon::Integer,
     saveat::AbstractVector{<:Integer},
 )
-    return _rollout!(sys, sys.dynamics, horizon, _normalize_saveat(saveat))
+    return _rollout!(sys, sys.f, horizon, _normalize_saveat(saveat))
 end
 
 _normalize_saveat(r::AbstractRange{Int}) = r
@@ -639,7 +639,7 @@ function DynamicalSystemsBase.DynamicalSystem(prob)    # ::DelayDynamicsProblem
     if dynamics isa AbstractDataDynamics
         return DynamicalSystem(dynamics, prob.Y0;
                                aggregator=prob.aggregator,
-                               data=prob.data,
+                               yt=prob.yt,
                                rng=prob.rng)
     else
         return DynamicalSystem(dynamics, prob.Z0;

@@ -6,7 +6,7 @@
     Embedding{T<:AbstractFloat, Di, P}
 
 A fitted encoder paired with its phase-space representation
-`z = transform(encoder, y)`. The element type is unified to `T` for type
+`z = predict(encoder, y)`. The element type is unified to `T` for type
 stability and to enable single-precision pipelines.
 
 `z` is a `StateSpaceSet` — an ordered collection of fixed-dimensional points
@@ -53,11 +53,25 @@ Base.length(emb::Embedding) = length(emb.z)
 """
     _dimsxsamples(Y) -> AbstractMatrix
 
-Coerce a `StateSpaceSet` (samples × dims) or a `Matrix` in `(samples × dims)`
-form into a `(dims × samples)` column-major matrix for internal use.
+Coerce supported input types into a `(dims × samples)` column-major matrix for
+internal use. Accepted inputs (in preference order):
+
+- `StateSpaceSet` — `n × P` ordering is transposed to `P × n`.
+- `ColVecs` — `d × n` wrapper; inner matrix returned directly.
+- `RowVecs` — `n × d` wrapper; transposed to `d × n`.
+- `AbstractVector{<:AbstractVector}` — each element is a `d`-vector; stacked as columns.
+- `AbstractMatrix` — **interpreted as `dims × samples` (`d × n`)**; a warning is
+  issued nudging users toward the preferred vector-of-vectors forms above.
 """
 _dimsxsamples(Y::StateSpaceSet) = Matrix(transpose(Matrix(Y)))
-_dimsxsamples(Y::AbstractMatrix) = Matrix(transpose(Y))
+_dimsxsamples(Y::ColVecs) = Y.X
+_dimsxsamples(Y::RowVecs) = Matrix(transpose(Y.X))
+_dimsxsamples(Y::AbstractVector{<:AbstractVector}) = reduce(hcat, Y)
+function _dimsxsamples(Y::AbstractMatrix)
+    @warn "Passing a plain matrix is interpreted as (dims × samples). " *
+          "Prefer StateSpaceSet, ColVecs, RowVecs, or AbstractVector{<:AbstractVector} instead."
+    return Y
+end
 
 
 #==========================#
@@ -67,11 +81,17 @@ _dimsxsamples(Y::AbstractMatrix) = Matrix(transpose(Y))
 """
     Embedding(Y, d, τ=1; reducer_phase=:none, …) -> Embedding
 
-Fit the encoding pipeline on training data `Y` (`StateSpaceSet` in samples ×
-dims, or `Matrix` in `(samples × dims)`) and return an [`Embedding`](@ref).
-"""
-Embedding(Y::Union{StateSpaceSet, AbstractMatrix}, d::Int, τ::Int = 1; kwargs...) =
-    _fit_embedding(_dimsxsamples(Y), d, τ; kwargs...)
+Fit the encoding pipeline on training data `Y` and return an [`Embedding`](@ref).
 
-Embedding(y::AbstractVector, d::Int, τ::Int = 1; kwargs...) =
-    Embedding(reshape(y, :, 1), d, τ; kwargs...)
+Preferred inputs: `StateSpaceSet`, `ColVecs`, `RowVecs`, or
+`AbstractVector{<:AbstractVector}` (each element is one sample). A plain
+`AbstractMatrix` is also accepted but interpreted as `(dims × samples)` and
+triggers a warning nudging toward the preferred forms.
+"""
+Embedding(
+    Y::Union{StateSpaceSet, ColVecs, RowVecs, AbstractVector{<:AbstractVector}, AbstractMatrix},
+    d::Int, τ::Int = 1; kwargs...,
+) = _fit_embedding(_dimsxsamples(Y), d, τ; kwargs...)
+
+Embedding(y::AbstractVector{<:Real}, d::Int, τ::Int = 1; kwargs...) =
+    _fit_embedding(reshape(y, 1, :), d, τ; kwargs...)

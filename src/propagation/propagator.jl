@@ -387,14 +387,14 @@ MultivariateStats.outdim(::FinitePhasePropagator{T, P})   where {T, P} = P
 """
     (prop::AbstractDataPropagator)(Z) -> FiniteDataPropagator
 
-Pin `prop` at a phase history `Z` (`P × K`). `Z` is accepted as any `_XInput`:
+Pin `prop` at a phase history `Z` (`P × K`). `Z` is accepted as any `_Input`:
 `StateSpaceSet`, `ColVecs`, `RowVecs`, `AbstractVector{<:AbstractVector}`, or a
 raw `AbstractMatrix` (dims × K, with an ambiguity warning).
 
 A single phase vector `z` (length `P`) is broadcast to all `K` lag columns.
 """
-function (prop::AbstractDataPropagator{T, P, D, K})(Z::_XInput) where {T, P, D, K}
-    Zmat = _inputs_to_colmajor(Z)
+function (prop::AbstractDataPropagator{T, P, D, K})(Z::_Input) where {T, P, D, K}
+    Zmat = _to_colmajor(Z)
     size(Zmat, 1) == P || throw(DimensionMismatch(
         "Z is $(size(Zmat,1))-dimensional but propagator expects P = $P"
     ))
@@ -417,8 +417,8 @@ end
 Pin `prop` at a phase history `Z` (`P × K`). Same accepted forms as the data
 propagator callable. A single phase vector `z` is broadcast to all `K` lags.
 """
-function (prop::AbstractPhasePropagator{T, P, K})(Z::_XInput) where {T, P, K}
-    Zmat = _inputs_to_colmajor(Z)
+function (prop::AbstractPhasePropagator{T, P, K})(Z::_Input) where {T, P, K}
+    Zmat = _to_colmajor(Z)
     size(Zmat, 1) == P || throw(DimensionMismatch(
         "Z is $(size(Zmat,1))-dimensional but phase propagator expects P = $P"
     ))

@@ -41,7 +41,7 @@ function build_initial_state(dynamics::DataDynamics{F, Di, P, Do, K}, Y::Abstrac
     Y_buf  = Matrix{F}(view(Y, :, size(Y, 2) - n_y + 1 : size(Y, 2)))
 
     Y_hist = view(Y, :, size(Y, 2) - n_hist + 1 : size(Y, 2))
-    Z_buf  = Matrix{F}(undef, enc.phase_dim, n_z)
+    Z_buf  = Matrix{F}(undef, enc.dim_phase, n_z)
     predict!(Z_buf, enc, Y_hist)
 
     return ComponentArray(Y_buf = Y_buf, Z_buf = Z_buf)
@@ -63,7 +63,7 @@ function build_initial_state(dynamics::ExtendedDataDynamics{F, Di, P, Do, K}, Y:
     Y_buf  = Matrix{F}(view(Y, :, size(Y, 2) - n_y + 1 : size(Y, 2)))
 
     Y_hist = view(Y, :, size(Y, 2) - n_hist + 1 : size(Y, 2))
-    Z_buf  = Matrix{F}(undef, enc.n_vars + enc.phase_dim, n_z)
+    Z_buf  = Matrix{F}(undef, enc.dim_data + enc.dim_phase, n_z)
     predict_extended!(Z_buf, enc, Y_hist)
 
     return ComponentArray(Y_buf = Y_buf, Z_buf = Z_buf)
@@ -107,7 +107,7 @@ function simple_data_step!(du, u, p, t)
     n_z = size(u.Z_buf, 2)
 
     # Past Y/Z values at the propagator's time lags (reverse chronological).
-    # ColVecs wraps the view without copying — _inputs_to_colmajor(ColVecs) returns cv.X.
+    # ColVecs wraps the view without copying — _to_colmajor(ColVecs) returns cv.X.
     j_y = reverse(n_y .- (Δt_max .- Δt))
     j_z = reverse(n_z .- (Δt_max .- Δt))
     Y_past = ColVecs(view(u.Y_buf, :, j_y))

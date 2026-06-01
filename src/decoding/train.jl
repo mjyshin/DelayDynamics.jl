@@ -20,8 +20,8 @@ inferred from `Y`). `Z` and `Y` are auto-aligned; a warning fires if sample
 counts differ.
 """
 function Decoder(
-    Z::_XInput,
-    Y::_YInput;
+    Z::_Input,
+    Y::_Target;
     vars::Union{AbstractVector{Int}, Nothing} = nothing,
     heteroscedastic::Union{Bool, Symbol} = true,
     θ_init::NamedTuple = NamedTuple(),
@@ -31,7 +31,7 @@ function Decoder(
     progress::Bool = true,
     kwargs...,
 )
-    Zmat = _inputs_to_colmajor(Z)
+    Zmat = _to_colmajor(Z)
     Ymat = _align_yz(Zmat, _targets_to_colmajor(Y))
     resolved_vars = isnothing(vars) ? collect(1:size(Ymat, 1)) : collect(vars)
     model = _fit_predictor(Zmat, Ymat;

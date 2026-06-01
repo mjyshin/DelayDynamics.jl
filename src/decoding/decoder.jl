@@ -48,7 +48,7 @@ A [`Decoder`](@ref) pinned at one or more phase points, backed by a
 `dec(Z)`. Use `rand`, `mean`, `var`, etc. to get `StateSpaceSet` outputs.
 
 - `dec(z::AbstractVector)` — single phase vector → 1-point batch
-- `dec(Z::_XInput)` — `P × N` phase matrix → N-point batch
+- `dec(Z::_Input)` — `P × N` phase matrix → N-point batch
 """
 struct FiniteDecoder{T<:AbstractFloat, P, D, G}
     bfp::BatchFinitePredictor{T, P, D, G}
@@ -81,14 +81,14 @@ function (dec::Decoder{T, P, D})(z::AbstractVector{<:Real}) where {T, P, D}
 end
 
 """
-    (dec::Decoder)(Z::_XInput) -> FiniteDecoder
+    (dec::Decoder)(Z::_Input) -> FiniteDecoder
 
 Pin `dec` at `N` phase points packed as a `P × N` matrix `Z`. Accepted forms:
 `StateSpaceSet`, `ColVecs`, `RowVecs`, `AbstractVector{<:AbstractVector}`, or a
 raw `AbstractMatrix` (dims × N, with an ambiguity warning).
 """
-function (dec::Decoder{T, P, D})(Z::_XInput) where {T, P, D}
-    Zmat = _inputs_to_colmajor(Z)
+function (dec::Decoder{T, P, D})(Z::_Input) where {T, P, D}
+    Zmat = _to_colmajor(Z)
     size(Zmat, 1) == P || throw(DimensionMismatch(
         "Z is $(size(Zmat,1))-dimensional but decoder expects P = $P"
     ))

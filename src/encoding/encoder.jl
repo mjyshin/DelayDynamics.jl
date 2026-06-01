@@ -17,34 +17,34 @@ struct NoStage end
 const _NO = NoStage()
 
 
-#==============#
-#= VarReducer =#
-#==============#
+#================#
+#= DelayReducer =#
+#================#
 
 """
-    VarReducer{T, R}
+    DelayReducer{T, R}
 
 A per-variable dimensionality reducer applied to selected input rows after delay
-embedding. `vars` enumerates the input rows that are reduced; `reducers` holds one
-fitted reducer per entry of `vars`, all of identical concrete type `R`. The shared `R`
+embedding. `delay` enumerates the input rows that are reduced; `reducers` holds one
+fitted reducer per entry of `delay`, all of identical concrete type `R`. The shared `R`
 lets Julia generate one specialized inner loop for the whole sweep.
 
 `R` will typically be `PCA{T}`, `DiffusionMap{T}`, or `UMAP.UMAPResult`.
 """
-struct VarReducer{T<:AbstractFloat, R}
-    vars::Vector{Int}
+struct DelayReducer{T<:AbstractFloat, R}
+    delay::Vector{Int}
     reducers::Vector{R}
     outdims::Vector{Int}    # outdim of each reducer, cached for layout math
 
-    function VarReducer{T, R}(vars::Vector{Int}, reducers::Vector{R}) where {T, R}
-        length(vars) == length(reducers) ||
-            throw(DimensionMismatch("vars and reducers must have equal length"))
+    function DelayReducer{T, R}(delay::Vector{Int}, reducers::Vector{R}) where {T, R}
+        length(delay) == length(reducers) ||
+            throw(DimensionMismatch("delay and reducers must have equal length"))
         outdims = Int[_reducer_outdim(r) for r ∈ reducers]
-        return new{T, R}(vars, reducers, outdims)
+        return new{T, R}(delay, reducers, outdims)
     end
 end
-VarReducer(::Type{T}, vars::Vector{Int}, reducers::Vector{R}) where {T<:AbstractFloat, R} =
-    VarReducer{T, R}(vars, reducers)
+DelayReducer(::Type{T}, delay::Vector{Int}, reducers::Vector{R}) where {T<:AbstractFloat, R} =
+    DelayReducer{T, R}(delay, reducers)
 
 
 #================#
@@ -55,7 +55,7 @@ VarReducer(::Type{T}, vars::Vector{Int}, reducers::Vector{R}) where {T<:Abstract
     PhaseReducer{T, R}
 
 A global (post-concatenation) dimensionality reducer. Wraps a single fitted reducer of
-concrete type `R`. The wrapper exists for symmetry with `VarReducer` and to give the
+concrete type `R`. The wrapper exists for symmetry with `DelayReducer` and to give the
 encoder a single type to dispatch against.
 """
 struct PhaseReducer{T<:AbstractFloat, R}
@@ -71,7 +71,7 @@ PhaseReducer(::Type{T}, reducer::R) where {T<:AbstractFloat, R} = PhaseReducer{T
 #==================#
 
 # Each supported reducer type exposes its output dimension. Defined here so the same
-# helper can be used in both VarReducer and PhaseReducer layout math.
+# helper can be used in both DelayReducer and PhaseReducer layout math.
 _reducer_outdim(r::PCA) = MultivariateStats.outdim(r)
 _reducer_outdim(r::DiffusionMap) = MultivariateStats.outdim(r)
 _reducer_outdim(r::UMAP.UMAPResult) = length(r.embedding[1])
@@ -84,10 +84,10 @@ _reducer_outdim(r::UMAP.UMAPResult) = length(r.embedding[1])
 """
     Encoder{T, S0, R0, S1, R1, S2}
 
-A typed pipeline of encoding stages from `n_vars`-dimensional raw data to a phase-space
+A typed pipeline of encoding stages from `dim_data`-dimensional raw data to a phase-space
 representation. The pipeline is:
 
-    Y ─ std_data ─ delay-embed ─ reducer_vars ─ std_vars ─ reducer_phase ─ std_phase ─→ Z
+    Y ─ std_data ─ delay-embed ─ reducer_delay ─ std_delay ─ reducer_phase ─ std_phase ─→ Z
 
 Each `Sᵢ`/`Rᵢ` is either a concrete fitted transform or `NoStage`. The type parameters
 let Julia specialize `predict!` to the exact pipeline at compile time.
@@ -95,53 +95,53 @@ let Julia specialize `predict!` to the exact pipeline at compile time.
 # Type parameters
 - `T`: element type (e.g. `Float32`, `Float64`)
 - `S0, S1, S2`: standardization stage types (`ZScoreTransform{T,Vector{T}}` or `NoStage`)
-- `R0`: per-variable reducer (`VarReducer{T,R}` or `NoStage`)
+- `R0`: per-variable reducer (`DelayReducer{T,R}` or `NoStage`)
 - `R1`: phase reducer (`PhaseReducer{T,R}` or `NoStage`)
 
 # Fields
 - `d`, `τ`: delay-embedding dimension and lag
-- `n_vars`: number of input rows (ambient data dimension)
-- `vars`: indices of rows that get delay-embedded; non-`vars` rows pass through as 1×n′
-- `phase_dim`: cached phase-space dimension (output rows of `predict`)
-- `std_data`, `reducer_vars`, `std_vars`, `reducer_phase`, `std_phase`: the stages
+- `dim_data`: number of input rows (ambient data dimension)
+- `delay`: indices of rows that get delay-embedded; non-`delay` rows pass through as 1×n′
+- `dim_phase`: cached phase-space dimension (output rows of `predict`)
+- `std_data`, `reducer_delay`, `std_delay`, `reducer_phase`, `std_phase`: the stages
 """
 struct Encoder{T<:AbstractFloat, S0, R0, S1, R1, S2}
     d::Int
     τ::Int
-    n_vars::Int
-    vars::Vector{Int}
-    phase_dim::Int
+    dim_data::Int
+    delay::Vector{Int}
+    dim_phase::Int
 
     std_data::S0
-    reducer_vars::R0
-    std_vars::S1
+    reducer_delay::R0
+    std_delay::S1
     reducer_phase::R1
     std_phase::S2
 
     function Encoder{T}(
         d::Int,
         τ::Int,
-        n_vars::Int,
-        vars::Vector{Int},
-        phase_dim::Int,
+        dim_data::Int,
+        delay::Vector{Int},
+        dim_phase::Int,
         std_data::S0,
-        reducer_vars::R0,
-        std_vars::S1,
+        reducer_delay::R0,
+        std_delay::S1,
         reducer_phase::R1,
         std_phase::S2,
     ) where {T<:AbstractFloat, S0, R0, S1, R1, S2}
         d > 0 || throw(ArgumentError("d must be a positive integer, got $d"))
         τ > 0 || throw(ArgumentError("τ must be a positive integer, got $τ"))
-        n_vars > 0 || throw(ArgumentError("n_vars must be positive, got $n_vars"))
-        phase_dim > 0 || throw(ArgumentError("phase_dim must be positive, got $phase_dim"))
-        all(1 .≤ vars .≤ n_vars) ||
-            throw(ArgumentError("every var index must satisfy 1 ≤ v ≤ $n_vars"))
-        issorted(vars) && allunique(vars) ||
-            throw(ArgumentError("vars must be sorted and unique"))
+        dim_data > 0 || throw(ArgumentError("dim_data must be positive, got $dim_data"))
+        dim_phase > 0 || throw(ArgumentError("dim_phase must be positive, got $dim_phase"))
+        all(1 .≤ delay .≤ dim_data) ||
+            throw(ArgumentError("every delay index must satisfy 1 ≤ v ≤ $dim_data"))
+        issorted(delay) && allunique(delay) ||
+            throw(ArgumentError("delay must be sorted and unique"))
 
         new{T, S0, R0, S1, R1, S2}(
-            d, τ, n_vars, vars, phase_dim,
-            std_data, reducer_vars, std_vars, reducer_phase, std_phase,
+            d, τ, dim_data, delay, dim_phase,
+            std_data, reducer_delay, std_delay, reducer_phase, std_phase,
         )
     end
 end
@@ -158,14 +158,14 @@ Base.eltype(::Encoder{T}) where {T} = T
 
 Ambient input dimension (number of rows in `Y`).
 """
-MultivariateStats.indim(enc::Encoder) = enc.n_vars
+MultivariateStats.indim(enc::Encoder) = enc.dim_data
 
 """
     outdim(enc::Encoder) -> Int
 
 Phase-space dimension (`dimension` of the `StateSpaceSet` returned by `predict(enc, Y)`).
 """
-MultivariateStats.outdim(enc::Encoder) = enc.phase_dim
+MultivariateStats.outdim(enc::Encoder) = enc.dim_phase
 
 Base.size(enc::Encoder) = (indim(enc), outdim(enc))
 Base.size(enc::Encoder, i::Int) = size(enc)[i]
@@ -176,15 +176,15 @@ Base.size(enc::Encoder, i::Int) = size(enc)[i]
 #====================#
 
 """
-    delay_rows(n_vars, vars, d) -> Int
+    delay_rows(dim_data, delay, d) -> Int
 
 Number of rows produced by the delay-embedding stage.
 
-Rows in `vars` are expanded into `d` lagged copies (one row each); rows not in `vars`
-pass through as a single row. Total = `d * length(vars) + (n_vars - length(vars))`.
+Rows in `delay` are expanded into `d` lagged copies (one row each); rows not in `delay`
+pass through as a single row. Total = `d * length(delay) + (dim_data - length(delay))`.
 """
-delay_rows(n_vars::Int, vars::AbstractVector{Int}, d::Int) =
-    d * length(vars) + (n_vars - length(vars))
+delay_rows(dim_data::Int, delay::AbstractVector{Int}, d::Int) =
+    d * length(delay) + (dim_data - length(delay))
 
 """
     delay_window(d, τ) -> Int
@@ -202,15 +202,47 @@ delay_window(d::Int, τ::Int) = (d - 1) * τ + 1
 # UMAP's spectral init isn't thread-safe; forecast loops must downgrade to serial
 # execution when the encoder uses a UMAP reducer anywhere in the pipeline.
 _stage_uses_umap(::NoStage) = false
-_stage_uses_umap(::VarReducer{T, <:UMAP.UMAPResult}) where {T} = true
-_stage_uses_umap(::VarReducer) = false
+_stage_uses_umap(::DelayReducer{T, <:UMAP.UMAPResult}) where {T} = true
+_stage_uses_umap(::DelayReducer) = false
 _stage_uses_umap(::PhaseReducer{T, <:UMAP.UMAPResult}) where {T} = true
 _stage_uses_umap(::PhaseReducer) = false
 
 """
     uses_umap(enc::Encoder) -> Bool
 
-True if any pipeline stage (var or phase reduction) uses UMAP. Caller code that wants
+True if any pipeline stage (delay or phase reduction) uses UMAP. Caller code that wants
 to thread the encoder must disable parallelism in that case.
 """
-uses_umap(enc::Encoder) = _stage_uses_umap(enc.reducer_vars) || _stage_uses_umap(enc.reducer_phase)
+uses_umap(enc::Encoder) = _stage_uses_umap(enc.reducer_delay) || _stage_uses_umap(enc.reducer_phase)
+
+
+#========================================#
+#= ConsensusUMAP reducer extensions     =#
+#========================================#
+#
+# Defined here (not inline above) because ConsensusUMAP lives in a submodule
+# loaded after encoder.jl.
+
+_reducer_outdim(c::ConsensusUMAP) = outdim(c)
+_stage_uses_umap(::DelayReducer{T, <:ConsensusUMAP}) where {T} = true
+_stage_uses_umap(::PhaseReducer{T, <:ConsensusUMAP}) where {T} = true
+
+
+#==========================================#
+#= Backward-compat: predict on raw UMAP   =#
+#==========================================#
+#
+# Extends MultivariateStats.predict for UMAP.UMAPResult so encoder stages that
+# wrap a raw UMAP result work alongside ConsensusUMAP.
+
+_match_umap_dtype(u::UMAP.UMAPResult, X::AbstractMatrix) =
+    X isa typeof(u.data) ? X : convert(typeof(u.data), X)
+
+function MultivariateStats.predict(umap::UMAP.UMAPResult, X::AbstractMatrix{<:Real})
+    Xq = _match_umap_dtype(umap, X)
+    return reduce(hcat, UMAP.transform(umap, Xq).embedding)
+end
+function MultivariateStats.predict(umap::UMAP.UMAPResult, x::AbstractVector{<:Real})
+    Xq = _match_umap_dtype(umap, reshape(x, :, 1))
+    return UMAP.transform(umap, Xq).embedding[1]
+end

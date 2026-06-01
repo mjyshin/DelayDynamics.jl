@@ -1,22 +1,4 @@
 #==============================#
-#= StateSpaceSet arithmetic  =#
-#==============================#
-# Type piracy: adding Base arithmetic for a DynamicalSystemsBase type.
-# Risk: ambiguity if StateSpaceSets.jl adds the same methods in the future.
-
-# diff(X, n=1) → X[1+n:end] - X[1:end-n]  (lag-based; shadows n-th order diff for SSS)
-Base.diff(X::StateSpaceSet, n::Integer=1)    = X[1+n:end] - X[1:end-n]
-
-Base.:+(X::StateSpaceSet, Y::StateSpaceSet)  = StateSpaceSet(vec(X) .+ vec(Y))
-Base.:-(X::StateSpaceSet, Y::StateSpaceSet)  = StateSpaceSet(vec(X) .- vec(Y))
-Base.:-(X::StateSpaceSet)                    = StateSpaceSet(.-vec(X))
-Base.:*(a::Number, X::StateSpaceSet)         = StateSpaceSet(a .* vec(X))
-Base.:*(X::StateSpaceSet, a::Number)         = StateSpaceSet(vec(X) .* a)
-Base.:/(X::StateSpaceSet, a::Number)         = StateSpaceSet(vec(X) ./ a)
-Base.:\(a::Number, X::StateSpaceSet)         = StateSpaceSet(a .\ vec(X))
-
-
-#==============================#
 #= DelayDynamicalSystem      =#
 #==============================#
 #
@@ -92,14 +74,14 @@ plus IC data. For `DataDynamics`, `Y` is the data history `(I × n_hist)` (or a
 """
 function DynamicalSystemsBase.DynamicalSystem(
     dyn::AbstractDataDynamics,
-    y0::_XInput;
+    y0::_Input;
     trajectories::Int = 1,
     aggregator::Function = mixture,
     yt = nothing,
     rng::Random.AbstractRNG = Random.default_rng(),
 )
     F = eltype(dyn)
-    Y0 = Matrix{F}(_inputs_to_colmajor(y0))
+    Y0 = Matrix{F}(_to_colmajor(y0))
     u0 = build_initial_state(dyn, Y0)
     return _build_system(dyn, u0, trajectories, aggregator, yt, rng)
 end
@@ -109,14 +91,14 @@ DynamicalSystemsBase.DynamicalSystem(dyn::AbstractDataDynamics, y0::AbstractVect
 
 function DynamicalSystemsBase.DynamicalSystem(
     dyn::PhaseDynamics,
-    z0::_XInput;
+    z0::_Input;
     y0::Union{AbstractVector, Real} = fill(eltype(dyn)(NaN), size(dyn, 2)),
     trajectories::Int = 1,
     aggregator::Function = mixture,
     rng::Random.AbstractRNG = Random.default_rng(),
 )
     F = eltype(dyn)
-    Z0 = Matrix{F}(_inputs_to_colmajor(z0))
+    Z0 = Matrix{F}(_to_colmajor(z0))
     y0_init = _resolve_phase_y0(dyn, Z0, y0 isa Real ? F[y0] : Vector{F}(y0))
     u0 = build_initial_state(dyn, Z0, y0_init)
     return _build_system(dyn, u0, trajectories, aggregator, nothing, rng)

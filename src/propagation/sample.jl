@@ -87,7 +87,7 @@ end
 """
     rand([rng,] fp::FiniteDataPropagator, Y=nothing; vars, aggregator) -> StateSpaceSet
 
-Sample the next data state. `Y` (`_XInput`, `dims × K`) is required for
+Sample the next data state. `Y` (`_Input`, `dims × K`) is required for
 `DeltaMode` (the GP predicts increments; `Y` provides the current observation to
 add back). For `ValueMode` `Y` is ignored (pass `nothing` or omit).
 
@@ -97,7 +97,7 @@ function Base.rand(
     rng::Random.AbstractRNG,
     fp::FiniteDataPropagator{T, P, D, K,
         <:DataPropagator{T, <:PropMode, P, D, K}},
-    Y::Union{Nothing, _XInput} = nothing;
+    Y::Union{Nothing, _Input} = nothing;
     vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
     aggregator::Function = mixture,
 ) where {T, P, D, K}
@@ -108,7 +108,7 @@ function Base.rand(
     sel, sel_idx = _resolve_sel(fp.prop.vars, vars)
     𝒩 = _data_normals(fp.prop, fp.zs, sel_idx)
     if M === DeltaMode
-        Ymat = _inputs_to_colmajor(Y)
+        Ymat = _to_colmajor(Y)
         𝒩 = 𝒩 .+ Ymat[sel, :]
     end
     out = Vector{T}(undef, length(sel))
@@ -141,12 +141,12 @@ end
 function Statistics.mean(
     fp::FiniteDataPropagator{T, P, D, K,
         <:DataPropagator{T, DeltaMode, P, D, K}},
-    Y::_XInput;
+    Y::_Input;
     vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
 ) where {T, P, D, K}
     sel, sel_idx = _resolve_sel(fp.prop.vars, vars)
     𝒩  = _data_normals(fp.prop, fp.zs, sel_idx)
-    Ym = _inputs_to_colmajor(Y)
+    Ym = _to_colmajor(Y)
     𝒩  = 𝒩 .+ Ym[sel, :]
     out = [mean(mean(view(𝒩, k, :))) for k ∈ 1:length(sel)]
     return StateSpaceSet(reshape(T.(out), 1, length(sel)); warn=false)
@@ -207,11 +207,11 @@ end
 function StatsBase.mean_and_var(
     fp::FiniteDataPropagator{T, P, D, K,
         <:DataPropagator{T, DeltaMode, P, D, K}},
-    Y::_XInput;
+    Y::_Input;
     vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
 ) where {T, P, D, K}
     sel, sel_idx = _resolve_sel(fp.prop.vars, vars)
-    𝒩  = _data_normals(fp.prop, fp.zs, sel_idx) .+ _inputs_to_colmajor(Y)[sel, :]
+    𝒩  = _data_normals(fp.prop, fp.zs, sel_idx) .+ _to_colmajor(Y)[sel, :]
     μv  = Vector{T}(undef, length(sel))
     σ²v = Vector{T}(undef, length(sel))
     @inbounds for k ∈ 1:length(sel)
@@ -237,7 +237,7 @@ end
 function StatsBase.mean_and_std(
     fp::FiniteDataPropagator{T, P, D, K,
         <:DataPropagator{T, DeltaMode, P, D, K}},
-    Y::_XInput;
+    Y::_Input;
     vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
 ) where {T, P, D, K}
     μ, σ² = mean_and_var(fp, Y; vars)
@@ -252,14 +252,14 @@ end
 function Base.rand(
     rng::Random.AbstractRNG,
     fp::FiniteDataPropagator{T, P, D, K, <:JointDataPropagator{T, P, D, K}},
-    Y::Union{Nothing, _XInput} = nothing;
+    Y::Union{Nothing, _Input} = nothing;
     vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
     aggregator::Function = mixture,
 ) where {T, P, D, K}
     isnothing(Y) && throw(ArgumentError("JointDataPropagator rand requires Y"))
     prop = fp.prop
     sel  = intersect(prop.vars, vars isa Int ? [vars] : vars)
-    Ym   = _inputs_to_colmajor(Y)
+    Ym   = _to_colmajor(Y)
 
     Δt_delta   = prop.Δt .∈ Ref(prop.delta.Δt)
     Δt_value   = prop.Δt .∈ Ref(prop.value.Δt)
@@ -287,12 +287,12 @@ Base.rand(fp::FiniteDataPropagator{<:Any,<:Any,<:Any,<:Any,<:JointDataPropagator
 
 function Statistics.mean(
     fp::FiniteDataPropagator{T, P, D, K, <:JointDataPropagator{T, P, D, K}},
-    Y::_XInput;
+    Y::_Input;
     vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
 ) where {T, P, D, K}
     prop = fp.prop
     sel  = intersect(prop.vars, vars isa Int ? [vars] : vars)
-    Ym   = _inputs_to_colmajor(Y)
+    Ym   = _to_colmajor(Y)
     Δt_delta  = prop.Δt .∈ Ref(prop.delta.Δt)
     Δt_value  = prop.Δt .∈ Ref(prop.value.Δt)
     vars_delta = intersect(prop.delta.vars, sel)
@@ -347,14 +347,14 @@ end
 function Base.rand(
     rng::Random.AbstractRNG,
     fp::FiniteDataPropagator{T, P, D, K, <:JointExtendedDataPropagator{T, P, D, K}},
-    Y::Union{Nothing, _XInput} = nothing;
+    Y::Union{Nothing, _Input} = nothing;
     vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
     aggregator::Function = mixture,
 ) where {T, P, D, K}
     isnothing(Y) && throw(ArgumentError("JointExtendedDataPropagator rand requires Y"))
     prop = fp.prop
     sel  = intersect(prop.vars, vars isa Int ? [vars] : vars)
-    Ym   = _inputs_to_colmajor(Y)
+    Ym   = _to_colmajor(Y)
     Δt_delta  = prop.Δt .∈ Ref(prop.delta.Δt)
     Δt_value  = prop.Δt .∈ Ref(prop.value.Δt)
     vars_delta = intersect(prop.delta.vars, sel)
@@ -382,7 +382,7 @@ Base.rand(fp::FiniteDataPropagator{<:Any,<:Any,<:Any,<:Any,<:JointExtendedDataPr
 # ExtendedDataPropagator: delegates to inner
 Base.rand(rng::Random.AbstractRNG,
           fp::FiniteDataPropagator{T, P, D, K, <:ExtendedDataPropagator{T, <:PropMode, P, D, K}},
-          Y::Union{Nothing, _XInput} = nothing;
+          Y::Union{Nothing, _Input} = nothing;
           kwargs...) where {T, P, D, K} =
     rand(rng, FiniteDataPropagator(fp.prop.inner, fp.zs), Y; kwargs...)
 Base.rand(fp::FiniteDataPropagator{<:Any,<:Any,<:Any,<:Any,<:ExtendedDataPropagator},

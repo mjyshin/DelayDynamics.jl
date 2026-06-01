@@ -113,6 +113,3 @@ Dynamics(propagator::AbstractPhasePropagator,     decoder::Decoder) = PhaseDynam
 # Type-promotion: DataDynamics(ExtendedDataPropagator, enc) → ExtendedDataDynamics
 DataDynamics(p::JointExtendedDataPropagator, enc::Encoder) = ExtendedDataDynamics(p, enc)
 DataDynamics(p::ExtendedDataPropagator,      enc::Encoder) = ExtendedDataDynamics(p, enc)
-
-# Backward-compat alias
-const SimpleDataDynamics = DataDynamics

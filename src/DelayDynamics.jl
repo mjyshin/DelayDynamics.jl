@@ -5,46 +5,35 @@ module DelayDynamics
 #================#
 
 using Reexport    # must come before any @reexport
-using Arpack
 using ComponentArrays
-using DifferentiationInterface
-import DynamicalSystemsBase: StateSpaceSet  # import before @reexport to allow constructor extension in utils.jl
-@reexport using DynamicalSystemsBase    # brings StateSpaceSet, trajectory, step!,
-                                         # reinit!, current_state, current_time,
-                                         # initial_state, initial_time, dimension, …
+using Distributions
+import DynamicalSystemsBase: StateSpaceSet    # import before @reexport to allow constructor extension in utils.jl
+@reexport using DynamicalSystemsBase          # brings StateSpaceSet, trajectory, step!,
+                                              # reinit!, current_state, current_time,
+                                              # initial_state, initial_time, dimension, …
 # `import` (NOT `using`) lets us add methods to these without shadowing.
 import DynamicalSystemsBase: trajectory, step!, reinit!,
     current_state, current_time, initial_state, initial_time,
     current_parameters, initial_parameters, set_state!,
     isdiscretetime
 import DynamicalSystemsBase.StateSpaceSets: dimension
-using Distances
-using Distributions
-using JLD2
-using LinearAlgebra
-using MultivariateStats             # NOT @reexport: avoids pulling in MultivariateStats names we don't need
-import MultivariateStats: fit, predict  # we extend `fit` and `predict` with new method tables
-export indim, outdim                 # exposed here because StatsBase doesn't export them
-using NearestNeighbors
-using Optim
-using OrdinaryDiffEq
-using Random
-using ParameterHandling
+using MultivariateStats                   # NOT @reexport: avoids pulling in MultivariateStats names we don't need
+import MultivariateStats: fit, predict    # we extend `fit` and `predict` with new method tables
+export indim, outdim                      # exposed here because StatsBase doesn't export them
+using OrdinaryDiffEq                      # provides FunctionMap solver for DiscreteProblem
 using ProgressMeter
-import AbstractGPs: ColVecs, RowVecs  # import before @reexport to allow constructor extension in utils.jl
-@reexport using AbstractGPs          # to expose kernel types and `Kernel`
+using Random
+import AbstractGPs: ColVecs, RowVecs    # import before @reexport to allow constructor extension in utils.jl
+@reexport using AbstractGPs             # to expose kernel types and `Kernel`
 using SciMLBase
 # Re-export SciML problem types under DelayDynamics. We extend `DiscreteProblem`
 # and `solve` via *qualified* `SciMLBase.foo(...)` definitions in dynamics/sciml.jl
 # (no `import`, no shadowing — `using` already brings them into scope for calls
 # and re-export).
 export DiscreteProblem, EnsembleProblem, EnsembleSolution, solve, remake
-using SparseArrays
-using SpecialFunctions
 @reexport using Statistics
 @reexport using StatsBase
 using UMAP
-using Zygote
 
 
 #=======================#
@@ -75,40 +64,22 @@ export save_gp, load_gp
 
 include("encoding/encoder.jl")
 export Encoder
-export NoStage
-export VarReducer
-export PhaseReducer
-export delay_rows
-export delay_window
-export uses_umap
-
-include("encoding/reducer_helpers.jl")
-
-include("encoding/embedding.jl")
 export Embedding
 
 include("encoding/apply.jl")
 include("encoding/encode.jl")
-export predict!
-export predict_extended!
-export predict_step
-export predict_step!
-export predict_step_extended!
-export EncoderCache
-export make_cache
-export make_step_cache
-
-include("encoding/embed.jl")
+include("encoding/embedding.jl")
 
 
 #=========================================#
 #= Stage 2: predictors (shared GP layer) =#
 #=========================================#
 
-include("predictors/predictor.jl")
-export Predictor, FinitePredictor, BatchFinitePredictor
+include("prediction/predictor.jl")
+include("prediction/sample.jl")
+export Predictor
 
-include("predictors/train.jl")
+include("prediction/train.jl")
 
 
 #========================#
@@ -117,23 +88,10 @@ include("predictors/train.jl")
 
 include("propagation/propagator.jl")
 export Propagator
-export PropMode, DeltaMode, ValueMode
-export DataPropagator
-export DataDeltaPropagator
-export DataValuePropagator
-export JointDataPropagator
-export ExtendedDataPropagator
-export ExtendedDataDeltaPropagator
-export ExtendedDataValuePropagator
-export JointExtendedDataPropagator
-export PhasePropagator
-export PhaseDeltaPropagator
-export PhaseValuePropagator
-export JointPhasePropagator
-export DeltaPropagator
-export ValuePropagator
-export JointPropagator
-export FiniteDataPropagator, FinitePhasePropagator
+export DeltaPropagator, ValuePropagator, JointPropagator
+export DataDeltaPropagator, DataValuePropagator, JointDataPropagator
+export ExtendedDataDeltaPropagator, ExtendedDataValuePropagator, JointExtendedDataPropagator
+export PhaseDeltaPropagator, PhaseValuePropagator, JointPhasePropagator
 
 include("propagation/sample.jl")
 export mixture
@@ -160,15 +118,13 @@ include("decoding/train.jl")
 
 include("dynamics/dynamics.jl")
 export Dynamics
-export AbstractDataDynamics
 export DataDynamics
-export SimpleDataDynamics   # backward-compat alias for DataDynamics
 export ExtendedDataDynamics
 export PhaseDynamics
 
 include("dynamics/problem.jl")
 
-include("dynamics/sciml.jl")   # DelayStepParams + DiscreteProblem/EnsembleProblem extensions
+include("dynamics/sciml.jl")    # DelayStepParams + DiscreteProblem/EnsembleProblem extensions
                                 # (needed by system.jl below)
 
 include("dynamics/system.jl")

@@ -100,6 +100,7 @@ function SciMLBase.DiscreteProblem(
     dyn::AbstractDataDynamics,
     y0::_Input,
     tspan::Tuple{<:Integer, <:Integer};
+    z0::AbstractVector = fill(eltype(dyn)(NaN), size(dyn, 2)),
     aggregator::Function = mixture,
     yt = nothing,
 )
@@ -107,6 +108,7 @@ function SciMLBase.DiscreteProblem(
     Y0 = Matrix{F}(_to_colmajor(y0))
     horizon = tspan[2] - tspan[1]
     u0  = build_initial_state(dyn, Y0)
+    _apply_z0!(dyn, u0, Vector{F}(z0))
     p   = make_step_params(dyn; aggregator=aggregator, yt=yt)
     step_fn = dyn isa ExtendedDataDynamics ? extended_data_step! : simple_data_step!
     return DiscreteProblem(step_fn, u0, tspan, p)

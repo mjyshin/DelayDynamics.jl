@@ -71,10 +71,16 @@ Base.length(sys::DelayDynamicalSystem) = length(sys.u)
 Build a stateful [`DelayDynamicalSystem`](@ref) from an immutable model spec
 plus IC data. For `DataDynamics`, `Y` is the data history `(I × n_hist)` (or a
 `StateSpaceSet` in samples × dims). For `PhaseDynamics`, `Y` is the phase history.
+
+The optional `z0` kwarg (vector of length `P = size(dyn, 2)`) pins specific phase
+dimensions of the initial state. Non-NaN entries override the encoder output for that
+dimension; NaN entries (the default) fall back to the encoder. Useful when the encoder
+is a UMAP whose embedding is pre-computed externally.
 """
 function DynamicalSystemsBase.DynamicalSystem(
     dyn::AbstractDataDynamics,
     y0::_Input;
+    z0::AbstractVector = fill(eltype(dyn)(NaN), size(dyn, 2)),
     trajectories::Int = 1,
     aggregator::Function = mixture,
     yt = nothing,
@@ -83,6 +89,7 @@ function DynamicalSystemsBase.DynamicalSystem(
     F = eltype(dyn)
     Y0 = Matrix{F}(_to_colmajor(y0))
     u0 = build_initial_state(dyn, Y0)
+    _apply_z0!(dyn, u0, Vector{F}(z0))
     return _build_system(dyn, u0, trajectories, aggregator, yt, rng)
 end
 
@@ -124,6 +131,19 @@ function _resolve_phase_y0(dyn::PhaseDynamics, Z, y0)
         return y0_resolved
     else
         return Vector{F}(y0)
+    end
+end
+
+# Override the phase rows of u0.Z_buf with z0, skipping NaN entries (keep encoder output).
+# Works for both DataDynamics (all rows are phase) and ExtendedDataDynamics (last P rows are phase).
+function _apply_z0!(::AbstractDataDynamics{F, Di, P}, u0, z0::AbstractVector{F}) where {F, Di, P}
+    length(z0) == P || throw(DimensionMismatch(
+        "z0 has length $(length(z0)), expected phase dim P = $P"
+    ))
+    z_rows = @view u0.Z_buf[end-P+1:end, :]
+    for i in 1:P
+        isnan(z0[i]) && continue
+        z_rows[i, :] .= z0[i]
     end
 end
 

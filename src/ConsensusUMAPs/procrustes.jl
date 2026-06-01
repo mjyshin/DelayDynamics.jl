@@ -21,25 +21,6 @@ function align(X_src::AbstractMatrix{T}, X_tgt::AbstractMatrix{T}) where {T<:Rea
 end
 
 """
-    spatial_median(samples; maxiter=200, tol=1e-9) -> Vector
-
-Weiszfeld iteration for the geometric (spatial) L1-median of a set of points in
-`ℝᵈ`. `samples` is a `Vector{<:AbstractVector{T}}`; returns the unique minimizer of
-`Σᵢ ‖y − xᵢ‖₂`. Breakdown point 0.5 (vs. 0 for the arithmetic mean).
-"""
-function spatial_median(samples::AbstractVector{V}; maxiter::Int=200, tol::Real=1e-9) where {T<:Real, V<:AbstractVector{T}}
-    y = mean(samples)
-    for _ ∈ 1:maxiter
-        ws = [one(T) / max(norm(s .- y), eps(T)) for s ∈ samples]
-        Σw = sum(ws)
-        y_new = sum(w .* s for (w, s) ∈ zip(ws, samples)) ./ Σw
-        norm(y_new .- y) < tol && return y_new
-        y = y_new
-    end
-    return y
-end
-
-"""
     frobenius_median(Xs; maxiter=200, tol=1e-9) -> Matrix
 
 Geometric median of a set of equal-shape matrices under the Frobenius norm. Each

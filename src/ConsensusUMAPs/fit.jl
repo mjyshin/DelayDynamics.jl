@@ -40,15 +40,14 @@ function fit(
     n_consensus ≥ 1 || throw(ArgumentError("n_consensus must be ≥ 1"))
     n_median    ≥ 1 || throw(ArgumentError("n_median must be ≥ 1"))
 
-    # Fast path: a single fit with no transform-denoising is just plain UMAP.
-    # We wrap it in a ConsensusUMAP shell but keep `umap.embedding` EXACTLY as
-    # UMAP.fit returned it — any rescaling here would desynchronize the embedding
-    # from UMAP.transform's internal calibration (gradient clip ±4, membership
-    # params a,b) and produce noise.
-    if n_consensus == 1 && n_median == 1
+    # Fast path: a single fit. `umap.embedding` IS the converged training embedding —
+    # UMAP.fit runs hundreds of SGD epochs (move_ref=true); transform runs 30 at lr/4
+    # with the reference frozen. No benefit to running transform n_median times here;
+    # n_median is stored and applied at predict time only.
+    if n_consensus == 1
         u = UMAP.fit(X, n_components; kwargs...)
         T = eltype(u.embedding[1])
-        return ConsensusUMAP{T}(u, 1, 1, zeros(T, length(u.embedding)))
+        return ConsensusUMAP{T}(u, 1, n_median, zeros(T, length(u.embedding)))
     end
 
     # (1) Run n_consensus independent fits
@@ -58,24 +57,13 @@ function fit(
     # UMAP picks for its embedding (currently always Float64 due to spectral init).
     T = eltype(umaps[1].embedding[1])
 
-    # (2) Build a representative matrix-form embedding for each fit. For
-    #     `n_median == 1` this is just the trained embedding; for `n_median > 1`
-    #     we denoise SGD noise by medianing several transform-style refinements.
-    #     Both forms live at UMAP's natural coordinate scale.
-    embeddings = if n_median > 1
-        [_median_predict_matrix(u, X, n_median) for u ∈ umaps]
-    else
-        [reduce(hcat, u.embedding) for u ∈ umaps]
-    end
+    # (2) Use the converged trained embedding for each fit. n_median only applies
+    #     at predict time — transform jitters around umap.embedding, so the fit
+    #     embedding itself is already the right representative.
+    embeddings = [reduce(hcat, u.embedding) for u ∈ umaps]
 
-    # (3) Consensus across fits. When there's only one fit (n_consensus == 1 but
-    #     n_median > 1), skip Procrustes entirely — the median-of-transforms is
-    #     already in the fit's natural frame.
-    consensus, stability = if n_consensus == 1
-        copy(embeddings[1]), zeros(T, size(embeddings[1], 2))
-    else
-        procrustes(embeddings; op=op)
-    end
+    # (3) GPA consensus across fits.
+    consensus, stability = procrustes(embeddings; op=op)
 
     # (4) Swap the consensus embedding into a UMAPResult (using umaps[1] as the
     #     carrier — its `data`, `config`, `knns_dists` are read by `UMAP.transform`
@@ -98,20 +86,12 @@ function fit(
     return ConsensusUMAP{T}(base, n_consensus, n_median, stability)
 end
 
-# One pass of "median of n transforms" on the training data — used by fit only.
 function _median_predict_matrix(u::UMAP.UMAPResult, X::AbstractMatrix, n_median::Int)
-    stack = [hcat(UMAP.transform(u, _match_umap_dtype(u, X)).embedding...) for _ ∈ 1:n_median]
-    # column-wise spatial median
-    n = size(stack[1], 2)
-    out = similar(stack[1])
-    samples_buf = Vector{Vector{eltype(stack[1])}}(undef, n_median)
-    @inbounds for j ∈ 1:n
-        for k ∈ 1:n_median
-            samples_buf[k] = view(stack[k], :, j)
-        end
-        out[:, j] = spatial_median(samples_buf)
-    end
-    return out
+    stack = cat(
+        [hcat(UMAP.transform(u, _match_umap_dtype(u, X)).embedding...) for _ ∈ 1:n_median]...,
+        dims=3,
+    )
+    return dropdims(median(stack; dims=3), dims=3)
 end
 
 _match_umap_dtype(u::UMAP.UMAPResult, X::AbstractMatrix) =
@@ -127,13 +107,8 @@ _match_umap_dtype(u::UMAP.UMAPResult, X::AbstractMatrix) =
     predict(c::ConsensusUMAP, x) -> Vector
 
 Embed `X` into the consensus space. With `n_median > 1`, runs `UMAP.transform`
-`n_median` times and returns the per-column spatial median to suppress the SGD
-negative-sampling noise. With `n_median == 1`, a single call.
-
-Note that `UMAP.transform` is stochastic even on training data — successive calls
-on identical input give slightly different coordinates. The spatial median (per
-query column) is a rotation-equivariant L1 estimator of the stationary noise,
-strictly more robust than the arithmetic mean (Fletcher et al. 2009).
+`n_median` times and returns the coordinate-wise median across those runs to
+suppress SGD negative-sampling noise. With `n_median == 1`, a single call.
 """
 function predict(c::ConsensusUMAP, X::AbstractMatrix{<:Real})
     Xq = _match_umap_dtype(c.base, X)
@@ -143,11 +118,5 @@ function predict(c::ConsensusUMAP, X::AbstractMatrix{<:Real})
     return _median_predict_matrix(c.base, Xq, c.n_median)
 end
 
-function predict(c::ConsensusUMAP, x::AbstractVector{<:Real})
-    Xq = _match_umap_dtype(c.base, reshape(x, :, 1))
-    if c.n_median == 1
-        return UMAP.transform(c.base, Xq).embedding[1]
-    end
-    samples = [UMAP.transform(c.base, Xq).embedding[1] for _ ∈ 1:c.n_median]
-    return spatial_median(samples)
-end
+predict(c::ConsensusUMAP, x::AbstractVector{<:Real}) =
+    vec(predict(c, reshape(x, :, 1)))

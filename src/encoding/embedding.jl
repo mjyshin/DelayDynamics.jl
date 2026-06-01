@@ -90,8 +90,6 @@ function _fit_reduce_delay(
     kwargs_pca::NamedTuple,
     kwargs_umap::NamedTuple,
     kwargs_dmap::NamedTuple,
-    n_consensus::Int,
-    n_median::Int,
 ) where {T<:AbstractFloat}
     (isempty(delay) || method === :none) && return _NO, copy(X)
 
@@ -101,8 +99,7 @@ function _fit_reduce_delay(
     reducers = if method === :pca
         [MultivariateStats.fit(PCA, B; kwargs_pca...) for B ∈ blocks]
     elseif method === :umap
-        [MultivariateStats.fit(ConsensusUMAP, B, n_components[k];
-                               n_consensus, n_median, kwargs_umap...)
+        [MultivariateStats.fit(ConsensusUMAP, B, n_components[k]; kwargs_umap...)
          for (k, B) ∈ enumerate(blocks)]
     elseif method === :dmap
         [MultivariateStats.fit(DiffusionMap, B, n_components[k]; kwargs_dmap...)
@@ -122,8 +119,6 @@ function _fit_reduce_phase(
     kwargs_pca::NamedTuple,
     kwargs_umap::NamedTuple,
     kwargs_dmap::NamedTuple,
-    n_consensus::Int,
-    n_median::Int,
 ) where {T<:AbstractFloat}
     method === :none && return _NO, copy(Z_in)
 
@@ -132,8 +127,7 @@ function _fit_reduce_phase(
     reducer = if method === :pca
         MultivariateStats.fit(PCA, Z_in; kwargs_pca...)
     elseif method === :umap
-        MultivariateStats.fit(ConsensusUMAP, Z_in, n_components;
-                              n_consensus, n_median, kwargs_umap...)
+        MultivariateStats.fit(ConsensusUMAP, Z_in, n_components; kwargs_umap...)
     elseif method === :dmap
         MultivariateStats.fit(DiffusionMap, Z_in, n_components; kwargs_dmap...)
     else
@@ -233,9 +227,6 @@ function _fit_embedding(
     kwargs_umap = haskey(kwargs_umap, :n_neighbors) ? kwargs_umap : (kwargs_umap..., n_neighbors = n_neighbors)
     kwargs_dmap = haskey(kwargs_dmap, :n_neighbors) ? kwargs_dmap : (kwargs_dmap..., n_neighbors = n_neighbors)
 
-    n_consensus = get(kwargs_umap, :n_consensus, 1)
-    n_median    = get(kwargs_umap, :n_median,    1)
-
     s0, Y_std = _fit_std(Y, std_data)
 
     drows = delay_rows(dim_data, delay_vec, d)
@@ -244,14 +235,14 @@ function _fit_embedding(
 
     r0, Z_delay = _fit_reduce_delay(
         X, delay_vec, dim_data, d, reducer_delay,
-        kwargs_pca, kwargs_umap, kwargs_dmap, n_consensus, n_median,
+        kwargs_pca, kwargs_umap, kwargs_dmap,
     )
 
     s1, Z_stddelay = _fit_std(Z_delay, std_delay)
 
     r1, Z_phase = _fit_reduce_phase(
         Z_stddelay, reducer_phase,
-        kwargs_pca, kwargs_umap, kwargs_dmap, n_consensus, n_median,
+        kwargs_pca, kwargs_umap, kwargs_dmap,
     )
 
     s2, Z_final = _fit_std(Z_phase, std_phase)

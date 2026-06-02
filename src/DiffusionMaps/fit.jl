@@ -351,6 +351,7 @@ function fit(
     end
     K_pre = sparse(rows_p, cols_p, vals_p, n, n)
     K_pre = (K_pre + K_pre') / 2    # symmetrize; VBDM.m: dt = (dt+dt')/2
+    # K_pre = max.(K_pre, K_pre')    # keep for reference
 
     # Self-contribution: prefactor · exp(-0/(2ϵ₀)) = prefactor per point.
     q0 = (vec(sum(K_pre; dims=2)) .+ prefactor) ./ (n .* ρ0 .^ d_int_T)
@@ -418,12 +419,16 @@ function fit(
     end
     K = sparse(rows_m, cols_m, vals_m, n, n)
     K = (K + K') / 2    # VBDM.m: d = (d+d')/2
+    # K = max.(K, K')    # keep for reference
 
     # ── Step 10: α-normalize with pilot density q₀ ──────────────────────────────
     # K̃(xᵢ,xⱼ) = K(xᵢ,xⱼ) / (q₀(xᵢ)^α · q₀(xⱼ)^α)
     # Berry & Harlim (2016), Eq. (3.7); VBDM.m: Dinv1*d*Dinv1 with Dinv1=qest.^(-alpha)
     # Note: the MATLAB uses the PILOT density q₀ for α-normalization, not the main kernel density.
-    Dinv1 = Diagonal(one(T) ./ q0 .^ α_T)
+    # Compute main kernel density estimate q_S (dividing by ρ^d as per Theorem 1)
+    q_main = vec(sum(K; dims=2)) ./ (ρ .^ d_int_T)
+    q_main_α = q_main .^ α_T
+    Dinv1 = Diagonal(one(T) ./ q_main_α)    # α-normalize using the main density
     K̃ = Dinv1 * K * Dinv1
     K̃ = (K̃ + K̃') / 2    # symmetrize again after normalization
 
@@ -452,11 +457,12 @@ function fit(
     # L̂ is symmetric; use ARPACK LR (largest real = closest to 1).
     # VBDM.m: [U,S] = eigs(L, nvars, 'LR')
     λ, Ψ = spectral_decomp(L̂, r; maxiter, tol)
+    Ψ = D_Pinvsqrt * Ψ    # recover the Markov eigenvectors!
     Ψ ./= sqrt.(sum(abs2, Ψ; dims=1))
     fix_signs!(Ψ)
 
     return VariableBwDiffusionMap(
-        Xmat, λ, Ψ, ρ0, ρ, q0, T(ρ_mean), ϵ0_T, d_int_T,
+        Xmat, λ, Ψ, ρ0, ρ, q0, q_main_α, T(ρ_mean), ϵ0_T, d_int_T,
         n_neighbors, k0, ϵ_T, α_T, β_T, t,
     )
 end
@@ -567,92 +573,94 @@ end
 """
     predict(m::VariableBwDiffusionMap, X_new) -> Matrix{T}
 
-Nyström out-of-sample embedding following the projection formula from the author's
-MATLAB code (L63Example.m): `c_r(x̃) = (1/N)·Σⱼ k(x̃,xⱼ)·Ψ_r(xⱼ)/q₀(xⱼ)`.
-
-For each new point x̃ the pilot density is recomputed using stored `m.ρ0` to obtain
-`ρ(x̃)`, then the main kernel is evaluated and projected onto the eigenfunction basis.
+Nyström out-of-sample embedding. For each new point x̃:
+1. Recomputes pilot density to find normalized bandwidth ρ(x̃).
+2. Evaluates main kernel and main density q_main(x̃).
+3. α-normalizes and row-normalizes to yield Markov weights.
+4. Extends via Nyström: ψ̃ₖ(x̃) = (1/λₖ) · Σⱼ p̃(xⱼ) · Ψₖ(xⱼ).
 Returns `n_out × m`.
 """
 function predict(
     m    ::VariableBwDiffusionMap{T},
     X_new::AbstractMatrix{<:Real},
 ) where {T}
-    size(X_new, 1) == m.n_in || throw(DimensionMismatch(
-        "X_new has $(size(X_new,1)) rows but model has n_in=$(m.n_in)"))
+    size(X_new, 1) == m.n_in ||
+        throw(DimensionMismatch("X_new has $(size(X_new,1)) rows but model has n_in=$(m.n_in)"))
 
     Xq    = X_new isa AbstractMatrix{T} ? X_new : Matrix{T}(X_new)
     m_pts = size(Xq, 2)
     R     = m.n_out
     k     = m.n_neighbors
     k0    = m.k0
-    N     = size(m.X, 2)
 
-    # Separate k-NN queries: pilot (k0 neighbors) and main (n_neighbors)
+    # FIX: No "+1" needed here since out-of-sample points are not in the tree.
     k_query = max(k0, k)
-    idx_all, dist_all = knn(m.tree, Xq, k_query + 1, true)
+    idx_all, dist_all = knn(m.tree, Xq, k_query, true)
 
     Z      = zeros(T, R, m_pts)
     k_vals = Vector{T}(undef, k)
-    d_val  = m.d_int
-
-    prefactor = T((2π * Float64(m.ϵ0))^(-d_val / 2))
-    λᵗ      = m.λ .^ m.t
+    
+    prefactor = T((2π * Float64(m.ϵ0))^(-m.d_int / 2))
+    λᵗ⁻¹      = m.λ .^ (m.t - 1) # Proper Nyström scaling for diffusion time t
 
     @inbounds for i ∈ 1:m_pts
         nb_all  = idx_all[i]
         d_all   = dist_all[i]
 
-        # ── Pilot bandwidth for x̃ ─────────────────────────────────────────────
-        # ρ₀(x̃) = sqrt(mean(‖x̃-xⱼ‖² for j in 1..k0))
-        # Berry & Harlim (2016), Eq. (3.1); VBDM.m: rho0 = sqrt(mean(d(:,2:k2).^2, 2))
+        # ── 1. Pilot bandwidth for x̃ ──────────────────────────────────────────
         s = zero(T)
-        @simd for r_nb ∈ 2:k0+1
+        @simd for r_nb ∈ 1:k0
             s += T(d_all[r_nb])^2
         end
         ρ0_new = sqrt(s / k0)
         ρ0_new > zero(T) || (ρ0_new = eps(T))
 
-        # ── Pilot density for x̃ ──────────────────────────────────────────────
-        # q₀(x̃) = prefactor · (1 + Σⱼ exp(-dt_j/(2ϵ₀))) / (N·ρ₀(x̃)^d)
-        # Sum over n_neighbors training neighbors (matching fit); +1 for self-term.
-        # Berry & Harlim (2016), Eq. (3.3); using stored m.ρ0 for training points.
-        q0_new = one(T)    # self-contribution exp(-0) = 1
-        for r_nb ∈ 2:k+1
+        # ── 2. Pilot density & Normalized Bandwidth for x̃ ─────────────────────
+        q0_new = one(T) # self-contribution exp(0) = 1
+        for r_nb ∈ 1:k
             j = nb_all[r_nb]
             d2 = T(d_all[r_nb])^2
             dt_j = d2 / (ρ0_new * m.ρ0[j])
             q0_new += exp(-dt_j / (2 * m.ϵ0))
         end
-        q0_new = prefactor * q0_new / (N * ρ0_new^d_val)
+        q0_new = prefactor * q0_new / (size(m.X, 2) * ρ0_new^m.d_int)
         q0_new > zero(T) || (q0_new = eps(T))
 
-        # ── Bandwidth for x̃ ──────────────────────────────────────────────────
-        # ρ(x̃) = q₀(x̃)^β / ρ_mean   (same normalization as training points)
-        # Berry & Harlim (2016), Eq. (3.4); VBDM.m: rho=qest.^beta; rho=rho/mean(rho)
         ρ_new = q0_new^m.β / m.ρ_mean
         ρ_new > zero(T) || (ρ_new = eps(T))
 
-        # ── Main kernel against training neighbors ────────────────────────────
-        # k_j = exp(-‖x̃-xⱼ‖²/(4ϵ·ρ(x̃)·ρ(xⱼ)))
-        # Berry & Harlim (2016), Eq. (3.5).
+        # ── 3. Main kernel against training neighbors ─────────────────────────
         for j ∈ 1:k
-            r_nb = j + 1    # +1 because position 1 is self
-            d2 = T(d_all[r_nb])^2
-            nb_j = nb_all[r_nb]
+            d2 = T(d_all[j])^2
+            nb_j = nb_all[j]
             k_vals[j] = exp(-d2 / (4 * m.ϵ * ρ_new * m.ρ[nb_j]))
         end
 
-        # ── Nyström projection ────────────────────────────────────────────────
-        # c_r(x̃) = (1/N)·Σⱼ k(x̃,xⱼ)·Ψ_r(xⱼ)/q₀(xⱼ)
-        # VBDM reference (L63Example.m): ctemp = basis'*(ptemp./qest)/N
+        # ── 4. Main density q_main(x̃) and α-normalization ─────────────────────
+        q_main_new = sum(k_vals) / (ρ_new^m.d_int)
+        q_main_new_α = q_main_new^m.α
+        q_main_new_α > zero(T) || (q_main_new_α = eps(T))
+
+        ksum = zero(T)
+        @simd for j ∈ 1:k
+            # α-normalize using both out-of-sample and in-sample q_main_α
+            k_vals[j] /= (q_main_new_α * m.q_main_α[nb_all[j]])
+            ksum += k_vals[j]
+        end
+        
+        # Row-normalize to create Markov transition probabilities
+        ksum > zero(T) || (ksum = eps(T))
+        @simd for j ∈ 1:k
+            k_vals[j] /= ksum
+        end
+
+        # ── 5. Standard Nyström projection ────────────────────────────────────
         for r_out ∈ 1:R
             acc = zero(T)
-            for j ∈ 1:k
-                nb_j = nb_all[j + 1]
-                acc += k_vals[j] * m.Ψ[nb_j, r_out] / m.q0[nb_j]
+            @simd for j ∈ 1:k
+                acc += k_vals[j] * m.Ψ[nb_all[j], r_out]
             end
-            Z[r_out, i] = λᵗ[r_out] * acc / N
+            Z[r_out, i] = λᵗ⁻¹[r_out] * acc
         end
     end
     return Z

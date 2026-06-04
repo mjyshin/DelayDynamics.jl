@@ -162,8 +162,8 @@ end
 #============================#
 
 """
-    Propagator(Z, Y; method=:delta, …) -> DataPropagator
-    Propagator(Z;    method=:delta, …) -> PhasePropagator
+    Propagator(Z, Y; method=:joint, …) -> DataPropagator
+    Propagator(Z;    method=:joint, …) -> PhasePropagator
 
 Fit a propagator. Accepts `StateSpaceSet`, `ColVecs`, `RowVecs`,
 `AbstractVector{<:AbstractVector}`, or a raw `AbstractMatrix` (dims × samples,
@@ -178,7 +178,7 @@ is standardized via the encoder, use `Propagator(emb, Y; extend=true, …)`.
 function Propagator(
     Z::_Input,
     Y::_Target;
-    method::Symbol = :delta,
+    method::Symbol = :joint,
     kwargs...,
 )
     if method == :delta
@@ -194,7 +194,7 @@ end
 
 function Propagator(
     Z::_Input;
-    method::Symbol = :delta,
+    method::Symbol = :joint,
     kwargs...,
 )
     if method == :delta
@@ -209,12 +209,12 @@ function Propagator(
 end
 
 """
-    Propagator(emb::Embedding, Y; method=:delta, extend=false, …)
+    Propagator(emb::Embedding, Y; method=:joint, extend=false, …)
 
 Fit a data propagator using the phase coordinates from `emb` and training data
 `Y`. `Y` is auto-aligned to `emb.z`; a warning fires if sample counts differ.
 
-With `extend=false` (default), delegates to `Propagator(emb.z, Y; method, …)`.
+With `extend=false` (default), delegates to `Propagator(emb.z, Y; method=:joint, …)`.
 
 With `extend=true`, returns an [`ExtendedDataPropagator`](@ref) trained on
 `vcat(Y_std, Z)` where `Y_std` is `Y` standardised by the encoder's `std_data`
@@ -224,7 +224,7 @@ time. Not supported with `method=:joint`.
 function Propagator(
     emb::Embedding,
     Y::_Target;
-    method::Symbol = :delta,
+    method::Symbol = :joint,
     extend::Bool   = false,
     kwargs...,
 )

@@ -226,7 +226,7 @@ end
 #====================================#
 
 """
-    fit(VariableBwDiffusionMap, X, r=2; n_neighbors, k0, ϵ, d_int, α, β, t,
+    fit(VariableBwDiffusionMap, X, r=2; n_neighbors, k0, ϵ, d, α, β, t,
         maxiter, tol) -> VariableBwDiffusionMap
 
 Fit a variable-bandwidth diffusion map to the `n_in × n` data matrix `X`.
@@ -240,7 +240,7 @@ corresponding equation from that paper. Bandwidth selection follows BGH (Berry, 
 - `n_neighbors::Int=64`: k-NN count for kernel construction.
 - `k0::Int=8`: k-NN count for pilot bandwidth (Berry 2016, Eq. 3.1).
 - `ϵ::Union{Nothing,Real}=nothing`: main kernel bandwidth. `nothing` runs BGH automatically.
-- `d_int::Union{Nothing,Real}=nothing`: intrinsic dimension. `nothing` infers from BGH.
+- `d::Union{Nothing,Real}=nothing`: intrinsic dimension. `nothing` infers from BGH.
 - `α::Real=0.5`: density normalization exponent.
 - `β::Real=-0.5`: bandwidth exponent (`ρ ∝ q₀^β`). β=-0.5 recovers Laplace-Beltrami
   (Berry & Harlim 2016, Table 1).
@@ -254,7 +254,7 @@ function fit(
     n_neighbors::Int = 64,
     k0         ::Int = 8,
     ϵ          ::Union{Nothing, Real} = nothing,
-    d_int      ::Union{Nothing, Real} = nothing,
+    d          ::Union{Nothing, Real} = nothing,
     α          ::Real = 0.5,
     β          ::Real = -0.5,
     t          ::Int  = 1,
@@ -264,14 +264,13 @@ function fit(
     T   = eltype(X)
     n   = size(X, 2)
 
-    r > 0                   || throw(ArgumentError("r must be positive, got $r"))
-    r + 1 < n               || throw(ArgumentError("r ($r) must be < n-1 = $(n-1)"))
-    n_neighbors > 0         || throw(ArgumentError("n_neighbors must be positive, got $n_neighbors"))
-    n_neighbors < n         || throw(ArgumentError("n_neighbors ($n_neighbors) must be < n = $n"))
-    k0 > 1                  || throw(ArgumentError("k0 must be > 1, got $k0"))
-    k0 < n                  || throw(ArgumentError("k0 ($k0) must be < n = $n"))
-    zero(T) ≤ T(α) ≤ one(T) || throw(ArgumentError("α must satisfy 0 ≤ α ≤ 1, got $α"))
-    t ≥ 0                   || throw(ArgumentError("t must be nonneg, got $t"))
+    r > 0           || throw(ArgumentError("r must be positive, got $r"))
+    r + 1 < n       || throw(ArgumentError("r ($r) must be < n-1 = $(n-1)"))
+    n_neighbors > 0 || throw(ArgumentError("n_neighbors must be positive, got $n_neighbors"))
+    n_neighbors < n || throw(ArgumentError("n_neighbors ($n_neighbors) must be < n = $n"))
+    k0 > 1          || throw(ArgumentError("k0 must be > 1, got $k0"))
+    k0 < n          || throw(ArgumentError("k0 ($k0) must be < n = $n"))
+    t ≥ 0           || throw(ArgumentError("t must be nonneg, got $t"))
 
     Xmat = X isa Matrix{T} ? X : Matrix{T}(X)
     α_T  = T(α)
@@ -285,15 +284,15 @@ function fit(
     idx, dist = knn(tree, Xmat, k_max + 1, true)    # +1 for self at position 1
 
     # ── Step 2: Pilot bandwidth ─────────────────────────────────────────────────
-    # ρ₀(xᵢ) = sqrt( mean(‖xᵢ-xⱼ‖² for j=2..k0+1) )
+    # ρ₀(xᵢ) = sqrt( (1/(k₀-1)) Σ_{j=2}^{k₀} ‖xᵢ-xⱼ‖² )
     # Berry & Harlim (2016), Eq. (3.1); VBDM.m: rho0 = sqrt(mean(d(:,2:k2).^2, 2))
     ρ0 = Vector{T}(undef, n)
     @inbounds for i ∈ 1:n
         s = zero(T)
-        @simd for r_nb ∈ 2:k0+1
+        @simd for r_nb ∈ 2:k0
             s += T(dist[i][r_nb])^2
         end
-        ρ0[i] = sqrt(s / k0)
+        ρ0[i] = sqrt(s / (k0 - 1))
     end
     all(>(zero(T)), ρ0) || throw(ArgumentError(
         "Some pilot bandwidths ρ0 are zero — data may contain duplicate points."))
@@ -317,23 +316,23 @@ function fit(
         normd2_pilot[ptr] = 0.0
     end
 
-    # ── Step 4: BGH on pre-kernel (factor 2) → ϵ₀ and d_int ─────────────────────
+    # ── Step 4: BGH on pre-kernel (factor 2) → ϵ₀ and d ────────────────────────
     # S(ϵ) = Σ exp(-dt/(2ϵ)); slope of log S vs log ϵ peaks at optimal ϵ₀.
     # Self-distances ensure S(ϵ_min) ≥ n, giving a well-defined argmax.
     # Berry, Giannakis & Harlim (2015); VBDM.m uses factor 2 for pre-kernel.
-    ϵ0_F64, d_int_est = select_bandwidth_bgh(normd2_pilot, 2)
-    d_int_T = !isnothing(d_int) ? T(d_int) : T(d_int_est)
+    ϵ0_F64, d_est = select_bandwidth_bgh(normd2_pilot, 2)
+    d_T = !isnothing(d) ? T(d) : T(d_est)
     @info "VBDM BGH pre-kernel: ϵ₀=$(round(ϵ0_F64; sigdigits=4)), " *
-          "d_int≈$(round(d_int_T; sigdigits=3))"
+          "d≈$(round(d_T; sigdigits=3))"
     ϵ0_T = T(ϵ0_F64)
 
-    d_int_T > zero(T) || throw(ArgumentError("d_int must be positive, got $d_int_T"))
+    d_T > zero(T) || throw(ArgumentError("d must be positive, got $d_T"))
 
     # ── Step 5: Pilot density estimate ──────────────────────────────────────────
     # q₀(xᵢ) = (2πϵ₀)^{-d/2} · Σₗ exp(-dt_il/(2ϵ₀)) / (N·ρ₀(xᵢ)^d)
     # The self-term l=i contributes exp(0)=1, included via +prefactor in row sums.
     # Berry & Harlim (2016), Eq. (3.3); VBDM.m: qest = sum(dt,2)./(N*rho0.^dim)
-    prefactor = T((2π * ϵ0_F64)^(-d_int_T / 2))
+    prefactor = T((2π * ϵ0_F64)^(-d_T / 2))
     rows_p = Vector{Int}(undef, n * n_neighbors)
     cols_p = Vector{Int}(undef, n * n_neighbors)
     vals_p = Vector{T}(undef,   n * n_neighbors)
@@ -351,10 +350,10 @@ function fit(
     end
     K_pre = sparse(rows_p, cols_p, vals_p, n, n)
     K_pre = (K_pre + K_pre') / 2    # symmetrize; VBDM.m: dt = (dt+dt')/2
-    # K_pre = max.(K_pre, K_pre')    # keep for reference
+    # K_pre = max.(K_pre, K_pre')    # not used; keep for reference
 
     # Self-contribution: prefactor · exp(-0/(2ϵ₀)) = prefactor per point.
-    q0 = (vec(sum(K_pre; dims=2)) .+ prefactor) ./ (n .* ρ0 .^ d_int_T)
+    q0 = (vec(sum(K_pre; dims=2)) .+ prefactor) ./ (n .* ρ0 .^ d_T)
 
     all(>(zero(T)), q0) || throw(ArgumentError(
         "Some pilot density values q0 are non-positive. " *
@@ -419,16 +418,15 @@ function fit(
     end
     K = sparse(rows_m, cols_m, vals_m, n, n)
     K = (K + K') / 2    # VBDM.m: d = (d+d')/2
-    # K = max.(K, K')    # keep for reference
+    # K = max.(K, K')    # not used; keep for reference
 
-    # ── Step 10: α-normalize with pilot density q₀ ──────────────────────────────
-    # K̃(xᵢ,xⱼ) = K(xᵢ,xⱼ) / (q₀(xᵢ)^α · q₀(xⱼ)^α)
-    # Berry & Harlim (2016), Eq. (3.7); VBDM.m: Dinv1*d*Dinv1 with Dinv1=qest.^(-alpha)
-    # Note: the MATLAB uses the PILOT density q₀ for α-normalization, not the main kernel density.
-    # Compute main kernel density estimate q_S (dividing by ρ^d as per Theorem 1)
-    q_main = vec(sum(K; dims=2)) ./ (ρ .^ d_int_T)
-    q_main_α = q_main .^ α_T
-    Dinv1 = Diagonal(one(T) ./ q_main_α)    # α-normalize using the main density
+    # ── Step 10: α-normalize with main kernel density ────────────────────────────
+    # q^S(xᵢ) = Σⱼ K^S(xᵢ,xⱼ) / ρ(xᵢ)^d  (Berry & Harlim 2016, Theorem 1 / B.1)
+    # K̃(xᵢ,xⱼ) = K(xᵢ,xⱼ) / (q^S(xᵢ)^α · q^S(xⱼ)^α)
+    # VBDM.m: qest = sum(d,2)./rho.^dim; Dinv1*d*Dinv1 with Dinv1=qest.^(-alpha)
+    q   = vec(sum(K; dims=2)) ./ (ρ .^ d_T)
+    q_α = q .^ α_T
+    Dinv1 = Diagonal(one(T) ./ q_α)
     K̃ = Dinv1 * K * Dinv1
     K̃ = (K̃ + K̃') / 2    # symmetrize again after normalization
 
@@ -462,7 +460,7 @@ function fit(
     fix_signs!(Ψ)
 
     return VariableBwDiffusionMap(
-        Xmat, λ, Ψ, ρ0, ρ, q0, q_main_α, T(ρ_mean), ϵ0_T, d_int_T,
+        Xmat, λ, Ψ, ρ0, ρ, q0, q_α, T(ρ_mean), ϵ0_T, d_T,
         n_neighbors, k0, ϵ_T, α_T, β_T, t,
     )
 end
@@ -472,16 +470,16 @@ end
 #======================================#
 
 """
-    fit(DiffusionMap, X, r=2; kernel=:fixed, kwargs...) -> DiffusionMap
+    fit(DiffusionMap, X, r=2; kernel=:variable, kwargs...) -> DiffusionMap
 
-Convenience dispatcher. `kernel=:fixed` (default) → `fit(FixedBwDiffusionMap, ...)`;
-`kernel=:variable` → `fit(VariableBwDiffusionMap, ...)`. All other kwargs forwarded unchanged.
+Convenience dispatcher. `kernel=:variable` (default) → `fit(VariableBwDiffusionMap, ...)`;
+`kernel=:fixed` → `fit(FixedBwDiffusionMap, ...)`. All other kwargs forwarded unchanged.
 """
 function fit(
     ::Type{DiffusionMap},
     X     ::AbstractMatrix{<:AbstractFloat},
     r     ::Int = 2;
-    kernel::Symbol = :fixed,
+    kernel::Symbol = :variable,
     kwargs...,
 )
     if kernel === :fixed
@@ -575,7 +573,7 @@ end
 
 Nyström out-of-sample embedding. For each new point x̃:
 1. Recomputes pilot density to find normalized bandwidth ρ(x̃).
-2. Evaluates main kernel and main density q_main(x̃).
+2. Evaluates main kernel and main density q(x̃).
 3. α-normalizes and row-normalizes to yield Markov weights.
 4. Extends via Nyström: ψ̃ₖ(x̃) = (1/λₖ) · Σⱼ p̃(xⱼ) · Ψₖ(xⱼ).
 Returns `n_out × m`.
@@ -600,7 +598,7 @@ function predict(
     Z      = zeros(T, R, m_pts)
     k_vals = Vector{T}(undef, k)
     
-    prefactor = T((2π * Float64(m.ϵ0))^(-m.d_int / 2))
+    prefactor = T((2π * Float64(m.ϵ0))^(-m.d / 2))
     λᵗ⁻¹      = m.λ .^ (m.t - 1) # Proper Nyström scaling for diffusion time t
 
     @inbounds for i ∈ 1:m_pts
@@ -609,10 +607,10 @@ function predict(
 
         # ── 1. Pilot bandwidth for x̃ ──────────────────────────────────────────
         s = zero(T)
-        @simd for r_nb ∈ 1:k0
+        @simd for r_nb ∈ 1:k0-1
             s += T(d_all[r_nb])^2
         end
-        ρ0_new = sqrt(s / k0)
+        ρ0_new = sqrt(s / (k0 - 1))
         ρ0_new > zero(T) || (ρ0_new = eps(T))
 
         # ── 2. Pilot density & Normalized Bandwidth for x̃ ─────────────────────
@@ -623,7 +621,7 @@ function predict(
             dt_j = d2 / (ρ0_new * m.ρ0[j])
             q0_new += exp(-dt_j / (2 * m.ϵ0))
         end
-        q0_new = prefactor * q0_new / (size(m.X, 2) * ρ0_new^m.d_int)
+        q0_new = prefactor * q0_new / (size(m.X, 2) * ρ0_new^m.d)
         q0_new > zero(T) || (q0_new = eps(T))
 
         ρ_new = q0_new^m.β / m.ρ_mean
@@ -636,15 +634,15 @@ function predict(
             k_vals[j] = exp(-d2 / (4 * m.ϵ * ρ_new * m.ρ[nb_j]))
         end
 
-        # ── 4. Main density q_main(x̃) and α-normalization ─────────────────────
-        q_main_new = sum(k_vals) / (ρ_new^m.d_int)
+        # ── 4. Main density q(x̃) and α-normalization ────────────────────────────
+        q_main_new = sum(k_vals) / (ρ_new^m.d)
         q_main_new_α = q_main_new^m.α
         q_main_new_α > zero(T) || (q_main_new_α = eps(T))
 
         ksum = zero(T)
         @simd for j ∈ 1:k
-            # α-normalize using both out-of-sample and in-sample q_main_α
-            k_vals[j] /= (q_main_new_α * m.q_main_α[nb_all[j]])
+            # α-normalize: q(x̃)^α for out-of-sample, m.q_α[j] for training
+            k_vals[j] /= (q_main_new_α * m.q_α[nb_all[j]])
             ksum += k_vals[j]
         end
         

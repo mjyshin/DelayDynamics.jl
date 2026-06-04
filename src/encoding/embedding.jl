@@ -93,19 +93,20 @@ function _fit_reduce_delay(
 ) where {T<:AbstractFloat}
     (isempty(delay) || method === :none) && return _NO, copy(X)
 
-    blocks      = _extract_delay_blocks(X, delay, dim_data, d)
-    n_components = [size(MultivariateStats.fit(PCA, B; kwargs_pca...), 2) for B ∈ blocks]
+    blocks = _extract_delay_blocks(X, delay, dim_data, d)
 
     reducers = if method === :pca
         [MultivariateStats.fit(PCA, B; kwargs_pca...) for B ∈ blocks]
-    elseif method === :umap
-        [MultivariateStats.fit(ConsensusUMAP, B, n_components[k]; kwargs_umap...)
-         for (k, B) ∈ enumerate(blocks)]
-    elseif method === :dmap
-        [MultivariateStats.fit(DiffusionMap, B, n_components[k]; kwargs_dmap...)
-         for (k, B) ∈ enumerate(blocks)]
     else
-        throw(ArgumentError("reducer_delay must be one of :none, :pca, :umap, :dmap; got $method"))
+        nc = haskey(kwargs_pca, :maxoutdim) ? fill(kwargs_pca.maxoutdim, length(blocks)) :
+             [size(MultivariateStats.fit(PCA, B; kwargs_pca...), 2) for B ∈ blocks]
+        if method === :umap
+            [MultivariateStats.fit(ConsensusUMAP, B, nc[k]; kwargs_umap...) for (k, B) ∈ enumerate(blocks)]
+        elseif method === :dmap
+            [MultivariateStats.fit(DiffusionMap, B, nc[k]; kwargs_dmap...) for (k, B) ∈ enumerate(blocks)]
+        else
+            throw(ArgumentError("reducer_delay must be one of :none, :pca, :umap, :dmap; got $method"))
+        end
     end
 
     dr   = DelayReducer(T, delay, reducers)
@@ -122,16 +123,18 @@ function _fit_reduce_phase(
 ) where {T<:AbstractFloat}
     method === :none && return _NO, copy(Z_in)
 
-    n_components = size(MultivariateStats.fit(PCA, Z_in; kwargs_pca...), 2)
-
     reducer = if method === :pca
         MultivariateStats.fit(PCA, Z_in; kwargs_pca...)
-    elseif method === :umap
-        MultivariateStats.fit(ConsensusUMAP, Z_in, n_components; kwargs_umap...)
-    elseif method === :dmap
-        MultivariateStats.fit(DiffusionMap, Z_in, n_components; kwargs_dmap...)
     else
-        throw(ArgumentError("reducer_phase must be one of :none, :pca, :umap, :dmap; got $method"))
+        nc = haskey(kwargs_pca, :maxoutdim) ? kwargs_pca.maxoutdim :
+             size(MultivariateStats.fit(PCA, Z_in; kwargs_pca...), 2)
+        if method === :umap
+            MultivariateStats.fit(ConsensusUMAP, Z_in, nc; kwargs_umap...)
+        elseif method === :dmap
+            MultivariateStats.fit(DiffusionMap, Z_in, nc; kwargs_dmap...)
+        else
+            throw(ArgumentError("reducer_phase must be one of :none, :pca, :umap, :dmap; got $method"))
+        end
     end
 
     pr = PhaseReducer(T, reducer)
@@ -192,12 +195,13 @@ phase-space representation.
 - `std_data::Bool=true`: z-score the raw input rows.
 - `reducer_delay::Symbol=:none`: per-variable reduction — `:none`, `:pca`, `:umap`, `:dmap`.
 - `std_delay::Bool=true`: z-score after concatenating the reduced delay blocks.
-- `reducer_phase::Symbol=:none`: global reduction across the concatenated representation.
+- `reducer_phase::Symbol=:dmap`: global reduction across the concatenated representation.
 - `std_phase::Bool=true`: z-score the final phase coordinates.
 
 # Per-reducer options
 - `kwargs_pca`, `kwargs_umap`, `kwargs_dmap`: `NamedTuple`s forwarded to the respective fit.
-- `pratio::Real=0.9`: explained-variance ratio for PCA; merged into `kwargs_pca`.
+- `n_components::Union{Nothing,Int}=nothing`: number of output components. Sets `maxoutdim` in `kwargs_pca`; skips the preliminary PCA when using `:umap` or `:dmap`.
+- `pratio::Real=0.9`: explained-variance ratio for PCA; merged into `kwargs_pca` (ignored if `n_components` is set).
 - `n_neighbors::Int=32`: nearest-neighbor count for UMAP / diffusion maps.
 """
 function _fit_embedding(
@@ -208,8 +212,9 @@ function _fit_embedding(
     std_data::Bool = true,
     reducer_delay::Symbol = :none,
     std_delay::Bool = true,
-    reducer_phase::Symbol = :none,
+    reducer_phase::Symbol = :dmap,
     std_phase::Bool = true,
+    n_components::Union{Nothing, Int} = nothing,
     pratio::Real = 0.9,
     n_neighbors::Int = 32,
     kwargs_pca::NamedTuple  = NamedTuple(),
@@ -226,6 +231,7 @@ function _fit_embedding(
     kwargs_pca  = haskey(kwargs_pca,  :pratio)      ? kwargs_pca  : (kwargs_pca...,  pratio = pratio)
     kwargs_umap = haskey(kwargs_umap, :n_neighbors) ? kwargs_umap : (kwargs_umap..., n_neighbors = n_neighbors)
     kwargs_dmap = haskey(kwargs_dmap, :n_neighbors) ? kwargs_dmap : (kwargs_dmap..., n_neighbors = n_neighbors)
+    isnothing(n_components) || (kwargs_pca = merge(kwargs_pca, (maxoutdim = n_components,)))
 
     s0, Y_std = _fit_std(Y, std_data)
 

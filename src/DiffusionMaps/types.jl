@@ -105,10 +105,10 @@ Implementation follows the author's MATLAB reference code (VBDM.m in Diffusion-F
 - `ρ0`: pilot bandwidths `ρ₀(xᵢ)`. Stored for Nyström pilot density computation.
 - `ρ`: normalized bandwidth function `ρ(xᵢ) = q₀(xᵢ)^β / mean(q₀^β)`.
 - `q0`: pilot density `q₀(xᵢ)` at training points. Used in Nyström projection.
-- `q_main_α`: `q_main(xᵢ)^α`. Cached for Nyström α-normalization of the main kernel.
+- `q_α`: `q(xᵢ)^α` where `q(xᵢ) = Σⱼ K^S(xᵢ,xⱼ)/ρ(xᵢ)^d`. Cached for Nyström α-normalization.
 - `ρ_mean`: `mean(q₀^β)` before normalization; used to normalize `ρ(x̃)` for new points.
 - `ϵ0`: pilot bandwidth (from pre-kernel BGH); used in Nyström pilot density computation.
-- `d_int`: intrinsic dimension d (estimated by BGH or user-supplied).
+- `d`: intrinsic dimension (estimated by BGH or user-supplied).
 - `n_in`, `n_out`: ambient and embedding dimensions.
 - `n_neighbors`: k-NN size for main kernel; reused in Nyström.
 - `k0`: k-NN size for pilot bandwidth (default 8).
@@ -125,10 +125,10 @@ struct VariableBwDiffusionMap{T<:AbstractFloat, K} <: DiffusionMap{T}
     ρ0         ::Vector{T}    # n  — pilot bandwidths
     ρ          ::Vector{T}    # n  — normalized bandwidth function
     q0         ::Vector{T}    # n  — pilot density
-    q_main_α   ::Vector{T}    # n  — main density α-normalized
+    q_α        ::Vector{T}    # n  — main density q(xᵢ)^α
     ρ_mean     ::T            # mean(q0^β) before normalization
     ϵ0         ::T            # pilot bandwidth (pre-kernel BGH)
-    d_int      ::T
+    d          ::T
     n_in       ::Int
     n_out      ::Int
     n_neighbors::Int
@@ -146,10 +146,10 @@ struct VariableBwDiffusionMap{T<:AbstractFloat, K} <: DiffusionMap{T}
         ρ0         ::Vector{T},
         ρ          ::Vector{T},
         q0         ::Vector{T},
-        q_main_α   ::Vector{T}, 
+        q_α        ::Vector{T},
         ρ_mean     ::T,
         ϵ0         ::T,
-        d_int      ::T,
+        d          ::T,
         n_neighbors::Int,
         k0         ::Int,
         ϵ          ::T,
@@ -161,23 +161,22 @@ struct VariableBwDiffusionMap{T<:AbstractFloat, K} <: DiffusionMap{T}
         n     = size(X, 2)
         n_out = length(λ)
 
-        size(Ψ, 1) == n       || throw(DimensionMismatch("Ψ has $(size(Ψ,1)) rows but X has $n columns"))
-        size(Ψ, 2) == n_out   || throw(DimensionMismatch("Ψ has $(size(Ψ,2)) columns but λ has length $n_out"))
-        length(ρ0) == n       || throw(DimensionMismatch("ρ0 has length $(length(ρ0)) but X has $n columns"))
-        length(ρ) == n        || throw(DimensionMismatch("ρ has length $(length(ρ)) but X has $n columns"))
-        length(q0) == n       || throw(DimensionMismatch("q0 has length $(length(q0)) but X has $n columns"))
-        length(q_main_α) == n || throw(DimensionMismatch("q_main_α has length $(length(q_main_α)) but X has $n columns"))
-        d_int > zero(T)       || throw(ArgumentError("d_int must be positive, got $d_int"))
-        n_neighbors > 0       || throw(ArgumentError("n_neighbors must be positive, got $n_neighbors"))
-        k0 > 1                || throw(ArgumentError("k0 must be > 1, got $k0"))
-        ϵ0 > zero(T)          || throw(ArgumentError("ϵ0 must be positive, got $ϵ0"))
-        ϵ > zero(T)           || throw(ArgumentError("ϵ must be positive, got $ϵ"))
-        zero(T) ≤ α ≤ one(T)  || throw(ArgumentError("α must satisfy 0 ≤ α ≤ 1, got $α"))
-        t ≥ 0                 || throw(ArgumentError("t must be nonneg, got $t"))
+        size(Ψ, 1) == n     || throw(DimensionMismatch("Ψ has $(size(Ψ,1)) rows but X has $n columns"))
+        size(Ψ, 2) == n_out || throw(DimensionMismatch("Ψ has $(size(Ψ,2)) columns but λ has length $n_out"))
+        length(ρ0) == n     || throw(DimensionMismatch("ρ0 has length $(length(ρ0)) but X has $n columns"))
+        length(ρ) == n      || throw(DimensionMismatch("ρ has length $(length(ρ)) but X has $n columns"))
+        length(q0) == n     || throw(DimensionMismatch("q0 has length $(length(q0)) but X has $n columns"))
+        length(q_α) == n    || throw(DimensionMismatch("q_α has length $(length(q_α)) but X has $n columns"))
+        d > zero(T)         || throw(ArgumentError("d must be positive, got $d"))
+        n_neighbors > 0     || throw(ArgumentError("n_neighbors must be positive, got $n_neighbors"))
+        k0 > 1              || throw(ArgumentError("k0 must be > 1, got $k0"))
+        ϵ0 > zero(T)        || throw(ArgumentError("ϵ0 must be positive, got $ϵ0"))
+        ϵ > zero(T)         || throw(ArgumentError("ϵ must be positive, got $ϵ"))
+        t ≥ 0               || throw(ArgumentError("t must be nonneg, got $t"))
 
         tree = KDTree(X)
         new{T, typeof(tree)}(
-            X, λ, Ψ, ρ0, ρ, q0, q_main_α, ρ_mean, ϵ0, d_int,
+            X, λ, Ψ, ρ0, ρ, q0, q_α, ρ_mean, ϵ0, d,
             n_in, n_out, n_neighbors, k0, ϵ, α, β, t, tree,
         )
     end
@@ -185,11 +184,11 @@ end
 
 function VariableBwDiffusionMap(
     X::Matrix{T}, λ::Vector{T}, Ψ::Matrix{T},
-    ρ0::Vector{T}, ρ::Vector{T}, q0::Vector{T}, q_main_α::Vector{T},
-    ρ_mean::T, ϵ0::T, d_int::T,
+    ρ0::Vector{T}, ρ::Vector{T}, q0::Vector{T}, q_α::Vector{T},
+    ρ_mean::T, ϵ0::T, d::T,
     n_neighbors::Int, k0::Int, ϵ::T, α::T, β::T, t::Int,
 ) where {T<:AbstractFloat}
-    return VariableBwDiffusionMap{T}(X, λ, Ψ, ρ0, ρ, q0, q_main_α, ρ_mean, ϵ0, d_int, n_neighbors, k0, ϵ, α, β, t)
+    return VariableBwDiffusionMap{T}(X, λ, Ψ, ρ0, ρ, q0, q_α, ρ_mean, ϵ0, d, n_neighbors, k0, ϵ, α, β, t)
 end
 
 #===================#
@@ -212,5 +211,5 @@ function Base.show(io::IO, m::VariableBwDiffusionMap{T}) where {T}
     n = size(m.X, 2)
     print(io, "VariableBwDiffusionMap{$T} $(m.n_in) → $(m.n_out)  ",
           "(n=$n, ϵ=$(round(m.ϵ; sigdigits=3)), α=$(m.α), β=$(m.β), ",
-          "d=$(round(m.d_int; sigdigits=3)), t=$(m.t))")
+          "d=$(round(m.d; sigdigits=3)), t=$(m.t))")
 end

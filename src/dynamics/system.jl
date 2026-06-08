@@ -5,16 +5,16 @@
 # Stateful, mutable wrapper around an immutable `Dynamics` model spec. Carries
 # `trajectories` independent stochastic realizations sharing the same model:
 #
-#     sys  = DynamicalSystem(dyn, Y)            # 1 trajectory by default
+#     sys  = DynamicalSystem(dynamics, Y)       # 1 trajectory by default
 #     traj = trajectory(sys, horizon; trajectories=100)
 #
-# Layout (SciML-style — shared metadata, per-trajectory data):
+# Layout of the returned `Trajectories` object:
 #
-#     traj.data    :: Vector{StateSpaceSet}    # traj.data[k]    = sample k's data trajectory
-#     traj.phase   :: Vector{StateSpaceSet}    # traj.phase[k]   = sample k's phase trajectory
-#     traj.time    :: AbstractRange{Int}       # shared time indices (0:horizon by default)
-#     traj.vars    :: Vector{Int}              # which original data dims are in `data`
-#     traj[k]                                  # NamedTuple view of sample k
+#     traj.y       :: Array{T, 3}              # (n_t, Ny, n_traj) — data trajectories
+#     traj.z       :: Array{T, 3}              # (n_t, Nz, n_traj) — phase trajectories
+#     traj.t       :: AbstractRange{Int}       # shared time indices (0:horizon by default)
+#     traj.vars    :: Vector{Int}              # which original data dims appear in `y`
+#     traj[k]                                  # TrajectorySlice view of sample k
 #     length(traj) == trajectories
 #
 # Conceptually similar to `DynamicalSystemsBase.ParallelDynamicalSystem`, but
@@ -23,14 +23,31 @@
 #
 # The DynamicalSystems-style interface is implemented:
 #
-#     current_state(sys)      → NamedTuple{data, phase} with Vector{Vector{T}} entries
-#     current_state(sys, k)   → NamedTuple{data, phase} for trajectory k
+#     current_state(sys)      → NamedTuple (y, z) with Vector{Vector{T}} entries
+#     current_state(sys, k)   → NamedTuple (y, z) for trajectory k
 #     current_time(sys)       → Int (step counter)
 #     initial_state(sys)      → the IC
 #     initial_time(sys)       → 0
-#     set_state!(sys, u, k=1) → write trajectory k's full ComponentArray state
 #     step!(sys[, n])         → advance all trajectories
 #     reinit!(sys; …)         → restore to IC; optionally resize trajectories
+
+#=========================#
+#= IC resampling specs   =#
+#=========================#
+
+# Determines how per-trajectory ICs are (re)built in _build_u_vec / reinit!.
+
+struct NoICSpec end   # deterministic IC — all u0 copies are identical
+
+struct DataICSpec{F, M<:AbstractMatrix{F}}
+    Y0_hist::M          # last n_hist cols of Y0 needed to re-run the encoder
+    z0_raw::Vector{F}   # original z0 (NaN = use fresh per-trajectory encode)
+end
+
+struct PhaseICSpec{F}
+    y0_raw::Vector{F}   # original y0 (NaN = resample from decoder per trajectory)
+end
+
 
 """
     DelayDynamicalSystem
@@ -41,19 +58,22 @@ a [`DelayDynamicsProblem`](@ref).
 
 # Fields
 - `f`        — the immutable model spec (named `f` following SciML convention)
-- `u0`       — the IC state (ComponentArray; shared by all samples on reset)
+- `u0`       — canonical IC state (ComponentArray; reference used by `initial_state`)
 - `u::Vector`    — current rolling buffers, one per active sample
 - `p::Vector`    — per-sample step parameters (caches, aggregator, yt overlay)
 - `rng`          — RNG used for stochastic draws
 - `t::Int`       — step counter (resets to 0 on `reinit!`)
+- `_ic`          — IC resampling spec (`NoICSpec`, `DataICSpec`, or `PhaseICSpec`);
+                   when NaN dims are present, each trajectory gets an independent IC draw
 """
-mutable struct DelayDynamicalSystem{D<:Dynamics, U, P}
+mutable struct DelayDynamicalSystem{D<:Dynamics, U, P, I}
     f::D
     u0::U
     u::Vector{U}
     p::Vector{P}
     rng::Random.AbstractRNG
     t::Int
+    _ic::I
 end
 
 # Number of currently-active samples
@@ -65,7 +85,7 @@ Base.length(sys::DelayDynamicalSystem) = length(sys.u)
 #=========================#
 
 """
-    DynamicalSystem(dynamics::Dynamics, Y; n_samples=1, aggregator=mixture,
+    DynamicalSystem(dynamics::Dynamics, Y; trajectories=1, aggregator=mixture,
                     yt=nothing, rng=Random.default_rng())
 
 Build a stateful [`DelayDynamicalSystem`](@ref) from an immutable model spec
@@ -74,8 +94,12 @@ plus IC data. For `DataDynamics`, `Y` is the data history `(I × n_hist)` (or a
 
 The optional `z0` kwarg (vector of length `P = size(dyn, 2)`) pins specific phase
 dimensions of the initial state. Non-NaN entries override the encoder output for that
-dimension; NaN entries (the default) fall back to the encoder. Useful when the encoder
-is a UMAP whose embedding is pre-computed externally.
+dimension; NaN entries (the default) use a fresh encoder call per trajectory — each
+trajectory gets an independent IC draw, which matters when the encoder is stochastic
+(e.g. ConsensusUMAP, whose `UMAP.transform` has SGD noise).
+
+For `PhaseDynamics`, NaN entries in `y0` are resampled from the decoder independently
+for each trajectory.
 """
 function DynamicalSystemsBase.DynamicalSystem(
     dyn::AbstractDataDynamics,
@@ -86,11 +110,21 @@ function DynamicalSystemsBase.DynamicalSystem(
     yt = nothing,
     rng::Random.AbstractRNG = Random.default_rng(),
 )
-    F = eltype(dyn)
-    Y0 = Matrix{F}(_to_colmajor(y0))
-    u0 = build_initial_state(dyn, Y0)
-    _apply_z0!(dyn, u0, Vector{F}(z0))
-    return _build_system(dyn, u0, trajectories, aggregator, yt, rng)
+    F    = eltype(dyn)
+    z0_F = Vector{F}(z0)
+    Y0   = Matrix{F}(_to_colmajor(y0))
+    u0   = build_initial_state(dyn, Y0)
+    _apply_z0!(dyn, u0, z0_F)
+
+    ic = if any(isnan, z0_F)
+        n_hist = (dyn.encoder.d - 1) * dyn.encoder.τ + maximum(dyn.propagator.Δt)
+        Y0_hist = Matrix{F}(view(Y0, :, size(Y0, 2) - n_hist + 1 : size(Y0, 2)))
+        DataICSpec(Y0_hist, z0_F)
+    else
+        NoICSpec()
+    end
+
+    return _build_system(dyn, u0, ic, trajectories, aggregator, yt, rng)
 end
 
 DynamicalSystemsBase.DynamicalSystem(dyn::AbstractDataDynamics, y0::AbstractVector; kwargs...) =
@@ -104,28 +138,54 @@ function DynamicalSystemsBase.DynamicalSystem(
     aggregator::Function = mixture,
     rng::Random.AbstractRNG = Random.default_rng(),
 )
-    F = eltype(dyn)
-    Z0 = Matrix{F}(_to_colmajor(z0))
-    y0_init = _resolve_phase_y0(dyn, Z0, y0 isa Real ? F[y0] : Vector{F}(y0))
+    F      = eltype(dyn)
+    y0_raw = y0 isa Real ? F[y0] : Vector{F}(y0)
+    Z0     = Matrix{F}(_to_colmajor(z0))
+    y0_init = _resolve_phase_y0(dyn, Z0, y0_raw)
     u0 = build_initial_state(dyn, Z0, y0_init)
-    return _build_system(dyn, u0, trajectories, aggregator, nothing, rng)
+
+    ic = any(isnan, y0_raw) ? PhaseICSpec(y0_raw) : NoICSpec()
+
+    return _build_system(dyn, u0, ic, trajectories, aggregator, nothing, rng)
 end
 
-function _build_system(dyn, u0, trajectories, agg, yt, rng)
+function _build_system(dyn, u0, ic, trajectories, agg, yt, rng)
     trajectories ≥ 1 || throw(ArgumentError("trajectories must be ≥ 1, got $trajectories"))
-    u_vec = [copy(u0) for _ ∈ 1:trajectories]
-    p_vec = [make_step_params(dyn; aggregator=agg, yt=yt)
-             for _ ∈ 1:trajectories]
-    return DelayDynamicalSystem(dyn, u0, u_vec, p_vec, rng, 0)
+    u_vec = _build_u_vec(ic, u0, dyn, trajectories)
+    p_vec = [make_step_params(dyn; aggregator=agg, yt=yt) for _ ∈ 1:trajectories]
+    return DelayDynamicalSystem(dyn, u0, u_vec, p_vec, rng, 0, ic)
 end
+
+# ── Per-trajectory IC builders ────────────────────────────────────────────────
+
+_build_u_vec(::NoICSpec, u0, ::Any, n) = [copy(u0) for _ ∈ 1:n]
+
+function _build_u_vec(ic::DataICSpec, ::Any, dyn::AbstractDataDynamics, n)
+    [begin
+        u_k = build_initial_state(dyn, ic.Y0_hist)  # independent encoder call per trajectory
+        _apply_z0!(dyn, u_k, ic.z0_raw)              # pin any non-NaN dims
+        u_k
+    end for _ ∈ 1:n]
+end
+
+function _build_u_vec(ic::PhaseICSpec, u0, dyn::PhaseDynamics, n)
+    [begin
+        u_k = copy(u0)
+        y0_k = _resolve_phase_y0(dyn, u0.Z_buf, ic.y0_raw)  # independent decoder sample
+        u_k.y_last .= y0_k
+        u_k
+    end for _ ∈ 1:n]
+end
+
+# ── Phase y0 resolver ─────────────────────────────────────────────────────────
 
 function _resolve_phase_y0(dyn::PhaseDynamics, Z, y0)
     F = eltype(dyn)
     if any(isnan, y0)
         resample  = findall(isnan, y0)
         z_last    = Vector{F}(view(Z, :, size(Z, 2)))
-        fd        = dyn.decoder(z_last)               # FiniteDecoder at last phase
-        y_sample  = only(rand(fd; vars = fd.vars[resample])) # SVector — decoded selected dims
+        fd        = dyn.decoder(z_last)
+        y_sample  = only(rand(fd; vars = fd.vars[resample]))
         y0_resolved          = Vector{F}(y0)
         y0_resolved[resample] .= y_sample
         return y0_resolved
@@ -200,7 +260,7 @@ function reinit!(
     rng::Random.AbstractRNG = sys.rng,
 )
     trajectories ≥ 1 || throw(ArgumentError("trajectories must be ≥ 1, got $trajectories"))
-    sys.u = [copy(sys.u0) for _ ∈ 1:trajectories]
+    sys.u = _build_u_vec(sys._ic, sys.u0, sys.f, trajectories)
     sys.p = [make_step_params_like(sys.p[1]) for _ ∈ 1:trajectories]
     sys.rng = rng
     sys.t = 0
@@ -215,17 +275,17 @@ end
 """
     current_state(sys::DelayDynamicalSystem) -> NamedTuple
 
-Returns a `NamedTuple` `(data, phase)` whose entries are `Vector{Vector{T}}`
-laid out across trajectories. Indexing matches the [`Trajectory`](@ref)
+Returns a `NamedTuple` `(y, z)` whose entries are `Vector{Vector{T}}`
+laid out across trajectories. Indexing matches the [`Trajectories`](@ref)
 convention:
 
     state = current_state(sys)
-    state.phase[k]    # trajectory k's current phase point (Vector{T})
-    state.data[k]     # trajectory k's current data point  (Vector{T})
+    state.z[k]    # trajectory k's current phase point (Vector{T})
+    state.y[k]    # trajectory k's current data point  (Vector{T})
 
 Without any `step!(sys)` runs after a `trajectory(sys, h; trajectories=N)`
-call, `current_state(sys).phase[k][end] == traj.phase[k][end]` (the last
-saved point of trajectory k).
+call, `current_state(sys).z[k]` matches the last saved phase of trajectory
+`k` in the returned `Trajectories` object.
 
 The construction is O(trajectories) (one collect per trajectory) — no
 quadratic per-trajectory iteration over the full state ensemble.
@@ -245,8 +305,8 @@ end
 """
     current_state(sys::DelayDynamicalSystem, k::Int) -> NamedTuple
 
-Per-trajectory snapshot for trajectory `k`. Returns `(data::Vector{T},
-phase::Vector{T})`.
+Per-trajectory snapshot for trajectory `k`. Returns `(y::Vector{T},
+z::Vector{T})`.
 """
 function current_state(sys::DelayDynamicalSystem, k::Int)
     1 ≤ k ≤ length(sys) || throw(BoundsError(sys, k))
@@ -522,18 +582,18 @@ Statistics.quantile(traj::Trajectories, qs::AbstractVector) =
 
 """
     trajectory(sys::DelayDynamicalSystem, horizon::Integer; trajectories=length(sys),
-               saveat=0:horizon) -> Trajectory
+               saveat=0:horizon) -> Trajectories
 
 Roll out `horizon` discrete steps starting from the IC. If `trajectories`
 differs from `length(sys)`, the system is reinitialized to that many
 independent realizations first.
 
-The returned `Trajectory` includes time index `0` (the IC) by default, so it
-has `horizon + 1` points per trajectory.
+The returned [`Trajectories`](@ref) includes time index `0` (the IC) by
+default, so it has `horizon + 1` time points per trajectory.
 
 This call **mutates** `sys`: after it returns, the system holds the latest
-state of every trajectory (so
-`current_state(sys).phase[k] == traj.phase[k][end]`).
+state of every trajectory (so `current_state(sys).z[k]` matches
+`traj[k].z[end]`).
 """
 function trajectory(
     sys::DelayDynamicalSystem,

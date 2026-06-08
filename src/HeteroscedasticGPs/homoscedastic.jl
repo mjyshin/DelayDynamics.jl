@@ -216,7 +216,7 @@ Train a single-output homoscedastic GP on inputs `X` and targets `y` (`n`).
 Returns a [`HomoscedasticGP`](@ref).
 
 `X` can be `ColVecs(M)` (column-major, P×n), `RowVecs(M)` (row-major, n×P), or a plain
-`AbstractMatrix` (column-major assumed, with a deprecation warning).
+`AbstractMatrix` (column-major assumed, with an ambiguity warning).
 
 `δ` is the initial jitter added to the diagonal of the kernel matrix; if Cholesky
 factorization fails, the jitter is bumped up by 10× until success or `δ > δ_max`.

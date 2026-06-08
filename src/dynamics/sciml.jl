@@ -183,5 +183,5 @@ function DynamicalSystemsBase.DynamicalSystem(prob::_DelayDiscreteProblem;
     dyn = prob.p.dynamics
     return DelayDynamicalSystem(dyn, prob.u0, [copy(prob.u0)],
                                 [make_step_params_like(prob.p)],
-                                rng, 0)
+                                rng, 0, NoICSpec())
 end

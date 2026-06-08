@@ -68,7 +68,7 @@ Train an improved-MLHGP heteroscedastic GP (Zhang & Ni 2020) on inputs `X` and
 targets `y` (`n`). Returns an [`ImprovedMLHGP`](@ref).
 
 `X` can be `ColVecs(M)`, `RowVecs(M)`, or a plain `AbstractMatrix` (column-major
-assumed, with a deprecation warning).
+assumed, with an ambiguity warning).
 
 Algorithm:
 1. Fit a trend GP `gp_1` on `(X, y)` (homoscedastic).

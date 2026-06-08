@@ -56,7 +56,7 @@ end
 Train a MLHGP (Kersting et al. 2007) via the EM-like loop in Algorithm 1.
 
 `X` can be `ColVecs(M)`, `RowVecs(M)`, or a plain `AbstractMatrix` (column-major
-assumed, with a deprecation warning).
+assumed, with an ambiguity warning).
 
 Algorithm per iteration:
 1. Get posterior mean `μ_y` and latent variance `σ²_f` from the current trend GP.

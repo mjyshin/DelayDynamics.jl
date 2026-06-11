@@ -22,7 +22,7 @@ Two homoscedastic GPs are trained:
 See also [`ImprovedMLHGP`](@ref) for a non-iterative, approximately unbiased
 alternative (Zhang & Ni 2020).
 """
-struct MLHGP{T<:AbstractFloat, P} <: HeteroscedasticGP{T, P}
+struct MLHGP{T <: AbstractFloat, P} <: HeteroscedasticGP{T, P}
     trend::HomoscedasticGP{T, P}
     noise::HomoscedasticGP{T, P}
 end
@@ -70,29 +70,29 @@ Algorithm per iteration:
 Stops after `max_iter` iterations regardless of convergence.
 """
 function fit(
-    ::Type{MLHGP},
-    X_raw::Union{AbstractMatrix{<:Real}, AbstractVector{<:AbstractVector}},
-    y::AbstractVector{<:Real};
-    max_iter::Int=20,
-    tol::Real=1e-4,
-    θ_init::NamedTuple=NamedTuple(),
-    kernel::Kernel=SEKernel(),
-    δ::Real=1e-12,
-    δ_max::Real=1e-3,
-    kwargs...,
-)
+        ::Type{MLHGP},
+        X_raw::Union{AbstractMatrix{<:Real}, AbstractVector{<:AbstractVector}},
+        y::AbstractVector{<:Real};
+        max_iter::Int = 20,
+        tol::Real = 1.0e-4,
+        θ_init::NamedTuple = NamedTuple(),
+        kernel::Kernel = SEKernel(),
+        δ::Real = 1.0e-12,
+        δ_max::Real = 1.0e-3,
+        kwargs...,
+    )
     Xmat = _to_colmajor(X_raw)
-    X    = ColVecs(Xmat)   # wrap once; never re-wrapped inside primitives
-    n    = length(y)
+    X = ColVecs(Xmat)   # wrap once; never re-wrapped inside primitives
+    n = length(y)
 
     # ── Iteration 0: initial homoscedastic trend GP ──────────────────────────
-    gp_1 = fit(HomoscedasticGP, X, y; θ_init=θ_init, kernel=kernel, δ=δ, δ_max=δ_max, kwargs...)
-    θ_f  = gp_1.θ
+    gp_1 = fit(HomoscedasticGP, X, y; θ_init = θ_init, kernel = kernel, δ = δ, δ_max = δ_max, kwargs...)
+    θ_f = gp_1.θ
     # Per-point noise for iteration 0: scalar ϵ broadcast to vector
     ϵ² = fill(θ_f.ϵ^2, n)
 
     gp_2 = gp_1   # placeholder; will be overwritten after first noise-GP fit
-    g̃²   = ϵ²
+    g̃² = ϵ²
 
     for _ in 1:max_iter
         g̃²_prev = g̃²
@@ -103,24 +103,24 @@ function fit(
         # or vector.
         μ_y, σ²_f = AbstractGPs.mean_and_var(gp_1.ρ(X))
         σ²_y = σ²_f .+ ϵ²
-        g²   = @. (abs2(y - μ_y) + σ²_y) / 2
-        z    = log.(max.(g², eps(eltype(g²))))
+        g² = @. (abs2(y - μ_y) + σ²_y) / 2
+        z = log.(max.(g², eps(eltype(g²))))
 
         # ── Step 3: noise GP on log noise variances ──────────────────────────
-        gp_2 = fit(HomoscedasticGP, X, z; θ_init=θ_init, kernel=kernel, δ=δ, δ_max=δ_max, kwargs...)
+        gp_2 = fit(HomoscedasticGP, X, z; θ_init = θ_init, kernel = kernel, δ = δ, δ_max = δ_max, kwargs...)
 
         # ── Step 4: most likely noise at training points ─────────────────────
         g̃² = max.(0, exp.(mean(gp_2.ρ(X))))
 
         # ── Step 5: refit trend with diagonal het noise ──────────────────────
-        θ_f = (gp_1.θ..., ϵ=g̃²)
+        θ_f = (gp_1.θ..., ϵ = g̃²)
         # Try δ=0 first; only absorb jitter into ϵ if Cholesky required it.
         ρ_f, δ_used = _fit_with_jitter(0, δ_max) do δ_curr
             build_het_post(kernel, θ_f, X, y, δ_curr)
         end
         if δ_used > 0
-            θ_f = (θ_f..., ϵ=sqrt.(θ_f.ϵ .^ 2 .+ δ_used))
-            g̃²  = θ_f.ϵ .^ 2
+            θ_f = (θ_f..., ϵ = sqrt.(θ_f.ϵ .^ 2 .+ δ_used))
+            g̃² = θ_f.ϵ .^ 2
         end
         lml_f = -het_loss(kernel, θ_f, X, y, 0)
 
@@ -132,7 +132,7 @@ function fit(
         # ── Step 6: convergence check in log-space ───────────────────────────
         T_elem = eltype(g̃²)
         rel_change = norm(log.(g̃²) .- log.(g̃²_prev)) /
-                     (norm(log.(g̃²_prev)) + eps(T_elem))
+            (norm(log.(g̃²_prev)) + eps(T_elem))
         rel_change < tol && break
     end
 

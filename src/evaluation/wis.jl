@@ -16,7 +16,7 @@ function interval_score(y::Real, l::Real, u::Real, α::Real)
         l == u || throw(ArgumentError("For α = 1 (median), l must equal u."))
         return abs(l - y)
     end
-    return (u - l) + 2/α * ((l - y) * (y ≤ l) + (y - u) * (y > u))
+    return (u - l) + 2 / α * ((l - y) * (y ≤ l) + (y - u) * (y > u))
 end
 
 
@@ -28,13 +28,13 @@ forecast, `l`/`u` are vectors of lower/upper quantile bounds for the `K`
 prediction intervals corresponding to `α_k`, and `w` is the weight function.
 """
 function wis_pointwise(
-    y::Real,
-    m::Real,
-    l::AbstractVector{<:Real},
-    u::AbstractVector{<:Real},
-    α::AbstractVector{<:Real},
-    w::Function = α -> α/2,
-)
+        y::Real,
+        m::Real,
+        l::AbstractVector{<:Real},
+        u::AbstractVector{<:Real},
+        α::AbstractVector{<:Real},
+        w::Function = α -> α / 2,
+    )
     length(α) == length(unique(α)) || throw(ArgumentError("Repeated α value(s)."))
     1 ∉ α                          || throw(ArgumentError("Do not include median (α = 1) in α list."))
     length(α) == length(l) == length(u) ||
@@ -45,7 +45,7 @@ function wis_pointwise(
     ls = [l; m]
     us = [u; m]
 
-    return inv(K + 1/2) * sum(w.(αs) .* interval_score.(y, ls, us, αs))
+    return inv(K + 1 / 2) * sum(w.(αs) .* interval_score.(y, ls, us, αs))
 end
 
 
@@ -64,16 +64,16 @@ selects `:y` (data) or `:z` (phase). Returns a `Do × T` matrix (or length-`T`
 vector).
 """
 function wis(
-    y_true::AbstractMatrix,
-    traj::DelayEnsembleSolution;
-    what::Symbol = :y,
-    sig::AbstractVector{<:Real} = DEFAULT_SIG,
-    w::Function = α -> α/2,
-)
-    α   = sort(unique(1 .- sig))
+        y_true::AbstractMatrix,
+        traj::DelayEnsembleSolution;
+        what::Symbol = :y,
+        sig::AbstractVector{<:Real} = DEFAULT_SIG,
+        w::Function = α -> α / 2,
+    )
+    α = sort(unique(1 .- sig))
     Do, T = size(y_true)
     out = Matrix{Float64}(undef, Do, T)
-    @inbounds for v ∈ 1:Do, t_idx ∈ 1:T
+    @inbounds for v in 1:Do, t_idx in 1:T
         samples = _traj_samples(traj, what, v, t_idx)
         m = quantile(samples, 0.5)
         l = quantile.(Ref(samples), α ./ 2)
@@ -84,17 +84,17 @@ function wis(
 end
 
 function wis(
-    y_true::AbstractVector,
-    traj::DelayEnsembleSolution;
-    what::Symbol = :y,
-    var::Int = 1,
-    sig::AbstractVector{<:Real} = DEFAULT_SIG,
-    w::Function = α -> α/2,
-)
-    α   = sort(unique(1 .- sig))
-    T   = length(y_true)
+        y_true::AbstractVector,
+        traj::DelayEnsembleSolution;
+        what::Symbol = :y,
+        var::Int = 1,
+        sig::AbstractVector{<:Real} = DEFAULT_SIG,
+        w::Function = α -> α / 2,
+    )
+    α = sort(unique(1 .- sig))
+    T = length(y_true)
     out = Vector{Float64}(undef, T)
-    @inbounds for t_idx ∈ 1:T
+    @inbounds for t_idx in 1:T
         samples = _traj_samples(traj, what, var, t_idx)
         m = quantile(samples, 0.5)
         l = quantile.(Ref(samples), α ./ 2)
@@ -105,9 +105,11 @@ function wis(
 end
 
 # Direct scalar entry — bypasses the trajectory machinery.
-wis(y::Real, m::Real,
+wis(
+    y::Real, m::Real,
     l::AbstractVector{<:Real}, u::AbstractVector{<:Real},
-    α::AbstractVector{<:Real}; w::Function = α -> α/2) =
+    α::AbstractVector{<:Real}; w::Function = α -> α / 2
+) =
     wis_pointwise(y, m, l, u, α, w)
 
 
@@ -119,7 +121,7 @@ wis(y::Real, m::Real,
 # variable `var`, saved-time-index `t_idx` (1-based into `traj.t`).
 function _traj_samples(traj::DelayEnsembleSolution, what::Symbol, var::Int, t_idx::Int)
     arr = what === :y ? traj.y :
-          what === :z ? traj.z :
-          throw(ArgumentError("`what` must be :y or :z, got $what"))
-    @views collect(Float64, arr[t_idx, var, :])
+        what === :z ? traj.z :
+        throw(ArgumentError("`what` must be :y or :z, got $what"))
+    return @views collect(Float64, arr[t_idx, var, :])
 end

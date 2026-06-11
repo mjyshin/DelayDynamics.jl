@@ -15,7 +15,7 @@ noise process: MLHGP (Kersting et al. 2007), improved MLHGP (Zhang & Ni 2020),
 variational HGP, etc. The default (via `fit(HeteroscedasticGP, ...)`) is
 [`ImprovedMLHGP`](@ref).
 """
-abstract type HeteroscedasticGP{T<:AbstractFloat, P} <: GaussianProcess{T, P} end
+abstract type HeteroscedasticGP{T <: AbstractFloat, P} <: GaussianProcess{T, P} end
 
 
 #=========================#
@@ -24,12 +24,12 @@ abstract type HeteroscedasticGP{T<:AbstractFloat, P} <: GaussianProcess{T, P} en
 
 build_het_post(k::Kernel, θ::NamedTuple, X::ColVecs, y::AbstractVector{<:Real}, δ::Real) = begin
     ρ_prior = build_prior(k, θ)
-    posterior(ρ_prior(X, Diagonal(θ.ϵ.^2 .+ δ)), y)
+    posterior(ρ_prior(X, Diagonal(θ.ϵ .^ 2 .+ δ)), y)
 end
 
 het_loss(k::Kernel, θ::NamedTuple, X::ColVecs, y::AbstractVector{<:Real}, δ::Real) = begin
     ρ_prior = build_prior(k, θ)
-    -logpdf(ρ_prior(X, Diagonal(θ.ϵ.^2 .+ δ)), y)
+    -logpdf(ρ_prior(X, Diagonal(θ.ϵ .^ 2 .+ δ)), y)
 end
 
 """
@@ -39,4 +39,4 @@ Bias correction factor for the absolute-`v`-th moment of a centered Gaussian:
 `E[|X|ᵛ] = σᵛ · (2^(v/2) · Γ((v+1)/2)) / √π`. Used by the improved-MLHGP fit to
 back out a noise standard deviation from `mean(|residuals|ᵛ)`.
 """
-correction_factor(v::Int) = sqrt(π) / (2^(v/2) * gamma((v + 1) / 2))
+correction_factor(v::Int) = sqrt(π) / (2^(v / 2) * gamma((v + 1) / 2))

@@ -27,8 +27,8 @@ to `gp(ColVecs(X))`. Prefer `gp(ColVecs(X))` or `gp(RowVecs(X))` to suppress.
 """
 function (gp::GaussianProcess)(X::AbstractMatrix{<:Real})
     @warn "Passing a raw `AbstractMatrix` to a `GaussianProcess` is ambiguous. " *
-          "Use `gp(ColVecs(X))` for column-major or `gp(RowVecs(X))` for row-major " *
-          "inputs to suppress this warning."
+        "Use `gp(ColVecs(X))` for column-major or `gp(RowVecs(X))` for row-major " *
+        "inputs to suppress this warning."
     return gp(ColVecs(X))
 end
 

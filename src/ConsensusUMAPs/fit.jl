@@ -29,16 +29,16 @@ Z = predict(c, X)
 ```
 """
 function fit(
-    ::Type{ConsensusUMAP},
-    X::AbstractMatrix{<:Real},
-    n_components::Int=2;
-    n_consensus::Int=1,
-    n_median::Int=1,
-    op::Symbol=:median,
-    kwargs...,
-)
+        ::Type{ConsensusUMAP},
+        X::AbstractMatrix{<:Real},
+        n_components::Int = 2;
+        n_consensus::Int = 1,
+        n_median::Int = 1,
+        op::Symbol = :median,
+        kwargs...,
+    )
     n_consensus ≥ 1 || throw(ArgumentError("n_consensus must be ≥ 1"))
-    n_median    ≥ 1 || throw(ArgumentError("n_median must be ≥ 1"))
+    n_median ≥ 1 || throw(ArgumentError("n_median must be ≥ 1"))
 
     # Fast path: a single fit. `umap.embedding` IS the converged training embedding —
     # UMAP.fit runs hundreds of SGD epochs (move_ref=true); transform runs 30 at lr/4
@@ -51,7 +51,7 @@ function fit(
     end
 
     # (1) Run n_consensus independent fits
-    umaps = [UMAP.fit(X, n_components; kwargs...) for _ ∈ 1:n_consensus]
+    umaps = [UMAP.fit(X, n_components; kwargs...) for _ in 1:n_consensus]
 
     # The element type we'll use for the consensus + stability outputs is whatever
     # UMAP picks for its embedding (currently always Float64 due to spectral init).
@@ -60,10 +60,10 @@ function fit(
     # (2) Use the converged trained embedding for each fit. n_median only applies
     #     at predict time — transform jitters around umap.embedding, so the fit
     #     embedding itself is already the right representative.
-    embeddings = [reduce(hcat, u.embedding) for u ∈ umaps]
+    embeddings = [reduce(hcat, u.embedding) for u in umaps]
 
     # (3) GPA consensus across fits.
-    consensus, stability = procrustes(embeddings; op=op)
+    consensus, stability = procrustes(embeddings; op = op)
 
     # (4) Swap the consensus embedding into a UMAPResult (using umaps[1] as the
     #     carrier — its `data`, `config`, `knns_dists` are read by `UMAP.transform`
@@ -74,7 +74,7 @@ function fit(
     # pushed point is a freshly-built `Vector{T}`. We MUST materialize each column
     # into `Vector{T}` rather than handing over `SubArray` views, or the inner
     # push will fail to convert.
-    consensus_vov = [Vector{T}(emb) for emb ∈ eachcol(consensus)]
+    consensus_vov = [Vector{T}(emb) for emb in eachcol(consensus)]
     base = UMAP.UMAPResult(
         umaps[1].data,
         consensus_vov,
@@ -88,10 +88,10 @@ end
 
 function _median_predict_matrix(u::UMAP.UMAPResult, X::AbstractMatrix, n_median::Int)
     stack = cat(
-        [hcat(UMAP.transform(u, _match_umap_dtype(u, X)).embedding...) for _ ∈ 1:n_median]...,
-        dims=3,
+        [hcat(UMAP.transform(u, _match_umap_dtype(u, X)).embedding...) for _ in 1:n_median]...,
+        dims = 3,
     )
-    return dropdims(median(stack; dims=3), dims=3)
+    return dropdims(median(stack; dims = 3), dims = 3)
 end
 
 _match_umap_dtype(u::UMAP.UMAPResult, X::AbstractMatrix) =

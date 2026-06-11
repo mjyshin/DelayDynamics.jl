@@ -6,13 +6,15 @@ using Test
     Random.seed!(20260525)
 
     n_vars, n = 2, 80
-    t = range(0, 4π, length=n)
+    t = range(0, 4π, length = n)
     Y = hcat(sin.(t) .+ 0.05randn(n), cos.(t) .+ 0.05randn(n))   # N×M
 
-    emb  = Embedding(Y, 3; reduce_phase=:pca, pratio=0.99)
-    prop = Propagator(emb.z, Y; method=:delta, vars=1:2, Δt=1,
-                      heteroscedastic=false, progress=false)
-    dyn  = Dynamics(prop, emb.encoder)
+    emb = Embedding(Y, 3; reduce_phase = :pca, pratio = 0.99)
+    prop = Propagator(
+        emb.z, Y; method = :delta, vars = 1:2, Δt = 1,
+        heteroscedastic = false, progress = false
+    )
+    dyn = Dynamics(prop, emb.encoder)
 
     @testset "DiscreteProblem(dyn, y0, tspan)" begin
         prob = DiscreteProblem(dyn, Y, (0, 4))
@@ -27,9 +29,9 @@ using Test
 
     @testset "EnsembleProblem(prob_disc) + solve(prob_ens; trajectories=N)" begin
         prob_disc = DiscreteProblem(dyn, Y, 4)
-        prob_ens  = EnsembleProblem(prob_disc)
+        prob_ens = EnsembleProblem(prob_disc)
         @test prob_ens isa EnsembleProblem
-        sol = solve(prob_ens; trajectories=3)
+        sol = solve(prob_ens; trajectories = 3)
         @test sol isa DelayEnsembleSolution
         @test length(sol) == 3
         @test size(sol.y, 3) == 3
@@ -56,7 +58,7 @@ using Test
         prob_disc = DiscreteProblem(dyn, Y, 3)
         sys = DynamicalSystem(prob_disc)
         @test sys isa DelayDynamicalSystem
-        sol = trajectory(sys, 3; trajectories=2)
+        sol = trajectory(sys, 3; trajectories = 2)
         @test sol isa DelayEnsembleSolution
     end
 end

@@ -1,1 +1,13 @@
+# Julia build artifacts
+*.jl.cov
+*.jl.*.cov
+*.jl.mem
+
+# Manifest (library package — not committed)
 /Manifest*.toml
+
+# Documenter output
+/docs/build/
+
+# macOS
+.DS_Store

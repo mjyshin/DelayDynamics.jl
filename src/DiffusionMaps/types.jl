@@ -11,7 +11,7 @@ Abstract supertype for diffusion map models. Concrete subtypes:
 
 Use `fit(DiffusionMap, X; kernel=:fixed)` (default) or `kernel=:variable` for dispatch.
 """
-abstract type DiffusionMap{T<:AbstractFloat} end
+abstract type DiffusionMap{T <: AbstractFloat} end
 
 #========================#
 #= FixedBwDiffusionMap  =#
@@ -37,35 +37,35 @@ Fitted diffusion map using the fixed-bandwidth Gaussian kernel of Coifman & Lafo
 - `t`: diffusion time; embedding is `[λ₁ᵗψ₁(xᵢ), …, λᵣᵗψᵣ(xᵢ)]`.
 - `tree`: `KDTree(X)`, precomputed for Nyström.
 """
-struct FixedBwDiffusionMap{T<:AbstractFloat, K} <: DiffusionMap{T}
-    X          ::Matrix{T}    # n_in × n
-    λ          ::Vector{T}    # n_out
-    Ψ          ::Matrix{T}    # n × n_out
-    q_α        ::Vector{T}    # n  — q_ϵ(xᵢ)^α for Nyström
-    n_in       ::Int
-    n_out      ::Int
+struct FixedBwDiffusionMap{T <: AbstractFloat, K} <: DiffusionMap{T}
+    X::Matrix{T}    # n_in × n
+    λ::Vector{T}    # n_out
+    Ψ::Matrix{T}    # n × n_out
+    q_α::Vector{T}    # n  — q_ϵ(xᵢ)^α for Nyström
+    n_in::Int
+    n_out::Int
     n_neighbors::Int
-    ϵ          ::T
-    α          ::T
-    t          ::Int
-    tree       ::K
+    ϵ::T
+    α::T
+    t::Int
+    tree::K
 
     function FixedBwDiffusionMap{T}(
-        X          ::Matrix{T},
-        λ          ::Vector{T},
-        Ψ          ::Matrix{T},
-        q_α        ::Vector{T},
-        n_neighbors::Int,
-        ϵ          ::T,
-        α          ::T,
-        t          ::Int,
-    ) where {T<:AbstractFloat}
-        n_in  = size(X, 1)
-        n     = size(X, 2)
+            X::Matrix{T},
+            λ::Vector{T},
+            Ψ::Matrix{T},
+            q_α::Vector{T},
+            n_neighbors::Int,
+            ϵ::T,
+            α::T,
+            t::Int,
+        ) where {T <: AbstractFloat}
+        n_in = size(X, 1)
+        n = size(X, 2)
         n_out = length(λ)
 
-        size(Ψ, 1) == n      || throw(DimensionMismatch("Ψ has $(size(Ψ,1)) rows but X has $n columns"))
-        size(Ψ, 2) == n_out  || throw(DimensionMismatch("Ψ has $(size(Ψ,2)) columns but λ has length $n_out"))
+        size(Ψ, 1) == n      || throw(DimensionMismatch("Ψ has $(size(Ψ, 1)) rows but X has $n columns"))
+        size(Ψ, 2) == n_out  || throw(DimensionMismatch("Ψ has $(size(Ψ, 2)) columns but λ has length $n_out"))
         length(q_α) == n     || throw(DimensionMismatch("q_α has length $(length(q_α)) but X has $n columns"))
         n_neighbors > 0      || throw(ArgumentError("n_neighbors must be positive, got $n_neighbors"))
         ϵ > zero(T)          || throw(ArgumentError("ϵ must be positive, got $ϵ"))
@@ -73,14 +73,14 @@ struct FixedBwDiffusionMap{T<:AbstractFloat, K} <: DiffusionMap{T}
         t ≥ 0                || throw(ArgumentError("t must be nonneg, got $t"))
 
         tree = KDTree(X)
-        new{T, typeof(tree)}(X, λ, Ψ, q_α, n_in, n_out, n_neighbors, ϵ, α, t, tree)
+        return new{T, typeof(tree)}(X, λ, Ψ, q_α, n_in, n_out, n_neighbors, ϵ, α, t, tree)
     end
 end
 
 function FixedBwDiffusionMap(
-    X::Matrix{T}, λ::Vector{T}, Ψ::Matrix{T}, q_α::Vector{T},
-    n_neighbors::Int, ϵ::T, α::T, t::Int,
-) where {T<:AbstractFloat}
+        X::Matrix{T}, λ::Vector{T}, Ψ::Matrix{T}, q_α::Vector{T},
+        n_neighbors::Int, ϵ::T, α::T, t::Int,
+    ) where {T <: AbstractFloat}
     return FixedBwDiffusionMap{T}(X, λ, Ψ, q_α, n_neighbors, ϵ, α, t)
 end
 
@@ -118,51 +118,51 @@ Implementation follows the author's MATLAB reference code (VBDM.m in Diffusion-F
 - `t`: diffusion time.
 - `tree`: `KDTree(X)`, precomputed for Nyström.
 """
-struct VariableBwDiffusionMap{T<:AbstractFloat, K} <: DiffusionMap{T}
-    X          ::Matrix{T}    # n_in × n
-    λ          ::Vector{T}    # n_out
-    Ψ          ::Matrix{T}    # n × n_out
-    ρ0         ::Vector{T}    # n  — pilot bandwidths
-    ρ          ::Vector{T}    # n  — normalized bandwidth function
-    q0         ::Vector{T}    # n  — pilot density
-    q_α        ::Vector{T}    # n  — main density q(xᵢ)^α
-    ρ_mean     ::T            # mean(q0^β) before normalization
-    ϵ0         ::T            # pilot bandwidth (pre-kernel BGH)
-    d          ::T
-    n_in       ::Int
-    n_out      ::Int
+struct VariableBwDiffusionMap{T <: AbstractFloat, K} <: DiffusionMap{T}
+    X::Matrix{T}    # n_in × n
+    λ::Vector{T}    # n_out
+    Ψ::Matrix{T}    # n × n_out
+    ρ0::Vector{T}    # n  — pilot bandwidths
+    ρ::Vector{T}    # n  — normalized bandwidth function
+    q0::Vector{T}    # n  — pilot density
+    q_α::Vector{T}    # n  — main density q(xᵢ)^α
+    ρ_mean::T            # mean(q0^β) before normalization
+    ϵ0::T            # pilot bandwidth (pre-kernel BGH)
+    d::T
+    n_in::Int
+    n_out::Int
     n_neighbors::Int
-    k0         ::Int
-    ϵ          ::T
-    α          ::T
-    β          ::T
-    t          ::Int
-    tree       ::K
+    k0::Int
+    ϵ::T
+    α::T
+    β::T
+    t::Int
+    tree::K
 
     function VariableBwDiffusionMap{T}(
-        X          ::Matrix{T},
-        λ          ::Vector{T},
-        Ψ          ::Matrix{T},
-        ρ0         ::Vector{T},
-        ρ          ::Vector{T},
-        q0         ::Vector{T},
-        q_α        ::Vector{T},
-        ρ_mean     ::T,
-        ϵ0         ::T,
-        d          ::T,
-        n_neighbors::Int,
-        k0         ::Int,
-        ϵ          ::T,
-        α          ::T,
-        β          ::T,
-        t          ::Int,
-    ) where {T<:AbstractFloat}
-        n_in  = size(X, 1)
-        n     = size(X, 2)
+            X::Matrix{T},
+            λ::Vector{T},
+            Ψ::Matrix{T},
+            ρ0::Vector{T},
+            ρ::Vector{T},
+            q0::Vector{T},
+            q_α::Vector{T},
+            ρ_mean::T,
+            ϵ0::T,
+            d::T,
+            n_neighbors::Int,
+            k0::Int,
+            ϵ::T,
+            α::T,
+            β::T,
+            t::Int,
+        ) where {T <: AbstractFloat}
+        n_in = size(X, 1)
+        n = size(X, 2)
         n_out = length(λ)
 
-        size(Ψ, 1) == n     || throw(DimensionMismatch("Ψ has $(size(Ψ,1)) rows but X has $n columns"))
-        size(Ψ, 2) == n_out || throw(DimensionMismatch("Ψ has $(size(Ψ,2)) columns but λ has length $n_out"))
+        size(Ψ, 1) == n     || throw(DimensionMismatch("Ψ has $(size(Ψ, 1)) rows but X has $n columns"))
+        size(Ψ, 2) == n_out || throw(DimensionMismatch("Ψ has $(size(Ψ, 2)) columns but λ has length $n_out"))
         length(ρ0) == n     || throw(DimensionMismatch("ρ0 has length $(length(ρ0)) but X has $n columns"))
         length(ρ) == n      || throw(DimensionMismatch("ρ has length $(length(ρ)) but X has $n columns"))
         length(q0) == n     || throw(DimensionMismatch("q0 has length $(length(q0)) but X has $n columns"))
@@ -175,7 +175,7 @@ struct VariableBwDiffusionMap{T<:AbstractFloat, K} <: DiffusionMap{T}
         t ≥ 0               || throw(ArgumentError("t must be nonneg, got $t"))
 
         tree = KDTree(X)
-        new{T, typeof(tree)}(
+        return new{T, typeof(tree)}(
             X, λ, Ψ, ρ0, ρ, q0, q_α, ρ_mean, ϵ0, d,
             n_in, n_out, n_neighbors, k0, ϵ, α, β, t, tree,
         )
@@ -183,11 +183,11 @@ struct VariableBwDiffusionMap{T<:AbstractFloat, K} <: DiffusionMap{T}
 end
 
 function VariableBwDiffusionMap(
-    X::Matrix{T}, λ::Vector{T}, Ψ::Matrix{T},
-    ρ0::Vector{T}, ρ::Vector{T}, q0::Vector{T}, q_α::Vector{T},
-    ρ_mean::T, ϵ0::T, d::T,
-    n_neighbors::Int, k0::Int, ϵ::T, α::T, β::T, t::Int,
-) where {T<:AbstractFloat}
+        X::Matrix{T}, λ::Vector{T}, Ψ::Matrix{T},
+        ρ0::Vector{T}, ρ::Vector{T}, q0::Vector{T}, q_α::Vector{T},
+        ρ_mean::T, ϵ0::T, d::T,
+        n_neighbors::Int, k0::Int, ϵ::T, α::T, β::T, t::Int,
+    ) where {T <: AbstractFloat}
     return VariableBwDiffusionMap{T}(X, λ, Ψ, ρ0, ρ, q0, q_α, ρ_mean, ϵ0, d, n_neighbors, k0, ϵ, α, β, t)
 end
 
@@ -195,21 +195,25 @@ end
 #= Query interface =#
 #===================#
 
-indim(m::DiffusionMap)                    = m.n_in
-outdim(m::DiffusionMap)                   = m.n_out
-Base.eltype(::DiffusionMap{T}) where {T}  = T
-Base.size(m::DiffusionMap)               = (m.n_in, m.n_out)
-Base.size(m::DiffusionMap, i::Int)       = size(m)[i]
+indim(m::DiffusionMap) = m.n_in
+outdim(m::DiffusionMap) = m.n_out
+Base.eltype(::DiffusionMap{T}) where {T} = T
+Base.size(m::DiffusionMap) = (m.n_in, m.n_out)
+Base.size(m::DiffusionMap, i::Int) = size(m)[i]
 
 function Base.show(io::IO, m::FixedBwDiffusionMap{T}) where {T}
     n = size(m.X, 2)
-    print(io, "FixedBwDiffusionMap{$T} $(m.n_in) → $(m.n_out)  ",
-          "(n=$n, ϵ=$(round(m.ϵ; sigdigits=3)), α=$(m.α), t=$(m.t))")
+    return print(
+        io, "FixedBwDiffusionMap{$T} $(m.n_in) → $(m.n_out)  ",
+        "(n=$n, ϵ=$(round(m.ϵ; sigdigits = 3)), α=$(m.α), t=$(m.t))"
+    )
 end
 
 function Base.show(io::IO, m::VariableBwDiffusionMap{T}) where {T}
     n = size(m.X, 2)
-    print(io, "VariableBwDiffusionMap{$T} $(m.n_in) → $(m.n_out)  ",
-          "(n=$n, ϵ=$(round(m.ϵ; sigdigits=3)), α=$(m.α), β=$(m.β), ",
-          "d=$(round(m.d; sigdigits=3)), t=$(m.t))")
+    return print(
+        io, "VariableBwDiffusionMap{$T} $(m.n_in) → $(m.n_out)  ",
+        "(n=$n, ϵ=$(round(m.ϵ; sigdigits = 3)), α=$(m.α), β=$(m.β), ",
+        "d=$(round(m.d; sigdigits = 3)), t=$(m.t))"
+    )
 end

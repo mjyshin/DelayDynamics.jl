@@ -31,7 +31,7 @@ lets Julia generate one specialized inner loop for the whole sweep.
 
 `R` will typically be `PCA{T}`, `DiffusionMap{T}`, or `UMAP.UMAPResult`.
 """
-struct DelayReducer{T<:AbstractFloat, R}
+struct DelayReducer{T <: AbstractFloat, R}
     delay::Vector{Int}
     reducers::Vector{R}
     outdims::Vector{Int}    # outdim of each reducer, cached for layout math
@@ -39,11 +39,11 @@ struct DelayReducer{T<:AbstractFloat, R}
     function DelayReducer{T, R}(delay::Vector{Int}, reducers::Vector{R}) where {T, R}
         length(delay) == length(reducers) ||
             throw(DimensionMismatch("delay and reducers must have equal length"))
-        outdims = Int[_reducer_outdim(r) for r ∈ reducers]
+        outdims = Int[_reducer_outdim(r) for r in reducers]
         return new{T, R}(delay, reducers, outdims)
     end
 end
-DelayReducer(::Type{T}, delay::Vector{Int}, reducers::Vector{R}) where {T<:AbstractFloat, R} =
+DelayReducer(::Type{T}, delay::Vector{Int}, reducers::Vector{R}) where {T <: AbstractFloat, R} =
     DelayReducer{T, R}(delay, reducers)
 
 
@@ -58,12 +58,12 @@ A global (post-concatenation) dimensionality reducer. Wraps a single fitted redu
 concrete type `R`. The wrapper exists for symmetry with `DelayReducer` and to give the
 encoder a single type to dispatch against.
 """
-struct PhaseReducer{T<:AbstractFloat, R}
+struct PhaseReducer{T <: AbstractFloat, R}
     reducer::R
 
     PhaseReducer{T, R}(reducer::R) where {T, R} = new{T, R}(reducer)
 end
-PhaseReducer(::Type{T}, reducer::R) where {T<:AbstractFloat, R} = PhaseReducer{T, R}(reducer)
+PhaseReducer(::Type{T}, reducer::R) where {T <: AbstractFloat, R} = PhaseReducer{T, R}(reducer)
 
 
 #==================#
@@ -105,7 +105,7 @@ let Julia specialize `predict!` to the exact pipeline at compile time.
 - `dim_phase`: cached phase-space dimension (output rows of `predict`)
 - `std_data`, `reducer_delay`, `std_delay`, `reducer_phase`, `std_phase`: the stages
 """
-struct Encoder{T<:AbstractFloat, S0, R0, S1, R1, S2}
+struct Encoder{T <: AbstractFloat, S0, R0, S1, R1, S2}
     d::Int
     τ::Int
     dim_data::Int
@@ -119,17 +119,17 @@ struct Encoder{T<:AbstractFloat, S0, R0, S1, R1, S2}
     std_phase::S2
 
     function Encoder{T}(
-        d::Int,
-        τ::Int,
-        dim_data::Int,
-        delay::Vector{Int},
-        dim_phase::Int,
-        std_data::S0,
-        reducer_delay::R0,
-        std_delay::S1,
-        reducer_phase::R1,
-        std_phase::S2,
-    ) where {T<:AbstractFloat, S0, R0, S1, R1, S2}
+            d::Int,
+            τ::Int,
+            dim_data::Int,
+            delay::Vector{Int},
+            dim_phase::Int,
+            std_data::S0,
+            reducer_delay::R0,
+            std_delay::S1,
+            reducer_phase::R1,
+            std_phase::S2,
+        ) where {T <: AbstractFloat, S0, R0, S1, R1, S2}
         d > 0 || throw(ArgumentError("d must be a positive integer, got $d"))
         τ > 0 || throw(ArgumentError("τ must be a positive integer, got $τ"))
         dim_data > 0 || throw(ArgumentError("dim_data must be positive, got $dim_data"))
@@ -139,7 +139,7 @@ struct Encoder{T<:AbstractFloat, S0, R0, S1, R1, S2}
         issorted(delay) && allunique(delay) ||
             throw(ArgumentError("delay must be sorted and unique"))
 
-        new{T, S0, R0, S1, R1, S2}(
+        return new{T, S0, R0, S1, R1, S2}(
             d, τ, dim_data, delay, dim_phase,
             std_data, reducer_delay, std_delay, reducer_phase, std_phase,
         )

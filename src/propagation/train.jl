@@ -26,28 +26,38 @@
 
 
 # Core: Zmat and Ymat are already in (dims × samples) column-major format.
-function _fit_data_prop_mat(mode::Symbol, Zmat::AbstractMatrix, Ymat::AbstractMatrix, vars, Δt,
-                            heteroscedastic,
-                            θ_init, kernel, δ, δ_max, progress, kwargs)
+function _fit_data_prop_mat(
+        mode::Symbol, Zmat::AbstractMatrix, Ymat::AbstractMatrix, vars, Δt,
+        heteroscedastic,
+        θ_init, kernel, δ, δ_max, progress, kwargs
+    )
     dims_data, n = size(Ymat)
     @assert all(0 .< vars .≤ dims_data)
     vars = vars isa Int ? [vars] : sort(unique(collect(Int, vars)))
-    Δt   = Δt   isa Int ? [Δt]   : sort(unique(collect(Int, Δt)))
+    Δt = Δt isa Int ? [Δt] : sort(unique(collect(Int, Δt)))
     progress_outer = length(Δt) == 1 ? false : progress
     progress_inner = progress && !progress_outer
 
     pm = progress_outer ? Progress(length(Δt)) : nothing
-    models = [begin
-        X_l = Zmat[:, 1:n-l]
-        y_l = mode == :delta ? diff(Ymat[vars, :], l, dims=2) : Ymat[vars, 1+l:n]
-        m = _fit_predictor(X_l, y_l;
-                           heteroscedastic=heteroscedastic,
-                           θ_init=θ_init, kernel=kernel,
-                           δ=δ, δ_max=δ_max, progress=progress_inner, kwargs...)
-        if progress_outer next!(pm) end
-        m
-    end for l ∈ Δt]
-    if progress_outer finish!(pm) end
+    models = [
+        begin
+                X_l = Zmat[:, 1:(n - l)]
+                y_l = mode == :delta ? diff(Ymat[vars, :], l, dims = 2) : Ymat[vars, (1 + l):n]
+                m = _fit_predictor(
+                    X_l, y_l;
+                    heteroscedastic = heteroscedastic,
+                    θ_init = θ_init, kernel = kernel,
+                    δ = δ, δ_max = δ_max, progress = progress_inner, kwargs...
+                )
+                if progress_outer
+                    next!(pm)
+            end
+                m
+            end for l in Δt
+    ]
+    if progress_outer
+        finish!(pm)
+    end
 
     PropType = mode == :delta ? DataDeltaPropagator : DataValuePropagator
     return PropType(Predictor(models), vars, Δt)
@@ -55,22 +65,28 @@ end
 
 # Public entry for data propagators: coerces inputs to column-major, aligns, then delegates.
 # `vars=nothing` means "use all data dimensions" (resolved once Ymat is available).
-function _fit_data_prop(mode::Symbol, Z::_Input, Y::_Target,
-                        vars::Union{Int, AbstractVector{Int}, Nothing},
-                        Δt,
-                        heteroscedastic,
-                        θ_init, kernel, δ, δ_max, progress, kwargs)
+function _fit_data_prop(
+        mode::Symbol, Z::_Input, Y::_Target,
+        vars::Union{Int, AbstractVector{Int}, Nothing},
+        Δt,
+        heteroscedastic,
+        θ_init, kernel, δ, δ_max, progress, kwargs
+    )
     Zmat = _to_colmajor(Z)
     Ymat = _align_yz(Zmat, _targets_to_colmajor(Y))
     resolved_vars = isnothing(vars) ? (1:size(Ymat, 1)) : vars
-    return _fit_data_prop_mat(mode, Zmat, Ymat, resolved_vars, Δt,
-                              heteroscedastic, θ_init, kernel, δ, δ_max, progress, kwargs)
+    return _fit_data_prop_mat(
+        mode, Zmat, Ymat, resolved_vars, Δt,
+        heteroscedastic, θ_init, kernel, δ, δ_max, progress, kwargs
+    )
 end
 
 # Internal workhorse for phase propagators
-function _fit_phase_prop(mode::Symbol, Z::_Input, Δt,
-                         heteroscedastic,
-                         θ_init, kernel, δ, δ_max, progress, kwargs)
+function _fit_phase_prop(
+        mode::Symbol, Z::_Input, Δt,
+        heteroscedastic,
+        θ_init, kernel, δ, δ_max, progress, kwargs
+    )
     Zmat = _to_colmajor(Z)
     Δt = Δt isa Int ? [Δt] : sort(unique(collect(Int, Δt)))
     progress_outer = length(Δt) == 1 ? false : progress
@@ -78,17 +94,25 @@ function _fit_phase_prop(mode::Symbol, Z::_Input, Δt,
     n = size(Zmat, 2)
 
     pm = progress_outer ? Progress(length(Δt)) : nothing
-    models = [begin
-        X_l = view(Zmat, :, 1:n-l)
-        y_l = mode == :delta ? diff(Zmat, l, dims=2) : view(Zmat, :, 1+l:n)
-        m = _fit_predictor(X_l, y_l;
-                           heteroscedastic=heteroscedastic,
-                           θ_init=θ_init, kernel=kernel,
-                           δ=δ, δ_max=δ_max, progress=progress_inner, kwargs...)
-        if progress_outer next!(pm) end
-        m
-    end for l ∈ Δt]
-    if progress_outer finish!(pm) end
+    models = [
+        begin
+                X_l = view(Zmat, :, 1:(n - l))
+                y_l = mode == :delta ? diff(Zmat, l, dims = 2) : view(Zmat, :, (1 + l):n)
+                m = _fit_predictor(
+                    X_l, y_l;
+                    heteroscedastic = heteroscedastic,
+                    θ_init = θ_init, kernel = kernel,
+                    δ = δ, δ_max = δ_max, progress = progress_inner, kwargs...
+                )
+                if progress_outer
+                    next!(pm)
+            end
+                m
+            end for l in Δt
+    ]
+    if progress_outer
+        finish!(pm)
+    end
 
     PropType = mode == :delta ? PhaseDeltaPropagator : PhaseValuePropagator
     return PropType(Predictor(models), Δt)
@@ -99,58 +123,62 @@ end
 #= Type-specific entries   =#
 #============================#
 
-for (T, mode) ∈ ((:DataDeltaPropagator, :delta), (:DataValuePropagator, :value))
+for (T, mode) in ((:DataDeltaPropagator, :delta), (:DataValuePropagator, :value))
     @eval function $(T)(
-        Z::_Input,
-        Y::_Target;
-        vars::Union{Int, AbstractVector{Int}, Nothing} = nothing,
-        Δt::Union{Int, AbstractVector{Int}}   = 1,
-        heteroscedastic::Union{Bool, Symbol}  = true,
-        θ_init::NamedTuple = NamedTuple(),
-        kernel::Kernel = SEKernel(),
-        δ::Real = 1e-12,
-        δ_max::Real = 1e-3,
-        progress::Bool = true,
-        kwargs...,
-    )
-        return _fit_data_prop($(QuoteNode(mode)), Z, Y, vars, Δt,
-                              heteroscedastic,
-                              θ_init, kernel, δ, δ_max, progress, kwargs)
+            Z::_Input,
+            Y::_Target;
+            vars::Union{Int, AbstractVector{Int}, Nothing} = nothing,
+            Δt::Union{Int, AbstractVector{Int}} = 1,
+            heteroscedastic::Union{Bool, Symbol} = true,
+            θ_init::NamedTuple = NamedTuple(),
+            kernel::Kernel = SEKernel(),
+            δ::Real = 1.0e-12,
+            δ_max::Real = 1.0e-3,
+            progress::Bool = true,
+            kwargs...,
+        )
+        return _fit_data_prop(
+            $(QuoteNode(mode)), Z, Y, vars, Δt,
+            heteroscedastic,
+            θ_init, kernel, δ, δ_max, progress, kwargs
+        )
     end
 end
 
 function JointDataPropagator(
-    Z::_Input,
-    Y::_Target;
-    kwargs...,
-)
+        Z::_Input,
+        Y::_Target;
+        kwargs...,
+    )
     delta = DataDeltaPropagator(Z, Y; kwargs...)
     value = DataValuePropagator(Z, Y; kwargs...)
     return JointDataPropagator(delta, value)
 end
 
-for (T, mode) ∈ ((:PhaseDeltaPropagator, :delta), (:PhaseValuePropagator, :value))
+for (T, mode) in ((:PhaseDeltaPropagator, :delta), (:PhaseValuePropagator, :value))
     @eval function $(T)(
-        Z::_Input;
-        Δt::Union{Int, AbstractVector{Int}} = 1,
-        heteroscedastic::Union{Bool, Symbol} = true,
-        θ_init::NamedTuple = NamedTuple(),
-        kernel::Kernel = SEKernel(),
-        δ::Real = 1e-12,
-        δ_max::Real = 1e-3,
-        progress::Bool = true,
-        kwargs...,
-    )
-        return _fit_phase_prop($(QuoteNode(mode)), Z, Δt,
-                               heteroscedastic,
-                               θ_init, kernel, δ, δ_max, progress, kwargs)
+            Z::_Input;
+            Δt::Union{Int, AbstractVector{Int}} = 1,
+            heteroscedastic::Union{Bool, Symbol} = true,
+            θ_init::NamedTuple = NamedTuple(),
+            kernel::Kernel = SEKernel(),
+            δ::Real = 1.0e-12,
+            δ_max::Real = 1.0e-3,
+            progress::Bool = true,
+            kwargs...,
+        )
+        return _fit_phase_prop(
+            $(QuoteNode(mode)), Z, Δt,
+            heteroscedastic,
+            θ_init, kernel, δ, δ_max, progress, kwargs
+        )
     end
 end
 
 function JointPhasePropagator(
-    Z::_Input;
-    kwargs...,
-)
+        Z::_Input;
+        kwargs...,
+    )
     delta = PhaseDeltaPropagator(Z; kwargs...)
     value = PhaseValuePropagator(Z; kwargs...)
     return JointPhasePropagator(delta, value)
@@ -176,11 +204,11 @@ To train an [`ExtendedDataPropagator`](@ref) on `vcat(Y_std, Z)` where `Y_std`
 is standardized via the encoder, use `Propagator(emb, Y; extend=true, …)`.
 """
 function Propagator(
-    Z::_Input,
-    Y::_Target;
-    method::Symbol = :joint,
-    kwargs...,
-)
+        Z::_Input,
+        Y::_Target;
+        method::Symbol = :joint,
+        kwargs...,
+    )
     if method == :delta
         return DataDeltaPropagator(Z, Y; kwargs...)
     elseif method == :value
@@ -193,10 +221,10 @@ function Propagator(
 end
 
 function Propagator(
-    Z::_Input;
-    method::Symbol = :joint,
-    kwargs...,
-)
+        Z::_Input;
+        method::Symbol = :joint,
+        kwargs...,
+    )
     if method == :delta
         return PhaseDeltaPropagator(Z; kwargs...)
     elseif method == :value
@@ -222,17 +250,19 @@ stage — matching what [`predict_step_extended!`](@ref) produces at inference
 time. Not supported with `method=:joint`.
 """
 function Propagator(
-    emb::Embedding,
-    Y::_Target;
-    method::Symbol = :joint,
-    extend::Bool   = false,
-    kwargs...,
-)
+        emb::Embedding,
+        Y::_Target;
+        method::Symbol = :joint,
+        extend::Bool = false,
+        kwargs...,
+    )
     extend || return Propagator(emb.z, Y; method, kwargs...)
 
-    Zmat  = _to_colmajor(emb.z)
-    Y_al  = _align_yz(Zmat, _targets_to_colmajor(Y))           # Di × n′
-    Y_std = let out = copy(Y_al); apply!(out, emb.encoder.std_data, out); out; end
+    Zmat = _to_colmajor(emb.z)
+    Y_al = _align_yz(Zmat, _targets_to_colmajor(Y))           # Di × n′
+    Y_std = let out = copy(Y_al)
+        apply!(out, emb.encoder.std_data, out); out
+    end
     Z_ext = vcat(Y_std, Zmat)                                    # (Di + P) × n′
 
     if method == :joint
@@ -246,9 +276,9 @@ function Propagator(
 end
 
 function JointExtendedDataPropagator(
-    emb::Embedding,
-    Y::_Target;
-    kwargs...,
-)
-    return Propagator(emb, Y; method=:joint, extend=true, kwargs...)
+        emb::Embedding,
+        Y::_Target;
+        kwargs...,
+    )
+    return Propagator(emb, Y; method = :joint, extend = true, kwargs...)
 end

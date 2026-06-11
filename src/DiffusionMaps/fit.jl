@@ -8,8 +8,8 @@
 Resolve sign ambiguity of eigenvectors in-place: the entry with the largest absolute
 value in each column is made positive. Ensures deterministic output across platforms.
 """
-function fix_signs!(Φ::AbstractMatrix{T}) where {T<:AbstractFloat}
-    for j ∈ axes(Φ, 2)
+function fix_signs!(Φ::AbstractMatrix{T}) where {T <: AbstractFloat}
+    for j in axes(Φ, 2)
         col = view(Φ, :, j)
         idx = argmax(i -> abs(col[i]), eachindex(col))
         if col[idx] < zero(T)
@@ -27,22 +27,22 @@ via ARPACK. The trivial leading eigenpair (eigenvalue ≈ 1) is dropped; the rem
 eigenpairs are returned sorted by descending eigenvalue. Signs are fixed via `fix_signs!`.
 """
 function spectral_decomp(
-    A::SparseMatrixCSC{T},
-    r::Int;
-    maxiter::Int = 300,
-    tol::Real    = 0.0,
-) where {T<:AbstractFloat}
+        A::SparseMatrixCSC{T},
+        r::Int;
+        maxiter::Int = 300,
+        tol::Real = 0.0,
+    ) where {T <: AbstractFloat}
     A64 = T === Float64 ? A : Float64.(A)
-    λ64, Φ64, nconv, _, _, _ = eigs(A64; nev=r + 1, which=:LR, maxiter, tol=Float64(tol))
+    λ64, Φ64, nconv, _, _, _ = eigs(A64; nev = r + 1, which = :LR, maxiter, tol = Float64(tol))
 
-    nconv ≥ r + 1 || @warn "ARPACK converged only $nconv / $(r+1) eigenpairs; " *
+    nconv ≥ r + 1 || @warn "ARPACK converged only $nconv / $(r + 1) eigenpairs; " *
         "embedding may be inaccurate. Consider increasing maxiter."
 
     λ = T.(real.(λ64))
     Φ = T.(real.(Φ64))
 
     # Drop the trivial leading eigenpair (eigenvalue ≈ 1 for both Coifman and Berry operators)
-    perm = sortperm(λ, rev=true)[2:end]
+    perm = sortperm(λ, rev = true)[2:end]
     λ = λ[perm]
     Φ = Φ[:, perm]
 
@@ -62,15 +62,15 @@ Returns `ϵ = median(d²ᵢⱼ)` over k-NN pairs. With kernel `exp(-d²/ϵ)` thi
 `exp(-1)` at the median distance.
 """
 function _bw_median_fixed(
-    idx ::Vector{<:Vector{Int}},
-    dist::Vector{<:Vector{T}},
-) where {T<:AbstractFloat}
+        idx::Vector{<:Vector{Int}},
+        dist::Vector{<:Vector{T}},
+    ) where {T <: AbstractFloat}
     n = length(idx)
     k = length(idx[1]) - 1
     d2 = Vector{T}(undef, n * k)
     ptr = 0
-    @inbounds for i ∈ 1:n
-        @simd for r ∈ 2:k+1
+    @inbounds for i in 1:n
+        @simd for r in 2:(k + 1)
             ptr += 1
             d2[ptr] = T(dist[i][r])^2
         end
@@ -92,26 +92,26 @@ S → 0 as ϵ → 0 and the logsumexp slope is largest at ϵ_min, making the arg
 `factor` is 2 for the pre-kernel (pilot density) and 4 for the main kernel (VBDM.m).
 """
 function select_bandwidth_bgh(
-    normd2::Vector{Float64},
-    factor::Int;
-    ϵ_min ::Float64 = 2.0^-40,
-    ϵ_max ::Float64 = 2.0^40,
-    n_ϵs  ::Int     = 401,
-)
-    ϵs    = exp.(range(log(ϵ_min), log(ϵ_max); length=n_ϵs))
-    S     = Vector{Float64}(undef, n_ϵs)
+        normd2::Vector{Float64},
+        factor::Int;
+        ϵ_min::Float64 = 2.0^-40,
+        ϵ_max::Float64 = 2.0^40,
+        n_ϵs::Int = 401,
+    )
+    ϵs = exp.(range(log(ϵ_min), log(ϵ_max); length = n_ϵs))
+    S = Vector{Float64}(undef, n_ϵs)
     inv_f = 1.0 / factor
-    for (k, ϵ) ∈ enumerate(ϵs)
+    for (k, ϵ) in enumerate(ϵs)
         args = -normd2 .* (inv_f / ϵ)
-        m    = maximum(args)
-        S[k] = m + log(sum(exp(a - m) for a ∈ args))    # logsumexp for stability
+        m = maximum(args)
+        S[k] = m + log(sum(exp(a - m) for a in args))    # logsumexp for stability
     end
 
     log_ϵs = log.(ϵs)
-    slopes  = diff(S) ./ diff(log_ϵs)
-    k_star  = argmax(slopes)
-    ϵ_star  = sqrt(ϵs[k_star] * ϵs[k_star + 1])    # geometric mean of bracket
-    d_int   = 2slopes[k_star]
+    slopes = diff(S) ./ diff(log_ϵs)
+    k_star = argmax(slopes)
+    ϵ_star = sqrt(ϵs[k_star] * ϵs[k_star + 1])    # geometric mean of bracket
+    d_int = 2slopes[k_star]
     return ϵ_star, d_int
 end
 
@@ -136,28 +136,28 @@ corresponding equation from that paper.
 - `maxiter::Int=300`, `tol::Real=0.0`: ARPACK parameters.
 """
 function fit(
-    ::Type{FixedBwDiffusionMap},
-    X          ::AbstractMatrix{<:AbstractFloat},
-    r          ::Int = 2;
-    n_neighbors::Int = 64,
-    ϵ          ::Union{Nothing, Real} = nothing,
-    α          ::Real = 0.5,
-    t          ::Int  = 1,
-    maxiter    ::Int  = 300,
-    tol        ::Real = 0.0,
-)
-    T   = eltype(X)
-    n   = size(X, 2)
+        ::Type{FixedBwDiffusionMap},
+        X::AbstractMatrix{<:AbstractFloat},
+        r::Int = 2;
+        n_neighbors::Int = 64,
+        ϵ::Union{Nothing, Real} = nothing,
+        α::Real = 0.5,
+        t::Int = 1,
+        maxiter::Int = 300,
+        tol::Real = 0.0,
+    )
+    T = eltype(X)
+    n = size(X, 2)
 
     r > 0                   || throw(ArgumentError("r must be positive, got $r"))
-    r + 1 < n               || throw(ArgumentError("r ($r) must be < n-1 = $(n-1)"))
+    r + 1 < n               || throw(ArgumentError("r ($r) must be < n-1 = $(n - 1)"))
     n_neighbors > 0         || throw(ArgumentError("n_neighbors must be positive, got $n_neighbors"))
     n_neighbors < n         || throw(ArgumentError("n_neighbors ($n_neighbors) must be < n = $n"))
     zero(T) ≤ T(α) ≤ one(T) || throw(ArgumentError("α must satisfy 0 ≤ α ≤ 1, got $α"))
     t ≥ 0                   || throw(ArgumentError("t must be nonneg, got $t"))
 
     Xmat = X isa Matrix{T} ? X : Matrix{T}(X)
-    α_T  = T(α)
+    α_T = T(α)
 
     # ── Step 1: k-NN graph ──────────────────────────────────────────────────────
     tree = KDTree(Xmat)
@@ -172,10 +172,10 @@ function fit(
     # Coifman & Lafon (2006), Definition 1 / Eq. (2).
     rows = Vector{Int}(undef, n * n_neighbors)
     cols = Vector{Int}(undef, n * n_neighbors)
-    vals = Vector{T}(undef,   n * n_neighbors)
-    ptr  = 0
-    @inbounds for i ∈ 1:n
-        for r_nb ∈ 2:n_neighbors+1
+    vals = Vector{T}(undef, n * n_neighbors)
+    ptr = 0
+    @inbounds for i in 1:n
+        for r_nb in 2:(n_neighbors + 1)
             j = idx[i][r_nb]
             d = T(dist[i][r_nb])
             ptr += 1
@@ -190,19 +190,19 @@ function fit(
     # ── Step 4: Density estimate q_ϵ ───────────────────────────────────────────
     # q_ϵ(xᵢ) = Σⱼ K_ϵ(xᵢ,xⱼ)
     # Coifman & Lafon (2006), Eq. (5).
-    q = vec(sum(K; dims=2))    # length n
+    q = vec(sum(K; dims = 2))    # length n
 
     # ── Step 5: α-normalization ─────────────────────────────────────────────────
     # K̃_ϵ^(α)(xᵢ,xⱼ) = K_ϵ(xᵢ,xⱼ) / (q_ϵ(xᵢ)^α · q_ϵ(xⱼ)^α)
     # Coifman & Lafon (2006), Eq. (6).
-    q_α  = q .^ α_T        # cached for Nyström
+    q_α = q .^ α_T        # cached for Nyström
     Qinv = Diagonal(one(T) ./ q_α)
-    K̃    = Qinv * K * Qinv
+    K̃ = Qinv * K * Qinv
 
     # ── Step 6: Row sums d(xᵢ) of K̃ ────────────────────────────────────────────
     # d(xᵢ) = Σⱼ K̃_ϵ^(α)(xᵢ,xⱼ)
     # Coifman & Lafon (2006), Eq. (7).
-    d_vec = vec(sum(K̃; dims=2))
+    d_vec = vec(sum(K̃; dims = 2))
 
     # ── Step 7: Symmetric conjugate A = D^{-1/2} K̃ D^{-1/2} ────────────────────
     # Coifman & Lafon (2006), Appendix A, Eq. (A.1).
@@ -215,7 +215,7 @@ function fit(
     # ── Step 9: Recover Markov eigenvectors ψₖ = D^{-1/2} ϕₖ ──────────────────
     # Coifman & Lafon (2006), Appendix A, Eq. (A.2).
     Ψ = D_invsqrt * Φ    # n × r
-    Ψ ./= sqrt.(sum(abs2, Ψ; dims=1))
+    Ψ ./= sqrt.(sum(abs2, Ψ; dims = 1))
     fix_signs!(Ψ)
 
     return FixedBwDiffusionMap(Xmat, λ, Ψ, q_α, n_neighbors, ϵ_T, α_T, t)
@@ -248,24 +248,24 @@ corresponding equation from that paper. Bandwidth selection follows BGH (Berry, 
 - `maxiter::Int=300`, `tol::Real=0.0`: ARPACK parameters.
 """
 function fit(
-    ::Type{VariableBwDiffusionMap},
-    X          ::AbstractMatrix{<:AbstractFloat},
-    r          ::Int = 2;
-    n_neighbors::Int = 64,
-    k0         ::Int = 8,
-    ϵ          ::Union{Nothing, Real} = nothing,
-    d          ::Union{Nothing, Real} = nothing,
-    α          ::Real = 0.5,
-    β          ::Real = -0.5,
-    t          ::Int  = 1,
-    maxiter    ::Int  = 300,
-    tol        ::Real = 0.0,
-)
-    T   = eltype(X)
-    n   = size(X, 2)
+        ::Type{VariableBwDiffusionMap},
+        X::AbstractMatrix{<:AbstractFloat},
+        r::Int = 2;
+        n_neighbors::Int = 64,
+        k0::Int = 8,
+        ϵ::Union{Nothing, Real} = nothing,
+        d::Union{Nothing, Real} = nothing,
+        α::Real = 0.5,
+        β::Real = -0.5,
+        t::Int = 1,
+        maxiter::Int = 300,
+        tol::Real = 0.0,
+    )
+    T = eltype(X)
+    n = size(X, 2)
 
     r > 0           || throw(ArgumentError("r must be positive, got $r"))
-    r + 1 < n       || throw(ArgumentError("r ($r) must be < n-1 = $(n-1)"))
+    r + 1 < n       || throw(ArgumentError("r ($r) must be < n-1 = $(n - 1)"))
     n_neighbors > 0 || throw(ArgumentError("n_neighbors must be positive, got $n_neighbors"))
     n_neighbors < n || throw(ArgumentError("n_neighbors ($n_neighbors) must be < n = $n"))
     k0 > 1          || throw(ArgumentError("k0 must be > 1, got $k0"))
@@ -273,8 +273,8 @@ function fit(
     t ≥ 0           || throw(ArgumentError("t must be nonneg, got $t"))
 
     Xmat = X isa Matrix{T} ? X : Matrix{T}(X)
-    α_T  = T(α)
-    β_T  = T(β)
+    α_T = T(α)
+    β_T = T(β)
 
     tree = KDTree(Xmat)
 
@@ -287,15 +287,18 @@ function fit(
     # ρ₀(xᵢ) = sqrt( (1/(k₀-1)) Σ_{j=2}^{k₀} ‖xᵢ-xⱼ‖² )
     # Berry & Harlim (2016), Eq. (3.1); VBDM.m: rho0 = sqrt(mean(d(:,2:k2).^2, 2))
     ρ0 = Vector{T}(undef, n)
-    @inbounds for i ∈ 1:n
+    @inbounds for i in 1:n
         s = zero(T)
-        @simd for r_nb ∈ 2:k0
+        @simd for r_nb in 2:k0
             s += T(dist[i][r_nb])^2
         end
         ρ0[i] = sqrt(s / (k0 - 1))
     end
-    all(>(zero(T)), ρ0) || throw(ArgumentError(
-        "Some pilot bandwidths ρ0 are zero — data may contain duplicate points."))
+    all(>(zero(T)), ρ0) || throw(
+        ArgumentError(
+            "Some pilot bandwidths ρ0 are zero — data may contain duplicate points."
+        )
+    )
 
     # ── Step 3: Pre-kernel normalized distances (+ self-distances for BGH) ───────
     # dt_ij = ‖xᵢ-xⱼ‖² / (ρ₀(xᵢ)·ρ₀(xⱼ)).  Self-distances dt_ii = 0 are appended
@@ -303,15 +306,15 @@ function fit(
     # VBDM.m: dt = d.^2 ./ (repmat(rho0,1,k) .* rho0(inds))
     normd2_pilot = Vector{Float64}(undef, n * n_neighbors + n)
     ptr = 0
-    @inbounds for i ∈ 1:n
-        for r_nb ∈ 2:n_neighbors+1
+    @inbounds for i in 1:n
+        for r_nb in 2:(n_neighbors + 1)
             j = idx[i][r_nb]
             d2 = Float64(dist[i][r_nb])^2
             ptr += 1
             normd2_pilot[ptr] = d2 / (Float64(ρ0[i]) * Float64(ρ0[j]))
         end
     end
-    @inbounds for i ∈ 1:n    # self-distances
+    @inbounds for i in 1:n    # self-distances
         ptr += 1
         normd2_pilot[ptr] = 0.0
     end
@@ -322,8 +325,8 @@ function fit(
     # Berry, Giannakis & Harlim (2015); VBDM.m uses factor 2 for pre-kernel.
     ϵ0_F64, d_est = select_bandwidth_bgh(normd2_pilot, 2)
     d_T = !isnothing(d) ? T(d) : T(d_est)
-    @info "VBDM BGH pre-kernel: ϵ₀=$(round(ϵ0_F64; sigdigits=4)), " *
-          "d≈$(round(d_T; sigdigits=3))"
+    @info "VBDM BGH pre-kernel: ϵ₀=$(round(ϵ0_F64; sigdigits = 4)), " *
+        "d≈$(round(d_T; sigdigits = 3))"
     ϵ0_T = T(ϵ0_F64)
 
     d_T > zero(T) || throw(ArgumentError("d must be positive, got $d_T"))
@@ -335,10 +338,10 @@ function fit(
     prefactor = T((2π * ϵ0_F64)^(-d_T / 2))
     rows_p = Vector{Int}(undef, n * n_neighbors)
     cols_p = Vector{Int}(undef, n * n_neighbors)
-    vals_p = Vector{T}(undef,   n * n_neighbors)
+    vals_p = Vector{T}(undef, n * n_neighbors)
     ptr = 0
-    @inbounds for i ∈ 1:n
-        for r_nb ∈ 2:n_neighbors+1
+    @inbounds for i in 1:n
+        for r_nb in 2:(n_neighbors + 1)
             j = idx[i][r_nb]
             d2 = T(dist[i][r_nb])^2
             dt_ij = d2 / (ρ0[i] * ρ0[j])
@@ -353,36 +356,42 @@ function fit(
     # K_pre = max.(K_pre, K_pre')    # not used; keep for reference
 
     # Self-contribution: prefactor · exp(-0/(2ϵ₀)) = prefactor per point.
-    q0 = (vec(sum(K_pre; dims=2)) .+ prefactor) ./ (n .* ρ0 .^ d_T)
+    q0 = (vec(sum(K_pre; dims = 2)) .+ prefactor) ./ (n .* ρ0 .^ d_T)
 
-    all(>(zero(T)), q0) || throw(ArgumentError(
-        "Some pilot density values q0 are non-positive. " *
-        "Try a larger k0 or more data points."))
+    all(>(zero(T)), q0) || throw(
+        ArgumentError(
+            "Some pilot density values q0 are non-positive. " *
+                "Try a larger k0 or more data points."
+        )
+    )
 
     # ── Step 6: Bandwidth function (normalized) ──────────────────────────────────
     # ρ(xᵢ) = q₀(xᵢ)^β,  then normalize by mean so ρ is O(1).
     # Berry & Harlim (2016), Eq. (3.4); VBDM.m: rho=qest.^beta; rho=rho/mean(rho)
     ρ_unnorm = q0 .^ β_T
-    ρ_mean   = mean(ρ_unnorm)
-    ρ        = ρ_unnorm ./ ρ_mean
+    ρ_mean = mean(ρ_unnorm)
+    ρ = ρ_unnorm ./ ρ_mean
 
-    all(>(zero(T)), ρ) || throw(ArgumentError(
-        "Some bandwidth values ρ are non-positive after normalization."))
+    all(>(zero(T)), ρ) || throw(
+        ArgumentError(
+            "Some bandwidth values ρ are non-positive after normalization."
+        )
+    )
 
     # ── Step 7: Main kernel normalized distances (+ self-distances for BGH) ──────
     # d_ij = ‖xᵢ-xⱼ‖² / (ρ(xᵢ)·ρ(xⱼ)).  Self-distances appended for BGH stability.
     # VBDM.m: d = d.^2 ./ (repmat(rho,1,k) .* rho(inds))
     normd2_main = Vector{Float64}(undef, n * n_neighbors + n)
     ptr = 0
-    @inbounds for i ∈ 1:n
-        for r_nb ∈ 2:n_neighbors+1
+    @inbounds for i in 1:n
+        for r_nb in 2:(n_neighbors + 1)
             j = idx[i][r_nb]
             d2 = Float64(dist[i][r_nb])^2
             ptr += 1
             normd2_main[ptr] = d2 / (Float64(ρ[i]) * Float64(ρ[j]))
         end
     end
-    @inbounds for i ∈ 1:n    # self-distances
+    @inbounds for i in 1:n    # self-distances
         ptr += 1
         normd2_main[ptr] = 0.0
     end
@@ -393,7 +402,7 @@ function fit(
         T(ϵ)
     else
         ϵ_F64, _ = select_bandwidth_bgh(normd2_main, 4)
-        @info "VBDM BGH main kernel: ϵ=$(round(ϵ_F64; sigdigits=4))"
+        @info "VBDM BGH main kernel: ϵ=$(round(ϵ_F64; sigdigits = 4))"
         T(ϵ_F64)
     end
 
@@ -404,10 +413,10 @@ function fit(
     # Berry & Harlim (2016), Eq. (3.5); VBDM.m: d = exp(-d./(4*epsilon))
     rows_m = Vector{Int}(undef, n * n_neighbors)
     cols_m = Vector{Int}(undef, n * n_neighbors)
-    vals_m = Vector{T}(undef,   n * n_neighbors)
+    vals_m = Vector{T}(undef, n * n_neighbors)
     ptr = 0
-    @inbounds for i ∈ 1:n
-        for r_nb ∈ 2:n_neighbors+1
+    @inbounds for i in 1:n
+        for r_nb in 2:(n_neighbors + 1)
             j = idx[i][r_nb]
             d2 = T(dist[i][r_nb])^2
             ptr += 1
@@ -424,7 +433,7 @@ function fit(
     # q^S(xᵢ) = Σⱼ K^S(xᵢ,xⱼ) / ρ(xᵢ)^d  (Berry & Harlim 2016, Theorem 1 / B.1)
     # K̃(xᵢ,xⱼ) = K(xᵢ,xⱼ) / (q^S(xᵢ)^α · q^S(xⱼ)^α)
     # VBDM.m: qest = sum(d,2)./rho.^dim; Dinv1*d*Dinv1 with Dinv1=qest.^(-alpha)
-    q   = vec(sum(K; dims=2)) ./ (ρ .^ d_T)
+    q = vec(sum(K; dims = 2)) ./ (ρ .^ d_T)
     q_α = q .^ α_T
     Dinv1 = Diagonal(one(T) ./ q_α)
     K̃ = Dinv1 * K * Dinv1
@@ -433,11 +442,14 @@ function fit(
     # ── Step 11: Scaled row sums (invariant measure proxy) ───────────────────────
     # P(xᵢ) = ρ(xᵢ)² · Σⱼ K̃(xᵢ,xⱼ)
     # VBDM.m: peqoversample = (rho.^2).*(sum(d,2))
-    K̃_rowsums = vec(sum(K̃; dims=2))
+    K̃_rowsums = vec(sum(K̃; dims = 2))
     P = ρ .^ 2 .* K̃_rowsums    # n-vector
 
-    all(>(zero(T)), P) || throw(ArgumentError(
-        "Some entries of P = ρ²·rowsum(K̃) are non-positive. Data may be degenerate."))
+    all(>(zero(T)), P) || throw(
+        ArgumentError(
+            "Some entries of P = ρ²·rowsum(K̃) are non-positive. Data may be degenerate."
+        )
+    )
 
     # ── Step 12: Symmetrized generator L̂ ────────────────────────────────────────
     # L̂ = D_P^{-1/2} K̃ D_P^{-1/2} - diag(ρ⁻² - 1)
@@ -447,7 +459,7 @@ function fit(
     D_Pinvsqrt = Diagonal(one(T) ./ sqrt.(P))
     L̂ = D_Pinvsqrt * K̃ * D_Pinvsqrt
     # Subtract the diagonal correction (ρ_i^{-2} - 1 per point)
-    for i ∈ 1:n
+    for i in 1:n
         L̂[i, i] -= (one(T) / ρ[i]^2 - one(T))
     end
 
@@ -456,7 +468,7 @@ function fit(
     # VBDM.m: [U,S] = eigs(L, nvars, 'LR')
     λ, Ψ = spectral_decomp(L̂, r; maxiter, tol)
     Ψ = D_Pinvsqrt * Ψ    # recover the Markov eigenvectors!
-    Ψ ./= sqrt.(sum(abs2, Ψ; dims=1))
+    Ψ ./= sqrt.(sum(abs2, Ψ; dims = 1))
     fix_signs!(Ψ)
 
     return VariableBwDiffusionMap(
@@ -476,12 +488,12 @@ Convenience dispatcher. `kernel=:variable` (default) → `fit(VariableBwDiffusio
 `kernel=:fixed` → `fit(FixedBwDiffusionMap, ...)`. All other kwargs forwarded unchanged.
 """
 function fit(
-    ::Type{DiffusionMap},
-    X     ::AbstractMatrix{<:AbstractFloat},
-    r     ::Int = 2;
-    kernel::Symbol = :variable,
-    kwargs...,
-)
+        ::Type{DiffusionMap},
+        X::AbstractMatrix{<:AbstractFloat},
+        r::Int = 2;
+        kernel::Symbol = :variable,
+        kwargs...,
+    )
     if kernel === :fixed
         return fit(FixedBwDiffusionMap, X, r; kwargs...)
     elseif kernel === :variable
@@ -514,52 +526,55 @@ against training neighbors, row-normalizes to Markov weights, extends via:
 Returns `n_out × m`.
 """
 function predict(
-    m    ::FixedBwDiffusionMap{T},
-    X_new::AbstractMatrix{<:Real},
-) where {T}
-    size(X_new, 1) == m.n_in || throw(DimensionMismatch(
-        "X_new has $(size(X_new,1)) rows but model has n_in=$(m.n_in)"))
+        m::FixedBwDiffusionMap{T},
+        X_new::AbstractMatrix{<:Real},
+    ) where {T}
+    size(X_new, 1) == m.n_in || throw(
+        DimensionMismatch(
+            "X_new has $(size(X_new, 1)) rows but model has n_in=$(m.n_in)"
+        )
+    )
 
-    Xq    = X_new isa AbstractMatrix{T} ? X_new : Matrix{T}(X_new)
+    Xq = X_new isa AbstractMatrix{T} ? X_new : Matrix{T}(X_new)
     m_pts = size(Xq, 2)
-    R     = m.n_out
-    k     = m.n_neighbors
+    R = m.n_out
+    k = m.n_neighbors
 
     idx, dist = knn(m.tree, Xq, k, true)
-    Z      = zeros(T, R, m_pts)
+    Z = zeros(T, R, m_pts)
     k_vals = Vector{T}(undef, k)
 
     λᵗ⁻¹ = m.λ .^ (m.t - 1)
 
-    @inbounds for i ∈ 1:m_pts
-        nb  = idx[i]
+    @inbounds for i in 1:m_pts
+        nb = idx[i]
         dij = dist[i]
 
         # K_ϵ(x̃,xⱼ) = exp(-‖x̃-xⱼ‖²/ϵ)  — Coifman & Lafon (2006), Eq. (2).
-        @simd for j ∈ 1:k
+        @simd for j in 1:k
             k_vals[j] = exp(-T(dij[j])^2 / m.ϵ)
         end
 
         # q_ϵ(x̃) = Σⱼ k_vals[j]  — Eq. (5).
-        q_new   = sum(k_vals)
-        q_new_α = q_new ^ m.α
+        q_new = sum(k_vals)
+        q_new_α = q_new^m.α
         q_new_α > zero(T) || (q_new_α = eps(T))    # prevent 0/0 when point is far from manifold
 
         # K̃(x̃,xⱼ) = k(x̃,xⱼ)/(q_ϵ(x̃)^α·q_ϵ(xⱼ)^α), then row-normalize  — Eq. (6)-(7).
         ksum = zero(T)
-        @simd for j ∈ 1:k
+        @simd for j in 1:k
             k_vals[j] /= (q_new_α * m.q_α[nb[j]])
             ksum += k_vals[j]
         end
         ksum > zero(T) || (ksum = eps(T))           # prevent divide-by-zero in row-normalization
-        @simd for j ∈ 1:k
+        @simd for j in 1:k
             k_vals[j] /= ksum
         end
 
         # Nyström: ψ̃ₖ(x̃) = (1/λₖ)·Σⱼ p̃(xⱼ)·Ψₖ(xⱼ)  — Coifman & Lafon (2006), Appendix A.
-        for r_out ∈ 1:R
+        for r_out in 1:R
             acc = zero(T)
-            @simd for j ∈ 1:k
+            @simd for j in 1:k
                 acc += m.Ψ[nb[j], r_out] * k_vals[j]
             end
             Z[r_out, i] = λᵗ⁻¹[r_out] * acc
@@ -579,35 +594,35 @@ Nyström out-of-sample embedding. For each new point x̃:
 Returns `n_out × m`.
 """
 function predict(
-    m    ::VariableBwDiffusionMap{T},
-    X_new::AbstractMatrix{<:Real},
-) where {T}
+        m::VariableBwDiffusionMap{T},
+        X_new::AbstractMatrix{<:Real},
+    ) where {T}
     size(X_new, 1) == m.n_in ||
-        throw(DimensionMismatch("X_new has $(size(X_new,1)) rows but model has n_in=$(m.n_in)"))
+        throw(DimensionMismatch("X_new has $(size(X_new, 1)) rows but model has n_in=$(m.n_in)"))
 
-    Xq    = X_new isa AbstractMatrix{T} ? X_new : Matrix{T}(X_new)
+    Xq = X_new isa AbstractMatrix{T} ? X_new : Matrix{T}(X_new)
     m_pts = size(Xq, 2)
-    R     = m.n_out
-    k     = m.n_neighbors
-    k0    = m.k0
+    R = m.n_out
+    k = m.n_neighbors
+    k0 = m.k0
 
     # FIX: No "+1" needed here since out-of-sample points are not in the tree.
     k_query = max(k0, k)
     idx_all, dist_all = knn(m.tree, Xq, k_query, true)
 
-    Z      = zeros(T, R, m_pts)
+    Z = zeros(T, R, m_pts)
     k_vals = Vector{T}(undef, k)
-    
-    prefactor = T((2π * Float64(m.ϵ0))^(-m.d / 2))
-    λᵗ⁻¹      = m.λ .^ (m.t - 1) # Proper Nyström scaling for diffusion time t
 
-    @inbounds for i ∈ 1:m_pts
-        nb_all  = idx_all[i]
-        d_all   = dist_all[i]
+    prefactor = T((2π * Float64(m.ϵ0))^(-m.d / 2))
+    λᵗ⁻¹ = m.λ .^ (m.t - 1) # Proper Nyström scaling for diffusion time t
+
+    @inbounds for i in 1:m_pts
+        nb_all = idx_all[i]
+        d_all = dist_all[i]
 
         # ── 1. Pilot bandwidth for x̃ ──────────────────────────────────────────
         s = zero(T)
-        @simd for r_nb ∈ 1:k0-1
+        @simd for r_nb in 1:(k0 - 1)
             s += T(d_all[r_nb])^2
         end
         ρ0_new = sqrt(s / (k0 - 1))
@@ -615,7 +630,7 @@ function predict(
 
         # ── 2. Pilot density & Normalized Bandwidth for x̃ ─────────────────────
         q0_new = one(T) # self-contribution exp(0) = 1
-        for r_nb ∈ 1:k
+        for r_nb in 1:k
             j = nb_all[r_nb]
             d2 = T(d_all[r_nb])^2
             dt_j = d2 / (ρ0_new * m.ρ0[j])
@@ -628,7 +643,7 @@ function predict(
         ρ_new > zero(T) || (ρ_new = eps(T))
 
         # ── 3. Main kernel against training neighbors ─────────────────────────
-        for j ∈ 1:k
+        for j in 1:k
             d2 = T(d_all[j])^2
             nb_j = nb_all[j]
             k_vals[j] = exp(-d2 / (4 * m.ϵ * ρ_new * m.ρ[nb_j]))
@@ -640,22 +655,22 @@ function predict(
         q_main_new_α > zero(T) || (q_main_new_α = eps(T))
 
         ksum = zero(T)
-        @simd for j ∈ 1:k
+        @simd for j in 1:k
             # α-normalize: q(x̃)^α for out-of-sample, m.q_α[j] for training
             k_vals[j] /= (q_main_new_α * m.q_α[nb_all[j]])
             ksum += k_vals[j]
         end
-        
+
         # Row-normalize to create Markov transition probabilities
         ksum > zero(T) || (ksum = eps(T))
-        @simd for j ∈ 1:k
+        @simd for j in 1:k
             k_vals[j] /= ksum
         end
 
         # ── 5. Standard Nyström projection ────────────────────────────────────
-        for r_out ∈ 1:R
+        for r_out in 1:R
             acc = zero(T)
-            @simd for j ∈ 1:k
+            @simd for j in 1:k
                 acc += k_vals[j] * m.Ψ[nb_all[j], r_out]
             end
             Z[r_out, i] = λᵗ⁻¹[r_out] * acc

@@ -25,7 +25,7 @@ struct ValueMode <: PropMode end
 #= Propagator =#
 #==============#
 
-abstract type Propagator{T<:AbstractFloat, P, K} end
+abstract type Propagator{T <: AbstractFloat, P, K} end
 
 """
     AbstractDataPropagator{T, P, D, K} <: Propagator{T, P, K}
@@ -34,14 +34,14 @@ Common supertype for both [`DataPropagator`](@ref) (single-mode) and
 [`JointDataPropagator`](@ref) (delta + value mixture). `Dynamics` types accept
 this abstract type as their `propagator` field so either flavour works.
 """
-abstract type AbstractDataPropagator{T<:AbstractFloat, P, D, K} <: Propagator{T, P, K} end
+abstract type AbstractDataPropagator{T <: AbstractFloat, P, D, K} <: Propagator{T, P, K} end
 
 """
     AbstractPhasePropagator{T, P, K} <: Propagator{T, P, K}
 
 Phase-side analogue of [`AbstractDataPropagator`](@ref).
 """
-abstract type AbstractPhasePropagator{T<:AbstractFloat, P, K} <: Propagator{T, P, K} end
+abstract type AbstractPhasePropagator{T <: AbstractFloat, P, K} <: Propagator{T, P, K} end
 
 
 #====================#
@@ -56,16 +56,16 @@ Propagates data variables forward in time. Holds a `Predictor` of shape `(D × K
 lags `Δt` they correspond to. `M` is the rollout mode (`DeltaMode` ⇒ delta-style,
 `ValueMode` ⇒ value-style).
 """
-struct DataPropagator{T<:AbstractFloat, M<:PropMode, P, D, K} <: AbstractDataPropagator{T, P, D, K}
+struct DataPropagator{T <: AbstractFloat, M <: PropMode, P, D, K} <: AbstractDataPropagator{T, P, D, K}
     predictor::Predictor{T, P, D, K}
     vars::Vector{Int}
     Δt::Vector{Int}
 
     function DataPropagator{T, M, P, D, K}(
-        predictor::Predictor{T, P, D, K},
-        vars::AbstractVector{Int},
-        Δt::AbstractVector{Int},
-    ) where {T, M<:PropMode, P, D, K}
+            predictor::Predictor{T, P, D, K},
+            vars::AbstractVector{Int},
+            Δt::AbstractVector{Int},
+        ) where {T, M <: PropMode, P, D, K}
         _check_propagator_vars(vars, D)
         _check_propagator_Δt(Δt, K)
         return new{T, M, P, D, K}(predictor, Vector{Int}(vars), Vector{Int}(Δt))
@@ -79,9 +79,11 @@ than as a parametric prefix. This avoids the type-parameter ordering issue:
 `DataPropagator{DeltaMode}(…)` would try to set the leading `T<:AbstractFloat`
 parameter to `DeltaMode`.
 """
-function DataPropagator(::Type{M}, predictor::Predictor{T, P, D, K},
-                        vars::AbstractVector{Int},
-                        Δt::AbstractVector{Int}) where {M<:PropMode, T, P, D, K}
+function DataPropagator(
+        ::Type{M}, predictor::Predictor{T, P, D, K},
+        vars::AbstractVector{Int},
+        Δt::AbstractVector{Int}
+    ) where {M <: PropMode, T, P, D, K}
     return DataPropagator{T, M, P, D, K}(predictor, vars, Δt)
 end
 
@@ -107,18 +109,18 @@ Pair of `DataPropagator`s — one in `DeltaMode`, one in `ValueMode` — sharing
 same output `vars` and time lags `Δt`. Used when the user wants to combine the
 two rollout styles at each step.
 """
-struct JointDataPropagator{T<:AbstractFloat, P, D, K} <: AbstractDataPropagator{T, P, D, K}
+struct JointDataPropagator{T <: AbstractFloat, P, D, K} <: AbstractDataPropagator{T, P, D, K}
     delta::DataPropagator{T, DeltaMode, P}
     value::DataPropagator{T, ValueMode, P}
     vars::Vector{Int}
     Δt::Vector{Int}
 
     function JointDataPropagator(
-        delta::DataPropagator{T, DeltaMode, P},
-        value::DataPropagator{T, ValueMode, P},
-        vars::AbstractVector{Int},
-        Δt::AbstractVector{Int},
-    ) where {T, P}
+            delta::DataPropagator{T, DeltaMode, P},
+            value::DataPropagator{T, ValueMode, P},
+            vars::AbstractVector{Int},
+            Δt::AbstractVector{Int},
+        ) where {T, P}
         D = length(vars)
         K = length(Δt)
         vars == sort(union(delta.vars, value.vars)) ||
@@ -144,11 +146,11 @@ Typed wrapper around a [`DataPropagator`](@ref) trained on extended phase input
 `Dynamics(propagator, encoder)` that [`ExtendedDataDynamics`](@ref) should be
 built rather than [`DataDynamics`](@ref).
 """
-struct ExtendedDataPropagator{T<:AbstractFloat, M<:PropMode, Pe, Do, K} <: AbstractDataPropagator{T, Pe, Do, K}
+struct ExtendedDataPropagator{T <: AbstractFloat, M <: PropMode, Pe, Do, K} <: AbstractDataPropagator{T, Pe, Do, K}
     inner::DataPropagator{T, M, Pe, Do, K}
 end
 
-ExtendedDataPropagator(inner::DataPropagator{T, M, Pe, Do, K}) where {T, M<:PropMode, Pe, Do, K} =
+ExtendedDataPropagator(inner::DataPropagator{T, M, Pe, Do, K}) where {T, M <: PropMode, Pe, Do, K} =
     ExtendedDataPropagator{T, M, Pe, Do, K}(inner)
 
 const ExtendedDataDeltaPropagator{T, Pe, Do, K} = ExtendedDataPropagator{T, DeltaMode, Pe, Do, K}
@@ -170,32 +172,34 @@ Pair of [`ExtendedDataPropagator`](@ref)s — one in `DeltaMode`, one in
 Used when joint delta+value rollout is desired in the extended phase space.
 Build via `Propagator(emb, Y; method=:joint, extend=true)`.
 """
-struct JointExtendedDataPropagator{T<:AbstractFloat, Pe, Do, K} <: AbstractDataPropagator{T, Pe, Do, K}
+struct JointExtendedDataPropagator{T <: AbstractFloat, Pe, Do, K} <: AbstractDataPropagator{T, Pe, Do, K}
     delta::ExtendedDataPropagator{T, DeltaMode, Pe}
     value::ExtendedDataPropagator{T, ValueMode, Pe}
     vars::Vector{Int}
     Δt::Vector{Int}
 
     function JointExtendedDataPropagator(
-        delta::ExtendedDataPropagator{T, DeltaMode, Pe},
-        value::ExtendedDataPropagator{T, ValueMode, Pe},
-        vars::AbstractVector{Int},
-        Δt::AbstractVector{Int},
-    ) where {T, Pe}
+            delta::ExtendedDataPropagator{T, DeltaMode, Pe},
+            value::ExtendedDataPropagator{T, ValueMode, Pe},
+            vars::AbstractVector{Int},
+            Δt::AbstractVector{Int},
+        ) where {T, Pe}
         Do = length(vars)
-        K  = length(Δt)
+        K = length(Δt)
         vars == sort(union(delta.vars, value.vars)) ||
             throw(ArgumentError("Invalid joint extended propagator vars."))
         Δt == sort(union(delta.Δt, value.Δt)) ||
             throw(ArgumentError("Invalid joint extended propagator time lags."))
-        new{T, Pe, Do, K}(delta, value, Vector{Int}(vars), Vector{Int}(Δt))
+        return new{T, Pe, Do, K}(delta, value, Vector{Int}(vars), Vector{Int}(Δt))
     end
 end
 
 JointExtendedDataPropagator(delta, value) =
-    JointExtendedDataPropagator(delta, value,
-        sort(union(delta.vars, value.vars)),
-        sort(union(delta.Δt,   value.Δt)))
+    JointExtendedDataPropagator(
+    delta, value,
+    sort(union(delta.vars, value.vars)),
+    sort(union(delta.Δt, value.Δt))
+)
 
 
 #=====================#
@@ -208,20 +212,22 @@ JointExtendedDataPropagator(delta, value) =
 Propagates phase-space coordinates. Predicts all `P` phase dimensions at each of
 `K` past time lags. `M` is the rollout mode.
 """
-struct PhasePropagator{T<:AbstractFloat, M<:PropMode, P, K} <: AbstractPhasePropagator{T, P, K}
+struct PhasePropagator{T <: AbstractFloat, M <: PropMode, P, K} <: AbstractPhasePropagator{T, P, K}
     predictor::Predictor{T, P, P, K}
     Δt::Vector{Int}
 
     function PhasePropagator{T, M, P, K}(
-        predictor::Predictor{T, P, P, K},
-        Δt::AbstractVector{Int},
-    ) where {T, M<:PropMode, P, K}
+            predictor::Predictor{T, P, P, K},
+            Δt::AbstractVector{Int},
+        ) where {T, M <: PropMode, P, K}
         _check_propagator_Δt(Δt, K)
         return new{T, M, P, K}(predictor, Vector{Int}(Δt))
     end
 end
-function PhasePropagator(::Type{M}, predictor::Predictor{T, P, P, K},
-                         Δt::AbstractVector{Int}) where {M<:PropMode, T, P, K}
+function PhasePropagator(
+        ::Type{M}, predictor::Predictor{T, P, P, K},
+        Δt::AbstractVector{Int}
+    ) where {M <: PropMode, T, P, K}
     return PhasePropagator{T, M, P, K}(predictor, Δt)
 end
 
@@ -238,16 +244,16 @@ PhaseValuePropagator(predictor::Predictor, Δt::AbstractVector{Int}) =
 #= Joint phase propagator     =#
 #==============================#
 
-struct JointPhasePropagator{T<:AbstractFloat, P, K} <: AbstractPhasePropagator{T, P, K}
+struct JointPhasePropagator{T <: AbstractFloat, P, K} <: AbstractPhasePropagator{T, P, K}
     delta::PhasePropagator{T, DeltaMode, P}
     value::PhasePropagator{T, ValueMode, P}
     Δt::Vector{Int}
 
     function JointPhasePropagator(
-        delta::PhasePropagator{T, DeltaMode, P},
-        value::PhasePropagator{T, ValueMode, P},
-        Δt::AbstractVector{Int},
-    ) where {T, P}
+            delta::PhasePropagator{T, DeltaMode, P},
+            value::PhasePropagator{T, ValueMode, P},
+            Δt::AbstractVector{Int},
+        ) where {T, P}
         K = length(Δt)
         Δt == sort(union(delta.Δt, value.Δt)) ||
             throw(ArgumentError("Invalid joint propagator time lags."))
@@ -306,12 +312,12 @@ end
 #= Size API =#
 #============#
 
-Base.size(::DataPropagator{T, M, P, D, K})             where {T, M, P, D, K}    = (P, D, K)
-Base.size(::ExtendedDataPropagator{T, M, Pe, Do, K})   where {T, M, Pe, Do, K} = (Pe, Do, K)
-Base.size(::PhasePropagator{T, M, P, K})               where {T, M, P, K}       = (P, P, K)
-Base.size(::JointDataPropagator{T, P, D, K})           where {T, P, D, K}       = (P, D, K)
-Base.size(::JointExtendedDataPropagator{T, Pe, Do, K}) where {T, Pe, Do, K}     = (Pe, Do, K)
-Base.size(::JointPhasePropagator{T, P, K})             where {T, P, K}          = (P, P, K)
+Base.size(::DataPropagator{T, M, P, D, K}) where {T, M, P, D, K} = (P, D, K)
+Base.size(::ExtendedDataPropagator{T, M, Pe, Do, K}) where {T, M, Pe, Do, K} = (Pe, Do, K)
+Base.size(::PhasePropagator{T, M, P, K}) where {T, M, P, K} = (P, P, K)
+Base.size(::JointDataPropagator{T, P, D, K}) where {T, P, D, K} = (P, D, K)
+Base.size(::JointExtendedDataPropagator{T, Pe, Do, K}) where {T, Pe, Do, K} = (Pe, Do, K)
+Base.size(::JointPhasePropagator{T, P, K}) where {T, P, K} = (P, P, K)
 Base.size(p::Propagator, i::Int) = size(p)[i]
 
 
@@ -330,19 +336,23 @@ An [`AbstractDataPropagator`](@ref) pinned at a specific phase history `zs`
 (`P × K`). Created by calling a propagator: `prop(Z)`. Use `rand`, `mean`, `var`,
 etc. on the result to get `StateSpaceSet` outputs.
 """
-struct FiniteDataPropagator{T<:AbstractFloat, P, D, K,
-                             Prop<:AbstractDataPropagator{T, P, D, K}}
+struct FiniteDataPropagator{
+        T <: AbstractFloat, P, D, K,
+        Prop <: AbstractDataPropagator{T, P, D, K},
+    }
     prop::Prop
     zs::Matrix{T}   # P × K; column j is the phase input for lag j
 
     function FiniteDataPropagator(
-        prop::AbstractDataPropagator{T, P, D, K},
-        zs::AbstractMatrix{<:Real},
-    ) where {T, P, D, K}
-        size(zs) == (P, K) || throw(DimensionMismatch(
-            "zs has size $(size(zs)) but propagator expects (P=$P, K=$K)"
-        ))
-        new{T, P, D, K, typeof(prop)}(prop, Matrix{T}(zs))
+            prop::AbstractDataPropagator{T, P, D, K},
+            zs::AbstractMatrix{<:Real},
+        ) where {T, P, D, K}
+        size(zs) == (P, K) || throw(
+            DimensionMismatch(
+                "zs has size $(size(zs)) but propagator expects (P=$P, K=$K)"
+            )
+        )
+        return new{T, P, D, K, typeof(prop)}(prop, Matrix{T}(zs))
     end
 end
 
@@ -352,32 +362,36 @@ end
 A [`AbstractPhasePropagator`](@ref) pinned at a specific phase history `zs`
 (`P × K`). Created by calling a phase propagator: `prop(Z)`.
 """
-struct FinitePhasePropagator{T<:AbstractFloat, P, K,
-                              Prop<:AbstractPhasePropagator{T, P, K}}
+struct FinitePhasePropagator{
+        T <: AbstractFloat, P, K,
+        Prop <: AbstractPhasePropagator{T, P, K},
+    }
     prop::Prop
     zs::Matrix{T}   # P × K
 
     function FinitePhasePropagator(
-        prop::AbstractPhasePropagator{T, P, K},
-        zs::AbstractMatrix{<:Real},
-    ) where {T, P, K}
-        size(zs) == (P, K) || throw(DimensionMismatch(
-            "zs has size $(size(zs)) but phase propagator expects (P=$P, K=$K)"
-        ))
-        new{T, P, K, typeof(prop)}(prop, Matrix{T}(zs))
+            prop::AbstractPhasePropagator{T, P, K},
+            zs::AbstractMatrix{<:Real},
+        ) where {T, P, K}
+        size(zs) == (P, K) || throw(
+            DimensionMismatch(
+                "zs has size $(size(zs)) but phase propagator expects (P=$P, K=$K)"
+            )
+        )
+        return new{T, P, K, typeof(prop)}(prop, Matrix{T}(zs))
     end
 end
 
-Base.eltype(::FiniteDataPropagator{T})        where {T} = T
-Base.eltype(::FinitePhasePropagator{T})       where {T} = T
+Base.eltype(::FiniteDataPropagator{T}) where {T} = T
+Base.eltype(::FinitePhasePropagator{T}) where {T} = T
 Base.size(::FiniteDataPropagator{T, P, D, K}) where {T, P, D, K} = (P, D, K)
-Base.size(::FinitePhasePropagator{T, P, K})   where {T, P, K}    = (P, P, K)
+Base.size(::FinitePhasePropagator{T, P, K}) where {T, P, K} = (P, P, K)
 Base.size(fp::Union{FiniteDataPropagator, FinitePhasePropagator}, i::Int) = size(fp)[i]
 
-MultivariateStats.indim(::FiniteDataPropagator{T, P})     where {T, P} = P
+MultivariateStats.indim(::FiniteDataPropagator{T, P}) where {T, P} = P
 MultivariateStats.outdim(::FiniteDataPropagator{T, P, D}) where {T, P, D} = D
-MultivariateStats.indim(::FinitePhasePropagator{T, P})    where {T, P} = P
-MultivariateStats.outdim(::FinitePhasePropagator{T, P})   where {T, P} = P
+MultivariateStats.indim(::FinitePhasePropagator{T, P}) where {T, P} = P
+MultivariateStats.outdim(::FinitePhasePropagator{T, P}) where {T, P} = P
 
 
 #======================================#
@@ -395,19 +409,25 @@ A single phase vector `z` (length `P`) is broadcast to all `K` lag columns.
 """
 function (prop::AbstractDataPropagator{T, P, D, K})(Z::_Input) where {T, P, D, K}
     Zmat = _to_colmajor(Z)
-    size(Zmat, 1) == P || throw(DimensionMismatch(
-        "Z is $(size(Zmat,1))-dimensional but propagator expects P = $P"
-    ))
-    size(Zmat, 2) == K || throw(DimensionMismatch(
-        "Z has $(size(Zmat,2)) columns but propagator has K = $K lags"
-    ))
+    size(Zmat, 1) == P || throw(
+        DimensionMismatch(
+            "Z is $(size(Zmat, 1))-dimensional but propagator expects P = $P"
+        )
+    )
+    size(Zmat, 2) == K || throw(
+        DimensionMismatch(
+            "Z has $(size(Zmat, 2)) columns but propagator has K = $K lags"
+        )
+    )
     return FiniteDataPropagator(prop, Zmat)
 end
 
 function (prop::AbstractDataPropagator{T, P, D, K})(z::AbstractVector{<:Real}) where {T, P, D, K}
-    length(z) == P || throw(DimensionMismatch(
-        "z has length $(length(z)) but propagator expects P = $P"
-    ))
+    length(z) == P || throw(
+        DimensionMismatch(
+            "z has length $(length(z)) but propagator expects P = $P"
+        )
+    )
     return FiniteDataPropagator(prop, repeat(convert(Vector{T}, z), 1, K))
 end
 
@@ -419,18 +439,24 @@ propagator callable. A single phase vector `z` is broadcast to all `K` lags.
 """
 function (prop::AbstractPhasePropagator{T, P, K})(Z::_Input) where {T, P, K}
     Zmat = _to_colmajor(Z)
-    size(Zmat, 1) == P || throw(DimensionMismatch(
-        "Z is $(size(Zmat,1))-dimensional but phase propagator expects P = $P"
-    ))
-    size(Zmat, 2) == K || throw(DimensionMismatch(
-        "Z has $(size(Zmat,2)) columns but phase propagator has K = $K lags"
-    ))
+    size(Zmat, 1) == P || throw(
+        DimensionMismatch(
+            "Z is $(size(Zmat, 1))-dimensional but phase propagator expects P = $P"
+        )
+    )
+    size(Zmat, 2) == K || throw(
+        DimensionMismatch(
+            "Z has $(size(Zmat, 2)) columns but phase propagator has K = $K lags"
+        )
+    )
     return FinitePhasePropagator(prop, Zmat)
 end
 
 function (prop::AbstractPhasePropagator{T, P, K})(z::AbstractVector{<:Real}) where {T, P, K}
-    length(z) == P || throw(DimensionMismatch(
-        "z has length $(length(z)) but phase propagator expects P = $P"
-    ))
+    length(z) == P || throw(
+        DimensionMismatch(
+            "z has length $(length(z)) but phase propagator expects P = $P"
+        )
+    )
     return FinitePhasePropagator(prop, repeat(convert(Vector{T}, z), 1, K))
 end

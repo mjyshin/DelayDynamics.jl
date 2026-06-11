@@ -62,22 +62,28 @@ Fill `Z` (`delay_rows(I, delay, d) × n′`) with the delay-embedded representat
 `n′ = n - (d-1)τ` is the number of valid output columns.
 """
 function delay_embed!(
-    Z::AbstractMatrix{T},
-    Y::AbstractMatrix,
-    d::Int, τ::Int, delay::AbstractVector{Int},
-) where {T}
+        Z::AbstractMatrix{T},
+        Y::AbstractMatrix,
+        d::Int, τ::Int, delay::AbstractVector{Int},
+    ) where {T}
     I = size(Y, 1)
     n = size(Y, 2)
     n′ = n - (d - 1) * τ
-    n′ > 0 || throw(ArgumentError(
-        "Need n > (d-1)τ = $((d-1)*τ) input columns, got $n"
-    ))
-    size(Z, 1) == delay_rows(I, delay, d) || throw(DimensionMismatch(
-        "Z has $(size(Z, 1)) rows, expected $(delay_rows(I, delay, d))"
-    ))
-    size(Z, 2) == n′ || throw(DimensionMismatch(
-        "Z has $(size(Z, 2)) columns, expected $n′"
-    ))
+    n′ > 0 || throw(
+        ArgumentError(
+            "Need n > (d-1)τ = $((d - 1) * τ) input columns, got $n"
+        )
+    )
+    size(Z, 1) == delay_rows(I, delay, d) || throw(
+        DimensionMismatch(
+            "Z has $(size(Z, 1)) rows, expected $(delay_rows(I, delay, d))"
+        )
+    )
+    size(Z, 2) == n′ || throw(
+        DimensionMismatch(
+            "Z has $(size(Z, 2)) columns, expected $n′"
+        )
+    )
 
     offset = n - n′    # column offset for pass-through rows
     out_row = 1
@@ -110,18 +116,22 @@ Single-column delay embedding for the hot path. `Y_window` must be `I × ((d-1)�
 *for the most recent timestep*.
 """
 function delay_embed_step!(
-    z::AbstractVector{T},
-    Y_window::AbstractMatrix,
-    d::Int, τ::Int, delay::AbstractVector{Int},
-) where {T}
+        z::AbstractVector{T},
+        Y_window::AbstractMatrix,
+        d::Int, τ::Int, delay::AbstractVector{Int},
+    ) where {T}
     I = size(Y_window, 1)
     w = (d - 1) * τ + 1
-    size(Y_window, 2) == w || throw(DimensionMismatch(
-        "Y_window has $(size(Y_window, 2)) columns, expected $w"
-    ))
-    length(z) == delay_rows(I, delay, d) || throw(DimensionMismatch(
-        "z has length $(length(z)), expected $(delay_rows(I, delay, d))"
-    ))
+    size(Y_window, 2) == w || throw(
+        DimensionMismatch(
+            "Y_window has $(size(Y_window, 2)) columns, expected $w"
+        )
+    )
+    length(z) == delay_rows(I, delay, d) || throw(
+        DimensionMismatch(
+            "z has length $(length(z)), expected $(delay_rows(I, delay, d))"
+        )
+    )
 
     out_row = 1
     vi = 1
@@ -159,21 +169,21 @@ Layout (rows of `Z_out`):
   [var₁'s outdim₁ rows] [pass-through rows] [var₂'s outdim₂ rows] …
 """
 function apply_delay_reduce!(
-    Z_out::AbstractMatrix{T},
-    dr::DelayReducer{T, R},
-    Z_in::AbstractMatrix,
-    d::Int,
-    dim_data_total::Int,
-) where {T, R}
+        Z_out::AbstractMatrix{T},
+        dr::DelayReducer{T, R},
+        Z_in::AbstractMatrix,
+        d::Int,
+        dim_data_total::Int,
+    ) where {T, R}
     in_row = 1
     out_row = 1
     vi = 1
     @inbounds for i in 1:dim_data_total
         if vi ≤ length(dr.delay) && dr.delay[vi] == i
-            d_block = view(Z_in, in_row:in_row + d - 1, :)
+            d_block = view(Z_in, in_row:(in_row + d - 1), :)
             outdim_k = dr.outdims[vi]
             reduced = MultivariateStats.predict(dr.reducers[vi], d_block)
-            copyto!(view(Z_out, out_row:out_row + outdim_k - 1, :), reduced)
+            copyto!(view(Z_out, out_row:(out_row + outdim_k - 1), :), reduced)
             in_row += d
             out_row += outdim_k
             vi += 1
@@ -189,28 +199,28 @@ end
 
 # NoStage: no reduction — Z_in already has the right shape and is the desired output
 function apply_delay_reduce!(
-    Z_out::AbstractMatrix, ::NoStage, Z_in::AbstractMatrix, ::Int, ::Int,
-)
+        Z_out::AbstractMatrix, ::NoStage, Z_in::AbstractMatrix, ::Int, ::Int,
+    )
     return Z_out === Z_in ? Z_out : copyto!(Z_out, Z_in)
 end
 
 # Single-column variants for predict_step!
 function apply_delay_reduce_step!(
-    z_out::AbstractVector{T},
-    dr::DelayReducer{T, R},
-    z_in::AbstractVector,
-    d::Int,
-    dim_data_total::Int,
-) where {T, R}
+        z_out::AbstractVector{T},
+        dr::DelayReducer{T, R},
+        z_in::AbstractVector,
+        d::Int,
+        dim_data_total::Int,
+    ) where {T, R}
     in_row = 1
     out_row = 1
     vi = 1
     @inbounds for i in 1:dim_data_total
         if vi ≤ length(dr.delay) && dr.delay[vi] == i
-            block = view(z_in, in_row:in_row + d - 1)     # length d
+            block = view(z_in, in_row:(in_row + d - 1))     # length d
             outdim_k = dr.outdims[vi]
             reduced = MultivariateStats.predict(dr.reducers[vi], block)
-            copyto!(view(z_out, out_row:out_row + outdim_k - 1), reduced)
+            copyto!(view(z_out, out_row:(out_row + outdim_k - 1)), reduced)
             in_row += d
             out_row += outdim_k
             vi += 1
@@ -232,8 +242,8 @@ apply_delay_reduce_step!(z_out::AbstractVector, ::NoStage, z_in::AbstractVector,
 #======================#
 
 function apply_phase_reduce!(
-    Z_out::AbstractMatrix{T}, pr::PhaseReducer{T, R}, Z_in::AbstractMatrix,
-) where {T, R}
+        Z_out::AbstractMatrix{T}, pr::PhaseReducer{T, R}, Z_in::AbstractMatrix,
+    ) where {T, R}
     copyto!(Z_out, MultivariateStats.predict(pr.reducer, Z_in))
     return Z_out
 end
@@ -242,8 +252,8 @@ apply_phase_reduce!(Z_out::AbstractMatrix, ::NoStage, Z_in::AbstractMatrix) =
     Z_out === Z_in ? Z_out : copyto!(Z_out, Z_in)
 
 function apply_phase_reduce_step!(
-    z_out::AbstractVector{T}, pr::PhaseReducer{T, R}, z_in::AbstractVector,
-) where {T, R}
+        z_out::AbstractVector{T}, pr::PhaseReducer{T, R}, z_in::AbstractVector,
+    ) where {T, R}
     # Reducer's `predict` accepts a vector for single-point inference (returns vector).
     copyto!(z_out, MultivariateStats.predict(pr.reducer, z_in))
     return z_out

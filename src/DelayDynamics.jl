@@ -9,8 +9,8 @@ using ComponentArrays
 using Distributions
 import DynamicalSystemsBase: StateSpaceSet    # import before @reexport to allow constructor extension in utils.jl
 @reexport using DynamicalSystemsBase          # brings StateSpaceSet, trajectory, step!,
-                                              # reinit!, current_state, current_time,
-                                              # initial_state, initial_time, dimension, …
+# reinit!, current_state, current_time,
+# initial_state, initial_time, dimension, …
 # `import` (NOT `using`) lets us add methods to these without shadowing.
 import DynamicalSystemsBase: trajectory, step!, reinit!,
     current_state, current_time, initial_state, initial_time,
@@ -125,7 +125,7 @@ export PhaseDynamics
 include("dynamics/problem.jl")
 
 include("dynamics/sciml.jl")    # DelayStepParams + DiscreteProblem/EnsembleProblem extensions
-                                # (needed by system.jl below)
+# (needed by system.jl below)
 
 include("dynamics/system.jl")
 export DelayDynamicalSystem, DelayEnsembleSolution, DelaySolution

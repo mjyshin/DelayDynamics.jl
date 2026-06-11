@@ -16,7 +16,7 @@ gp(RowVecs(X))   # batch, row-major inputs
 gp(x)            # single point (AbstractVector{<:Real}) → Distributions.Normal
 ```
 """
-abstract type GaussianProcess{T<:AbstractFloat, P} end
+abstract type GaussianProcess{T <: AbstractFloat, P} end
 
 Base.eltype(::GaussianProcess{T}) where {T} = T
 indim(::GaussianProcess{T, P}) where {T, P} = P
@@ -30,7 +30,7 @@ additive Gaussian noise of standard deviation `θ.ϵ`. Wraps an `AbstractGPs.Pos
 plus the fitted hyperparameter `NamedTuple` and the log-marginal-likelihood at the
 optimum.
 """
-struct HomoscedasticGP{T<:AbstractFloat, P} <: GaussianProcess{T, P}
+struct HomoscedasticGP{T <: AbstractFloat, P} <: GaussianProcess{T, P}
     ρ::AbstractGPs.PosteriorGP
     θ::NamedTuple
     lml::T
@@ -39,27 +39,35 @@ struct HomoscedasticGP{T<:AbstractFloat, P} <: GaussianProcess{T, P}
     y::Vector{T}              # training targets (n)     — retained for serialization
 
     function HomoscedasticGP{T, P}(
-        ρ::AbstractGPs.PosteriorGP,
-        θ::NamedTuple,
-        lml::T,
-        kernel::Kernel,
-        X::AbstractMatrix{T},
-        y::AbstractVector{T},
-    ) where {T<:AbstractFloat, P}
-        length(ρ.data.x[1]) == P || throw(DimensionMismatch(
-            "PosteriorGP has input dimension $(length(ρ.data.x[1])) but P=$P"
-        ))
-        size(X, 1) == P || throw(DimensionMismatch(
-            "X has $(size(X, 1)) rows, expected P=$P"
-        ))
-        size(X, 2) == length(y) || throw(DimensionMismatch(
-            "X has $(size(X, 2)) columns but y has $(length(y)) entries"
-        ))
-        new{T, P}(ρ, θ, lml, kernel, Matrix{T}(X), Vector{T}(y))
+            ρ::AbstractGPs.PosteriorGP,
+            θ::NamedTuple,
+            lml::T,
+            kernel::Kernel,
+            X::AbstractMatrix{T},
+            y::AbstractVector{T},
+        ) where {T <: AbstractFloat, P}
+        length(ρ.data.x[1]) == P || throw(
+            DimensionMismatch(
+                "PosteriorGP has input dimension $(length(ρ.data.x[1])) but P=$P"
+            )
+        )
+        size(X, 1) == P || throw(
+            DimensionMismatch(
+                "X has $(size(X, 1)) rows, expected P=$P"
+            )
+        )
+        size(X, 2) == length(y) || throw(
+            DimensionMismatch(
+                "X has $(size(X, 2)) columns but y has $(length(y)) entries"
+            )
+        )
+        return new{T, P}(ρ, θ, lml, kernel, Matrix{T}(X), Vector{T}(y))
     end
 end
-HomoscedasticGP(ρ::AbstractGPs.PosteriorGP, θ::NamedTuple, lml::Real, kernel::Kernel,
-                X::AbstractMatrix, y::AbstractVector) = begin
+HomoscedasticGP(
+    ρ::AbstractGPs.PosteriorGP, θ::NamedTuple, lml::Real, kernel::Kernel,
+    X::AbstractMatrix, y::AbstractVector
+) = begin
     T = typeof(float(lml))
     P = length(ρ.data.x[1])
     HomoscedasticGP{T, P}(ρ, θ, T(lml), kernel, Matrix{T}(X), Vector{T}(y))
@@ -92,8 +100,8 @@ Evaluate the predictive distribution at the query inputs `vecs` (e.g. `ColVecs(X
 
 function _to_colmajor(X::AbstractMatrix{<:Real})
     @warn "Passing a raw `AbstractMatrix` for X is ambiguous. " *
-          "Use `ColVecs(X)` for column-major or `RowVecs(X)` for row-major inputs " *
-          "to suppress this warning."
+        "Use `ColVecs(X)` for column-major or `RowVecs(X)` for row-major inputs " *
+        "to suppress this warning."
     return X
 end
 _to_colmajor(v::ColVecs) = v.X                      # P×n — already column-major
@@ -124,23 +132,23 @@ end
 #============================#
 
 const default_optimizer = LBFGS(;
-    alphaguess=Optim.LineSearches.InitialStatic(; scaled=true),
-    linesearch=Optim.LineSearches.BackTracking(),
+    alphaguess = Optim.LineSearches.InitialStatic(; scaled = true),
+    linesearch = Optim.LineSearches.BackTracking(),
 )
-const default_options = (iterations=1_000, g_tol=1e-6, show_trace=false)
+const default_options = (iterations = 1_000, g_tol = 1.0e-6, show_trace = false)
 
 const default_backend = AutoZygote()
 
 function optimize_loss(
-    loss,
-    θ_init;
-    optimizer=default_optimizer,
-    backend=default_backend,
-    iterations=default_options.iterations,
-    g_tol=default_options.g_tol,
-    show_trace=default_options.show_trace,
-)
-    options = Optim.Options(; iterations=iterations, g_tol=g_tol, show_trace=show_trace)
+        loss,
+        θ_init;
+        optimizer = default_optimizer,
+        backend = default_backend,
+        iterations = default_options.iterations,
+        g_tol = default_options.g_tol,
+        show_trace = default_options.show_trace,
+    )
+    options = Optim.Options(; iterations = iterations, g_tol = g_tol, show_trace = show_trace)
 
     θ_flat_init, unflatten = ParameterHandling.value_flatten(θ_init)
     loss_packed = loss ∘ unflatten
@@ -157,7 +165,7 @@ function optimize_loss(
         end
     end
 
-    result = optimize(Optim.only_fg!(fg!), θ_flat_init, optimizer, options; inplace=false)
+    result = optimize(Optim.only_fg!(fg!), θ_flat_init, optimizer, options; inplace = false)
     return unflatten(result.minimizer), result
 end
 
@@ -181,7 +189,7 @@ function _fit_with_jitter(builder, δ_start::Real, δ_max::Real)
         catch e
             e isa LinearAlgebra.PosDefException || rethrow(e)
             # Advance from zero to the first nonzero jitter, then multiply by 10.
-            δ = δ > 0 ? δ * 10 : 1e-12
+            δ = δ > 0 ? δ * 10 : 1.0e-12
         end
     end
     error("Cholesky decomposition failed at all jitter levels up to δ_max=$δ_max")
@@ -192,19 +200,19 @@ end
 #= Training         =#
 #====================#
 
-const θ_default = (σ=1, l=1, ϵ=1e-1)
+const θ_default = (σ = 1, l = 1, ϵ = 1.0e-1)
 
 function train_post(
-    k::Kernel,
-    θ_init::NamedTuple,
-    X::ColVecs,
-    ỹ::AbstractVector{<:Real},
-    δ::Real;
-    kwargs...,
-)
+        k::Kernel,
+        θ_init::NamedTuple,
+        X::ColVecs,
+        ỹ::AbstractVector{<:Real},
+        δ::Real;
+        kwargs...,
+    )
     J = θ -> loss(k, θ, X, ỹ, δ)
     θ_opt = first(optimize_loss(J, θ_init; kwargs...))
-    θ_opt = (θ_opt..., ϵ=sqrt(θ_opt.ϵ^2 + δ))    # absorb jitter into reported noise
+    θ_opt = (θ_opt..., ϵ = sqrt(θ_opt.ϵ^2 + δ))    # absorb jitter into reported noise
 
     return θ_opt
 end
@@ -222,18 +230,18 @@ Returns a [`HomoscedasticGP`](@ref).
 factorization fails, the jitter is bumped up by 10× until success or `δ > δ_max`.
 """
 function fit(
-    ::Type{HomoscedasticGP},
-    X_raw::Union{AbstractMatrix{<:Real}, AbstractVector{<:AbstractVector}},
-    y::AbstractVector{<:Real};
-    θ_init::NamedTuple=NamedTuple(),
-    kernel::Kernel=SEKernel(),
-    δ::Real=1e-12,
-    δ_max::Real=1e-3,
-    kwargs...,
-)
+        ::Type{HomoscedasticGP},
+        X_raw::Union{AbstractMatrix{<:Real}, AbstractVector{<:AbstractVector}},
+        y::AbstractVector{<:Real};
+        θ_init::NamedTuple = NamedTuple(),
+        kernel::Kernel = SEKernel(),
+        δ::Real = 1.0e-12,
+        δ_max::Real = 1.0e-3,
+        kwargs...,
+    )
     Xmat = _to_colmajor(X_raw)
-    X    = ColVecs(Xmat)   # wrap once; passed to all internal GP calls — never re-wrapped
-    P    = size(Xmat, 1)
+    X = ColVecs(Xmat)   # wrap once; passed to all internal GP calls — never re-wrapped
+    P = size(Xmat, 1)
     θ_init = (; θ_default..., θ_init...)
     θ_init = (
         σ = positive(float(θ_init.σ)),
@@ -245,21 +253,23 @@ function fit(
     # Standardize targets for stable optimization
     m_y = mean(y)
     s_y = std(y)
-    scale = s_y > 1e-5
+    scale = s_y > 1.0e-5
     ỹ = scale ? (y .- m_y) ./ s_y : y
 
-    θ_opt = first(_fit_with_jitter(δ, δ_max) do δ_curr
-        train_post(kernel, θ_init, X, ỹ, δ_curr; kwargs...)
-    end)
+    θ_opt = first(
+        _fit_with_jitter(δ, δ_max) do δ_curr
+            train_post(kernel, θ_init, X, ỹ, δ_curr; kwargs...)
+        end
+    )
 
     # De-standardize: signal amplitude and noise std scale linearly with s_y
     if scale
-        θ_opt = (θ_opt..., σ=θ_opt.σ * s_y, ϵ=θ_opt.ϵ * s_y)
+        θ_opt = (θ_opt..., σ = θ_opt.σ * s_y, ϵ = θ_opt.ϵ * s_y)
     end
-    θ_opt = (θ_opt..., m=m_y)
+    θ_opt = (θ_opt..., m = m_y)
 
     ρ_post = build_post(kernel, θ_opt, X, y, 0)
-    lml    = -loss(kernel, θ_opt, X, y, 0)
+    lml = -loss(kernel, θ_opt, X, y, 0)
 
     T = typeof(float(lml))
     Xt = Matrix{T}(Xmat)

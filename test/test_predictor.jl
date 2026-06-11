@@ -9,7 +9,7 @@ using Test
     Random.seed!(4)
     P, n = 2, 40
     Xm = randn(P, n)                         # M×N: features × samples (for direct GP calls)
-    X  = Matrix(Xm')                          # N×M: samples × features (for Predictor calls)
+    X = Matrix(Xm')                          # N×M: samples × features (for Predictor calls)
     y1 = sin.(Xm[1, :]) .+ 0.1randn(n)
     y2 = cos.(Xm[2, :]) .+ 0.1randn(n)
 
@@ -46,12 +46,12 @@ using Test
         p = Predictor([m1, m2])                # (2 × 1)
         Xq = randn(P, 5)                       # M×N format for direct GP queries
 
-        μ  = mean(p, Xq)
+        μ = mean(p, Xq)
         σ² = var(p, Xq)
-        σ  = std(p, Xq)
-        @test size(μ)  == (2, 5)
+        σ = std(p, Xq)
+        @test size(μ) == (2, 5)
         @test size(σ²) == (2, 5)
-        @test size(σ)  == (2, 5)
+        @test size(σ) == (2, 5)
         @test σ ≈ sqrt.(σ²)
 
         μ_jv, σ²_jv = mean_and_var(p, Xq)
@@ -74,15 +74,15 @@ using Test
 
     @testset "fit(Predictor,: scalar and vector" begin
         # Scalar target → returns a GaussianProcess (not wrapped)
-        m_scalar = Predictor(X, y1; heteroscedastic=false, progress=false)
+        m_scalar = Predictor(X, y1; heteroscedastic = false, progress = false)
         @test m_scalar isa HomoscedasticGP
 
-        m_scalar_het = Predictor(X, y1; heteroscedastic=true, progress=false)
+        m_scalar_het = Predictor(X, y1; heteroscedastic = true, progress = false)
         @test m_scalar_het isa ImprovedMLHGP
 
         # Matrix target (N×M) → returns Predictor of shape (D, 1)
         Y = hcat(y1, y2)                       # N×M: n × 2
-        p = Predictor(X, Y; heteroscedastic=false, progress=false)
+        p = Predictor(X, Y; heteroscedastic = false, progress = false)
         @test p isa Predictor
         @test size(p) == (2, 1)
     end

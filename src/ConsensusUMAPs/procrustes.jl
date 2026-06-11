@@ -9,7 +9,7 @@ Optimal orthogonal Procrustes rotation of `X_src` onto `X_tgt`. Reflection (impr
 rotation) is suppressed by flipping the last singular axis when `det(R) < 0`. The two
 embeddings must share the same shape.
 """
-function align(X_src::AbstractMatrix{T}, X_tgt::AbstractMatrix{T}) where {T<:Real}
+function align(X_src::AbstractMatrix{T}, X_tgt::AbstractMatrix{T}) where {T <: Real}
     F = svd(X_tgt * X_src')
     R = F.V * F.U'
     if det(R) < 0
@@ -26,12 +26,12 @@ end
 Geometric median of a set of equal-shape matrices under the Frobenius norm. Each
 matrix is treated as a single point in `ℝ^{d⋅n}` and Weiszfeld is applied directly.
 """
-function frobenius_median(Xs::AbstractVector{<:AbstractMatrix{T}}; maxiter::Int=200, tol::Real=1e-9) where {T<:Real}
+function frobenius_median(Xs::AbstractVector{<:AbstractMatrix{T}}; maxiter::Int = 200, tol::Real = 1.0e-9) where {T <: Real}
     M = mean(Xs)
-    for _ ∈ 1:maxiter
-        ws = [one(T) / max(sqrt(sum(abs2, X .- M)), eps(T)) for X ∈ Xs]
+    for _ in 1:maxiter
+        ws = [one(T) / max(sqrt(sum(abs2, X .- M)), eps(T)) for X in Xs]
         Σw = sum(ws)
-        M_new = sum(w .* X for (w, X) ∈ zip(ws, Xs)) ./ Σw
+        M_new = sum(w .* X for (w, X) in zip(ws, Xs)) ./ Σw
         norm(M_new .- M) < tol && return M_new
         M = M_new
     end
@@ -65,28 +65,30 @@ Returns:
   UMAP units, scaled the same as `consensus`).
 """
 function procrustes(
-    X::AbstractVector{<:AbstractMatrix{T}};
-    iterations::Int=1_000,
-    tol::Real=1e-9,
-    op::Symbol=:median,
-) where {T<:Real}
-    all(size.(X) .== Ref(size(X[1]))) || throw(DimensionMismatch(
-        "All embeddings must have the same shape; got sizes $(unique(size.(X)))"
-    ))
+        X::AbstractVector{<:AbstractMatrix{T}};
+        iterations::Int = 1_000,
+        tol::Real = 1.0e-9,
+        op::Symbol = :median,
+    ) where {T <: Real}
+    all(size.(X) .== Ref(size(X[1]))) || throw(
+        DimensionMismatch(
+            "All embeddings must have the same shape; got sizes $(unique(size.(X)))"
+        )
+    )
     op ∈ (:mean, :median) || throw(ArgumentError("op must be :mean or :median, got $op"))
 
     # (1) Center + scale-normalize each embedding (the standard Procrustes "shape"
     #     preprocessing — Dryden-Mardia §7.2)
-    μ = mean.(X, dims=2)
-    Xc = [x .- m for (x, m) ∈ zip(X, μ)]
+    μ = mean.(X, dims = 2)
+    Xc = [x .- m for (x, m) in zip(X, μ)]
     σ = norm.(Xc)
-    Xn = [x ./ s for (x, s) ∈ zip(Xc, σ)]
+    Xn = [x ./ s for (x, s) in zip(Xc, σ)]
 
     consensus = op === :median ? frobenius_median : Statistics.mean
 
     # (2) GPA iteration to convergence (works in unit-norm "shape space")
     X_ref = copy(Xn[1])
-    for _ ∈ 1:iterations
+    for _ in 1:iterations
         X_aln = align.(Xn, Ref(X_ref))
         X_ref′ = consensus(X_aln)
         X_ref′ ./= norm(X_ref′)
@@ -112,10 +114,10 @@ function procrustes(
     #     shape space, so we rescale before measuring displacement.
     d, n = size(M_shape)
     stability = Vector{T}(undef, n)
-    @inbounds for j ∈ 1:n
+    @inbounds for j in 1:n
         s = zero(T)
-        for x ∈ X_aln
-            for i ∈ 1:d
+        for x in X_aln
+            for i in 1:d
                 s += (x[i, j] - M_shape[i, j])^2
             end
         end

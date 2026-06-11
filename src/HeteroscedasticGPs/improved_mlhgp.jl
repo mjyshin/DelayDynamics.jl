@@ -22,18 +22,18 @@ Two homoscedastic GPs are trained:
 
 See also [`MLHGP`](@ref) for the original iterative algorithm.
 """
-struct ImprovedMLHGP{T<:AbstractFloat, P} <: HeteroscedasticGP{T, P}
+struct ImprovedMLHGP{T <: AbstractFloat, P} <: HeteroscedasticGP{T, P}
     trend::HomoscedasticGP{T, P}
     noise::HomoscedasticGP{T, P}
     v::Int
 
     function ImprovedMLHGP(
-        trend::HomoscedasticGP{T, P},
-        noise::HomoscedasticGP{T, P},
-        v::Int,
-    ) where {T, P}
+            trend::HomoscedasticGP{T, P},
+            noise::HomoscedasticGP{T, P},
+            v::Int,
+        ) where {T, P}
         v > 0 || throw(ArgumentError("absolute-moment order v must be positive, got $v"))
-        new{T, P}(trend, noise, v)
+        return new{T, P}(trend, noise, v)
     end
 end
 
@@ -51,7 +51,7 @@ The het noise `ϵ²` at each query point is predicted by the noise GP using the
 """
 function (gp::ImprovedMLHGP)(X::AbstractVector{<:AbstractVector})
     s_v = correction_factor(gp.v)
-    ϵ²  = max.(0, mean(gp.noise.ρ(X)) .* s_v) .^ (2/gp.v)
+    ϵ² = max.(0, mean(gp.noise.ρ(X)) .* s_v) .^ (2 / gp.v)
     return gp.trend.ρ(X, Diagonal(ϵ²))
 end
 
@@ -78,43 +78,43 @@ Algorithm:
 5. Refit the trend GP with the recovered diagonal noise to get the final posterior.
 """
 function fit(
-    ::Type{ImprovedMLHGP},
-    X_raw::Union{AbstractMatrix{<:Real}, AbstractVector{<:AbstractVector}},
-    y::AbstractVector{<:Real};
-    v::Int=2,
-    θ_init::NamedTuple=NamedTuple(),
-    kernel::Kernel=SEKernel(),
-    δ::Real=1e-12,
-    δ_max::Real=1e-3,
-    kwargs...,
-)
+        ::Type{ImprovedMLHGP},
+        X_raw::Union{AbstractMatrix{<:Real}, AbstractVector{<:AbstractVector}},
+        y::AbstractVector{<:Real};
+        v::Int = 2,
+        θ_init::NamedTuple = NamedTuple(),
+        kernel::Kernel = SEKernel(),
+        δ::Real = 1.0e-12,
+        δ_max::Real = 1.0e-3,
+        kwargs...,
+    )
     Xmat = _to_colmajor(X_raw)
-    X    = ColVecs(Xmat)   # wrap once; never re-wrapped inside primitives
-    s_v  = correction_factor(v)
+    X = ColVecs(Xmat)   # wrap once; never re-wrapped inside primitives
+    s_v = correction_factor(v)
 
     # ── Step 1: GP1 — standard homoscedastic fit on signal ────────────────────
-    gp_1 = fit(HomoscedasticGP, X, y; θ_init=θ_init, kernel=kernel, δ=δ, δ_max=δ_max, kwargs...)
+    gp_1 = fit(HomoscedasticGP, X, y; θ_init = θ_init, kernel = kernel, δ = δ, δ_max = δ_max, kwargs...)
 
     # ── Step 2: pseudo-targets  zᵢ ≔ |rᵢ|ᵛ ────────────────────────────────────
     μ_y = mean(gp_1.ρ(X))
-    r   = y .- μ_y
-    z   = abs.(r) .^ v
+    r = y .- μ_y
+    z = abs.(r) .^ v
 
     # ── Step 3: GP2 — standard homoscedastic fit on pseudo-targets ────────────
-    gp_2 = fit(HomoscedasticGP, X, z; θ_init=θ_init, kernel=kernel, δ=δ, δ_max=δ_max, kwargs...)
+    gp_2 = fit(HomoscedasticGP, X, z; θ_init = θ_init, kernel = kernel, δ = δ, δ_max = δ_max, kwargs...)
 
     # ── Step 4: heteroscedastic noise at training points ──────────────────────
     μ_z = mean(gp_2.ρ(X))
-    ϵ   = max.(0, μ_z .* s_v) .^ (1/v)
+    ϵ = max.(0, μ_z .* s_v) .^ (1 / v)
 
     # ── Step 5: refit trend with diagonal het noise ──────────────────────────
-    θ_f = (gp_1.θ..., ϵ=ϵ)
+    θ_f = (gp_1.θ..., ϵ = ϵ)
     # Try δ=0 first; only absorb jitter into ϵ if Cholesky required it.
     ρ_f, δ_used = _fit_with_jitter(0, δ_max) do δ_curr
         build_het_post(kernel, θ_f, X, y, δ_curr)
     end
     if δ_used > 0
-        θ_f = (θ_f..., ϵ=sqrt.(θ_f.ϵ .^ 2 .+ δ_used))
+        θ_f = (θ_f..., ϵ = sqrt.(θ_f.ϵ .^ 2 .+ δ_used))
     end
     lml_f = -het_loss(kernel, θ_f, X, y, 0)
 

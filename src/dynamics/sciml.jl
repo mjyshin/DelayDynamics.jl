@@ -26,7 +26,7 @@
 Per-trajectory mutable scratch buffers — one fresh allocation per trajectory so
 `EnsembleThreads()` doesn't race.
 """
-mutable struct DelayCache{T<:AbstractFloat}
+mutable struct DelayCache{T <: AbstractFloat}
     enc_cache::EncoderCache{T}
     z_step::Vector{T}
 end
@@ -38,7 +38,7 @@ Parameters passed to the SciML step function. `dynamics`, `aggregator`, and
 `data` are shared (same reference) across all trajectories; `cache` is freshly
 allocated per trajectory to avoid thread races.
 """
-struct DelayStepParams{D<:Dynamics, F, M<:Union{Nothing, AbstractMatrix}, C<:DelayCache}
+struct DelayStepParams{D <: Dynamics, F, M <: Union{Nothing, AbstractMatrix}, C <: DelayCache}
     dynamics::D
     aggregator::F
     yt::M
@@ -64,19 +64,23 @@ make_step_params_like(p::DelayStepParams) =
 function _make_cache(dyn::AbstractDataDynamics)
     F = eltype(dyn)
     z_len = dyn isa ExtendedDataDynamics ? indim(dyn.encoder) + outdim(dyn.encoder) :
-                                            outdim(dyn.encoder)
+        outdim(dyn.encoder)
     return DelayCache{F}(make_step_cache(dyn.encoder), Vector{F}(undef, z_len))
 end
 function _make_cache(dyn::PhaseDynamics)
     F = eltype(dyn)
     P = outdim(dyn.decoder)
-    return DelayCache{F}(EncoderCache{F}(Matrix{F}(undef, 0, 0),
-                                         Matrix{F}(undef, 0, 0),
-                                         Matrix{F}(undef, 0, 0),
-                                         Matrix{F}(undef, 0, 0),
-                                         Vector{F}(undef, 0),
-                                         Vector{F}(undef, 0)),
-                         Vector{F}(undef, P))
+    return DelayCache{F}(
+        EncoderCache{F}(
+            Matrix{F}(undef, 0, 0),
+            Matrix{F}(undef, 0, 0),
+            Matrix{F}(undef, 0, 0),
+            Matrix{F}(undef, 0, 0),
+            Vector{F}(undef, 0),
+            Vector{F}(undef, 0)
+        ),
+        Vector{F}(undef, P)
+    )
 end
 
 
@@ -97,34 +101,34 @@ Returned object is a plain `SciMLBase.DiscreteProblem`; wrap with
 `DynamicalSystem(prob_disc)` for the DynamicalSystems-style API.
 """
 function SciMLBase.DiscreteProblem(
-    dyn::AbstractDataDynamics,
-    y0::_Input,
-    tspan::Tuple{<:Integer, <:Integer};
-    z0 = fill(eltype(dyn)(NaN), size(dyn, 2)),
-    aggregator::Function = mixture,
-    yt = nothing,
-)
-    F   = eltype(dyn)
-    Y0  = Matrix{F}(_to_colmajor(y0))
-    u0  = build_initial_state(dyn, Y0)
+        dyn::AbstractDataDynamics,
+        y0::_Input,
+        tspan::Tuple{<:Integer, <:Integer};
+        z0 = fill(eltype(dyn)(NaN), size(dyn, 2)),
+        aggregator::Function = mixture,
+        yt = nothing,
+    )
+    F = eltype(dyn)
+    Y0 = Matrix{F}(_to_colmajor(y0))
+    u0 = build_initial_state(dyn, Y0)
     _apply_z0!(dyn, u0, _normalize_z0(dyn, z0))
-    p   = make_step_params(dyn; aggregator=aggregator, yt=yt)
+    p = make_step_params(dyn; aggregator = aggregator, yt = yt)
     step_fn = dyn isa ExtendedDataDynamics ? extended_data_step! : simple_data_step!
     return DiscreteProblem(step_fn, u0, tspan, p)
 end
 
 function SciMLBase.DiscreteProblem(
-    dyn::PhaseDynamics,
-    z0::_Input,
-    tspan::Tuple{<:Integer, <:Integer};
-    y0::AbstractVector = fill(eltype(dyn)(NaN), size(dyn, 2)),
-    aggregator::Function = mixture,
-)
-    F   = eltype(dyn)
+        dyn::PhaseDynamics,
+        z0::_Input,
+        tspan::Tuple{<:Integer, <:Integer};
+        y0::AbstractVector = fill(eltype(dyn)(NaN), size(dyn, 2)),
+        aggregator::Function = mixture,
+    )
+    F = eltype(dyn)
     Z0 = Matrix{F}(_to_colmajor(z0))
     y0_init = _resolve_phase_y0(dyn, Z0, y0)
     u0 = build_initial_state(dyn, Z0, y0_init)
-    p  = make_step_params(dyn; aggregator=aggregator)
+    p = make_step_params(dyn; aggregator = aggregator)
     return DiscreteProblem(phase_step!, u0, tspan, p)
 end
 
@@ -144,25 +148,27 @@ const _DelayDiscreteProblem = SciMLBase.DiscreteProblem{
 }
 
 function SciMLBase.EnsembleProblem(
-    prob::_DelayDiscreteProblem;
-    prob_func = nothing,
-    output_func = SciMLBase.DEFAULT_OUTPUT_FUNC,
-    reduction   = SciMLBase.DEFAULT_REDUCTION,
-    u_init      = nothing,
-    safetycopy  = false,
-)
+        prob::_DelayDiscreteProblem;
+        prob_func = nothing,
+        output_func = SciMLBase.DEFAULT_OUTPUT_FUNC,
+        reduction = SciMLBase.DEFAULT_REDUCTION,
+        u_init = nothing,
+        safetycopy = false,
+    )
     pf = isnothing(prob_func) ?
         ((prob_in, _i, _repeat) -> remake(prob_in; p = make_step_params_like(prob.p))) :
         prob_func
     # Bypass our own method by invoking the SciMLBase fallback signature.
-    return invoke(EnsembleProblem,
-                  Tuple{SciMLBase.AbstractDEProblem},
-                  prob;
-                  prob_func   = pf,
-                  output_func = output_func,
-                  reduction   = reduction,
-                  u_init      = u_init,
-                  safetycopy  = safetycopy)
+    return invoke(
+        EnsembleProblem,
+        Tuple{SciMLBase.AbstractDEProblem},
+        prob;
+        prob_func = pf,
+        output_func = output_func,
+        reduction = reduction,
+        u_init = u_init,
+        safetycopy = safetycopy
+    )
 end
 
 
@@ -177,12 +183,16 @@ Promote a delay-dynamics `DiscreteProblem` (one whose `p` is a
 [`DelayStepParams`](@ref)) into a [`DelayDynamicalSystem`](@ref) for the
 DynamicalSystems-style API (`step!`, `trajectory`, `reinit!`, `current_state`).
 """
-function DynamicalSystemsBase.DynamicalSystem(prob::_DelayDiscreteProblem;
-                                              rng::Random.AbstractRNG = Random.default_rng())
+function DynamicalSystemsBase.DynamicalSystem(
+        prob::_DelayDiscreteProblem;
+        rng::Random.AbstractRNG = Random.default_rng()
+    )
     dyn = prob.p.dynamics
-    return DelayDynamicalSystem(dyn, prob.u0, [copy(prob.u0)],
-                                [make_step_params_like(prob.p)],
-                                rng, 0, NoICSpec())
+    return DelayDynamicalSystem(
+        dyn, prob.u0, [copy(prob.u0)],
+        [make_step_params_like(prob.p)],
+        rng, 0, NoICSpec()
+    )
 end
 
 
@@ -196,14 +206,18 @@ end
 Single-trajectory convenience wrapper. Returns a [`DelayEnsembleSolution`](@ref)
 with one trajectory, `elapsedTime` set to the measured wall-clock time.
 """
-function SciMLBase.solve(prob::_DelayDiscreteProblem, args...;
-                         saveat = nothing, kwargs...)
-    t0      = time()
-    sys     = DynamicalSystem(prob)
+function SciMLBase.solve(
+        prob::_DelayDiscreteProblem, args...;
+        saveat = nothing, kwargs...
+    )
+    t0 = time()
+    sys = DynamicalSystem(prob)
     horizon = prob.tspan[2] - prob.tspan[1]
-    sol     = trajectory(sys, horizon;
-                         trajectories = 1,
-                         saveat = isnothing(saveat) ? (0:horizon) : saveat)
+    sol = trajectory(
+        sys, horizon;
+        trajectories = 1,
+        saveat = isnothing(saveat) ? (0:horizon) : saveat
+    )
     return DelayEnsembleSolution(sol.y, sol.z, sol.t, sol.vars, time() - t0, true)
 end
 
@@ -220,16 +234,18 @@ zero-copy [`DelaySolution`](@ref) view of trajectory `k`. `sol.elapsedTime`
 reports total wall-clock seconds.
 """
 function SciMLBase.solve(
-    prob::EnsembleProblem{<:_DelayDiscreteProblem}, args...;
-    trajectories::Int = 1,
-    saveat = nothing,
-    kwargs...,
-)
-    t0      = time()
-    sys     = DynamicalSystem(prob.prob)
+        prob::EnsembleProblem{<:_DelayDiscreteProblem}, args...;
+        trajectories::Int = 1,
+        saveat = nothing,
+        kwargs...,
+    )
+    t0 = time()
+    sys = DynamicalSystem(prob.prob)
     horizon = prob.prob.tspan[2] - prob.prob.tspan[1]
-    sol     = trajectory(sys, horizon;
-                         trajectories = trajectories,
-                         saveat = isnothing(saveat) ? (0:horizon) : saveat)
+    sol = trajectory(
+        sys, horizon;
+        trajectories = trajectories,
+        saveat = isnothing(saveat) ? (0:horizon) : saveat
+    )
     return DelayEnsembleSolution(sol.y, sol.z, sol.t, sol.vars, time() - t0, true)
 end

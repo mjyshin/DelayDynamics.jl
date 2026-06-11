@@ -6,16 +6,16 @@
 # `trajectories` independent stochastic realizations sharing the same model:
 #
 #     sys  = DynamicalSystem(dynamics, Y)       # 1 trajectory by default
-#     traj = trajectory(sys, horizon; trajectories=100)
+#     sol  = trajectory(sys, horizon; trajectories=200)
 #
-# Layout of the returned `Trajectories` object:
+# Layout of the returned `DelayEnsembleSolution` object:
 #
-#     traj.y       :: Array{T, 3}              # (n_t, Ny, n_traj) — data trajectories
-#     traj.z       :: Array{T, 3}              # (n_t, Nz, n_traj) — phase trajectories
-#     traj.t       :: AbstractRange{Int}       # shared time indices (0:horizon by default)
-#     traj.vars    :: Vector{Int}              # which original data dims appear in `y`
-#     traj[k]                                  # TrajectorySlice view of sample k
-#     length(traj) == trajectories
+#     sol.y       :: Array{T, 3}              # (n_t, Ny, n_traj) — data trajectories
+#     sol.z       :: Array{T, 3}              # (n_t, Nz, n_traj) — phase trajectories
+#     sol.t       :: AbstractRange{Int}       # shared time indices (0:horizon by default)
+#     sol.vars    :: Vector{Int}              # which original data dims appear in `y`
+#     sol[k]                                  # DelaySolution view of sample k
+#     length(sol) == trajectories
 #
 # Conceptually similar to `DynamicalSystemsBase.ParallelDynamicalSystem`, but
 # our state per copy is a rolling-buffer `ComponentArray` and each copy gets
@@ -39,9 +39,9 @@
 
 struct NoICSpec end   # deterministic IC — all u0 copies are identical
 
-struct DataICSpec{F, M<:AbstractMatrix{F}}
+struct DataICSpec{F, M<:AbstractMatrix{F}, Z<:AbstractMatrix{F}}
     Y0_hist::M          # last n_hist cols of Y0 needed to re-run the encoder
-    z0_raw::Vector{F}   # original z0 (NaN = use fresh per-trajectory encode)
+    z0_raw::Z           # P × Δt_max matrix (NaN = use fresh per-trajectory encode)
 end
 
 struct PhaseICSpec{F}
@@ -81,6 +81,29 @@ Base.length(sys::DelayDynamicalSystem) = length(sys.u)
 
 
 #=========================#
+#= z0 normalization      =#
+#=========================#
+
+_z0_to_colmajor(z0::AbstractVector) = reshape(z0, :, 1)
+_z0_to_colmajor(z0::AbstractMatrix) = z0
+_z0_to_colmajor(z0::StateSpaceSet)  = _to_colmajor(z0)
+
+function _normalize_z0(dyn::AbstractDataDynamics{F, Di, P}, z0) where {F, Di, P}
+    Δt_max = maximum(dyn.propagator.Δt)
+    Z      = Matrix{F}(_z0_to_colmajor(z0))
+    size(Z, 1) == P || throw(DimensionMismatch(
+        "z0 has $(size(Z,1)) rows, expected phase dim P=$P"
+    ))
+    n = size(Z, 2)
+    n == 1 && return repeat(Z, 1, Δt_max)
+    n ≥ Δt_max || throw(DimensionMismatch(
+        "z0 has $n time points, need ≥ Δt_max=$Δt_max"
+    ))
+    return Matrix{F}(view(Z, :, n-Δt_max+1:n))
+end
+
+
+#=========================#
 #= Constructor (direct)  =#
 #=========================#
 
@@ -92,11 +115,13 @@ Build a stateful [`DelayDynamicalSystem`](@ref) from an immutable model spec
 plus IC data. For `DataDynamics`, `Y` is the data history `(I × n_hist)` (or a
 `StateSpaceSet` in samples × dims). For `PhaseDynamics`, `Y` is the phase history.
 
-The optional `z0` kwarg (vector of length `P = size(dyn, 2)`) pins specific phase
-dimensions of the initial state. Non-NaN entries override the encoder output for that
-dimension; NaN entries (the default) use a fresh encoder call per trajectory — each
-trajectory gets an independent IC draw, which matters when the encoder is stochastic
-(e.g. ConsensusUMAP, whose `UMAP.transform` has SGD noise).
+The optional `z0` kwarg pins the phase-space initial condition. It accepts:
+- a `StateSpaceSet` or matrix (`P × n`) — the last `Δt_max` time points are used
+- a vector of length `P` — broadcast across all `Δt_max` buffer columns (backward compat)
+
+Non-NaN entries override the encoder output; NaN entries (the default) use a fresh
+encoder call per trajectory — each trajectory gets an independent IC draw, which matters
+when the encoder is stochastic (e.g. ConsensusUMAP, whose `UMAP.transform` has SGD noise).
 
 For `PhaseDynamics`, NaN entries in `y0` are resampled from the decoder independently
 for each trajectory.
@@ -104,22 +129,22 @@ for each trajectory.
 function DynamicalSystemsBase.DynamicalSystem(
     dyn::AbstractDataDynamics,
     y0::_Input;
-    z0::AbstractVector = fill(eltype(dyn)(NaN), size(dyn, 2)),
+    z0 = fill(eltype(dyn)(NaN), size(dyn, 2)),
     trajectories::Int = 1,
     aggregator::Function = mixture,
     yt = nothing,
     rng::Random.AbstractRNG = Random.default_rng(),
 )
-    F    = eltype(dyn)
-    z0_F = Vector{F}(z0)
-    Y0   = Matrix{F}(_to_colmajor(y0))
-    u0   = build_initial_state(dyn, Y0)
-    _apply_z0!(dyn, u0, z0_F)
+    F      = eltype(dyn)
+    z0_mat = _normalize_z0(dyn, z0)
+    Y0     = Matrix{F}(_to_colmajor(y0))
+    u0     = build_initial_state(dyn, Y0)
+    _apply_z0!(dyn, u0, z0_mat)
 
-    ic = if any(isnan, z0_F)
+    ic = if any(isnan, z0_mat)
         n_hist = (dyn.encoder.d - 1) * dyn.encoder.τ + maximum(dyn.propagator.Δt)
         Y0_hist = Matrix{F}(view(Y0, :, size(Y0, 2) - n_hist + 1 : size(Y0, 2)))
-        DataICSpec(Y0_hist, z0_F)
+        DataICSpec(Y0_hist, z0_mat)
     else
         NoICSpec()
     end
@@ -194,16 +219,20 @@ function _resolve_phase_y0(dyn::PhaseDynamics, Z, y0)
     end
 end
 
-# Override the phase rows of u0.Z_buf with z0, skipping NaN entries (keep encoder output).
+# Override the phase rows of u0.Z_buf with z0 (P × Δt_max), skipping NaN entries.
 # Works for both DataDynamics (all rows are phase) and ExtendedDataDynamics (last P rows are phase).
-function _apply_z0!(::AbstractDataDynamics{F, Di, P}, u0, z0::AbstractVector{F}) where {F, Di, P}
-    length(z0) == P || throw(DimensionMismatch(
-        "z0 has length $(length(z0)), expected phase dim P = $P"
+function _apply_z0!(::AbstractDataDynamics{F, Di, P}, u0, z0::AbstractMatrix{F}) where {F, Di, P}
+    size(z0, 1) == P || throw(DimensionMismatch(
+        "z0 has $(size(z0, 1)) rows, expected phase dim P=$P"
+    ))
+    n_z0 = size(z0, 2)
+    size(u0.Z_buf, 2) == n_z0 || throw(DimensionMismatch(
+        "z0 has $n_z0 columns but Z_buf has $(size(u0.Z_buf, 2)) columns"
     ))
     z_rows = @view u0.Z_buf[end-P+1:end, :]
-    for i in 1:P
-        isnan(z0[i]) && continue
-        z_rows[i, :] .= z0[i]
+    for j in 1:n_z0, i in 1:P
+        isnan(z0[i, j]) && continue
+        z_rows[i, j] = z0[i, j]
     end
 end
 
@@ -276,7 +305,7 @@ end
     current_state(sys::DelayDynamicalSystem) -> NamedTuple
 
 Returns a `NamedTuple` `(y, z)` whose entries are `Vector{Vector{T}}`
-laid out across trajectories. Indexing matches the [`Trajectories`](@ref)
+laid out across trajectories. Indexing matches the [`DelayEnsembleSolution`](@ref)
 convention:
 
     state = current_state(sys)
@@ -285,7 +314,7 @@ convention:
 
 Without any `step!(sys)` runs after a `trajectory(sys, h; trajectories=N)`
 call, `current_state(sys).z[k]` matches the last saved phase of trajectory
-`k` in the returned `Trajectories` object.
+`k` in the returned `DelayEnsembleSolution` object.
 
 The construction is O(trajectories) (one collect per trajectory) — no
 quadratic per-trajectory iteration over the full state ensemble.
@@ -350,67 +379,173 @@ function _state_snapshot(::PhaseDynamics, u)
 end
 
 
-#==========================#
-#= Trajectories type      =#
-#==========================#
+#=================================#
+#= DelaySolution                 =#
+#=================================#
 
 """
-    Trajectories{T, Ny, Nz, R}
+    DelaySolution{T, Ny, Nz, R}
+
+Per-trajectory zero-copy view into a [`DelayEnsembleSolution`](@ref). Holds shared
+references to the parent 3D arrays and a trajectory index — no data is copied.
+
+Returned by `sol[k]` indexing on a `DelayEnsembleSolution`.
+
+# Interface
+
+```julia
+s.y             # data trajectory (StateSpaceSet{Ny, T})
+s.z             # phase trajectory (StateSpaceSet{Nz, T})
+s.t             # time axis
+s.u[j]          # vcat(y[j,:], z[j,:]) — for EnsembleAnalysis compat
+s(time)         # NamedTuple (y = SVector{Ny,T}, z = SVector{Nz,T}, t = time)
+length(s)       # number of time steps
+```
+"""
+struct DelaySolution{T<:AbstractFloat, Ny, Nz, R<:AbstractVector{Int}}
+    _y::Array{T, 3}        # shared y array from parent DelayEnsembleSolution
+    _z::Array{T, 3}        # shared z array from parent DelayEnsembleSolution
+    _i::Int                # trajectory index into dim-3
+    t::R
+    vars::Vector{Int}
+end
+
+function Base.getproperty(s::DelaySolution, name::Symbol)
+    if name === :y
+        y_arr = getfield(s, :_y)
+        i     = getfield(s, :_i)
+        return StateSpaceSet(@view y_arr[:, :, i])
+    elseif name === :z
+        z_arr = getfield(s, :_z)
+        i     = getfield(s, :_i)
+        return StateSpaceSet(@view z_arr[:, :, i])
+    elseif name === :u
+        return DelaySolutionU(s)
+    else
+        return getfield(s, name)
+    end
+end
+Base.propertynames(::DelaySolution) = (:y, :z, :t, :vars, :u)
+Base.length(s::DelaySolution) = length(s.t)
+
+# `s(time)` — single (y, z) point at the given time.
+function (s::DelaySolution{T, Ny, Nz, R})(time::Integer) where {T, Ny, Nz, R}
+    idx   = _time_index(s.t, time)
+    y_arr = getfield(s, :_y)
+    z_arr = getfield(s, :_z)
+    i     = getfield(s, :_i)
+    yv    = SVector{Ny, T}(view(y_arr, idx, :, i))
+    zv    = SVector{Nz, T}(view(z_arr, idx, :, i))
+    return (y = yv, z = zv, t = time)
+end
+
+
+#=================================#
+#= DelaySolutionU                =#
+#=================================#
+
+"""
+    DelaySolutionU — lazy `.u[j]` accessor on [`DelaySolution`](@ref).
+
+`u[j]` returns `vcat(y[j,:], z[j,:])::Vector{T}` (first `Ny` components are `y`,
+next `Nz` are `z`) so that `EnsembleAnalysis.EnsembleSummary` receives a plain
+numeric vector at each time step.
+"""
+struct DelaySolutionU{T, Ny, Nz, R}
+    sol::DelaySolution{T, Ny, Nz, R}
+end
+
+function Base.getindex(u::DelaySolutionU{T, Ny, Nz, R}, j::Int) where {T, Ny, Nz, R}
+    s     = u.sol
+    y_arr = getfield(s, :_y)
+    z_arr = getfield(s, :_z)
+    i     = getfield(s, :_i)
+    return vcat(view(y_arr, j, :, i), view(z_arr, j, :, i))
+end
+Base.length(u::DelaySolutionU)              = length(u.sol.t)
+Base.iterate(u::DelaySolutionU, state = 1)  =
+    state > length(u) ? nothing : (u[state], state + 1)
+
+
+#=================================#
+#= DelayEnsembleSolution         =#
+#=================================#
+
+"""
+    DelayEnsembleSolution{T, Ny, Nz, R}
 
 Collection of independent stochastic realizations from a
-[`DelayDynamicalSystem`](@ref). Storage layout — compact, SciML-style:
+[`DelayDynamicalSystem`](@ref). Returned by both `trajectory(sys, h; ...)` and
+`solve(EnsembleProblem(...); ...)`.
 
-- `traj.y::Array{T, 3}`  — `(n_t, Ny, n_traj)` data array
-- `traj.z::Array{T, 3}`  — `(n_t, Nz, n_traj)` phase array
-- `traj.t::R`            — shared time indices (default `0:horizon`)
-- `traj.vars::Vector{Int}` — which original data dims appear in `y`
+Storage layout — compact, SciML-style:
+
+- `sol.y::Array{T,3}`  — `(n_t, Ny, n_traj)` data array
+- `sol.z::Array{T,3}`  — `(n_t, Nz, n_traj)` phase array
+- `sol.t::R`           — shared time indices (default `0:horizon`)
+- `sol.vars`           — which original data dims appear in `y`
+- `sol.u`              — `Vector{DelaySolution}` per-trajectory views (SciML `.u` field)
+- `sol.elapsedTime`    — wall-clock seconds (`solve` measures; `trajectory` reports `0.0`)
+- `sol.converged`      — always `true`
 
 # Slicing API
 
 ```julia
-traj.t                  # times (range)
-traj.y                  # 3D data array (n_t × Ny × n_traj)
-traj.z                  # 3D phase array
+sol.t                   # times (range)
+sol.y                   # 3D data array (n_t × Ny × n_traj)
+sol.z                   # 3D phase array
 
-traj[i]                 # i-th sample as a TrajectorySlice
-traj[i].y               # i-th sample's data trajectory (StateSpaceSet{Ny, T})
-traj[i].z               # i-th sample's phase trajectory (StateSpaceSet{Nz, T})
+sol[k]                  # k-th trajectory as a DelaySolution (zero-copy view)
+sol[k].y                # k-th data trajectory (StateSpaceSet{Ny, T})
+sol[k].z                # k-th phase trajectory (StateSpaceSet{Nz, T})
+sol[k].u[j]             # vcat(y[j,:], z[j,:]) — for EnsembleAnalysis compat
 
-traj(t)                 # time slice as an EnsembleSlice
-traj(t).y               # ensemble data at time t  (Vector{SVector{Ny, T}})
-traj(t).z               # ensemble phase at time t (Vector{SVector{Nz, T}})
+sol(t)                  # time slice as an EnsembleSlice
+sol(t).y                # ensemble data at time t  (Vector{SVector{Ny, T}})
+sol(t).z                # ensemble phase at time t (Vector{SVector{Nz, T}})
 
-traj[i](t)              # single point — NamedTuple{(:y, :z, :t)}
-traj[i](t).z            # i-th sample's phase at time t (SVector{Nz, T})
+sol[k](t)               # single point — NamedTuple{(:y, :z, :t)}
+sol[k](t).z             # k-th trajectory's phase at time t (SVector{Nz, T})
 ```
 
-`length(traj)` returns the number of trajectories (mirroring SciML's
+`length(sol)` returns the number of trajectories (mirroring SciML's
 `EnsembleSolution`).
 """
-struct Trajectories{T<:AbstractFloat, Ny, Nz, R<:AbstractVector{Int}}
+struct DelayEnsembleSolution{T<:AbstractFloat, Ny, Nz, R<:AbstractVector{Int}} <:
+        SciMLBase.AbstractEnsembleSolution{T, 2, Vector{DelaySolution{T, Ny, Nz, R}}}
     y::Array{T, 3}    # (n_t, Ny, n_traj)
     z::Array{T, 3}    # (n_t, Nz, n_traj)
     t::R
     vars::Vector{Int}
+    u::Vector{DelaySolution{T, Ny, Nz, R}}
+    elapsedTime::Float64
+    converged::Bool
 
-    function Trajectories(
+    function DelayEnsembleSolution(
         y::Array{T, 3}, z::Array{T, 3}, t::R, vars::Vector{Int},
+        elapsed::Float64 = 0.0, converged::Bool = true,
     ) where {T<:AbstractFloat, R<:AbstractVector{Int}}
         size(y, 1) == size(z, 1) == length(t) || throw(DimensionMismatch(
-            "y, z, t time dim mismatch: $(size(y, 1)), $(size(z, 1)), $(length(t))"
+            "y, z, t time dim mismatch: $(size(y,1)), $(size(z,1)), $(length(t))"
         ))
         size(y, 3) == size(z, 3) || throw(DimensionMismatch(
-            "y, z trajectory dim mismatch: $(size(y, 3)) vs $(size(z, 3))"
+            "y, z trajectory dim mismatch: $(size(y,3)) vs $(size(z,3))"
         ))
-        Ny = size(y, 2); Nz = size(z, 2)
-        new{T, Ny, Nz, R}(y, z, t, vars)
+        Ny     = size(y, 2)
+        Nz     = size(z, 2)
+        n_traj = size(y, 3)
+        u      = [DelaySolution{T, Ny, Nz, R}(y, z, k, t, vars) for k ∈ 1:n_traj]
+        new{T, Ny, Nz, R}(y, z, t, vars, u, elapsed, converged)
     end
 end
 
-Base.length(traj::Trajectories)             = size(traj.y, 3)
-Base.eltype(::Trajectories{T}) where {T}    = T
-Base.iterate(traj::Trajectories, state=1)   =
-    state > length(traj) ? nothing : (traj[state], state + 1)
+Base.length(sol::DelayEnsembleSolution)             = size(sol.y, 3)
+Base.eltype(::DelayEnsembleSolution{T}) where {T}   = T
+Base.iterate(sol::DelayEnsembleSolution, state = 1) =
+    state > length(sol) ? nothing : (sol[state], state + 1)
+# Override AbstractVectorOfArray's auto-size (which would call size(DelaySolution))
+Base.size(sol::DelayEnsembleSolution)               = (length(sol.t), length(sol))
+Base.size(sol::DelayEnsembleSolution, i::Int)       = size(sol)[i]
 
 # Time-index lookup (linear search; the time ranges are tiny in practice)
 function _time_index(t_axis::AbstractVector{Int}, time::Integer)
@@ -421,51 +556,13 @@ function _time_index(t_axis::AbstractVector{Int}, time::Integer)
     return i
 end
 
+Base.getindex(sol::DelayEnsembleSolution, k::Int) =
+    (1 ≤ k ≤ length(sol) || throw(BoundsError(sol, k)); sol.u[k])
 
-# Per-trajectory slice: `traj[i]`
+
+# Time-slice across the ensemble: `sol(time)`
 """
-    TrajectorySlice — `traj[i]`. Single sample's `y`, `z`, `t`. Call with
-    `(time)` to drill in to a single point.
-"""
-struct TrajectorySlice{T, Ny, Nz, R}
-    parent::Trajectories{T, Ny, Nz, R}
-    i::Int
-end
-
-function Base.getproperty(s::TrajectorySlice, name::Symbol)
-    if name === :y
-        p = getfield(s, :parent)
-        return StateSpaceSet(@view p.y[:, :, getfield(s, :i)])
-    elseif name === :z
-        p = getfield(s, :parent)
-        return StateSpaceSet(@view p.z[:, :, getfield(s, :i)])
-    elseif name === :t
-        return getfield(s, :parent).t
-    elseif name === :vars
-        return getfield(s, :parent).vars
-    else
-        return getfield(s, name)
-    end
-end
-Base.propertynames(::TrajectorySlice) = (:y, :z, :t, :vars)
-
-# `traj[i](time)` — single (y, z) point for sample i at the given time.
-function (s::TrajectorySlice{T, Ny, Nz})(time::Integer) where {T, Ny, Nz}
-    p   = getfield(s, :parent)
-    i   = getfield(s, :i)
-    idx = _time_index(p.t, time)
-    yv  = SVector{Ny, T}(view(p.y, idx, :, i))
-    zv  = SVector{Nz, T}(view(p.z, idx, :, i))
-    return (y = yv, z = zv, t = time)
-end
-
-Base.getindex(traj::Trajectories, i::Int) =
-    (1 ≤ i ≤ length(traj) || throw(BoundsError(traj, i)); TrajectorySlice(traj, i))
-
-
-# Time-slice across the ensemble: `traj(time)`
-"""
-    EnsembleSlice — `traj(time)`. Ensemble of `(y, z)` points across all
+    EnsembleSlice — `sol(time)`. Ensemble of `(y, z)` points across all
     trajectories at a single time.
 """
 struct EnsembleSlice{T, Ny, Nz}
@@ -474,106 +571,263 @@ struct EnsembleSlice{T, Ny, Nz}
     t::Int
 end
 
-function (traj::Trajectories{T, Ny, Nz})(time::Integer) where {T, Ny, Nz}
-    idx    = _time_index(traj.t, time)
-    n_traj = length(traj)
-    yvec = [SVector{Ny, T}(view(traj.y, idx, :, k)) for k ∈ 1:n_traj]
-    zvec = [SVector{Nz, T}(view(traj.z, idx, :, k)) for k ∈ 1:n_traj]
+function (sol::DelayEnsembleSolution{T, Ny, Nz, R})(time::Integer) where {T, Ny, Nz, R}
+    idx    = _time_index(sol.t, time)
+    n_traj = length(sol)
+    yvec   = [SVector{Ny, T}(view(sol.y, idx, :, k)) for k ∈ 1:n_traj]
+    zvec   = [SVector{Nz, T}(view(sol.z, idx, :, k)) for k ∈ 1:n_traj]
     return EnsembleSlice{T, Ny, Nz}(yvec, zvec, Int(time))
 end
 
 
-#==============================#
-#= TrajectoryStat            =#
-#==============================#
+#=======================================#
+#= DelayEnsembleStatistic             =#
+#=======================================#
 
 """
-    TrajectoryStat — result of reducing `Trajectories` along the ensemble dimension.
+    DelayEnsembleStatistic{T, Ny, Nz, R}
 
-Shares the `.y`, `.z`, `.t`, `.vars` interface of `TrajectorySlice`, so downstream
-code can treat statistics and individual samples uniformly.
+A single ensemble-reduced statistic (e.g. mean, median, a quantile) of a
+[`DelayEnsembleSolution`](@ref). Returned by `mean(sol)`, `std(sol)`,
+`median(sol)`, `quantile(sol, q)` etc.
+
+Shares the same `.y`/`.z`/`.t`/`.vars` interface as [`DelaySolution`](@ref):
+
+```julia
+stat.y   # StateSpaceSet{Ny, T} — timeseries for data dimensions
+stat.z   # StateSpaceSet{Nz, T} — timeseries for phase dimensions
+stat.t   # time axis
+stat.vars
+```
 """
-struct TrajectoryStat{T, Ny, Nz, R}
-    y::StateSpaceSet{Ny, T}
-    z::StateSpaceSet{Nz, T}
-    t::R
-    vars::Vector{Int}
+struct DelayEnsembleStatistic{T<:AbstractFloat, Ny, Nz, R<:AbstractVector{Int}}
+    y    :: StateSpaceSet{Ny, T}
+    z    :: StateSpaceSet{Nz, T}
+    t    :: R
+    vars :: Vector{Int}
 end
 
-# Reduce ensemble dim-3 with f, return StateSpaceSet.
-_stat_sss(arr3d::AbstractArray{T,3}, f) where {T} =
-    StateSpaceSet(dropdims(f(arr3d, dims=3), dims=3))
+_stat_sss(arr3d::AbstractArray{T, 3}, f) where {T} =
+    StateSpaceSet(dropdims(f(arr3d; dims = 3), dims = 3))
 
-function Statistics.mean(traj::Trajectories)
-    TrajectoryStat(
-        _stat_sss(traj.y, mean), _stat_sss(traj.z, mean),
-        traj.t, traj.vars,
+function Statistics.mean(sol::DelayEnsembleSolution)
+    DelayEnsembleStatistic(
+        _stat_sss(sol.y, mean), _stat_sss(sol.z, mean),
+        sol.t, sol.vars,
     )
 end
 
-function Statistics.std(traj::Trajectories; corrected::Bool=true)
-    f = (a; dims) -> std(a; dims, corrected)
-    TrajectoryStat(
-        _stat_sss(traj.y, f), _stat_sss(traj.z, f),
-        traj.t, traj.vars,
+function Statistics.std(sol::DelayEnsembleSolution; corrected::Bool = true)
+    DelayEnsembleStatistic(
+        _stat_sss(sol.y, (a; dims) -> std(a; dims, corrected)),
+        _stat_sss(sol.z, (a; dims) -> std(a; dims, corrected)),
+        sol.t, sol.vars,
     )
 end
 
-function Statistics.var(traj::Trajectories; corrected::Bool=true)
-    f = (a; dims) -> var(a; dims, corrected)
-    TrajectoryStat(
-        _stat_sss(traj.y, f), _stat_sss(traj.z, f),
-        traj.t, traj.vars,
+function Statistics.var(sol::DelayEnsembleSolution; corrected::Bool = true)
+    DelayEnsembleStatistic(
+        _stat_sss(sol.y, (a; dims) -> var(a; dims, corrected)),
+        _stat_sss(sol.z, (a; dims) -> var(a; dims, corrected)),
+        sol.t, sol.vars,
     )
 end
 
-function Statistics.median(traj::Trajectories)
-    TrajectoryStat(
-        _stat_sss(traj.y, median), _stat_sss(traj.z, median),
-        traj.t, traj.vars,
+function Statistics.median(sol::DelayEnsembleSolution)
+    DelayEnsembleStatistic(
+        _stat_sss(sol.y, median), _stat_sss(sol.z, median),
+        sol.t, sol.vars,
     )
 end
 
-# One-pass joint computation via StatsBase.mean_and_std / mean_and_var.
-function StatsBase.mean_and_std(traj::Trajectories; corrected::Bool=true)
-    my, sy = StatsBase.mean_and_std(traj.y, 3; corrected)
-    mz, sz = StatsBase.mean_and_std(traj.z, 3; corrected)
-    t, vars = traj.t, traj.vars
+function StatsBase.mean_and_std(sol::DelayEnsembleSolution; corrected::Bool = true)
+    my, sy = StatsBase.mean_and_std(sol.y, 3; corrected)
+    mz, sz = StatsBase.mean_and_std(sol.z, 3; corrected)
+    t, vars = sol.t, sol.vars
     (
-        mean = TrajectoryStat(StateSpaceSet(dropdims(my, dims=3)), StateSpaceSet(dropdims(mz, dims=3)), t, vars),
-        std  = TrajectoryStat(StateSpaceSet(dropdims(sy, dims=3)), StateSpaceSet(dropdims(sz, dims=3)), t, vars),
+        mean = DelayEnsembleStatistic(StateSpaceSet(dropdims(my, dims=3)), StateSpaceSet(dropdims(mz, dims=3)), t, vars),
+        std  = DelayEnsembleStatistic(StateSpaceSet(dropdims(sy, dims=3)), StateSpaceSet(dropdims(sz, dims=3)), t, vars),
     )
 end
 
-function StatsBase.mean_and_var(traj::Trajectories; corrected::Bool=true)
-    my, vy = StatsBase.mean_and_var(traj.y, 3; corrected)
-    mz, vz = StatsBase.mean_and_var(traj.z, 3; corrected)
-    t, vars = traj.t, traj.vars
+function StatsBase.mean_and_var(sol::DelayEnsembleSolution; corrected::Bool = true)
+    my, vy = StatsBase.mean_and_var(sol.y, 3; corrected)
+    mz, vz = StatsBase.mean_and_var(sol.z, 3; corrected)
+    t, vars = sol.t, sol.vars
     (
-        mean = TrajectoryStat(StateSpaceSet(dropdims(my, dims=3)), StateSpaceSet(dropdims(mz, dims=3)), t, vars),
-        var  = TrajectoryStat(StateSpaceSet(dropdims(vy, dims=3)), StateSpaceSet(dropdims(vz, dims=3)), t, vars),
+        mean = DelayEnsembleStatistic(StateSpaceSet(dropdims(my, dims=3)), StateSpaceSet(dropdims(mz, dims=3)), t, vars),
+        var  = DelayEnsembleStatistic(StateSpaceSet(dropdims(vy, dims=3)), StateSpaceSet(dropdims(vz, dims=3)), t, vars),
     )
 end
 
-function Statistics.quantile(traj::Trajectories{T, Ny, Nz}, q::Real) where {T, Ny, Nz}
-    n_t = length(traj.t)
+function Statistics.quantile(sol::DelayEnsembleSolution{T, Ny, Nz}, q::Real) where {T, Ny, Nz}
+    n_t = length(sol.t)
     yq  = Matrix{T}(undef, n_t, Ny)
     zq  = Matrix{T}(undef, n_t, Nz)
     for ti in 1:n_t
-        for v in 1:Ny
-            vals = filter(!isnan, view(traj.y, ti, v, :))
-            yq[ti, v] = isempty(vals) ? T(NaN) : quantile(vals, q)
+        for vi in 1:Ny
+            yq[ti, vi] = quantile(view(sol.y, ti, vi, :), q)
         end
-        for v in 1:Nz
-            vals = filter(!isnan, view(traj.z, ti, v, :))
-            zq[ti, v] = isempty(vals) ? T(NaN) : quantile(vals, q)
+        for vi in 1:Nz
+            zq[ti, vi] = quantile(view(sol.z, ti, vi, :), q)
         end
     end
-    TrajectoryStat(StateSpaceSet(yq), StateSpaceSet(zq), traj.t, traj.vars)
+    DelayEnsembleStatistic(StateSpaceSet(yq), StateSpaceSet(zq), sol.t, sol.vars)
 end
 
-Statistics.quantile(traj::Trajectories, qs::AbstractVector) =
-    [quantile(traj, q) for q in qs]
+Statistics.quantile(sol::DelayEnsembleSolution, qs::AbstractVector) =
+    [quantile(sol, q) for q in qs]
+
+
+#=======================================#
+#= DelaySummaryStatistics                   =#
+#=======================================#
+
+"""
+    DelaySummaryStatistics{T, N}
+
+Holds all five standard summary statistics for one component (y or z) of a
+[`DelayEnsembleSummary`](@ref). Each field is a `StateSpaceSet{N, T}` with
+`n_t` rows (one row per saved time point).
+
+```julia
+stat.mean    # StateSpaceSet{N, T}
+stat.var
+stat.median
+stat.qlow    # lower quantile (default q=0.05)
+stat.qhigh   # upper quantile (default q=0.95)
+stat[i]      # SVector{N, T} mean at time index i
+```
+"""
+struct DelaySummaryStatistics{T<:AbstractFloat, N}
+    mean   :: StateSpaceSet{N, T}
+    var    :: StateSpaceSet{N, T}
+    median :: StateSpaceSet{N, T}
+    qlow   :: StateSpaceSet{N, T}
+    qhigh  :: StateSpaceSet{N, T}
+end
+
+Base.getindex(s::DelaySummaryStatistics, i::Int) = s.mean[i]
+Base.length(s::DelaySummaryStatistics)           = length(s.mean)
+
+
+#=======================================#
+#= DelayEnsembleSummary               =#
+#=======================================#
+
+"""
+    DelayEnsembleSummary{T, Ny, Nz, R, Inner}
+
+Full summary of a [`DelayEnsembleSolution`](@ref): mean, variance, median, and
+two quantile bands for each of the y and z components, computed directly from the
+pre-allocated 3D arrays (one pass each).
+
+Returned by `EnsembleSummary(sol)`.
+
+# Interface
+
+```julia
+summ.y.mean        # StateSpaceSet{Ny, T} — mean y at each time step
+summ.y.var         # variance
+summ.y.median
+summ.y.qlow        # lower quantile band (q = quantiles[1], default 0.05)
+summ.y.qhigh       # upper quantile band (q = quantiles[2], default 0.95)
+summ.z.mean        # same for phase coordinates
+
+summ.t             # time axis
+summ.num_monte     # number of trajectories
+summ.elapsedTime   # wall-clock seconds (from solve; 0 from trajectory)
+summ.converged
+
+# SciML compatibility (flat [y; z] vectors):
+summ.u[i]          # mean  Vector{T} of length Ny+Nz at step i
+summ.v[i]          # variance
+summ._inner        # SciMLBase.EnsembleSummary — pass to plot()
+```
+"""
+struct DelayEnsembleSummary{T<:AbstractFloat, Ny, Nz, R<:AbstractVector{Int}, Inner}
+    y          :: DelaySummaryStatistics{T, Ny}
+    z          :: DelaySummaryStatistics{T, Nz}
+    t          :: R
+    num_monte  :: Int
+    elapsedTime:: Float64
+    converged  :: Bool
+    _inner     :: Inner    # SciMLBase.EnsembleSummary for Makie / downstream compat
+end
+
+function Base.getproperty(s::DelayEnsembleSummary, name::Symbol)
+    name ∈ (:u, :v, :med, :qlow, :qhigh) && return getproperty(getfield(s, :_inner), name)
+    return getfield(s, name)
+end
+Base.propertynames(::DelayEnsembleSummary) =
+    (:y, :z, :t, :num_monte, :elapsedTime, :converged, :u, :v, :med, :qlow, :qhigh, :_inner)
+
+
+#=======================================#
+#= EnsembleSummary override           =#
+#=======================================#
+
+"""
+    EnsembleSummary(sol::DelayEnsembleSolution; quantiles=[0.05, 0.95])
+        -> DelayEnsembleSummary
+
+Compute a full summary of the ensemble. Statistics for y and z are computed
+directly from the pre-allocated 3D arrays (one vectorised pass each), then
+wrapped in a [`DelayEnsembleSummary`](@ref) with clean `.y`/`.z` access.
+
+A flat `SciMLBase.EnsembleSummary` is stored in `summ._inner` for Makie
+plotting compat (`plot(summ._inner)`).
+"""
+function SciMLBase.EnsembleSummary(
+    sol::DelayEnsembleSolution{T, Ny, Nz, R},
+    t   = sol.t;
+    quantiles::AbstractVector = [0.05, 0.95],
+) where {T, Ny, Nz, R}
+    ql, qh = quantiles[1], quantiles[2]
+
+    # Per-element quantile along the trajectory dim (dim 3) of a 3D array.
+    function _qmat(arr3d, q)
+        n_t, nd = size(arr3d, 1), size(arr3d, 2)
+        out = Matrix{T}(undef, n_t, nd)
+        for ti ∈ 1:n_t, vi ∈ 1:nd
+            out[ti, vi] = quantile(view(arr3d, ti, vi, :), q)
+        end
+        return StateSpaceSet(out)
+    end
+
+    y = DelaySummaryStatistics{T, Ny}(
+        StateSpaceSet(dropdims(mean(sol.y;   dims = 3), dims = 3)),
+        StateSpaceSet(dropdims(var(sol.y;    dims = 3), dims = 3)),
+        StateSpaceSet(dropdims(median(sol.y; dims = 3), dims = 3)),
+        _qmat(sol.y, ql), _qmat(sol.y, qh),
+    )
+    z = DelaySummaryStatistics{T, Nz}(
+        StateSpaceSet(dropdims(mean(sol.z;   dims = 3), dims = 3)),
+        StateSpaceSet(dropdims(var(sol.z;    dims = 3), dims = 3)),
+        StateSpaceSet(dropdims(median(sol.z; dims = 3), dims = 3)),
+        _qmat(sol.z, ql), _qmat(sol.z, qh),
+    )
+
+    # Build the inner flat EnsembleSummary via SciMLBase.EnsembleAnalysis helpers.
+    # This uses the DelaySolutionU.u[i] path (correct but slower than our 3D ops above).
+    # It is only stored once for downstream SciML / Makie compat.
+    EA       = SciMLBase.EnsembleAnalysis
+    m_flat, v_flat = EA.timeseries_steps_meanvar(sol)
+    med_flat   = EA.timeseries_steps_median(sol)
+    qlow_flat  = EA.timeseries_steps_quantile(sol, ql)
+    qhigh_flat = EA.timeseries_steps_quantile(sol, qh)
+
+    inner = SciMLBase.EnsembleSummary{
+        T, 2, typeof(sol.t),
+        typeof(m_flat), typeof(v_flat), typeof(med_flat),
+        typeof(qlow_flat), typeof(qhigh_flat),
+    }(sol.t, m_flat, v_flat, med_flat, qlow_flat, qhigh_flat,
+      length(sol), sol.elapsedTime, sol.converged)
+
+    return DelayEnsembleSummary{T, Ny, Nz, R, typeof(inner)}(
+        y, z, t, length(sol), sol.elapsedTime, sol.converged, inner,
+    )
+end
 
 
 #==========================#
@@ -582,18 +836,18 @@ Statistics.quantile(traj::Trajectories, qs::AbstractVector) =
 
 """
     trajectory(sys::DelayDynamicalSystem, horizon::Integer; trajectories=length(sys),
-               saveat=0:horizon) -> Trajectories
+               saveat=0:horizon) -> DelayEnsembleSolution
 
 Roll out `horizon` discrete steps starting from the IC. If `trajectories`
 differs from `length(sys)`, the system is reinitialized to that many
 independent realizations first.
 
-The returned [`Trajectories`](@ref) includes time index `0` (the IC) by
+The returned [`DelayEnsembleSolution`](@ref) includes time index `0` (the IC) by
 default, so it has `horizon + 1` time points per trajectory.
 
 This call **mutates** `sys`: after it returns, the system holds the latest
 state of every trajectory (so `current_state(sys).z[k]` matches
-`traj[k].z[end]`).
+`sol[k].z[end]`).
 """
 function trajectory(
     sys::DelayDynamicalSystem,
@@ -652,7 +906,7 @@ function _rollout!(
         end
     end
 
-    return Trajectories(y_arr, z_arr, saveat, collect(1:Di))
+    return DelayEnsembleSolution(y_arr, z_arr, saveat, collect(1:Di))
 end
 
 function _rollout!(
@@ -688,7 +942,7 @@ function _rollout!(
         end
     end
 
-    return Trajectories(y_arr, z_arr, saveat, collect(dynamics.decoder.vars))
+    return DelayEnsembleSolution(y_arr, z_arr, saveat, collect(dynamics.decoder.vars))
 end
 
 
@@ -710,3 +964,5 @@ function DynamicalSystemsBase.DynamicalSystem(prob)    # ::DelayDynamicsProblem
                                rng=prob.rng)
     end
 end
+
+

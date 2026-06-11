@@ -58,6 +58,8 @@ Preferred inputs: `StateSpaceSet`, `ColVecs`, `RowVecs`, or
 `AbstractVector{<:AbstractVector}` (each element is one sample). A plain
 `AbstractMatrix` is also accepted but interpreted as `(dims × samples)` and
 triggers a warning.
+
+See [`_fit_embedding`](@ref) for the full keyword reference.
 """
 Embedding(Y::_Input, d::Int, τ::Int = 1; kwargs...) =
     _fit_embedding(_to_colmajor(Y), d, τ; kwargs...)
@@ -91,22 +93,22 @@ function _fit_reduce_delay(
     kwargs_umap::NamedTuple,
     kwargs_dmap::NamedTuple,
 ) where {T<:AbstractFloat}
-    (isempty(delay) || method === :none) && return _NO, copy(X)
+    isempty(delay) && return _NO, copy(X)
 
     blocks = _extract_delay_blocks(X, delay, dim_data, d)
 
     reducers = if method === :pca
         [MultivariateStats.fit(PCA, B; kwargs_pca...) for B ∈ blocks]
-    else
+    elseif method === :umap
         nc = haskey(kwargs_pca, :maxoutdim) ? fill(kwargs_pca.maxoutdim, length(blocks)) :
              [size(MultivariateStats.fit(PCA, B; kwargs_pca...), 2) for B ∈ blocks]
-        if method === :umap
-            [MultivariateStats.fit(ConsensusUMAP, B, nc[k]; kwargs_umap...) for (k, B) ∈ enumerate(blocks)]
-        elseif method === :dmap
-            [MultivariateStats.fit(DiffusionMap, B, nc[k]; kwargs_dmap...) for (k, B) ∈ enumerate(blocks)]
-        else
-            throw(ArgumentError("reducer_delay must be one of :none, :pca, :umap, :dmap; got $method"))
-        end
+        [MultivariateStats.fit(ConsensusUMAP, B, nc[k]; kwargs_umap...) for (k, B) ∈ enumerate(blocks)]
+    elseif method === :dmap
+        nc = haskey(kwargs_pca, :maxoutdim) ? fill(kwargs_pca.maxoutdim, length(blocks)) :
+             [size(MultivariateStats.fit(PCA, B; kwargs_pca...), 2) for B ∈ blocks]
+        [MultivariateStats.fit(DiffusionMap, B, nc[k]; kwargs_dmap...) for (k, B) ∈ enumerate(blocks)]
+    else
+        throw(ArgumentError("reducer_delay must be false, true, :pca, :umap, or :dmap; got $method"))
     end
 
     dr   = DelayReducer(T, delay, reducers)
@@ -121,20 +123,18 @@ function _fit_reduce_phase(
     kwargs_umap::NamedTuple,
     kwargs_dmap::NamedTuple,
 ) where {T<:AbstractFloat}
-    method === :none && return _NO, copy(Z_in)
-
     reducer = if method === :pca
         MultivariateStats.fit(PCA, Z_in; kwargs_pca...)
-    else
+    elseif method === :umap
         nc = haskey(kwargs_pca, :maxoutdim) ? kwargs_pca.maxoutdim :
              size(MultivariateStats.fit(PCA, Z_in; kwargs_pca...), 2)
-        if method === :umap
-            MultivariateStats.fit(ConsensusUMAP, Z_in, nc; kwargs_umap...)
-        elseif method === :dmap
-            MultivariateStats.fit(DiffusionMap, Z_in, nc; kwargs_dmap...)
-        else
-            throw(ArgumentError("reducer_phase must be one of :none, :pca, :umap, :dmap; got $method"))
-        end
+        MultivariateStats.fit(ConsensusUMAP, Z_in, nc; kwargs_umap...)
+    elseif method === :dmap
+        nc = haskey(kwargs_pca, :maxoutdim) ? kwargs_pca.maxoutdim :
+             size(MultivariateStats.fit(PCA, Z_in; kwargs_pca...), 2)
+        MultivariateStats.fit(DiffusionMap, Z_in, nc; kwargs_dmap...)
+    else
+        throw(ArgumentError("reducer_phase must be false, true, :pca, :umap, or :dmap; got $method"))
     end
 
     pr = PhaseReducer(T, reducer)
@@ -184,25 +184,44 @@ end
 #=========================#
 
 """
-    fit(Embedding, Y, d, τ=1; kwargs...) -> Embedding{T}
+    _fit_embedding(Y, d, τ=1; kwargs...) -> Embedding{T}
 
 Fit the encoding pipeline on training data `Y` (`dim_data × n`, element type `T`) and
 return an [`Embedding`](@ref) containing the fitted [`Encoder`](@ref) and its
-phase-space representation.
+phase-space representation `z`.
 
-# Stage configuration
-- `delay`: indices of input rows to delay-embed (default: all rows).
-- `std_data::Bool=true`: z-score the raw input rows.
-- `reducer_delay::Symbol=:none`: per-variable reduction — `:none`, `:pca`, `:umap`, `:dmap`.
-- `std_delay::Bool=true`: z-score after concatenating the reduced delay blocks.
-- `reducer_phase::Symbol=:dmap`: global reduction across the concatenated representation.
-- `std_phase::Bool=true`: z-score the final phase coordinates.
+The pipeline applies these stages in order:
+1. `std_data` — z-score each input variable.
+2. Delay embedding of the selected `delay` rows into `d`-step windows.
+3. `reducer_delay` — per-variable dimensionality reduction across the delay window.
+4. `std_delay` — z-score the concatenated reduced delay blocks.
+5. `reducer_phase` — global dimensionality reduction to the final phase space.
+6. `std_phase` — z-score the final phase coordinates.
 
-# Per-reducer options
-- `kwargs_pca`, `kwargs_umap`, `kwargs_dmap`: `NamedTuple`s forwarded to the respective fit.
-- `n_components::Union{Nothing,Int}=nothing`: number of output components. Sets `maxoutdim` in `kwargs_pca`; skips the preliminary PCA when using `:umap` or `:dmap`.
-- `pratio::Real=0.9`: explained-variance ratio for PCA; merged into `kwargs_pca` (ignored if `n_components` is set).
-- `n_neighbors::Int=32`: nearest-neighbor count for UMAP / diffusion maps.
+# Keyword arguments
+
+## Stage toggles
+- `delay`: which input row indices to delay-embed (default: all rows). Pass
+  `nothing` or an empty vector to skip delay embedding entirely.
+- `std_data::Bool=true`: whether to z-score the raw input before embedding.
+- `reducer_delay=false`: per-variable reduction applied to each delay block.
+  `false` skips reduction; `true` or `:pca` uses PCA; `:umap` / `:dmap` use
+  the respective nonlinear method.
+- `std_delay::Bool=true`: whether to z-score after concatenating the delay blocks.
+- `reducer_phase=:dmap`: global reduction from the concatenated representation to
+  phase space. Same values as `reducer_delay` (`false`, `true`/`:pca`, `:umap`,
+  `:dmap`).
+- `std_phase::Bool=true`: whether to z-score the final phase coordinates.
+
+## Reducer options
+- `n_components::Union{Nothing,Int}=nothing`: output dimensionality. Sets
+  `maxoutdim` for PCA; skips the preliminary PCA dim-estimate when using
+  `:umap` or `:dmap`. Defaults to the PCA `pratio` cutoff.
+- `pratio::Real=0.9`: explained-variance ratio used by PCA to choose the number
+  of components (ignored when `n_components` is set).
+- `n_neighbors::Int=32`: number of nearest neighbours for UMAP and diffusion maps.
+- `kwargs_pca`, `kwargs_umap`, `kwargs_dmap`: `NamedTuple`s of extra keyword
+  arguments forwarded directly to the respective `fit` call.
 """
 function _fit_embedding(
     Y::AbstractMatrix{T},
@@ -210,9 +229,9 @@ function _fit_embedding(
     τ::Int = 1;
     delay::Union{Nothing, Int, AbstractVector{Int}} = 1:size(Y, 1),
     std_data::Bool = true,
-    reducer_delay::Symbol = :none,
+    reducer_delay = false,
     std_delay::Bool = true,
-    reducer_phase::Symbol = :dmap,
+    reducer_phase = :dmap,
     std_phase::Bool = true,
     n_components::Union{Nothing, Int} = nothing,
     pratio::Real = 0.9,
@@ -233,23 +252,23 @@ function _fit_embedding(
     kwargs_dmap = haskey(kwargs_dmap, :n_neighbors) ? kwargs_dmap : (kwargs_dmap..., n_neighbors = n_neighbors)
     isnothing(n_components) || (kwargs_pca = merge(kwargs_pca, (maxoutdim = n_components,)))
 
+    # Normalize Bool → Symbol; false = skip, true = default (PCA)
+    rd_sym = reducer_delay === false ? nothing : (reducer_delay === true ? :pca : reducer_delay)
+    rp_sym = reducer_phase  === false ? nothing : (reducer_phase  === true ? :pca : reducer_phase)
+
     s0, Y_std = _fit_std(Y, std_data)
 
     drows = delay_rows(dim_data, delay_vec, d)
     X     = Matrix{T}(undef, drows, n′)
     delay_embed!(X, Y_std, d, τ, delay_vec)
 
-    r0, Z_delay = _fit_reduce_delay(
-        X, delay_vec, dim_data, d, reducer_delay,
-        kwargs_pca, kwargs_umap, kwargs_dmap,
-    )
+    r0, Z_delay = isnothing(rd_sym) ? (_NO, copy(X)) :
+        _fit_reduce_delay(X, delay_vec, dim_data, d, rd_sym, kwargs_pca, kwargs_umap, kwargs_dmap)
 
     s1, Z_stddelay = _fit_std(Z_delay, std_delay)
 
-    r1, Z_phase = _fit_reduce_phase(
-        Z_stddelay, reducer_phase,
-        kwargs_pca, kwargs_umap, kwargs_dmap,
-    )
+    r1, Z_phase = isnothing(rp_sym) ? (_NO, copy(Z_stddelay)) :
+        _fit_reduce_phase(Z_stddelay, rp_sym, kwargs_pca, kwargs_umap, kwargs_dmap)
 
     s2, Z_final = _fit_std(Z_phase, std_phase)
 

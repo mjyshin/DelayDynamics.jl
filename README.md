@@ -1,3 +1,113 @@
 # DelayForecasts
 
 [![Build Status](https://github.com/mjyshin/DelayForecasts.jl/actions/workflows/CI.yml/badge.svg?branch=main)](https://github.com/mjyshin/DelayForecasts.jl/actions/workflows/CI.yml?query=branch%3Amain)
+
+This Julia package 
+
+
+## 1&ensp;Installation
+
+Once you have installed [Julia](https://julialang.org/) (e.g., using [`juliaup`](https://github.com/JuliaLang/juliaup)), you can install this package from the Julia REPL by:
+
+1. Pressing `]` to get to the Pkg REPL (and, optionally, activating your project-specific Julia environment)
+2. Using the `dev` command (instead of `add` for registered packages)
+
+```
+(myenv) pkg> dev /path/to/DelayDynamics
+```
+
+You can alternatively run the following short script directly from the Julia REPL:
+
+```julia
+using Pkg
+Pkg.develop("/path/to/DelayDynamics")
+```
+
+In both methods, *remember to replace the* `/path/to/` *with the actual path to this repository on your machine*! (You can drop the `/path/to/` if you place the package within `~/.julia/dev/`.) Also, you only have to do the above steps once (per project environment), after which you can use `using DelayDynamics` to load it, as with any other Julia package.
+
+
+## 2&ensp;Background
+
+### 2.1&ensp;Encoding
+
+#### 2.1.1&ensp;Delay embedding
+
+Our method is centered around a process called **delay embedding**, based on [Takens' embedding theorem](https://link.springer.com/chapter/10.1007/BFb0091924). We start with an $M$-dimensional, uniformly-spaced time series of length $N$, $\mathbf y_{1:N} \coloneqq \{\mathbf y(t)\}_{t=1}^N$. We delay embed $\mathbf y_{1:N}$ via the algorithm
+
+$$\mathbf x(t) \equiv \mathbf x[\mathbf y_{1:t}] = [\mathbf y(t-(d-1)\tau), \dots, \mathbf y(t-2\tau), \mathbf y(t-\tau), \mathbf y(t)] \in \mathcal D^d \subseteq \mathbb R^{Md},$$
+
+where $d$ is the delay dimension and $\tau$ is the delay interval. This results in a shorter (length $n < N$), $Md$-dimensional time series $\mathbf x_{1:n} \coloneqq \{\mathbf x(t+(d-1)\tau)\}_{t=1}^n$.
+
+#### 2.1.2&ensp;Dimensionality reduction
+
+$$
+\mathbf X \coloneqq \begin{bmatrix}
+    \vert & & \vert & \vert \\
+    \mathbf x(1+(d-1)\tau) & \cdots & \mathbf x(N-1) & \mathbf x(N)\\
+    \vert & & \vert & \vert
+\end{bmatrix} \in \mathbb R^{Md \times n}.
+$$
+
+$$\mathbf z(t) = \texttt{reduce}(\mathbf x(t) \vert \mathbf X)$$
+
+### 2.2&ensp;Propagation
+
+$$\begin{aligned}
+\hat y_i(t+1) \text{ and/or } \Delta\hat y_i(t) &= f_i(\mathbf z(t)) + \epsilon_i(\mathbf z(t)),\quad \text{for all } i=1, \dots, M, \\
+\hat{\mathbf{z}}(t) &= \texttt{encode}(\hat{\mathbf{y}}(t) \vert \hat{\mathbf{y}}_{1:t-1}, \mathbf X).
+\end{aligned}$$
+
+This
+
+$$\Delta\mathbf z(t) = \mathbf g(\mathbf z(t)) + \Delta\mathbf w(\mathbf z(t))$$
+
+
+## 3&ensp;Implementation
+
+As Julia matrices are column-major, we assume that the time series $\mathbf y_{1:N}$ are stored in the form of a data matrix $Y \in \mathbb R^{M \times N}$, where each *column* is a sample in time. While it is possible to keep it in this form, we strongly advise wrapping the data in a `StateSpaceSet` from [`DynamicalSystems.jl`](https://github.com/JuliaDynamics/DynamicalSystems.jl) to reduce ambiguitity.
+
+```julia
+y = StateSpaceSet(Y)
+```
+
+Now it is clear that `y` is a time series of length $N$, where each element is $M$-dimensional.
+
+### 3.1&ensp;Encoding
+
+To learn the embedding on to phase space, we simply feed the data into an `Embedding` constructor and specify the delay embedding hyperparameters $d$ and $\tau$:
+
+```julia
+emb = Embedding(y, d, τ)
+enc = emb.encoder
+z = emb.z
+```
+
+The delay interval `τ` is optional, with a default value of 1. The default dimensionality reduction technique applied is PCA (`reducer_phase=true` or `reducer_phase=:pca`). We can change the it to UMAP by feeding the keyword argument `reducer_phase=:umap` or to diffusion maps with `reducer_phase=:dmap`. To turn off dimensionality reduction entirely, we can set `reducer_phase=false`.
+
+The output `emb` is an `Embedding` with an `.encoder` and `.z` fields. The latter, the time series $\mathbf z_{1:n}$ in phase space, is effectively the result of applying the encoder `enc` on the training data `y`:
+
+```julia
+z = predict(enc, y)
+```
+
+**NB:** UMAP is an inherently stochastic algorithm, which means every instance of `predict` will yield different results, even with a fixed encoder.
+
+### 3.2&ensp;Propagation
+
+```julia
+prop = Propagator(z, y)
+```
+
+```julia
+dyn = Dynamics(prop, enc)
+sys = DynamicalSystem(dyn, y)
+traj = trajectories(sys, h)
+```
+
+```julia
+sys = DynamicalSystem(dyn, y; z0=z)
+```
+
+```julia
+traj = trajectories(sys, h; trajectories=n_traj)
+```

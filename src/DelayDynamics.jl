@@ -30,7 +30,7 @@ using SciMLBase
 # and `solve` via *qualified* `SciMLBase.foo(...)` definitions in dynamics/sciml.jl
 # (no `import`, no shadowing — `using` already brings them into scope for calls
 # and re-export).
-export DiscreteProblem, EnsembleProblem, EnsembleSolution, solve, remake
+export DiscreteProblem, EnsembleProblem, EnsembleSolution, EnsembleSummary, solve, remake
 @reexport using Statistics
 @reexport using StatsBase
 using UMAP
@@ -128,7 +128,8 @@ include("dynamics/sciml.jl")    # DelayStepParams + DiscreteProblem/EnsembleProb
                                 # (needed by system.jl below)
 
 include("dynamics/system.jl")
-export DelayDynamicalSystem, Trajectories, TrajectoryStat
+export DelayDynamicalSystem, DelayEnsembleSolution, DelaySolution
+export DelayEnsembleStatistic, DelayEnsembleSummary, DelaySummaryStatistics
 # Note: `step!`, `trajectory`, `reinit!`, `current_state`, `current_time`,
 # `initial_state`, `initial_time`, `dimension`, `ParallelDynamicalSystem`,
 # `StateSpaceSet` are all re-exported via `@reexport using DynamicalSystemsBase`

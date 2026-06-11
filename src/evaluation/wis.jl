@@ -56,7 +56,7 @@ end
 const DEFAULT_SIG = [0.1:0.1:0.9; 0.95; 0.98]
 
 """
-    wis(y_true, traj::Trajectories; what=:y, sig=…, w=…) -> Matrix
+    wis(y_true, traj::DelayEnsembleSolution; what=:y, sig=…, w=…) -> Matrix
 
 Compute WIS against the ensemble in `traj`. `y_true` is a `Do × T` matrix or
 a length-`T` vector (with `var` selecting the relevant component). `what`
@@ -65,7 +65,7 @@ vector).
 """
 function wis(
     y_true::AbstractMatrix,
-    traj::Trajectories;
+    traj::DelayEnsembleSolution;
     what::Symbol = :y,
     sig::AbstractVector{<:Real} = DEFAULT_SIG,
     w::Function = α -> α/2,
@@ -85,7 +85,7 @@ end
 
 function wis(
     y_true::AbstractVector,
-    traj::Trajectories;
+    traj::DelayEnsembleSolution;
     what::Symbol = :y,
     var::Int = 1,
     sig::AbstractVector{<:Real} = DEFAULT_SIG,
@@ -117,7 +117,7 @@ wis(y::Real, m::Real,
 
 # Pull the n_traj-long vector of values at component `what` (`:y` or `:z`),
 # variable `var`, saved-time-index `t_idx` (1-based into `traj.t`).
-function _traj_samples(traj::Trajectories, what::Symbol, var::Int, t_idx::Int)
+function _traj_samples(traj::DelayEnsembleSolution, what::Symbol, var::Int, t_idx::Int)
     arr = what === :y ? traj.y :
           what === :z ? traj.z :
           throw(ArgumentError("`what` must be :y or :z, got $what"))

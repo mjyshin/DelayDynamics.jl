@@ -100,15 +100,14 @@ function SciMLBase.DiscreteProblem(
     dyn::AbstractDataDynamics,
     y0::_Input,
     tspan::Tuple{<:Integer, <:Integer};
-    z0::AbstractVector = fill(eltype(dyn)(NaN), size(dyn, 2)),
+    z0 = fill(eltype(dyn)(NaN), size(dyn, 2)),
     aggregator::Function = mixture,
     yt = nothing,
 )
     F   = eltype(dyn)
-    Y0 = Matrix{F}(_to_colmajor(y0))
-    horizon = tspan[2] - tspan[1]
+    Y0  = Matrix{F}(_to_colmajor(y0))
     u0  = build_initial_state(dyn, Y0)
-    _apply_z0!(dyn, u0, Vector{F}(z0))
+    _apply_z0!(dyn, u0, _normalize_z0(dyn, z0))
     p   = make_step_params(dyn; aggregator=aggregator, yt=yt)
     step_fn = dyn isa ExtendedDataDynamics ? extended_data_step! : simple_data_step!
     return DiscreteProblem(step_fn, u0, tspan, p)
@@ -184,4 +183,53 @@ function DynamicalSystemsBase.DynamicalSystem(prob::_DelayDiscreteProblem;
     return DelayDynamicalSystem(dyn, prob.u0, [copy(prob.u0)],
                                 [make_step_params_like(prob.p)],
                                 rng, 0, NoICSpec())
+end
+
+
+#==========================#
+#= solve overrides        =#
+#==========================#
+
+"""
+    solve(prob::DiscreteProblem, ...; saveat=nothing) -> DelayEnsembleSolution
+
+Single-trajectory convenience wrapper. Returns a [`DelayEnsembleSolution`](@ref)
+with one trajectory, `elapsedTime` set to the measured wall-clock time.
+"""
+function SciMLBase.solve(prob::_DelayDiscreteProblem, args...;
+                         saveat = nothing, kwargs...)
+    t0      = time()
+    sys     = DynamicalSystem(prob)
+    horizon = prob.tspan[2] - prob.tspan[1]
+    sol     = trajectory(sys, horizon;
+                         trajectories = 1,
+                         saveat = isnothing(saveat) ? (0:horizon) : saveat)
+    return DelayEnsembleSolution(sol.y, sol.z, sol.t, sol.vars, time() - t0, true)
+end
+
+"""
+    solve(prob::EnsembleProblem, ...; trajectories=1, saveat=nothing) -> DelayEnsembleSolution
+
+Ensemble solve returning a [`DelayEnsembleSolution`](@ref) instead of the raw
+`EnsembleSolution` with internal buffer states. Delegates to
+`DynamicalSystem` + `trajectory` internally — bypasses the SciML ODE loop
+for zero solver overhead.
+
+`sol.y`, `sol.z`, `sol.t` give clean access to the rollout. `sol[k]` is a
+zero-copy [`DelaySolution`](@ref) view of trajectory `k`. `sol.elapsedTime`
+reports total wall-clock seconds.
+"""
+function SciMLBase.solve(
+    prob::EnsembleProblem{<:_DelayDiscreteProblem}, args...;
+    trajectories::Int = 1,
+    saveat = nothing,
+    kwargs...,
+)
+    t0      = time()
+    sys     = DynamicalSystem(prob.prob)
+    horizon = prob.prob.tspan[2] - prob.prob.tspan[1]
+    sol     = trajectory(sys, horizon;
+                         trajectories = trajectories,
+                         saveat = isnothing(saveat) ? (0:horizon) : saveat)
+    return DelayEnsembleSolution(sol.y, sol.z, sol.t, sol.vars, time() - t0, true)
 end

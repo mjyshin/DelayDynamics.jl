@@ -29,33 +29,34 @@ using Test
         @test length(sys) == 1
 
         horizon = 5
-        traj = trajectory(sys, horizon; trajectories=4)
-        @test traj isa Trajectories
-        @test length(traj) == 4                     # n_trajectories
-        @test length(traj.t) == horizon + 1         # includes IC at t=0
+        sol = trajectory(sys, horizon; trajectories=4)
+        @test sol isa DelayEnsembleSolution
+        @test length(sol) == 4                     # n_trajectories
+        @test length(sol.t) == horizon + 1         # includes IC at t=0
 
         # 3D-array storage
-        @test size(traj.y) == (horizon + 1, 2, 4)               # (n_t, Ny, n_traj)
-        @test size(traj.z) == (horizon + 1, outdim(emb.encoder), 4)
-        @test traj.t == 0:horizon
-        @test traj.vars == [1, 2]
+        @test size(sol.y) == (horizon + 1, 2, 4)               # (n_t, Ny, n_traj)
+        @test size(sol.z) == (horizon + 1, outdim(emb.encoder), 4)
+        @test sol.t == 0:horizon
+        @test sol.vars == [1, 2]
 
-        # Per-trajectory slice: traj[i] → returns SSS via .y / .z
-        slice = traj[2]
+        # Per-trajectory slice: sol[i] → DelaySolution (zero-copy view)
+        slice = sol[2]
+        @test slice isa DelaySolution
         @test slice.y isa StateSpaceSet
         @test slice.z isa StateSpaceSet
         @test length(slice.y) == horizon + 1
         @test dimension(slice.y) == 2
         @test dimension(slice.z) == outdim(emb.encoder)
 
-        # Time slice: traj(t) → ensemble of SVectors at time t
-        ens = traj(0)
+        # Time slice: sol(t) → ensemble of SVectors at time t
+        ens = sol(0)
         @test length(ens.y) == 4                                # n_traj
         @test length(ens.y[1]) == 2                             # Ny
         @test ens.t == 0
 
-        # Chained: traj[i](t) → single point at time t
-        pt = traj[3](2)
+        # Chained: sol[i](t) → single point at time t
+        pt = sol[3](2)
         @test length(pt.y) == 2                                 # Ny
         @test length(pt.z) == outdim(emb.encoder)               # Nz
         @test pt.t == 2
@@ -65,11 +66,11 @@ using Test
         @test length(snap.y) == 4
         @test length(snap.z) == 4
         for k ∈ 1:4
-            @test snap.z[k] ≈ Vector(traj.z[end, :, k])
-            @test snap.y[k] ≈ Vector(traj.y[end, :, k])
+            @test snap.z[k] ≈ Vector(sol.z[end, :, k])
+            @test snap.y[k] ≈ Vector(sol.y[end, :, k])
         end
 
-        @test Vector(traj[1](horizon).z) ≈ snap.z[1]
+        @test Vector(sol[1](horizon).z) ≈ snap.z[1]
     end
 
     @testset "StateSpaceSet input (samples × dims)" begin
@@ -84,9 +85,9 @@ using Test
         @test prop isa DataDeltaPropagator
 
         sys  = DynamicalSystem(Dynamics(prop, emb.encoder), Y_sss)
-        traj = trajectory(sys, 3; trajectories=2)
-        @test length(traj) == 2
-        @test length(traj.t) == 4
+        sol  = trajectory(sys, 3; trajectories=2)
+        @test length(sol) == 2
+        @test length(sol.t) == 4
     end
 
     @testset "step! advances all trajectories" begin

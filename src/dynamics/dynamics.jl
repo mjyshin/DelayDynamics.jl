@@ -110,6 +110,10 @@ Dynamics(propagator::ExtendedDataPropagator,      encoder::Encoder) = ExtendedDa
 Dynamics(propagator::AbstractDataPropagator,      encoder::Encoder) = DataDynamics(propagator, encoder)
 Dynamics(propagator::AbstractPhasePropagator,     decoder::Decoder) = PhaseDynamics(propagator, decoder)
 
+Dynamics(p::JointExtendedDataPropagator, emb::Embedding) = Dynamics(p, emb.encoder)
+Dynamics(p::ExtendedDataPropagator,      emb::Embedding) = Dynamics(p, emb.encoder)
+Dynamics(p::AbstractDataPropagator,      emb::Embedding) = Dynamics(p, emb.encoder)
+
 # Type-promotion: DataDynamics(ExtendedDataPropagator, enc) → ExtendedDataDynamics
 DataDynamics(p::JointExtendedDataPropagator, enc::Encoder) = ExtendedDataDynamics(p, enc)
 DataDynamics(p::ExtendedDataPropagator,      enc::Encoder) = ExtendedDataDynamics(p, enc)

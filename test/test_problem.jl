@@ -30,15 +30,33 @@ using Test
         prob_ens  = EnsembleProblem(prob_disc)
         @test prob_ens isa EnsembleProblem
         sol = solve(prob_ens; trajectories=3)
-        @test sol isa EnsembleSolution
-        @test length(sol.u) == 3
+        @test sol isa DelayEnsembleSolution
+        @test length(sol) == 3
+        @test size(sol.y, 3) == 3
+        @test size(sol.y, 1) == 5     # horizon+1 time points (0:4)
+        @test sol.t == 0:4
+        @test sol.elapsedTime ≥ 0.0
+        @test sol.converged == true
+        # Per-trajectory slice
+        s1 = sol[1]
+        @test s1 isa DelaySolution
+        @test length(s1) == 5
+        @test s1(2).y isa SVector
+    end
+
+    @testset "solve(prob_disc) — single trajectory" begin
+        prob_disc = DiscreteProblem(dyn, Y, 4)
+        sol = solve(prob_disc)
+        @test sol isa DelayEnsembleSolution
+        @test length(sol) == 1
+        @test size(sol.y) == (5, 2, 1)
     end
 
     @testset "DynamicalSystem(prob_disc) bridge" begin
         prob_disc = DiscreteProblem(dyn, Y, 3)
         sys = DynamicalSystem(prob_disc)
         @test sys isa DelayDynamicalSystem
-        traj = trajectory(sys, 3; trajectories=2)
-        @test traj isa Trajectories
+        sol = trajectory(sys, 3; trajectories=2)
+        @test sol isa DelayEnsembleSolution
     end
 end

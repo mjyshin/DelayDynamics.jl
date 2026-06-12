@@ -43,19 +43,19 @@ function Predictor(
         progress::Bool = true,
         kwargs...,
     )
-    Xmat = _to_colmajor(X)
-    Ymat = _targets_to_colmajor(Y)
-    size(Xmat, 2) == size(Ymat, 2) || throw(
+    X_mat = _to_colmajor(X)
+    Y_mat = _targets_to_colmajor(Y)
+    size(X_mat, 2) == size(Y_mat, 2) || throw(
         DimensionMismatch(
-            "X has $(size(Xmat, 2)) samples but Y has $(size(Ymat, 2))"
+            "X has $(size(X_mat, 2)) samples but Y has $(size(Y_mat, 2))"
         )
     )
-    return _fit_predictor(Xmat, Ymat; heteroscedastic, θ_init, kernel, δ, δ_max, progress, kwargs...)
+    return _fit_predictor(X_mat, Y_mat; heteroscedastic, θ_init, kernel, δ, δ_max, progress, kwargs...)
 end
 
 function _fit_predictor(
-        Xmat::AbstractMatrix,
-        Ymat::AbstractMatrix;
+        X_mat::AbstractMatrix,
+        Y_mat::AbstractMatrix;
         heteroscedastic::Union{Bool, Symbol} = true,
         θ_init::NamedTuple = NamedTuple(),
         kernel::Kernel = SEKernel(),
@@ -64,10 +64,10 @@ function _fit_predictor(
         progress::Bool = true,
         kwargs...,
     )
-    D = size(Ymat, 1)
+    D = size(Y_mat, 1)
     pm = progress ? Progress(D) : nothing
-    models = map(eachrow(Ymat)) do y
-        m = _fit_predictor_single(Xmat, y; heteroscedastic, θ_init, kernel, δ, δ_max, kwargs...)
+    models = map(eachrow(Y_mat)) do y
+        m = _fit_predictor_single(X_mat, y; heteroscedastic, θ_init, kernel, δ, δ_max, kwargs...)
         progress && next!(pm)
         m
     end
@@ -76,7 +76,7 @@ function _fit_predictor(
 end
 
 function _fit_predictor_single(
-        Xmat::AbstractMatrix,
+        X_mat::AbstractMatrix,
         y::AbstractVector{<:Real};
         heteroscedastic::Union{Bool, Symbol} = true,
         θ_init::NamedTuple = NamedTuple(),
@@ -86,5 +86,5 @@ function _fit_predictor_single(
         kwargs...,
     )
     GPClass = _resolve_method(Val(_normalize_method(heteroscedastic)))
-    return fit(GPClass, ColVecs(Xmat), y; θ_init, kernel, δ, δ_max, kwargs...)
+    return fit(GPClass, ColVecs(X_mat), y; θ_init, kernel, δ, δ_max, kwargs...)
 end

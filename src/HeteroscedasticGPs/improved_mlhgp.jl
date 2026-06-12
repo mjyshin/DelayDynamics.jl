@@ -45,7 +45,7 @@ end
 """
     (gp::ImprovedMLHGP)(X::AbstractVector{<:AbstractVector}) -> FiniteGP
 
-Evaluate the predictive distribution at `X` (e.g. `ColVecs(Xmat)` or `RowVecs(Xmat)`).
+Evaluate the predictive distribution at `X` (e.g. `ColVecs(X_mat)` or `RowVecs(X_mat)`).
 The het noise `ϵ²` at each query point is predicted by the noise GP using the
 [`correction_factor`](@ref), then used as diagonal noise for the trend posterior.
 """
@@ -88,8 +88,8 @@ function fit(
         δ_max::Real = 1.0e-3,
         kwargs...,
     )
-    Xmat = _to_colmajor(X_raw)
-    X = ColVecs(Xmat)   # wrap once; never re-wrapped inside primitives
+    X_mat = _to_colmajor(X_raw)
+    X = ColVecs(X_mat)   # wrap once; never re-wrapped inside primitives
     s_v = correction_factor(v)
 
     # ── Step 1: GP1 — standard homoscedastic fit on signal ────────────────────
@@ -119,8 +119,8 @@ function fit(
     lml_f = -het_loss(kernel, θ_f, X, y, 0)
 
     T = typeof(float(lml_f))
-    P = size(Xmat, 1)
-    Xt = Matrix{T}(Xmat)
+    P = size(X_mat, 1)
+    Xt = Matrix{T}(X_mat)
     yt = Vector{T}(y)
     trend = HomoscedasticGP{T, P}(ρ_f, θ_f, T(lml_f), kernel, Xt, yt)
 

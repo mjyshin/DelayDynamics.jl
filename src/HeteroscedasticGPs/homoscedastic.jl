@@ -239,9 +239,9 @@ function fit(
         δ_max::Real = 1.0e-3,
         kwargs...,
     )
-    Xmat = _to_colmajor(X_raw)
-    X = ColVecs(Xmat)   # wrap once; passed to all internal GP calls — never re-wrapped
-    P = size(Xmat, 1)
+    X_mat = _to_colmajor(X_raw)
+    X = ColVecs(X_mat)   # wrap once; passed to all internal GP calls — never re-wrapped
+    P = size(X_mat, 1)
     θ_init = (; θ_default..., θ_init...)
     θ_init = (
         σ = positive(float(θ_init.σ)),
@@ -272,7 +272,7 @@ function fit(
     lml = -loss(kernel, θ_opt, X, y, 0)
 
     T = typeof(float(lml))
-    Xt = Matrix{T}(Xmat)
+    Xt = Matrix{T}(X_mat)
     yt = Vector{T}(y)
     return HomoscedasticGP{T, P}(ρ_post, θ_opt, T(lml), kernel, Xt, yt)
 end

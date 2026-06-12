@@ -145,26 +145,26 @@ function (p::Predictor{T, P, D, K})(x::AbstractVector{<:Real}) where {T, P, D, K
 end
 
 function (p::Predictor{T, P, D, K})(X::_Input) where {T, P, D, K}
-    Xmat = _to_colmajor(X)
-    size(Xmat, 1) == P || throw(
+    X_mat = _to_colmajor(X)
+    size(X_mat, 1) == P || throw(
         DimensionMismatch(
-            "X is $(size(Xmat, 1))-dimensional but Predictor expects P = $P"
+            "X is $(size(X_mat, 1))-dimensional but Predictor expects P = $P"
         )
     )
-    size(Xmat, 2) == K || throw(
+    size(X_mat, 2) == K || throw(
         DimensionMismatch(
-            "X has $(size(Xmat, 2)) samples but Predictor expects K = $K"
+            "X has $(size(X_mat, 2)) samples but Predictor expects K = $K"
         )
     )
-    return FinitePredictor(p, Matrix{T}(Xmat))
+    return FinitePredictor(p, Matrix{T}(X_mat))
 end
 
 function (p::Predictor{T, P, D, 1})(X::_Input) where {T, P, D}
-    Xmat = _to_colmajor(X)
-    size(Xmat, 1) == P || throw(
+    X_mat = _to_colmajor(X)
+    size(X_mat, 1) == P || throw(
         DimensionMismatch(
-            "X is $(size(Xmat, 1))-dimensional but Predictor expects P = $P"
+            "X is $(size(X_mat, 1))-dimensional but Predictor expects P = $P"
         )
     )
-    return BatchFinitePredictor(p, Xmat)
+    return BatchFinitePredictor(p, X_mat)
 end

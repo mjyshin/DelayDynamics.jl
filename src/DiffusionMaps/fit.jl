@@ -156,12 +156,12 @@ function fit(
     zero(T) ≤ T(α) ≤ one(T) || throw(ArgumentError("α must satisfy 0 ≤ α ≤ 1, got $α"))
     t ≥ 0                   || throw(ArgumentError("t must be nonneg, got $t"))
 
-    Xmat = X isa Matrix{T} ? X : Matrix{T}(X)
+    X_mat = X isa Matrix{T} ? X : Matrix{T}(X)
     α_T = T(α)
 
     # ── Step 1: k-NN graph ──────────────────────────────────────────────────────
-    tree = KDTree(Xmat)
-    idx, dist = knn(tree, Xmat, n_neighbors + 1, true)    # +1 includes self at position 1
+    tree = KDTree(X_mat)
+    idx, dist = knn(tree, X_mat, n_neighbors + 1, true)    # +1 includes self at position 1
 
     # ── Step 2: Bandwidth ───────────────────────────────────────────────────────
     ϵ_T = isnothing(ϵ) ? _bw_median_fixed(idx, dist) : T(ϵ)
@@ -218,7 +218,7 @@ function fit(
     Ψ ./= sqrt.(sum(abs2, Ψ; dims = 1))
     fix_signs!(Ψ)
 
-    return FixedBwDiffusionMap(Xmat, λ, Ψ, q_α, n_neighbors, ϵ_T, α_T, t)
+    return FixedBwDiffusionMap(X_mat, λ, Ψ, q_α, n_neighbors, ϵ_T, α_T, t)
 end
 
 #====================================#
@@ -272,16 +272,16 @@ function fit(
     k0 < n          || throw(ArgumentError("k0 ($k0) must be < n = $n"))
     t ≥ 0           || throw(ArgumentError("t must be nonneg, got $t"))
 
-    Xmat = X isa Matrix{T} ? X : Matrix{T}(X)
+    X_mat = X isa Matrix{T} ? X : Matrix{T}(X)
     α_T = T(α)
     β_T = T(β)
 
-    tree = KDTree(Xmat)
+    tree = KDTree(X_mat)
 
     # ── Step 1: k-NN for all points ─────────────────────────────────────────────
     # Single knn call covering both k0 pilot neighbors and n_neighbors main neighbors.
     k_max = max(k0, n_neighbors)
-    idx, dist = knn(tree, Xmat, k_max + 1, true)    # +1 for self at position 1
+    idx, dist = knn(tree, X_mat, k_max + 1, true)    # +1 for self at position 1
 
     # ── Step 2: Pilot bandwidth ─────────────────────────────────────────────────
     # ρ₀(xᵢ) = sqrt( (1/(k₀-1)) Σ_{j=2}^{k₀} ‖xᵢ-xⱼ‖² )
@@ -472,7 +472,7 @@ function fit(
     fix_signs!(Ψ)
 
     return VariableBwDiffusionMap(
-        Xmat, λ, Ψ, ρ0, ρ, q0, q_α, T(ρ_mean), ϵ0_T, d_T,
+        X_mat, λ, Ψ, ρ0, ρ, q0, q_α, T(ρ_mean), ϵ0_T, d_T,
         n_neighbors, k0, ϵ_T, α_T, β_T, t,
     )
 end

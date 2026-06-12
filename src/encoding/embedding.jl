@@ -81,8 +81,8 @@ Embedding(y::AbstractVector{<:Real}, d::Int, τ::Int = 1; kwargs...) =
 function _fit_std(Y::AbstractMatrix{T}, enable::Bool) where {T <: AbstractFloat}
     enable || return _NO, copy(Y)
     std = StatsBase.fit(ZScoreTransform, Y; dims = 2)
-    Yout = StatsBase.transform(std, copy(Y))
-    return std, Yout
+    Y_out = StatsBase.transform(std, copy(Y))
+    return std, Y_out
 end
 
 function _fit_delay_reducer(
@@ -114,8 +114,8 @@ function _fit_delay_reducer(
     end
 
     dr = DelayReducer(T, delay, reducers)
-    Zout = _apply_delay_reducer_alloc(dr, X, d, dim_data)
-    return dr, Zout
+    Z_out = _apply_delay_reducer_alloc(dr, X, d, dim_data)
+    return dr, Z_out
 end
 
 function _fit_phase_reducer(

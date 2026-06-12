@@ -92,11 +92,11 @@ Pin `dec` at `N` phase points packed as a `P × N` matrix `Z`. Accepted forms:
 raw `AbstractMatrix` (dims × N, with an ambiguity warning).
 """
 function (dec::Decoder{T, P, D})(Z::_Input) where {T, P, D}
-    Zmat = _to_colmajor(Z)
-    size(Zmat, 1) == P || throw(
+    Z_mat = _to_colmajor(Z)
+    size(Z_mat, 1) == P || throw(
         DimensionMismatch(
-            "Z is $(size(Zmat, 1))-dimensional but decoder expects P = $P"
+            "Z is $(size(Z_mat, 1))-dimensional but decoder expects P = $P"
         )
     )
-    return FiniteDecoder(dec.predictor(ColVecs(Zmat)), dec.vars)
+    return FiniteDecoder(dec.predictor(ColVecs(Z_mat)), dec.vars)
 end

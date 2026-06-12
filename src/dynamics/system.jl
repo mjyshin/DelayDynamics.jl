@@ -597,9 +597,9 @@ end
 function (sol::DelayEnsembleSolution{T, Ny, Nz, R})(time::Integer) where {T, Ny, Nz, R}
     idx = _time_index(sol.t, time)
     n_traj = length(sol)
-    yvec = [SVector{Ny, T}(view(sol.y, idx, :, k)) for k in 1:n_traj]
-    zvec = [SVector{Nz, T}(view(sol.z, idx, :, k)) for k in 1:n_traj]
-    return EnsembleSlice{T, Ny, Nz}(yvec, zvec, Int(time))
+    y_vec = [SVector{Ny, T}(view(sol.y, idx, :, k)) for k in 1:n_traj]
+    z_vec = [SVector{Nz, T}(view(sol.z, idx, :, k)) for k in 1:n_traj]
+    return EnsembleSlice{T, Ny, Nz}(y_vec, z_vec, Int(time))
 end
 
 

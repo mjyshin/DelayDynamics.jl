@@ -408,18 +408,18 @@ raw `AbstractMatrix` (dims × K, with an ambiguity warning).
 A single phase vector `z` (length `P`) is broadcast to all `K` lag columns.
 """
 function (prop::AbstractDataPropagator{T, P, D, K})(Z::_Input) where {T, P, D, K}
-    Zmat = _to_colmajor(Z)
-    size(Zmat, 1) == P || throw(
+    Z_mat = _to_colmajor(Z)
+    size(Z_mat, 1) == P || throw(
         DimensionMismatch(
-            "Z is $(size(Zmat, 1))-dimensional but propagator expects P = $P"
+            "Z is $(size(Z_mat, 1))-dimensional but propagator expects P = $P"
         )
     )
-    size(Zmat, 2) == K || throw(
+    size(Z_mat, 2) == K || throw(
         DimensionMismatch(
-            "Z has $(size(Zmat, 2)) columns but propagator has K = $K lags"
+            "Z has $(size(Z_mat, 2)) columns but propagator has K = $K lags"
         )
     )
-    return FiniteDataPropagator(prop, Zmat)
+    return FiniteDataPropagator(prop, Z_mat)
 end
 
 function (prop::AbstractDataPropagator{T, P, D, K})(z::AbstractVector{<:Real}) where {T, P, D, K}
@@ -438,18 +438,18 @@ Pin `prop` at a phase history `Z` (`P × K`). Same accepted forms as the data
 propagator callable. A single phase vector `z` is broadcast to all `K` lags.
 """
 function (prop::AbstractPhasePropagator{T, P, K})(Z::_Input) where {T, P, K}
-    Zmat = _to_colmajor(Z)
-    size(Zmat, 1) == P || throw(
+    Z_mat = _to_colmajor(Z)
+    size(Z_mat, 1) == P || throw(
         DimensionMismatch(
-            "Z is $(size(Zmat, 1))-dimensional but phase propagator expects P = $P"
+            "Z is $(size(Z_mat, 1))-dimensional but phase propagator expects P = $P"
         )
     )
-    size(Zmat, 2) == K || throw(
+    size(Z_mat, 2) == K || throw(
         DimensionMismatch(
-            "Z has $(size(Zmat, 2)) columns but phase propagator has K = $K lags"
+            "Z has $(size(Z_mat, 2)) columns but phase propagator has K = $K lags"
         )
     )
-    return FinitePhasePropagator(prop, Zmat)
+    return FinitePhasePropagator(prop, Z_mat)
 end
 
 function (prop::AbstractPhasePropagator{T, P, K})(z::AbstractVector{<:Real}) where {T, P, K}

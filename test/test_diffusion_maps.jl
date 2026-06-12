@@ -35,10 +35,10 @@ using Test
 
     @testset "FixedBwDiffusionMap — new points Nyström" begin
         m = fit(FixedBwDiffusionMap, X, 2; n_neighbors = 15)
-        Xnew = randn(n_vars, 7)
-        Znew = predict(m, Xnew)
-        @test size(Znew) == (2, 7)
-        @test all(isfinite, Znew)
+        X_new = randn(n_vars, 7)
+        Z_new = predict(m, X_new)
+        @test size(Z_new) == (2, 7)
+        @test all(isfinite, Z_new)
     end
 
     @testset "FixedBwDiffusionMap — eigenvalue order and Markov bound" begin
@@ -85,10 +85,10 @@ using Test
 
     @testset "VariableBwDiffusionMap — new points Nyström" begin
         m = fit(VariableBwDiffusionMap, X, 2; n_neighbors = 15)
-        Xnew = randn(n_vars, 7)
-        Znew = predict(m, Xnew)
-        @test size(Znew) == (2, 7)
-        @test all(isfinite, Znew)
+        X_new = randn(n_vars, 7)
+        Z_new = predict(m, X_new)
+        @test size(Z_new) == (2, 7)
+        @test all(isfinite, Z_new)
     end
 
     @testset "VariableBwDiffusionMap — non-trivial eigenvalues in (-1,1)" begin

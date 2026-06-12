@@ -19,37 +19,37 @@ mutable struct EncoderCache{T <: AbstractFloat}
     # Batch buffers (grow as needed)
     Y_std::Matrix{T}        # dim_data × n
     X::Matrix{T}            # delay_rows × n′
-    Z_delay::Matrix{T}      # n_after_reduce × n′
+    Z_delay::Matrix{T}      # n_after_reducer × n′
 
     # Step buffers (fixed width = (d-1)τ + 1)
     y_std::Matrix{T}        # dim_data × w
     x::Vector{T}            # delay_rows
-    z_delay::Vector{T}      # n_after_reduce
+    z_delay::Vector{T}      # n_after_reducer
 end
 
 """
-    make_cache(enc::Encoder{T}, n::Int=0) -> EncoderCache{T}
+    make_cache(enc::Encoder{T}, N::Int=0) -> EncoderCache{T}
 
-Build an encoder cache. The optional `n` pre-sizes the batch buffers; the cache will
-still grow on demand if a subsequent call passes a larger `n`. Pass `n=0` (the default)
+Build an encoder cache. The optional `N` pre-sizes the batch buffers; the cache will
+still grow on demand if a subsequent call passes a larger `N`. Pass `N=0` (the default)
 when you only need [`predict_step!`](@ref).
 """
-function make_cache(enc::Encoder{T}, n::Int = 0) where {T}
+function make_cache(enc::Encoder{T}, N::Int = 0) where {T}
     d, τ = enc.d, enc.τ
     dim_data = enc.dim_data
-    n′ = n > 0 ? n - (d - 1) * τ : 0
-    n′ ≥ 0 || throw(
+    n = N > 0 ? N - (d - 1) * τ : 0
+    n ≥ 0 || throw(
         ArgumentError(
-            "n must exceed (d-1)τ = $((d - 1) * τ) to have valid output columns, got n=$n"
+            "N must exceed (d-1)τ = $((d - 1) * τ) to have valid output columns, got N=$N"
         )
     )
     drows = delay_rows(dim_data, enc.delay, d)
-    rrows = _after_reduce_rows(enc)
+    rrows = _after_reducer_rows(enc)
     w = delay_window(d, τ)
     return EncoderCache{T}(
-        Matrix{T}(undef, dim_data, n),
-        Matrix{T}(undef, drows, n′),
-        Matrix{T}(undef, rrows, n′),
+        Matrix{T}(undef, dim_data, N),
+        Matrix{T}(undef, drows, n),
+        Matrix{T}(undef, rrows, n),
         Matrix{T}(undef, dim_data, w),
         Vector{T}(undef, drows),
         Vector{T}(undef, rrows),
@@ -60,13 +60,13 @@ end
 make_step_cache(enc::Encoder) = make_cache(enc, 0)
 
 # Compute the number of rows after `reducer_delay` (used by cache sizing)
-_after_reduce_rows(enc::Encoder) =
-    _after_reduce_rows(enc.reducer_delay, enc.dim_data, enc.delay, enc.d)
+_after_reducer_rows(enc::Encoder) =
+    _after_reducer_rows(enc.reducer_delay, enc.dim_data, enc.delay, enc.d)
 
-_after_reduce_rows(dr::DelayReducer, dim_data::Int, delay::Vector{Int}, ::Int) =
+_after_reducer_rows(dr::DelayReducer, dim_data::Int, delay::Vector{Int}, ::Int) =
     sum(dr.outdims; init = 0) + (dim_data - length(delay))
 
-_after_reduce_rows(::NoStage, dim_data::Int, delay::Vector{Int}, d::Int) =
+_after_reducer_rows(::NoStage, dim_data::Int, delay::Vector{Int}, d::Int) =
     delay_rows(dim_data, delay, d)
 
 
@@ -77,7 +77,7 @@ _after_reduce_rows(::NoStage, dim_data::Int, delay::Vector{Int}, d::Int) =
 """
     predict!(Z, enc::Encoder, Y; cache=make_cache(enc, size(Y,2)))
 
-Encode `Y` (`dim_data × n`) into the pre-allocated phase matrix `Z` (`dim_phase × n′`)
+Encode `Y` (`dim_data × N`) into the pre-allocated phase matrix `Z` (`dim_phase × n`)
 using the supplied cache. Returns `Z`.
 
 The pipeline is:
@@ -98,26 +98,26 @@ function predict!(
             "Y has $(size(Y, 1)) rows but enc.dim_data = $(enc.dim_data)"
         )
     )
-    n = size(Y, 2)
-    n′ = n - (enc.d - 1) * enc.τ
-    n′ > 0 || throw(ArgumentError("Y must have more than (d-1)τ = $((enc.d - 1) * enc.τ) columns"))
+    N = size(Y, 2)
+    n = N - (enc.d - 1) * enc.τ
+    n > 0 || throw(ArgumentError("Y must have more than (d-1)τ = $((enc.d - 1) * enc.τ) columns"))
     size(Z, 1) == enc.dim_phase || throw(
         DimensionMismatch(
             "Z has $(size(Z, 1)) rows, expected dim_phase = $(enc.dim_phase)"
         )
     )
-    size(Z, 2) == n′ || throw(
+    size(Z, 2) == n || throw(
         DimensionMismatch(
-            "Z has $(size(Z, 2)) columns, expected n′ = $n′"
+            "Z has $(size(Z, 2)) columns, expected n = $n"
         )
     )
 
-    _ensure_batch_cache!(cache, enc, n, n′)
+    _ensure_batch_cache!(cache, enc, N, n)
 
     # Sized views into the (possibly oversized) cache buffers
-    Y_std = view(cache.Y_std, :, 1:n)
-    X = view(cache.X, :, 1:n′)
-    Z_delay = view(cache.Z_delay, :, 1:n′)
+    Y_std = view(cache.Y_std, :, 1:N)
+    X = view(cache.X, :, 1:n)
+    Z_delay = view(cache.Z_delay, :, 1:n)
 
     # (1) std_data
     apply!(Y_std, enc.std_data, Y)
@@ -126,13 +126,13 @@ function predict!(
     delay_embed!(X, Y_std, enc.d, enc.τ, enc.delay)
 
     # (3) reducer_delay
-    apply_delay_reduce!(Z_delay, enc.reducer_delay, X, enc.d, enc.dim_data)
+    apply_delay_reducer!(Z_delay, enc.reducer_delay, X, enc.d, enc.dim_data)
 
     # (4) std_delay (in-place)
     apply!(Z_delay, enc.std_delay, Z_delay)
 
     # (5) reducer_phase → caller's Z
-    apply_phase_reduce!(Z, enc.reducer_phase, Z_delay)
+    apply_phase_reducer!(Z, enc.reducer_phase, Z_delay)
 
     # (6) std_phase (in-place on Z)
     apply!(Z, enc.std_phase, Z)
@@ -146,9 +146,9 @@ end
 #==============================#
 
 """
-    predict(enc::Encoder, Y) -> StateSpaceSet{P, T}
+    predict(enc::Encoder, y) -> StateSpaceSet{P, T}
 
-Encode `Y` and return the phase embedding as a `StateSpaceSet` with
+Encode `y` and return the phase embedding as a `StateSpaceSet` with
 `n′ = n - (d-1)τ` points of dimension `P`.
 
 Preferred inputs: `StateSpaceSet`, `ColVecs`, `RowVecs`, or
@@ -159,20 +159,20 @@ pre-allocated output matrix and [`EncoderCache`](@ref) to avoid allocation.
 """
 function predict(
         enc::Encoder{T},
-        Y::Union{StateSpaceSet, ColVecs, RowVecs, AbstractVector{<:AbstractVector}, AbstractMatrix},
+        y::_Input,
     ) where {T}
-    Ym = _to_colmajor(Y)
-    n = size(Ym, 2)
-    n′ = n - (enc.d - 1) * enc.τ
-    Z = Matrix{T}(undef, enc.dim_phase, n′)
-    predict!(Z, enc, Ym)
+    Y = _to_colmajor(y)
+    N = size(Y, 2)
+    n = N - (enc.d - 1) * enc.τ
+    Z = Matrix{T}(undef, enc.dim_phase, n)
+    predict!(Z, enc, Y)
     return StateSpaceSet(Matrix{T}(transpose(Z)))
 end
 
 function predict(enc::Encoder{T}, y::AbstractVector{<:Real}) where {T}
-    n = length(y)
-    n′ = n - (enc.d - 1) * enc.τ
-    Z = Matrix{T}(undef, enc.dim_phase, n′)
+    N = length(y)
+    n = N - (enc.d - 1) * enc.τ
+    Z = Matrix{T}(undef, enc.dim_phase, n)
     predict!(Z, enc, reshape(y, 1, :))
     return StateSpaceSet(Matrix{T}(transpose(Z)))
 end
@@ -221,7 +221,7 @@ function predict_step!(
     delay_embed_step!(cache.x, cache.y_std, enc.d, enc.τ, enc.delay)
 
     # (3) reducer_delay
-    apply_delay_reduce_step!(
+    apply_delay_reducer_step!(
         cache.z_delay, enc.reducer_delay, cache.x,
         enc.d, enc.dim_data
     )
@@ -230,7 +230,7 @@ function predict_step!(
     apply_step!(cache.z_delay, enc.std_delay, cache.z_delay)
 
     # (5) reducer_phase → caller's z
-    apply_phase_reduce_step!(z, enc.reducer_phase, cache.z_delay)
+    apply_phase_reducer_step!(z, enc.reducer_phase, cache.z_delay)
 
     # (6) std_phase in-place
     apply_step!(z, enc.std_phase, z)
@@ -273,7 +273,7 @@ end
 """
     predict_extended!(YZ, enc::Encoder, Y; cache) -> YZ
 
-Like [`predict!`](@ref) but writes `YZ` (`(dim_data + dim_phase) × n′`) where the top
+Like [`predict!`](@ref) but writes `YZ` (`(dim_data + dim_phase) × n`) where the top
 `dim_data` rows are the standardized, column-truncated input data and the bottom
 `dim_phase` rows are the phase embedding. Used by `ExtendedDataDynamics`.
 """
@@ -289,11 +289,11 @@ function predict_extended!(
             "YZ has $(size(YZ, 1)) rows, expected dim_data + dim_phase = $expected_rows"
         )
     )
-    n = size(Y, 2)
-    n′ = n - (enc.d - 1) * enc.τ
-    size(YZ, 2) == n′ || throw(
+    N = size(Y, 2)
+    n = N - (enc.d - 1) * enc.τ
+    size(YZ, 2) == n || throw(
         DimensionMismatch(
-            "YZ has $(size(YZ, 2)) columns, expected n′ = $n′"
+            "YZ has $(size(YZ, 2)) columns, expected n = $n"
         )
     )
 
@@ -303,9 +303,9 @@ function predict_extended!(
     # Encode into the bottom block; cache.Y_std now holds the standardized Y.
     predict!(Z_bot, enc, Y; cache = cache)
 
-    # Copy the last n′ columns of the standardized input into the top block.
-    offset = n - n′
-    @inbounds for j in 1:n′, i in 1:enc.dim_data
+    # Copy the last n columns of the standardized input into the top block.
+    offset = N - n
+    @inbounds for j in 1:n, i in 1:enc.dim_data
         Y_top[i, j] = cache.Y_std[i, offset + j]
     end
     return YZ
@@ -351,19 +351,19 @@ end
 # Grow batch buffers if needed. We never shrink — a single cache works across
 # variable-width calls with monotonic growth.
 function _ensure_batch_cache!(
-        cache::EncoderCache{T}, enc::Encoder{T}, n::Int, n′::Int,
+        cache::EncoderCache{T}, enc::Encoder{T}, N::Int, n::Int,
     ) where {T}
     drows = delay_rows(enc.dim_data, enc.delay, enc.d)
-    rrows = _after_reduce_rows(enc)
+    rrows = _after_reducer_rows(enc)
 
-    if size(cache.Y_std, 2) < n || size(cache.Y_std, 1) != enc.dim_data
-        cache.Y_std = Matrix{T}(undef, enc.dim_data, n)
+    if size(cache.Y_std, 2) < N || size(cache.Y_std, 1) != enc.dim_data
+        cache.Y_std = Matrix{T}(undef, enc.dim_data, N)
     end
-    if size(cache.X, 2) < n′ || size(cache.X, 1) != drows
-        cache.X = Matrix{T}(undef, drows, n′)
+    if size(cache.X, 2) < n || size(cache.X, 1) != drows
+        cache.X = Matrix{T}(undef, drows, n)
     end
-    if size(cache.Z_delay, 2) < n′ || size(cache.Z_delay, 1) != rrows
-        cache.Z_delay = Matrix{T}(undef, rrows, n′)
+    if size(cache.Z_delay, 2) < n || size(cache.Z_delay, 1) != rrows
+        cache.Z_delay = Matrix{T}(undef, rrows, n)
     end
     return cache
 end

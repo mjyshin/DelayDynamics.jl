@@ -7,11 +7,11 @@ using Test
 
 @testset "Predictor" begin
     Random.seed!(4)
-    P, n = 2, 40
-    Xm = randn(P, n)                         # M×N: features × samples (for direct GP calls)
+    P, N = 2, 40
+    Xm = randn(P, N)                         # M×N: features × samples (for direct GP calls)
     X = Matrix(Xm')                          # N×M: samples × features (for Predictor calls)
-    y1 = sin.(Xm[1, :]) .+ 0.1randn(n)
-    y2 = cos.(Xm[2, :]) .+ 0.1randn(n)
+    y1 = sin.(Xm[1, :]) .+ 0.1randn(N)
+    y2 = cos.(Xm[2, :]) .+ 0.1randn(N)
 
     m1 = fit(HomoscedasticGP, Xm, y1)
     m2 = fit(HomoscedasticGP, Xm, y2)
@@ -81,8 +81,8 @@ using Test
         @test m_scalar_het isa ImprovedMLHGP
 
         # Matrix target (N×M) → returns Predictor of shape (D, 1)
-        Y = hcat(y1, y2)                       # N×M: n × 2
-        p = Predictor(X, Y; heteroscedastic = false, progress = false)
+        y = hcat(y1, y2)                       # N×M: N × 2
+        p = Predictor(X, y; heteroscedastic = false, progress = false)
         @test p isa Predictor
         @test size(p) == (2, 1)
     end

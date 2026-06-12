@@ -4,18 +4,18 @@ using Test
 
 @testset "WIS over Trajectories" begin
     Random.seed!(9)
-    n_vars, n = 2, 80
-    t = range(0, 4π, length = n)
-    Y = hcat(sin.(t) .+ 0.05randn(n), cos.(t) .+ 0.05randn(n))   # N×M
+    n_vars, N = 2, 80
+    t = range(0, 4π, length = N)
+    y = hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N))   # N×M
 
-    emb = embed(Y, 3, 1; reduce_phase = :pca, pratio = 0.99)
+    emb = embed(y, 3, 1; reduce_phase = :pca, pratio = 0.99)
     prop = Propagator(
-        emb.z, Y; method = :delta,
+        emb.z, y; method = :delta,
         vars = 1:2, Δt = 1,
         heteroscedastic = false, progress = false
     )
     dyn = Dynamics(prop, emb.encoder)
-    sys = DynamicalSystem(dyn, Y)
+    sys = DynamicalSystem(dyn, y)
     traj = trajectory(sys, 4; trajectories = 12)
 
     @testset "interval_score primitive" begin

@@ -5,14 +5,14 @@ using Test
 
 @testset "Propagator dedup (PropMode trait)" begin
     Random.seed!(5)
-    P, n = 2, 50
-    Z = randn(n, P)      # N×M: samples × features
-    Y = randn(n, 3)      # N×M: samples × features
+    P, N = 2, 50
+    z = randn(N, P)      # N×M: samples × features
+    y = randn(N, 3)      # N×M: samples × features
     vars = [1, 2]
     Δt = [1]
 
     # Train a small predictor (Predictor expects N×M inputs)
-    p_pred = Predictor(Z[1:(end - 1), :], Y[2:end, vars]; heteroscedastic = false, progress = false)
+    p_pred = Predictor(z[1:(end - 1), :], y[2:end, vars]; heteroscedastic = false, progress = false)
 
     @testset "Type aliases dispatch on PropMode" begin
         pd = DataDeltaPropagator(p_pred, vars, Δt)
@@ -49,8 +49,8 @@ using Test
     end
 
     @testset "Phase propagator: types + propagate shape" begin
-        # Train a phase propagator on Z → Z+1 (N×M convention)
-        pp_pred = Predictor(Z[1:(end - 1), :], Z[2:end, :]; heteroscedastic = false, progress = false)
+        # Train a phase propagator on z → z+1 (N×M convention)
+        pp_pred = Predictor(z[1:(end - 1), :], z[2:end, :]; heteroscedastic = false, progress = false)
         pp_d = PhaseDeltaPropagator(pp_pred, Δt)
         pp_v = PhaseValuePropagator(pp_pred, Δt)
 

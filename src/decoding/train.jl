@@ -3,9 +3,9 @@
 #========================#
 
 """
-    Decoder(Z, Y; vars=nothing, heteroscedastic=true, …) -> Decoder
+    Decoder(z, y; vars=nothing, heteroscedastic=true, …) -> Decoder
 
-Train a [`Decoder`](@ref) from phase coordinates `Z` to data `Y`. One GP per
+Train a [`Decoder`](@ref) from phase coordinates `z` to data `y`. One GP per
 output variable (column of the internal `(D × 1)` Predictor).
 
 Accepts the same input forms as [`Predictor`](@ref):
@@ -13,15 +13,15 @@ Accepts the same input forms as [`Predictor`](@ref):
 - `ColVecs` / `RowVecs` (preferred, no warning)
 - `AbstractVector{<:AbstractVector}` (no warning)
 - raw `AbstractMatrix` (dims × samples, emits an ambiguity warning)
-- `AbstractVector{<:Real}` for `Y` only (single-output, treated as `1 × N`)
+- `AbstractVector{<:Real}` for `y` only (single-output, treated as `1 × N`)
 
 `vars` selects which ambient data indices this decoder maps to (default: `1:D`
-inferred from `Y`). `Z` and `Y` are auto-aligned; a warning fires if sample
+inferred from `y`). `z` and `y` are auto-aligned; a warning fires if sample
 counts differ.
 """
 function Decoder(
-        Z::_Input,
-        Y::_Target;
+        z::_Input,
+        y::_Target;
         vars::Union{AbstractVector{Int}, Nothing} = nothing,
         heteroscedastic::Union{Bool, Symbol} = true,
         θ_init::NamedTuple = NamedTuple(),
@@ -31,11 +31,11 @@ function Decoder(
         progress::Bool = true,
         kwargs...,
     )
-    Zmat = _to_colmajor(Z)
-    Ymat = _align_yz(Zmat, _targets_to_colmajor(Y))
-    resolved_vars = isnothing(vars) ? collect(1:size(Ymat, 1)) : collect(vars)
+    Z = _to_colmajor(z)
+    Y = _align_yz(Z, _targets_to_colmajor(y))
+    resolved_vars = isnothing(vars) ? collect(1:size(Y, 1)) : collect(vars)
     model = _fit_predictor(
-        Zmat, Ymat;
+        Z, Y;
         heteroscedastic = heteroscedastic,
         θ_init = θ_init, kernel = kernel,
         δ = δ, δ_max = δ_max, progress = progress, kwargs...

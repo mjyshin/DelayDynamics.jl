@@ -156,7 +156,7 @@ end
 #====================#
 
 """
-    apply_delay_reduce!(Z_out, dr, Z_in, d, dim_data_total)
+    apply_delay_reducer!(Z_out, dr, Z_in, d, dim_data_total)
 
 Apply per-variable reduction to the delay-embedded matrix `Z_in`. Each `d`-row block
 that belongs to a row in `dr.delay` is reduced via the corresponding reducer; rows
@@ -168,7 +168,7 @@ Layout (rows of `Z_in`):
 Layout (rows of `Z_out`):
   [var₁'s outdim₁ rows] [pass-through rows] [var₂'s outdim₂ rows] …
 """
-function apply_delay_reduce!(
+function apply_delay_reducer!(
         Z_out::AbstractMatrix{T},
         dr::DelayReducer{T, R},
         Z_in::AbstractMatrix,
@@ -198,14 +198,14 @@ function apply_delay_reduce!(
 end
 
 # NoStage: no reduction — Z_in already has the right shape and is the desired output
-function apply_delay_reduce!(
+function apply_delay_reducer!(
         Z_out::AbstractMatrix, ::NoStage, Z_in::AbstractMatrix, ::Int, ::Int,
     )
     return Z_out === Z_in ? Z_out : copyto!(Z_out, Z_in)
 end
 
 # Single-column variants for predict_step!
-function apply_delay_reduce_step!(
+function apply_delay_reducer_step!(
         z_out::AbstractVector{T},
         dr::DelayReducer{T, R},
         z_in::AbstractVector,
@@ -233,7 +233,7 @@ function apply_delay_reduce_step!(
     return z_out
 end
 
-apply_delay_reduce_step!(z_out::AbstractVector, ::NoStage, z_in::AbstractVector, ::Int, ::Int) =
+apply_delay_reducer_step!(z_out::AbstractVector, ::NoStage, z_in::AbstractVector, ::Int, ::Int) =
     z_out === z_in ? z_out : copyto!(z_out, z_in)
 
 
@@ -241,17 +241,17 @@ apply_delay_reduce_step!(z_out::AbstractVector, ::NoStage, z_in::AbstractVector,
 #= PhaseReducer apply =#
 #======================#
 
-function apply_phase_reduce!(
+function apply_phase_reducer!(
         Z_out::AbstractMatrix{T}, pr::PhaseReducer{T, R}, Z_in::AbstractMatrix,
     ) where {T, R}
     copyto!(Z_out, MultivariateStats.predict(pr.reducer, Z_in))
     return Z_out
 end
 
-apply_phase_reduce!(Z_out::AbstractMatrix, ::NoStage, Z_in::AbstractMatrix) =
+apply_phase_reducer!(Z_out::AbstractMatrix, ::NoStage, Z_in::AbstractMatrix) =
     Z_out === Z_in ? Z_out : copyto!(Z_out, Z_in)
 
-function apply_phase_reduce_step!(
+function apply_phase_reducer_step!(
         z_out::AbstractVector{T}, pr::PhaseReducer{T, R}, z_in::AbstractVector,
     ) where {T, R}
     # Reducer's `predict` accepts a vector for single-point inference (returns vector).
@@ -259,5 +259,5 @@ function apply_phase_reduce_step!(
     return z_out
 end
 
-apply_phase_reduce_step!(z_out::AbstractVector, ::NoStage, z_in::AbstractVector) =
+apply_phase_reducer_step!(z_out::AbstractVector, ::NoStage, z_in::AbstractVector) =
     z_out === z_in ? z_out : copyto!(z_out, z_in)

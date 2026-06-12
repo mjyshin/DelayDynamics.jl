@@ -85,11 +85,11 @@ end
 #================================================#
 
 """
-    rand([rng,] fp::FiniteDataPropagator, Y=nothing; vars, aggregator) -> StateSpaceSet
+    rand([rng,] fp::FiniteDataPropagator, y=nothing; vars, aggregator) -> StateSpaceSet
 
-Sample the next data state. `Y` (`_Input`, `dims × K`) is required for
-`DeltaMode` (the GP predicts increments; `Y` provides the current observation to
-add back). For `ValueMode` `Y` is ignored (pass `nothing` or omit).
+Sample the next data state. `y` (`_Input`, `dims × K`) is required for
+`DeltaMode` (the GP predicts increments; `y` provides the current observation to
+add back). For `ValueMode` `y` is ignored (pass `nothing` or omit).
 
 Returns a 1-point `StateSpaceSet` of dimension `length(selected vars)`.
 """
@@ -99,21 +99,21 @@ function Base.rand(
             T, P, D, K,
             <:DataPropagator{T, <:PropMode, P, D, K},
         },
-        Y::Union{Nothing, _Input} = nothing;
+        y::Union{Nothing, _Input} = nothing;
         vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
         aggregator::Function = mixture,
     ) where {T, P, D, K}
     M = _propmode(fp.prop)
-    M === DeltaMode && isnothing(Y) && throw(
+    M === DeltaMode && isnothing(y) && throw(
         ArgumentError(
-            "DeltaMode rand requires Y (the current data history, dims × K)"
+            "DeltaMode rand requires y (the current data history, dims × K)"
         )
     )
     sel, sel_idx = _resolve_sel(fp.prop.vars, vars)
     𝒩 = _data_normals(fp.prop, fp.zs, sel_idx)
     if M === DeltaMode
-        Ymat = _to_colmajor(Y)
-        𝒩 = 𝒩 .+ Ymat[sel, :]
+        Y = _to_colmajor(y)
+        𝒩 = 𝒩 .+ Y[sel, :]
     end
     out = Vector{T}(undef, length(sel))
     @inbounds for k in 1:length(sel)
@@ -123,14 +123,14 @@ function Base.rand(
 end
 Base.rand(
     fp::FiniteDataPropagator{<:Any, <:Any, <:Any, <:Any, <:DataPropagator},
-    Y = nothing; kwargs...
-) = rand(Random.default_rng(), fp, Y; kwargs...)
+    y = nothing; kwargs...
+) = rand(Random.default_rng(), fp, y; kwargs...)
 
 """
     mean(fp::FiniteDataPropagator{…, ValueMode, …}; vars) -> StateSpaceSet
-    mean(fp::FiniteDataPropagator{…, DeltaMode, …}, Y; vars) -> StateSpaceSet
+    mean(fp::FiniteDataPropagator{…, DeltaMode, …}, y; vars) -> StateSpaceSet
 
-Moment-matched mean across time lags. DeltaMode requires `Y` (the current
+Moment-matched mean across time lags. DeltaMode requires `y` (the current
 observation). Returns a 1-point `StateSpaceSet` of dimension `length(vars)`.
 """
 function Statistics.mean(
@@ -151,13 +151,13 @@ function Statistics.mean(
             T, P, D, K,
             <:DataPropagator{T, DeltaMode, P, D, K},
         },
-        Y::_Input;
+        y::_Input;
         vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
     ) where {T, P, D, K}
     sel, sel_idx = _resolve_sel(fp.prop.vars, vars)
     𝒩 = _data_normals(fp.prop, fp.zs, sel_idx)
-    Ym = _to_colmajor(Y)
-    𝒩 = 𝒩 .+ Ym[sel, :]
+    Y = _to_colmajor(y)
+    𝒩 = 𝒩 .+ Y[sel, :]
     out = [mean(mean(view(𝒩, k, :))) for k in 1:length(sel)]
     return StateSpaceSet(reshape(T.(out), 1, length(sel)); warn = false)
 end

@@ -6,18 +6,18 @@ using Test
     Random.seed!(20260525)
 
     # Synthetic 2-D AR-ish data, N×M (samples × features) layout
-    n_vars, n = 2, 100
-    t = range(0, 4π, length = n)
-    Ymat = hcat(sin.(t) .+ 0.05randn(n), cos.(t) .+ 0.05randn(n))   # N×M
+    n_vars, N = 2, 100
+    t = range(0, 4π, length = N)
+    y = hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N))   # N×M
 
     @testset "user-stated flow with Matrix input" begin
-        emb = Embedding(Ymat, 3; reduce_phase = :pca, pratio = 0.99)
+        emb = Embedding(y, 3; reduce_phase = :pca, pratio = 0.99)
         @test emb isa Embedding
         @test emb.z isa StateSpaceSet
         @test length(emb.z) > 0
 
         prop = Propagator(
-            emb.z, Ymat;
+            emb.z, y;
             method = :joint, vars = 1:2, Δt = 1,
             heteroscedastic = false, progress = false
         )
@@ -26,7 +26,7 @@ using Test
         dyn = Dynamics(prop, emb.encoder)
         @test dyn isa DataDynamics
 
-        sys = DynamicalSystem(dyn, Ymat)
+        sys = DynamicalSystem(dyn, y)
         @test sys isa DelayDynamicalSystem
         @test length(sys) == 1
 
@@ -76,32 +76,32 @@ using Test
     end
 
     @testset "StateSpaceSet input (samples × dims)" begin
-        Y_sss = StateSpaceSet(Ymat)   # Ymat is N×M; SSS treats rows as samples
-        @test Y_sss isa StateSpaceSet
+        y_sss = StateSpaceSet(y)   # y is N×M; SSS treats rows as samples
+        @test y_sss isa StateSpaceSet
 
-        emb = Embedding(Y_sss, 3; reduce_phase = :pca, pratio = 0.99)
+        emb = Embedding(y_sss, 3; reduce_phase = :pca, pratio = 0.99)
 
         prop = Propagator(
-            emb.z, Y_sss;
+            emb.z, y_sss;
             method = :delta, vars = 1:2, Δt = 1,
             heteroscedastic = false, progress = false
         )
         @test prop isa DataDeltaPropagator
 
-        sys = DynamicalSystem(Dynamics(prop, emb.encoder), Y_sss)
+        sys = DynamicalSystem(Dynamics(prop, emb.encoder), y_sss)
         sol = trajectory(sys, 3; trajectories = 2)
         @test length(sol) == 2
         @test length(sol.t) == 4
     end
 
     @testset "step! advances all trajectories" begin
-        emb = Embedding(Ymat, 3; reduce_phase = :pca, pratio = 0.99)
+        emb = Embedding(y, 3; reduce_phase = :pca, pratio = 0.99)
         prop = Propagator(
-            emb.z, Ymat;
+            emb.z, y;
             method = :delta, vars = 1:2, Δt = 1,
             heteroscedastic = false, progress = false
         )
-        sys = DynamicalSystem(Dynamics(prop, emb.encoder), Ymat; trajectories = 3)
+        sys = DynamicalSystem(Dynamics(prop, emb.encoder), y; trajectories = 3)
         @test length(sys) == 3
         @test current_time(sys) == 0
 

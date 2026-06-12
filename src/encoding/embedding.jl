@@ -52,9 +52,9 @@ Base.length(emb::Embedding) = length(emb.z)
 #==========================#
 
 """
-    Embedding(Y, d, τ=1; delay=1:ndims, …) -> Embedding
+    Embedding(y, d, τ=1; delay=1:ndims, …) -> Embedding
 
-Fit the encoding pipeline on training data `Y` and return an [`Embedding`](@ref).
+Fit the encoding pipeline on training data `y` and return an [`Embedding`](@ref).
 
 Preferred inputs: `StateSpaceSet`, `ColVecs`, `RowVecs`, or
 `AbstractVector{<:AbstractVector}` (each element is one sample). A plain
@@ -63,8 +63,8 @@ triggers a warning.
 
 See [`_fit_embedding`](@ref) for the full keyword reference.
 """
-Embedding(Y::_Input, d::Int, τ::Int = 1; kwargs...) =
-    _fit_embedding(_to_colmajor(Y), d, τ; kwargs...)
+Embedding(y::_Input, d::Int, τ::Int = 1; kwargs...) =
+    _fit_embedding(_to_colmajor(y), d, τ; kwargs...)
 
 Embedding(y::AbstractVector{<:Real}, d::Int, τ::Int = 1; kwargs...) =
     _fit_embedding(reshape(y, 1, :), d, τ; kwargs...)
@@ -85,7 +85,7 @@ function _fit_std(Y::AbstractMatrix{T}, enable::Bool) where {T <: AbstractFloat}
     return std, Yout
 end
 
-function _fit_reduce_delay(
+function _fit_delay_reducer(
         X::AbstractMatrix{T},
         delay::Vector{Int},
         dim_data::Int,
@@ -114,11 +114,11 @@ function _fit_reduce_delay(
     end
 
     dr = DelayReducer(T, delay, reducers)
-    Zout = _apply_delay_reduce_alloc(dr, X, d, dim_data)
+    Zout = _apply_delay_reducer_alloc(dr, X, d, dim_data)
     return dr, Zout
 end
 
-function _fit_reduce_phase(
+function _fit_phase_reducer(
         Z_in::AbstractMatrix{T},
         method::Symbol,
         kwargs_pca::NamedTuple,
@@ -162,12 +162,12 @@ function _extract_delay_blocks(
     return blocks
 end
 
-function _apply_delay_reduce_alloc(
+function _apply_delay_reducer_alloc(
         dr::DelayReducer{T, R}, Z_in::AbstractMatrix{T}, d::Int, dim_data::Int,
     ) where {T, R}
-    rrows = _after_reduce_rows(dr, dim_data, dr.delay, d)
+    rrows = _after_reducer_rows(dr, dim_data, dr.delay, d)
     Z_out = Matrix{T}(undef, rrows, size(Z_in, 2))
-    apply_delay_reduce!(Z_out, dr, Z_in, d, dim_data)
+    apply_delay_reducer!(Z_out, dr, Z_in, d, dim_data)
     return Z_out
 end
 
@@ -188,7 +188,7 @@ end
 """
     _fit_embedding(Y, d, τ=1; kwargs...) -> Embedding{T}
 
-Fit the encoding pipeline on training data `Y` (`dim_data × n`, element type `T`) and
+Fit the encoding pipeline on training data `Y` (`dim_data × N`, element type `T`) and
 return an [`Embedding`](@ref) containing the fitted [`Encoder`](@ref) and its
 phase-space representation `z`.
 
@@ -210,9 +210,9 @@ The pipeline applies these stages in order:
   `false` skips reduction; `true` or `:pca` uses PCA; `:umap` / `:dmap` use
   the respective nonlinear method.
 - `std_delay::Bool=true`: whether to z-score after concatenating the delay blocks.
-- `reducer_phase=:dmap`: global reduction from the concatenated representation to
-  phase space. Same values as `reducer_delay` (`false`, `true`/`:pca`, `:umap`,
-  `:dmap`).
+- `reducer_phase=true`: global reduction from the concatenated representation to
+  phase space. `true` defaults to PCA. Same values as `reducer_delay` (`false`,
+  `true`/`:pca`, `:umap`, `:dmap`).
 - `std_phase::Bool=true`: whether to z-score the final phase coordinates.
 
 ## Reducer options
@@ -233,7 +233,7 @@ function _fit_embedding(
         std_data::Bool = true,
         reducer_delay = false,
         std_delay::Bool = true,
-        reducer_phase = :dmap,
+        reducer_phase = true,
         std_phase::Bool = true,
         n_components::Union{Nothing, Int} = nothing,
         pratio::Real = 0.9,
@@ -243,9 +243,9 @@ function _fit_embedding(
         kwargs_dmap::NamedTuple = NamedTuple(),
     ) where {T <: AbstractFloat}
     dim_data = size(Y, 1)
-    n = size(Y, 2)
-    n′ = n - (d - 1) * τ
-    n′ > 0 || throw(ArgumentError("Y must have more than (d-1)τ = $((d - 1) * τ) columns"))
+    N = size(Y, 2)
+    n = N - (d - 1) * τ
+    n > 0 || throw(ArgumentError("Y must have more than (d-1)τ = $((d - 1) * τ) columns"))
 
     delay_vec = _normalise_delay(delay, dim_data)
 
@@ -261,16 +261,16 @@ function _fit_embedding(
     s0, Y_std = _fit_std(Y, std_data)
 
     drows = delay_rows(dim_data, delay_vec, d)
-    X = Matrix{T}(undef, drows, n′)
+    X = Matrix{T}(undef, drows, n)
     delay_embed!(X, Y_std, d, τ, delay_vec)
 
     r0, Z_delay = isnothing(rd_sym) ? (_NO, copy(X)) :
-        _fit_reduce_delay(X, delay_vec, dim_data, d, rd_sym, kwargs_pca, kwargs_umap, kwargs_dmap)
+        _fit_delay_reducer(X, delay_vec, dim_data, d, rd_sym, kwargs_pca, kwargs_umap, kwargs_dmap)
 
     s1, Z_stddelay = _fit_std(Z_delay, std_delay)
 
     r1, Z_phase = isnothing(rp_sym) ? (_NO, copy(Z_stddelay)) :
-        _fit_reduce_phase(Z_stddelay, rp_sym, kwargs_pca, kwargs_umap, kwargs_dmap)
+        _fit_phase_reducer(Z_stddelay, rp_sym, kwargs_pca, kwargs_umap, kwargs_dmap)
 
     s2, Z_final = _fit_std(Z_phase, std_phase)
 

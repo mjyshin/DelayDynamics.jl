@@ -55,14 +55,14 @@ _to_colmajor(v::StateSpaceSet) = Matrix(ColVecs(v))
 
 # Like _to_colmajor but also accepts a plain vector of scalars (reshapes to 1×N).
 _targets_to_colmajor(y::AbstractVector{<:Real}) = reshape(y, 1, length(y))
-function _targets_to_colmajor(Y::AbstractMatrix{<:Real})
-    @warn "Passing a raw `AbstractMatrix` for Y is ambiguous. " *
-        "Use `ColVecs(Y)` for column-major (dims × samples) or " *
-        "`RowVecs(Y)` / `StateSpaceSet(Y)` for row-major (samples × dims) " *
+function _targets_to_colmajor(y::AbstractMatrix{<:Real})
+    @warn "Passing a raw `AbstractMatrix` for y is ambiguous. " *
+        "Use `ColVecs(y)` for column-major (dims × samples) or " *
+        "`RowVecs(y)` / `StateSpaceSet(y)` for row-major (samples × dims) " *
         "to suppress this warning."
-    return Y
+    return y
 end
-_targets_to_colmajor(Y::_Input) = _to_colmajor(Y)
+_targets_to_colmajor(y::_Input) = _to_colmajor(y)
 
 # Normalise user-supplied time-overlay data to a (dims × times) column-major Matrix.
 _normalize_yt(::Nothing, ::Type) = nothing
@@ -77,18 +77,18 @@ function _normalize_yt(yt::AbstractMatrix, F::Type)
     return Matrix{F}(yt)
 end
 
-# Align Ymat (dims×N) to Zmat (dims×N): warn if sizes differ, throw if Y shorter.
-function _align_yz(Zmat::AbstractMatrix, Ymat::AbstractMatrix)
-    n_z = size(Zmat, 2)
-    n_y = size(Ymat, 2)
-    n_y == n_z && return Ymat
-    n_y < n_z  && throw(
+# Align Y (dims×N) to Z (dims×n): warn if sizes differ, throw if Y shorter.
+function _align_yz(Z::AbstractMatrix, Y::AbstractMatrix)
+    n = size(Z, 2)   # post-embedding phase count
+    N = size(Y, 2)   # raw data sample count
+    N == n && return Y
+    N < n && throw(
         DimensionMismatch(
-            "Y has $n_y samples but Z has $n_z; need at least as many Y samples as phase points"
+            "y has $N samples but z has $n; need at least as many y samples as phase points"
         )
     )
-    @warn "Y has $n_y samples but Z has $n_z; using the last $n_z Y samples."
-    return Ymat[:, (end - n_z + 1):end]
+    @warn "y has $N samples but z has $n; using the last $n y samples."
+    return Y[:, (end - n + 1):end]
 end
 
 

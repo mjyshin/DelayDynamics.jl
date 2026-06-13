@@ -177,6 +177,9 @@ function predict(enc::Encoder{T}, y::AbstractVector{<:Real}) where {T}
     return StateSpaceSet(Matrix{T}(transpose(Z)))
 end
 
+predict(emb::Embedding, y::_Input) = predict(emb.encoder, y)
+predict(emb::Embedding, y::AbstractVector{<:Real}) = predict(emb.encoder, y)
+
 
 #===============================#
 #= predict_step! — one column  =#

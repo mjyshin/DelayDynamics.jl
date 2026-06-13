@@ -28,38 +28,40 @@ In both methods, *remember to replace the* `/path/to/` *with the actual path to 
 
 ## 2&ensp;Background
 
+One of the main products of our package is an *ensemble of trajectories* that are consistent with the "geometry" inherent in the past data. This is done in two steps, **(1)** encoding into phase space and **(2)** propagation within phase space.
+
 ### 2.1&ensp;Encoding
 
 #### 2.1.1&ensp;Delay embedding
 
-Our method is centered around a process called **delay embedding**, based on [Takens' embedding theorem](https://link.springer.com/chapter/10.1007/BFb0091924). We start with an $M$-dimensional, uniformly-spaced time series of length $N$, $\mathbf y_{1:N} \coloneqq \{\mathbf y(t)\}_{t=1}^N$. We delay embed $\mathbf y_{1:N}$ via the algorithm
+Our method is centered around a process called **delay embedding**, based on [Takens' embedding theorem](https://link.springer.com/chapter/10.1007/BFb0091924). We start with an $M$-dimensional, uniformly-spaced time series of length $N$, $\mathbf y_{1:N} \coloneqq \{\mathbf y(t)\}_{t=1}^N$ in the "data space" $\mathcal D \subseteq \mathbb R^M$. We delay embed $\mathbf y_{1:N}$ via the algorithm
 
 $$\mathbf x(t) \equiv \mathbf x[\mathbf y_{1:t}] = [\mathbf y(t-(d-1)\tau), \dots, \mathbf y(t-2\tau), \mathbf y(t-\tau), \mathbf y(t)] \in \mathcal D^d \subseteq \mathbb R^{Md},$$
 
-where $d$ is the delay dimension and $\tau$ is the delay interval. This results in a shorter (length $n < N$), $Md$-dimensional time series $\mathbf x_{1:n} \coloneqq \{\mathbf x(t+(d-1)\tau)\}_{t=1}^n$.
+where $d$ is the delay dimension and $\tau$ is the delay interval. This results in a shorter (length $n < N$), $Md$-dimensional time series $\mathbf x_{1:n} \coloneqq \{\mathbf x(t+(d-1)\tau)\}_{t=1}^n$ in the "delay space".
 
 #### 2.1.2&ensp;Dimensionality reduction
 
-$$
-\mathbf X \coloneqq \begin{bmatrix}
-    \vert & & \vert & \vert \\
-    \mathbf x(1+(d-1)\tau) & \cdots & \mathbf x(N-1) & \mathbf x(N)\\
-    \vert & & \vert & \vert
-\end{bmatrix} \in \mathbb R^{Md \times n}.
-$$
+We hypothesize that most of the $Md$ dimensions are correlated and attempt to model noise. We therefore train an unsupervised manifold learning model to reduce the dimensions of an arbitrary point in the delay space:
 
-$$\mathbf z(t) = \texttt{reduce}(\mathbf x(t) \vert \mathbf X)$$
+$$\mathbf z(t) = \texttt{reduce}(\mathbf x(t) \vert \mathbf x_{1:n}) \in \mathcal P \subseteq \mathbb R^m$$
+
+This package implements principal component analysis (PCA), uniform manifold approximation and projection (UMAP) and diffusion maps.
 
 ### 2.2&ensp;Propagation
 
+The propagator 
+
 $$\begin{aligned}
 \hat y_i(t+1) \text{ and/or } \Delta\hat y_i(t) &= f_i(\mathbf z(t)) + \epsilon_i(\mathbf z(t)),\quad \text{for all } i=1, \dots, M, \\
-\hat{\mathbf{z}}(t) &= \texttt{encode}(\hat{\mathbf{y}}(t) \vert \hat{\mathbf{y}}_{1:t-1}, \mathbf X).
+\hat{\mathbf z}(t) &= \texttt{encode}(\hat{\mathbf y}(t) \vert \hat{\mathbf y}_{1:t-1}, \mathbf x_{1:n}),
 \end{aligned}$$
 
-This
+where the encoder runs **(1)** delay embedding $\hat{\mathbf x}(t) = \mathbf x[\hat{\mathbf y}_{1:t}]$ then **(2)** dimensionality reduction $\hat{\mathbf z}(t) = \texttt{reduce}(\hat{\mathbf x}(t) \vert \mathbf x_{1:n})$.
 
-$$\Delta\mathbf z(t) = \mathbf g(\mathbf z(t)) + \Delta\mathbf w(\mathbf z(t))$$
+This algorithm samples trajectories from the stochastic dynamics in phase space
+
+$$\Delta\mathbf z(t) = \mathbf g(\mathbf z(t)) + \Delta\mathbf w(\mathbf z(t)).$$
 
 
 ## 3&ensp;Implementation
@@ -67,7 +69,7 @@ $$\Delta\mathbf z(t) = \mathbf g(\mathbf z(t)) + \Delta\mathbf w(\mathbf z(t))$$
 As Julia matrices are column-major, we assume that the time series $\mathbf y_{1:N}$ are stored in the form of a data matrix $Y \in \mathbb R^{M \times N}$, where each *column* is a sample in time. While it is possible to keep it in this form, we strongly advise wrapping the data in a `StateSpaceSet` from [`DynamicalSystems.jl`](https://github.com/JuliaDynamics/DynamicalSystems.jl) to reduce ambiguitity.
 
 ```julia
-y = StateSpaceSet(Y)
+y = StateSpaceSet(Y')    # note the transpose
 ```
 
 Now it is clear that `y` is a time series of length $N$, where each element is $M$-dimensional.
@@ -82,7 +84,7 @@ enc = emb.encoder
 z = emb.z
 ```
 
-The delay interval `τ` is optional, with a default value of 1. The default dimensionality reduction technique applied is PCA (`reducer_phase=true` or `reducer_phase=:pca`). We can change the it to UMAP by feeding the keyword argument `reducer_phase=:umap` or to diffusion maps with `reducer_phase=:dmap`. To turn off dimensionality reduction entirely, we can set `reducer_phase=false`.
+The delay interval `τ` is optional, with a default value of 1. The default (`reducer_phase=true`) dimensionality reduction technique applied is PCA (`reducer_phase=:pca`). We can change the it to UMAP by feeding the keyword argument `reducer_phase=:umap` or to diffusion maps with `reducer_phase=:dmap`. To turn off dimensionality reduction entirely, we can set `reducer_phase=false`.
 
 The output `emb` is an `Embedding` with an `.encoder` and `.z` fields. The latter, the time series $\mathbf z_{1:n}$ in phase space, is effectively the result of applying the encoder `enc` on the training data `y`:
 

@@ -170,7 +170,7 @@ Base.getproperty(p::ExtendedDataPropagator, s::Symbol) =
 Pair of [`ExtendedDataPropagator`](@ref)s — one in `DeltaMode`, one in
 `ValueMode` — sharing the same extended phase input dimension `Pe = Di + P`.
 Used when joint delta+value rollout is desired in the extended phase space.
-Build via `Propagator(emb, Y; method=:joint, extend=true)`.
+Build via `Propagator(emb, Y; prop_mode=:joint, extend=true)`.
 """
 struct JointExtendedDataPropagator{T <: AbstractFloat, Pe, Do, K} <: AbstractDataPropagator{T, Pe, Do, K}
     delta::ExtendedDataPropagator{T, DeltaMode, Pe}

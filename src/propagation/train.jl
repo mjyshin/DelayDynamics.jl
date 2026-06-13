@@ -14,8 +14,9 @@
 #
 # Convenience dispatcher:
 #
-#     Propagator(z, y; method=:delta/:value/:joint, …) → DataPropagator
-#     Propagator(z;    method=:delta/:value/:joint, …) → PhasePropagator
+#     Propagator(z, y; prop_mode=:delta/:value/:joint, …) → DataPropagator
+#     Propagator(z;    prop_mode=:delta/:value/:joint, …) → PhasePropagator
+#     Propagator(emb;  prop_mode=:delta/:value/:joint, …) → PhasePropagator
 #
 # Input conventions (same as Predictor):
 #   - StateSpaceSet (preferred, no warning)
@@ -190,73 +191,74 @@ end
 #============================#
 
 """
-    Propagator(z, y; method=:joint, …) -> DataPropagator
-    Propagator(z;    method=:joint, …) -> PhasePropagator
+    Propagator(z, y; prop_mode=:joint, …) -> DataPropagator
+    Propagator(z;    prop_mode=:joint, …) -> PhasePropagator
+    Propagator(emb;  prop_mode=:joint, …) -> PhasePropagator
 
 Fit a propagator. Accepts `StateSpaceSet`, `ColVecs`, `RowVecs`,
 `AbstractVector{<:AbstractVector}`, or a raw `AbstractMatrix` (dims × samples,
 emits an ambiguity warning). If sample counts of `z` and `y` differ, `y` is
 auto-aligned to `z` with a warning.
 
-`method` selects `:delta`, `:value`, or `:joint`.
+`prop_mode` selects `:delta`, `:value`, or `:joint`.
 
 To train an [`ExtendedDataPropagator`](@ref) on `vcat(Y_std, Z)` where `Y_std`
-is standardized via the encoder, use `Propagator(emb, y; extend=true, …)`.
+is standardized via the encoder, use `Propagator(emb, y; extend_phase=true, …)`.
 """
 function Propagator(
         z::_Input,
         y::_Target;
-        method::Symbol = :joint,
+        prop_mode::Symbol = :joint,
         kwargs...,
     )
-    if method == :delta
+    if prop_mode == :delta
         return DataDeltaPropagator(z, y; kwargs...)
-    elseif method == :value
+    elseif prop_mode == :value
         return DataValuePropagator(z, y; kwargs...)
-    elseif method == :joint
+    elseif prop_mode == :joint
         return JointDataPropagator(z, y; kwargs...)
     else
-        throw(ArgumentError("method must be :delta, :value, or :joint, got $method"))
+        throw(ArgumentError("prop_mode must be :delta, :value, or :joint, got $prop_mode"))
     end
 end
 
 function Propagator(
         z::_Input;
-        method::Symbol = :joint,
+        prop_mode::Symbol = :joint,
         kwargs...,
     )
-    if method == :delta
+    if prop_mode == :delta
         return PhaseDeltaPropagator(z; kwargs...)
-    elseif method == :value
+    elseif prop_mode == :value
         return PhaseValuePropagator(z; kwargs...)
-    elseif method == :joint
+    elseif prop_mode == :joint
         return JointPhasePropagator(z; kwargs...)
     else
-        throw(ArgumentError("method must be :delta, :value, or :joint, got $method"))
+        throw(ArgumentError("prop_mode must be :delta, :value, or :joint, got $prop_mode"))
     end
 end
 
 """
-    Propagator(emb::Embedding, y; method=:joint, extend=false, …)
+    Propagator(emb::Embedding, y; prop_mode=:joint, extend_phase=false, …)
 
 Fit a data propagator using the phase coordinates from `emb` and training data
 `y`. `y` is auto-aligned to `emb.z`; a warning fires if sample counts differ.
 
-With `extend=false` (default), delegates to `Propagator(emb.z, y; method=:joint, …)`.
+With `extend_phase=false` (default), delegates to `Propagator(emb.z, y; prop_mode=:joint, …)`.
 
-With `extend=true`, returns an [`ExtendedDataPropagator`](@ref) trained on
+With `extend_phase=true`, returns an [`ExtendedDataPropagator`](@ref) trained on
 `vcat(Y_std, Z)` where `Y_std` is `y` standardised by the encoder's `std_data`
 stage — matching what [`predict_step_extended!`](@ref) produces at inference
-time. Not supported with `method=:joint`.
+time. Not supported with `prop_mode=:joint`.
 """
 function Propagator(
         emb::Embedding,
         y::_Target;
-        method::Symbol = :joint,
-        extend::Bool = false,
+        prop_mode::Symbol = :joint,
+        extend_phase::Bool = false,
         kwargs...,
     )
-    extend || return Propagator(emb.z, y; method, kwargs...)
+    extend_phase || return Propagator(emb.z, y; prop_mode, kwargs...)
 
     Z = _to_colmajor(emb.z)
     Y_al = _align_yz(Z, _targets_to_colmajor(y))           # Di × n′
@@ -265,20 +267,28 @@ function Propagator(
     end
     Z_ext = vcat(Y_std, Z)                                    # (Di + P) × n′
 
-    if method == :joint
+    if prop_mode == :joint
         delta = ExtendedDataPropagator(DataDeltaPropagator(ColVecs(Z_ext), ColVecs(Y_al); kwargs...))
         value = ExtendedDataPropagator(DataValuePropagator(ColVecs(Z_ext), ColVecs(Y_al); kwargs...))
         return JointExtendedDataPropagator(delta, value)
     end
 
-    PropType = method == :delta ? DataDeltaPropagator : DataValuePropagator
+    PropType = prop_mode == :delta ? DataDeltaPropagator : DataValuePropagator
     return ExtendedDataPropagator(PropType(ColVecs(Z_ext), ColVecs(Y_al); kwargs...))
 end
+
+"""
+    Propagator(emb::Embedding; prop_mode=:joint, …) -> PhasePropagator
+
+Fit a phase propagator from an `Embedding`. Equivalent to
+`Propagator(emb.z; prop_mode, …)`.
+"""
+Propagator(emb::Embedding; kwargs...) = Propagator(emb.z; kwargs...)
 
 function JointExtendedDataPropagator(
         emb::Embedding,
         y::_Target;
         kwargs...,
     )
-    return Propagator(emb, y; method = :joint, extend = true, kwargs...)
+    return Propagator(emb, y; prop_mode = :joint, extend_phase = true, kwargs...)
 end

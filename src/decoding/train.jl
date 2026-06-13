@@ -42,3 +42,10 @@ function Decoder(
     )
     return Decoder(model, resolved_vars)
 end
+
+"""
+    Decoder(emb::Embedding, y; …) -> Decoder
+
+Convenience wrapper. Equivalent to `Decoder(emb.z, y; …)`.
+"""
+Decoder(emb::Embedding, y::_Target; kwargs...) = Decoder(emb.z, y; kwargs...)

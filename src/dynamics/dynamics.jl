@@ -44,7 +44,7 @@ end
 
 Data dynamics where the propagator's input is the *concatenation* of the
 standardized raw data and the phase coordinates (size `Di + P`). Use
-`Propagator(emb, Y; extend=true)` to build the compatible propagator.
+`Propagator(emb, Y; extend_phase=true)` to build the compatible propagator.
 """
 struct ExtendedDataDynamics{F <: AbstractFloat, Di, P, Do, K} <: AbstractDataDynamics{F, Di, P, Do, K}
     propagator::AbstractDataPropagator{F, Pe, Do, K} where {Pe}
@@ -121,3 +121,96 @@ Dynamics(p::AbstractDataPropagator, emb::Embedding) = Dynamics(p, emb.encoder)
 # Type-promotion: DataDynamics(ExtendedDataPropagator, enc) → ExtendedDataDynamics
 DataDynamics(p::JointExtendedDataPropagator, enc::Encoder) = ExtendedDataDynamics(p, enc)
 DataDynamics(p::ExtendedDataPropagator, enc::Encoder) = ExtendedDataDynamics(p, enc)
+
+
+#======================================#
+#= From-data convenience constructors =#
+#======================================#
+
+"""
+    DataDynamics(y, d, τ=1; reducer_phase=true, prop_mode=:joint, extend_phase=false,
+                 kwargs_embedding=NamedTuple(), kwargs_propagator=NamedTuple())
+
+One-shot constructor: fits an `Embedding`, trains a data `Propagator`, and
+composes them into a [`DataDynamics`](@ref) (or [`ExtendedDataDynamics`](@ref)
+when `extend_phase=true`).
+
+`reducer_phase` is injected into `kwargs_embedding` as a default; `prop_mode` and
+`extend_phase` are injected into `kwargs_propagator`. Any key already present in
+the respective kwargs group takes precedence.
+"""
+function DataDynamics(
+        y::_Input,
+        d::Int,
+        τ::Int = 1;
+        reducer_phase::Union{Bool, Symbol} = true,
+        prop_mode::Symbol = :joint,
+        extend_phase::Bool = false,
+        kwargs_embedding::NamedTuple = NamedTuple(),
+        kwargs_propagator::NamedTuple = NamedTuple(),
+    )
+    emb_kw = merge((reducer_phase = reducer_phase,), kwargs_embedding)
+    emb = Embedding(y, d, τ; emb_kw...)
+    prop_kw = merge((prop_mode = prop_mode, extend_phase = extend_phase), kwargs_propagator)
+    prop = Propagator(emb, y; prop_kw...)
+    return Dynamics(prop, emb.encoder)
+end
+
+"""
+    PhaseDynamics(y, d, τ=1; reducer_phase=true, prop_mode=:joint,
+                  kwargs_embedding=NamedTuple(), kwargs_propagator=NamedTuple(),
+                  kwargs_decoder=NamedTuple())
+
+One-shot constructor: fits an `Embedding`, trains a phase `Propagator` and a
+`Decoder`, and composes them into a [`PhaseDynamics`](@ref).
+
+`reducer_phase` is injected into `kwargs_embedding`; `prop_mode` is injected into
+`kwargs_propagator`. Any key already present in the respective group takes precedence.
+"""
+function PhaseDynamics(
+        y::_Input,
+        d::Int,
+        τ::Int = 1;
+        reducer_phase::Union{Bool, Symbol} = true,
+        prop_mode::Symbol = :joint,
+        kwargs_embedding::NamedTuple = NamedTuple(),
+        kwargs_propagator::NamedTuple = NamedTuple(),
+        kwargs_decoder::NamedTuple = NamedTuple(),
+    )
+    emb_kw = merge((reducer_phase = reducer_phase,), kwargs_embedding)
+    emb = Embedding(y, d, τ; emb_kw...)
+    prop_kw = merge((prop_mode = prop_mode,), kwargs_propagator)
+    prop = Propagator(emb; prop_kw...)
+    dec = Decoder(emb, y; kwargs_decoder...)
+    return PhaseDynamics(prop, dec)
+end
+
+"""
+    Dynamics(y, d, τ=1; prop_space=:data, reducer_phase=true, prop_mode=:joint,
+             extend_phase=false, kwargs_embedding=NamedTuple(),
+             kwargs_propagator=NamedTuple(), kwargs_decoder=NamedTuple())
+
+Unified from-data constructor. `prop_space=:data` (default) calls
+[`DataDynamics`](@ref); `prop_space=:phase` calls [`PhaseDynamics`](@ref).
+`extend_phase` and `kwargs_decoder` are silently unused for the non-applicable space.
+"""
+function Dynamics(
+        y::_Input,
+        d::Int,
+        τ::Int = 1;
+        prop_space::Symbol = :data,
+        reducer_phase::Union{Bool, Symbol} = true,
+        prop_mode::Symbol = :joint,
+        extend_phase::Bool = false,
+        kwargs_embedding::NamedTuple = NamedTuple(),
+        kwargs_propagator::NamedTuple = NamedTuple(),
+        kwargs_decoder::NamedTuple = NamedTuple(),
+    )
+    if prop_space === :data
+        return DataDynamics(y, d, τ; reducer_phase, prop_mode, extend_phase, kwargs_embedding, kwargs_propagator)
+    elseif prop_space === :phase
+        return PhaseDynamics(y, d, τ; reducer_phase, prop_mode, kwargs_embedding, kwargs_propagator, kwargs_decoder)
+    else
+        throw(ArgumentError("prop_space must be :data or :phase, got :$prop_space"))
+    end
+end

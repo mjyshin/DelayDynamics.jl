@@ -279,3 +279,6 @@ function _fit_embedding(
 
     return Embedding(enc, StateSpaceSet(Matrix{T}(transpose(Z_final))))
 end
+
+predict(emb::Embedding, y::_Input) = predict(emb.encoder, y)
+predict(emb::Embedding, y::AbstractVector{<:Real}) = predict(emb.encoder, y)

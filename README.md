@@ -66,7 +66,7 @@ $$\Delta\mathbf z(t) = \mathbf g(\mathbf z(t)) + \Delta\mathbf w(\mathbf z(t)).$
 
 ## 3&ensp;Implementation
 
-As Julia matrices are column-major, we assume that the time series $\mathbf y_{1:N}$ are stored in the form of a data matrix $Y \in \mathbb R^{M \times N}$, where each *column* is a sample in time. While it is possible to keep it in this form, we strongly advise wrapping the data in a `StateSpaceSet` from [`DynamicalSystems.jl`](https://github.com/JuliaDynamics/DynamicalSystems.jl) to reduce ambiguitity.
+As Julia matrices are column-major, we assume that the time series $\mathbf y_{1:N}$ are stored in the form of a data matrix $Y \in \mathbb R^{M \times N}$, where each *column* is a sample in time. While it is possible to keep working in this form, we strongly advise wrapping the data in a `StateSpaceSet` from [`DynamicalSystems.jl`](https://github.com/JuliaDynamics/DynamicalSystems.jl) to reduce ambiguitity:
 
 ```julia
 y = StateSpaceSet(Y')    # note the transpose
@@ -74,7 +74,7 @@ y = StateSpaceSet(Y')    # note the transpose
 
 Now it is clear that `y` is a time series of length $N$, where each element is $M$-dimensional.
 
-### 3.1&ensp;Encoding
+### 3.1&ensp;Training the encoder
 
 To learn the embedding on to phase space, we simply feed the data into an `Embedding` constructor and specify the delay embedding hyperparameters $d$ and $\tau$:
 
@@ -92,18 +92,29 @@ The output `emb` is an `Embedding` with an `.encoder` and `.z` fields. The latte
 z = predict(enc, y)
 ```
 
-**NB:** UMAP is an inherently stochastic algorithm, which means every instance of `predict` will yield different results, even with a fixed encoder.
+which is a time series of length $n < N$ and each element is $m$-dimensional.
 
-### 3.2&ensp;Propagation
+**NB:** UMAP is an inherently *stochastic* algorithm, which means every instance of `predict` will yield different results, even with a fixed encoder.
+
+### 3.2&ensp;Training the propagator
+
+To train the propagator, we feed the phase-space time series `z` and their associated raw series `y` (if they are of different lengths, we take the final elements) to the `Propagator` constructor.
 
 ```julia
 prop = Propagator(z, y)
+dyn = Dynamics(prop, enc)
 ```
 
+The dynamics are simply the composition of a propagator and an encoder.
+
 ```julia
-dyn = Dynamics(prop, enc)
+dyn = Dynamics(y, d, τ)
+```
+
+### 3.4&ensp;Solving via DynamicalSystems.jl API
+
+```julia
 sys = DynamicalSystem(dyn, y)
-traj = trajectories(sys, h)
 ```
 
 ```julia
@@ -111,5 +122,21 @@ sys = DynamicalSystem(dyn, y; z0=z)
 ```
 
 ```julia
-traj = trajectories(sys, h; trajectories=n_traj)
+sol = trajectories(sys, h; trajectories=n_traj)
+```
+
+### 3.3&ensp;Solving via SciML API
+
+Instead of using the `DynamicalSystems.jl` API, we can instead solve our method with the `Problem` and `Solution` structures familiar in [`OrdinaryDiffEq.jl`](https://github.com/SciML/OrdinaryDiffEq.jl) and the greater SciML ecosystem. In the end, they result in the same solution.
+
+```julia
+disc_prob = DiscreteProblem(dyn, y, (0, h); z0=z)
+```
+
+```julia
+ens_prob = EnsembleProblem(disc_prob; trajectories=n_traj)
+```
+
+```julia
+sol = solve(ens_prob)
 ```

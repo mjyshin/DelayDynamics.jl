@@ -203,14 +203,12 @@ end
 """
     solve(prob::DiscreteProblem, ...; saveat=nothing) -> DiscreteDelaySolution
 
-Single-trajectory solve. Returns a [`DiscreteDelaySolution`](@ref) (not wrapped in an
-ensemble), with `elapsedTime` tracked internally.
+Single-trajectory solve. Returns a [`DiscreteDelaySolution`](@ref).
 """
 function SciMLBase.solve(
         prob::_DelayDiscreteProblem, args...;
         saveat = nothing, kwargs...
     )
-    t0 = time()
     sys = DynamicalSystem(prob)
     horizon = prob.tspan[2] - prob.tspan[1]
     ens = trajectory(
@@ -218,12 +216,7 @@ function SciMLBase.solve(
         trajectories = 1,
         saveat = isnothing(saveat) ? (0:horizon) : saveat,
     )
-    # Stamp wall-clock time, then return the single-trajectory view
-    timed = EnsembleDelaySolution(
-        getfield(ens, :_y), getfield(ens, :_z),
-        ens.t, ens.vars, time() - t0, true,
-    )
-    return timed[1]
+    return DiscreteDelaySolution(getfield(ens, :_y), getfield(ens, :_z), 1, ens.t, ens.vars)
 end
 
 """

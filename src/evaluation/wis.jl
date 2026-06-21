@@ -71,12 +71,14 @@ function wis(
     )
     α = sort(unique(1 .- sig))
     Do, T = size(y_true)
+    n_traj = length(traj)
+    buf = Vector{Float64}(undef, n_traj)   # pre-allocated; reused each (v, t) cell
     out = Matrix{Float64}(undef, Do, T)
     @inbounds for v in 1:Do, t_idx in 1:T
-        samples = _traj_samples(traj, what, v, t_idx)
-        m = quantile(samples, 0.5)
-        l = quantile.(Ref(samples), α ./ 2)
-        u = quantile.(Ref(samples), 1 .- α ./ 2)
+        _traj_samples!(buf, traj, what, v, t_idx)
+        m = quantile(buf, 0.5)
+        l = quantile.(Ref(buf), α ./ 2)
+        u = quantile.(Ref(buf), 1 .- α ./ 2)
         out[v, t_idx] = wis_pointwise(y_true[v, t_idx], m, l, u, α, w)
     end
     return out
@@ -98,12 +100,14 @@ function wis(
     )
     α = sort(unique(1 .- sig))
     T = length(y_true)
+    n_traj = length(traj)
+    buf = Vector{Float64}(undef, n_traj)
     out = Vector{Float64}(undef, T)
     @inbounds for t_idx in 1:T
-        samples = _traj_samples(traj, what, var, t_idx)
-        m = quantile(samples, 0.5)
-        l = quantile.(Ref(samples), α ./ 2)
-        u = quantile.(Ref(samples), 1 .- α ./ 2)
+        _traj_samples!(buf, traj, what, var, t_idx)
+        m = quantile(buf, 0.5)
+        l = quantile.(Ref(buf), α ./ 2)
+        u = quantile.(Ref(buf), 1 .- α ./ 2)
         out[t_idx] = wis_pointwise(y_true[t_idx], m, l, u, α, w)
     end
     return out
@@ -122,12 +126,14 @@ wis(
 #= Sample extraction     =#
 #==========================#
 
-# Pull the n_traj-long vector of values at component `what` (`:y` or `:z`),
-# variable `var`, saved-time-index `t_idx` (1-based into `traj.t`).
-# Storage layout is (D, n_t, n_traj): variable dim is first, time is second.
-function _traj_samples(traj::EnsembleDelaySolution, what::Symbol, var::Int, t_idx::Int)
+# Write n_traj samples into pre-allocated `buf` — no allocation in the hot loop.
+# Storage layout (D, n_t, n_traj): variable dim is first, time second, traj third.
+function _traj_samples!(buf::Vector{Float64}, traj::EnsembleDelaySolution,
+                         what::Symbol, var::Int, t_idx::Int)
     arr = what === :y ? _ydata(traj) :
         what === :z ? _zdata(traj) :
         throw(ArgumentError("`what` must be :y or :z, got $what"))
-    return @views collect(Float64, arr[var, t_idx, :])   # (D, n_t, n_traj): var first
+    @inbounds for k in eachindex(buf)
+        buf[k] = arr[var, t_idx, k]
+    end
 end

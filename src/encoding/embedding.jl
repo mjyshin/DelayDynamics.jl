@@ -47,9 +47,9 @@ Base.size(emb::Embedding, i::Int) = size(emb)[i]
 Base.length(emb::Embedding) = length(emb.z)
 
 
-#==========================#
-#= Embedding constructor  =#
-#==========================#
+#=========================#
+#= Embedding constructor =#
+#=========================#
 
 """
     Embedding(y, d, τ=1; delay=1:ndims, …) -> Embedding
@@ -70,9 +70,9 @@ Embedding(y::AbstractVector{<:Real}, d::Int, τ::Int = 1; kwargs...) =
     _fit_embedding(reshape(y, 1, :), d, τ; kwargs...)
 
 
-#====================#
-#= Fitting helpers  =#
-#====================#
+#===================#
+#= Fitting helpers =#
+#===================#
 #
 # Each helper takes the data to fit on plus user options and returns a tuple
 # `(stage, out)`: `stage` is either a concrete fitted stage or `NoStage()`,
@@ -181,9 +181,9 @@ function _normalise_delay(delay, dim_data::Int)
 end
 
 
-#=========================#
-#= Core fit entry point  =#
-#=========================#
+#========================#
+#= Core fit entry point =#
+#========================#
 
 """
     _fit_embedding(Y, d, τ=1; kwargs...) -> Embedding{T}

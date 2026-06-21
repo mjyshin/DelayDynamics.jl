@@ -1,6 +1,6 @@
-#==============#
-#= NoStage    =#
-#==============#
+#===========#
+#= NoStage =#
+#===========#
 
 """
     NoStage
@@ -77,9 +77,9 @@ _reducer_outdim(r::DiffusionMap) = MultivariateStats.outdim(r)
 _reducer_outdim(r::UMAP.UMAPResult) = length(r.embedding[1])
 
 
-#============#
-#= Encoder  =#
-#============#
+#===========#
+#= Encoder =#
+#===========#
 
 """
     Encoder{T, S0, R0, S1, R1, S2}
@@ -147,9 +147,9 @@ struct Encoder{T <: AbstractFloat, S0, R0, S1, R1, S2}
 end
 
 
-#====================#
-#= Query interface  =#
-#====================#
+#===================#
+#= Query interface =#
+#===================#
 
 Base.eltype(::Encoder{T}) where {T} = T
 
@@ -216,9 +216,9 @@ to thread the encoder must disable parallelism in that case.
 uses_umap(enc::Encoder) = _stage_uses_umap(enc.reducer_delay) || _stage_uses_umap(enc.reducer_phase)
 
 
-#========================================#
-#= ConsensusUMAP reducer extensions     =#
-#========================================#
+#====================================#
+#= ConsensusUMAP reducer extensions =#
+#====================================#
 #
 # Defined here (not inline above) because ConsensusUMAP lives in a submodule
 # loaded after encoder.jl.
@@ -228,9 +228,9 @@ _stage_uses_umap(::DelayReducer{T, <:ConsensusUMAP}) where {T} = true
 _stage_uses_umap(::PhaseReducer{T, <:ConsensusUMAP}) where {T} = true
 
 
-#==========================================#
-#= Backward-compat: predict on raw UMAP   =#
-#==========================================#
+#========================================#
+#= Backward-compat: predict on raw UMAP =#
+#========================================#
 #
 # Extends MultivariateStats.predict for UMAP.UMAPResult so encoder stages that
 # wrap a raw UMAP result work alongside ConsensusUMAP.

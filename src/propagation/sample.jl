@@ -39,9 +39,9 @@ _propmode(::DataPropagator{T, M}) where {T, M} = M
 _propmode(::PhasePropagator{T, M}) where {T, M} = M
 
 
-#============================================#
-#= Internal helpers: build Normal matrices  =#
-#============================================#
+#===========================================#
+#= Internal helpers: build Normal matrices =#
+#===========================================#
 #
 # _data_normals: used by FiniteDataPropagator rand/mean/var methods to avoid
 # duplicating GP evaluation logic.
@@ -68,9 +68,9 @@ function _phase_normals(
 end
 
 
-#===========================================#
-#= Helper: resolve variable selection      =#
-#===========================================#
+#======================================#
+#= Helper: resolve variable selection =#
+#======================================#
 
 function _resolve_sel(prop_vars::Vector{Int}, vars::Union{Int, AbstractVector{Int}})
     vars_vec = vars isa Int ? [vars] : vars
@@ -80,9 +80,9 @@ function _resolve_sel(prop_vars::Vector{Int}, vars::Union{Int, AbstractVector{In
 end
 
 
-#================================================#
-#= FiniteDataPropagator — single-mode variants  =#
-#================================================#
+#===============================================#
+#= FiniteDataPropagator — single-mode variants =#
+#===============================================#
 
 """
     rand([rng,] fp::FiniteDataPropagator, y=nothing; vars, aggregator) -> StateSpaceSet
@@ -267,9 +267,9 @@ function StatsBase.mean_and_std(
 end
 
 
-#============================================================#
-#= FiniteDataPropagator — Joint and JointExtended variants  =#
-#============================================================#
+#===========================================================#
+#= FiniteDataPropagator — Joint and JointExtended variants =#
+#===========================================================#
 
 function Base.rand(
         rng::Random.AbstractRNG,
@@ -419,9 +419,9 @@ Base.rand(
 ) = rand(Random.default_rng(), fp, Y; kwargs...)
 
 
-#===============================================#
-#= FinitePhasePropagator statistics            =#
-#===============================================#
+#====================================#
+#= FinitePhasePropagator statistics =#
+#====================================#
 
 """
     rand([rng,] fp::FinitePhasePropagator; vars, aggregator) -> StateSpaceSet

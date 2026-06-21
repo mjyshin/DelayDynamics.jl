@@ -58,9 +58,9 @@ export HeteroscedasticGP, MLHGP, ImprovedMLHGP
 export save_gp, load_gp
 
 
-#======================#
-#= Stage 1: encoding  =#
-#======================#
+#=====================#
+#= Stage 1: encoding =#
+#=====================#
 
 include("encoding/encoder.jl")
 export Encoder
@@ -145,9 +145,9 @@ export DelayDynamicalSystem
 # `using DynamicalSystems` separately).
 
 
-#=========================#
-#= Stage 7: evaluation   =#
-#=========================#
+#=======================#
+#= Stage 7: evaluation =#
+#=======================#
 
 include("evaluation/wis.jl")
 export wis

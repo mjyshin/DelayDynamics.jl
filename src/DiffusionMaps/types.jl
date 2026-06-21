@@ -1,6 +1,6 @@
-#===================#
-#= Abstract type   =#
-#===================#
+#=================#
+#= Abstract type =#
+#=================#
 
 """
     DiffusionMap{T<:AbstractFloat}
@@ -13,9 +13,9 @@ Use `fit(DiffusionMap, X; kernel=:fixed)` (default) or `kernel=:variable` for di
 """
 abstract type DiffusionMap{T <: AbstractFloat} end
 
-#========================#
-#= FixedBwDiffusionMap  =#
-#========================#
+#=======================#
+#= FixedBwDiffusionMap =#
+#=======================#
 
 """
     FixedBwDiffusionMap{T<:AbstractFloat, K}
@@ -84,9 +84,9 @@ function FixedBwDiffusionMap(
     return FixedBwDiffusionMap{T}(X, λ, Ψ, q_α, n_neighbors, ϵ, α, t)
 end
 
-#===========================#
-#= VariableBwDiffusionMap  =#
-#===========================#
+#==========================#
+#= VariableBwDiffusionMap =#
+#==========================#
 
 """
     VariableBwDiffusionMap{T<:AbstractFloat, K}

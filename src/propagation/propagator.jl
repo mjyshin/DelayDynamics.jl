@@ -44,9 +44,9 @@ Phase-side analogue of [`AbstractDataPropagator`](@ref).
 abstract type AbstractPhasePropagator{T <: AbstractFloat, P, K} <: Propagator{T, P, K} end
 
 
-#====================#
-#= Data propagator  =#
-#====================#
+#===================#
+#= Data propagator =#
+#===================#
 
 """
     DataPropagator{T, M<:PropMode, P, D, K}
@@ -98,9 +98,9 @@ DataValuePropagator(predictor::Predictor, vars::AbstractVector{Int}, Δt::Abstra
     DataPropagator(ValueMode, predictor, vars, Δt)
 
 
-#==============================#
-#= Joint data propagator      =#
-#==============================#
+#=========================#
+#= Joint data propagator =#
+#=========================#
 
 """
     JointDataPropagator{T, P, D, K}
@@ -134,9 +134,9 @@ JointDataPropagator(delta::DataDeltaPropagator, value::DataValuePropagator) =
     JointDataPropagator(delta, value, sort(union(delta.vars, value.vars)), sort(union(delta.Δt, value.Δt)))
 
 
-#==================================#
-#= Extended data propagator       =#
-#==================================#
+#============================#
+#= Extended data propagator =#
+#============================#
 
 """
     ExtendedDataPropagator{T, M<:PropMode, Pe, Do, K}
@@ -160,9 +160,9 @@ Base.getproperty(p::ExtendedDataPropagator, s::Symbol) =
     s === :inner ? getfield(p, :inner) : getproperty(getfield(p, :inner), s)
 
 
-#=========================================#
-#= Joint extended data propagator         =#
-#=========================================#
+#==================================#
+#= Joint extended data propagator =#
+#==================================#
 
 """
     JointExtendedDataPropagator{T, Pe, Do, K}
@@ -202,9 +202,9 @@ JointExtendedDataPropagator(delta, value) =
 )
 
 
-#=====================#
-#= Phase propagator  =#
-#=====================#
+#====================#
+#= Phase propagator =#
+#====================#
 
 """
     PhasePropagator{T, M<:PropMode, P, K}
@@ -240,9 +240,9 @@ PhaseValuePropagator(predictor::Predictor, Δt::AbstractVector{Int}) =
     PhasePropagator(ValueMode, predictor, Δt)
 
 
-#==============================#
-#= Joint phase propagator     =#
-#==============================#
+#==========================#
+#= Joint phase propagator =#
+#==========================#
 
 struct JointPhasePropagator{T <: AbstractFloat, P, K} <: AbstractPhasePropagator{T, P, K}
     delta::PhasePropagator{T, DeltaMode, P}
@@ -264,9 +264,9 @@ JointPhasePropagator(delta::PhaseDeltaPropagator, value::PhaseValuePropagator) =
     JointPhasePropagator(delta, value, sort(union(delta.Δt, value.Δt)))
 
 
-#==========================#
-#= Friendly aliases       =#
-#==========================#
+#====================#
+#= Friendly aliases =#
+#====================#
 #
 # `DeltaPropagator` / `ValuePropagator` / `JointPropagator` are sugar that
 # dispatches on whether `vars` is supplied (data vs phase).
@@ -287,9 +287,9 @@ JointPropagator(delta::PhaseDeltaPropagator, value::PhaseValuePropagator) =
     JointPhasePropagator(delta, value)
 
 
-#============================#
-#= Validation helpers       =#
-#============================#
+#======================#
+#= Validation helpers =#
+#======================#
 
 function _check_propagator_vars(vars::AbstractVector{Int}, D::Int)
     length(vars) == D            || throw(DimensionMismatch("vars must have length $D, got $(length(vars))"))
@@ -321,9 +321,9 @@ Base.size(::JointPhasePropagator{T, P, K}) where {T, P, K} = (P, P, K)
 Base.size(p::Propagator, i::Int) = size(p)[i]
 
 
-#=========================#
-#= Finite propagators    =#
-#=========================#
+#======================#
+#= Finite propagators =#
+#======================#
 #
 # Mirroring the FinitePredictor/BatchFinitePredictor pattern from predictors/:
 # calling a propagator with a phase history Z "pins" it and returns a finite type

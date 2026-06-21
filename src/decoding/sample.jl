@@ -1,6 +1,6 @@
-#=====================#
-#= Decoder sampling  =#
-#=====================#
+#====================#
+#= Decoder sampling =#
+#====================#
 #
 # All stat methods on FiniteDecoder delegate to the backing BatchFinitePredictor,
 # which already returns StateSpaceSet. The `vars` kwarg selects output variables

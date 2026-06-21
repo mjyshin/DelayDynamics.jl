@@ -45,9 +45,9 @@ function Predictor(preds::AbstractVector{<:Predictor{T, P}}) where {T, P}
 end
 
 
-#====================#
-#= Query interface  =#
-#====================#
+#===================#
+#= Query interface =#
+#===================#
 
 Base.eltype(::Predictor{T}) where {T} = T
 Base.size(::Predictor{T, P, D, K}) where {T, P, D, K} = (D, K)
@@ -123,9 +123,9 @@ Base.size(bfp::BatchFinitePredictor) = size(bfp.predictor)
 Base.size(bfp::BatchFinitePredictor, d::Int) = size(bfp)[d]
 
 
-#==============================#
-#= Callable operators         =#
-#==============================#
+#======================#
+#= Callable operators =#
+#======================#
 
 """
     (p::Predictor)(x::AbstractVector{<:Real}) -> FinitePredictor

@@ -141,9 +141,9 @@ function predict!(
 end
 
 
-#==============================#
-#= predict — allocating       =#
-#==============================#
+#========================#
+#= predict — allocating =#
+#========================#
 
 """
     predict(enc::Encoder, y) -> StateSpaceSet{P, T}
@@ -178,9 +178,9 @@ function predict(enc::Encoder{T}, y::AbstractVector{<:Real}) where {T}
 end
 
 
-#===============================#
-#= predict_step! — one column  =#
-#===============================#
+#==============================#
+#= predict_step! — one column =#
+#==============================#
 
 """
     predict_step!(z, enc::Encoder, Y_window; cache)

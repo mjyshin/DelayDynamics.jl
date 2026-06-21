@@ -27,17 +27,21 @@ using Test
         @test_throws ArgumentError DelayDynamics.interval_score(0.0, 0.0, 1.0, 1.0)
     end
 
-    @testset "wis(y_true, sol) on a Do×T matrix of true values" begin
-        y_true = zeros(2, length(sol.t))   # Do × T
-        ws = wis(y_true, sol; what = :y, sig = [0.5, 0.9])
-        @test size(ws) == (2, length(sol.t))   # Do × T output
-        @test all(>=(0), ws)
-        @test all(isfinite, ws)
+    @testset "wis(x_true, sol.y) on a StateSpaceSet of true values" begin
+        x_true = StateSpaceSet(zeros(length(sol.t), 2))   # T × Do
+        ws = wis(x_true, sol.y; sig = [0.5, 0.9])
+        @test size(Matrix(ws)) == (length(sol.t), 2)
+        @test all(>=(0), Matrix(ws))
+        @test all(isfinite, Matrix(ws))
+        # raw 3D array dispatch produces the same result
+        ws2 = wis(x_true, Array(sol.y); sig = [0.5, 0.9])
+        @test Matrix(ws) ≈ Matrix(ws2)
     end
 
-    @testset "wis(y_true_vec, sol) for one variable" begin
-        y_true_v = zeros(length(sol.t))
-        ws = wis(y_true_v, sol; what = :y, var = 1, sig = [0.5, 0.9])
+    @testset "wis(x_true_vec, sol.y[v,:,:]) for one variable" begin
+        x_true_v = zeros(length(sol.t))
+        ws = wis(x_true_v, sol.y[1, :, :]; sig = [0.5, 0.9])
+        @test ws isa Vector{Float64}
         @test length(ws) == length(sol.t)
         @test all(>=(0), ws)
     end

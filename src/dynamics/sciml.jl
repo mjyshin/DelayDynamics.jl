@@ -1,6 +1,6 @@
-#==================================#
-#= SciML interop                  =#
-#==================================#
+#=================#
+#= SciML interop =#
+#=================#
 #
 # Standard SciML convention:
 #
@@ -16,9 +16,9 @@
 # that regenerates the cache per trajectory (thread-safety).
 
 
-#====================#
-#= Step params      =#
-#====================#
+#===============#
+#= Step params =#
+#===============#
 
 """
     DelayCache{T}
@@ -84,9 +84,9 @@ function _make_cache(dyn::PhaseDynamics)
 end
 
 
-#==========================#
-#= DiscreteProblem        =#
-#==========================#
+#===================#
+#= DiscreteProblem =#
+#===================#
 
 """
     DiscreteProblem(dyn::Dynamics, y0, tspan; aggregator=mixture, yt=nothing) -> DiscreteProblem
@@ -196,9 +196,9 @@ function DynamicalSystemsBase.DynamicalSystem(
 end
 
 
-#==========================#
-#= solve overrides        =#
-#==========================#
+#===================#
+#= solve overrides =#
+#===================#
 
 """
     solve(prob::DiscreteProblem, ...; saveat=nothing) -> DiscreteDelaySolution

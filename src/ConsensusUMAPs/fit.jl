@@ -1,6 +1,6 @@
-#======================#
-#= Fit / predict      =#
-#======================#
+#=================#
+#= Fit / predict =#
+#=================#
 
 """
     fit(ConsensusUMAP, X, n_components=2; n_consensus=1, n_median=1, op=:median, kwargs...)

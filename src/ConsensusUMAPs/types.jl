@@ -1,6 +1,6 @@
-#==================#
-#= ConsensusUMAP  =#
-#==================#
+#=================#
+#= ConsensusUMAP =#
+#=================#
 
 """
     ConsensusUMAP{T, U}
@@ -41,9 +41,9 @@ struct ConsensusUMAP{T <: AbstractFloat, U <: UMAP.UMAPResult}
 end
 
 
-#====================#
-#= Query interface  =#
-#====================#
+#===================#
+#= Query interface =#
+#===================#
 
 Base.eltype(::ConsensusUMAP{T}) where {T} = T
 

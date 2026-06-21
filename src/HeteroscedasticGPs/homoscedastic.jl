@@ -1,6 +1,6 @@
-#==============================#
-#= Homoscedastic GP           =#
-#==============================#
+#====================#
+#= Homoscedastic GP =#
+#====================#
 
 """
     GaussianProcess{T<:AbstractFloat, P}
@@ -74,9 +74,9 @@ HomoscedasticGP(
 end
 
 
-#===============================#
-#= Callable (JuliaGPs style)  =#
-#===============================#
+#=============================#
+#= Callable (JuliaGPs style) =#
+#=============================#
 
 """
     (gp::HomoscedasticGP)(vecs::AbstractVector{<:AbstractVector}) -> FiniteGP
@@ -88,9 +88,9 @@ Evaluate the predictive distribution at the query inputs `vecs` (e.g. `ColVecs(X
 (gp::HomoscedasticGP)(X::AbstractVector{<:AbstractVector}) = gp.ρ(X, gp.θ.ϵ^2)
 
 
-#================================#
-#= Input normalization helper   =#
-#================================#
+#==============================#
+#= Input normalization helper =#
+#==============================#
 #
 # All `fit` methods call `_to_colmajor` at entry so that:
 #   - raw AbstractMatrix  → @warn + use as-is (column-major assumed)
@@ -170,9 +170,9 @@ function optimize_loss(
 end
 
 
-#==============================#
-#= Jitter retry helper        =#
-#==============================#
+#=======================#
+#= Jitter retry helper =#
+#=======================#
 
 """
     _fit_with_jitter(builder, δ_start, δ_max) -> (result, δ_used)
@@ -196,9 +196,9 @@ function _fit_with_jitter(builder, δ_start::Real, δ_max::Real)
 end
 
 
-#====================#
-#= Training         =#
-#====================#
+#============#
+#= Training =#
+#============#
 
 const θ_default = (σ = 1, l = 1, ϵ = 1.0e-1)
 

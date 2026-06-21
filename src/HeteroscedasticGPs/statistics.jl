@@ -1,6 +1,6 @@
-#=======================================#
-#= GaussianProcess callable dispatch   =#
-#=======================================#
+#=====================================#
+#= GaussianProcess callable dispatch =#
+#=====================================#
 #
 # Concrete subtypes define their own batch callable:
 #
@@ -33,9 +33,9 @@ function (gp::GaussianProcess)(X::AbstractMatrix{<:Real})
 end
 
 
-#==================================#
-#= Normal constructors on GPs     =#
-#==================================#
+#==============================#
+#= Normal constructors on GPs =#
+#==============================#
 #
 # These mirror the `gp(x) → Normal` callable but use explicit function syntax,
 # making the intent clear when passing inputs separately from the GP.

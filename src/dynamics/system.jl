@@ -1,6 +1,6 @@
-#==============================#
-#= DelayDynamicalSystem      =#
-#==============================#
+#========================#
+#= DelayDynamicalSystem =#
+#========================#
 #
 # Stateful, mutable wrapper around an immutable `Dynamics` model spec. Carries
 # `trajectories` independent stochastic realizations sharing the same model:
@@ -31,9 +31,9 @@
 #     step!(sys[, n])         → advance all trajectories
 #     reinit!(sys; …)         → restore to IC; optionally resize trajectories
 
-#=========================#
-#= IC resampling specs   =#
-#=========================#
+#=======================#
+#= IC resampling specs =#
+#=======================#
 
 # Determines how per-trajectory ICs are (re)built in _build_u_vec / reinit!.
 
@@ -80,9 +80,9 @@ end
 Base.length(sys::DelayDynamicalSystem) = length(sys.u)
 
 
-#=========================#
-#= z0 normalization      =#
-#=========================#
+#====================#
+#= z0 normalization =#
+#====================#
 
 _z0_to_colmajor(z0::AbstractVector) = reshape(z0, :, 1)
 _z0_to_colmajor(z0::AbstractMatrix) = z0
@@ -107,9 +107,9 @@ function _normalize_z0(dyn::AbstractDataDynamics{F, Di, P}, z0) where {F, Di, P}
 end
 
 
-#=========================#
-#= Constructor (direct)  =#
-#=========================#
+#========================#
+#= Constructor (direct) =#
+#========================#
 
 """
     DynamicalSystem(dynamics::Dynamics, Y; trajectories=1, aggregator=mixture,
@@ -250,9 +250,9 @@ function _apply_z0!(::AbstractDataDynamics{F, Di, P}, u0, z0::AbstractMatrix{F})
 end
 
 
-#==========================#
-#= Stepping              =#
-#==========================#
+#============#
+#= Stepping =#
+#============#
 
 """
     step!(sys::DelayDynamicalSystem) -> sys
@@ -286,9 +286,9 @@ function step!(sys::DelayDynamicalSystem, n::Integer)
 end
 
 
-#==========================#
-#= reinit! / get_state   =#
-#==========================#
+#=======================#
+#= reinit! / get_state =#
+#=======================#
 
 """
     reinit!(sys::DelayDynamicalSystem; trajectories=length(sys), rng=sys.rng) -> sys
@@ -310,9 +310,9 @@ function reinit!(
 end
 
 
-#==========================================#
-#= DynamicalSystem common-interface API  =#
-#==========================================#
+#========================================#
+#= DynamicalSystem common-interface API =#
+#========================================#
 
 """
     current_state(sys::DelayDynamicalSystem) -> NamedTuple
@@ -398,9 +398,9 @@ end
 
 
 
-#==========================#
-#= trajectory()          =#
-#==========================#
+#================#
+#= trajectory() =#
+#================#
 
 """
     trajectory(sys::DelayDynamicalSystem, horizon::Integer; trajectories=length(sys),
@@ -515,9 +515,9 @@ function _rollout!(
 end
 
 
-#==========================#
-#= Promote from problem  =#
-#==========================#
+#========================#
+#= Promote from problem =#
+#========================#
 
 function DynamicalSystemsBase.DynamicalSystem(prob)    # ::DelayDynamicsProblem
     dynamics = prob.dynamics

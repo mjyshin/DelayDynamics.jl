@@ -1,6 +1,6 @@
-#============================#
-#= Improved MLHGP            =#
-#============================#
+#==================#
+#= Improved MLHGP =#
+#==================#
 
 """
     ImprovedMLHGP{T, P}
@@ -38,9 +38,9 @@ struct ImprovedMLHGP{T <: AbstractFloat, P} <: HeteroscedasticGP{T, P}
 end
 
 
-#==============================#
-#= Callable (JuliaGPs style)  =#
-#==============================#
+#=============================#
+#= Callable (JuliaGPs style) =#
+#=============================#
 
 """
     (gp::ImprovedMLHGP)(X::AbstractVector{<:AbstractVector}) -> FiniteGP
@@ -56,9 +56,9 @@ function (gp::ImprovedMLHGP)(X::AbstractVector{<:AbstractVector})
 end
 
 
-#====================#
-#= Training         =#
-#====================#
+#============#
+#= Training =#
+#============#
 
 """
     fit(::Type{ImprovedMLHGP}, X, y; v=2, θ_init=NamedTuple(), kernel=SEKernel(),

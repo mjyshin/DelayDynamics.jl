@@ -1,6 +1,6 @@
-#========================#
-#= Decoder constructor  =#
-#========================#
+#=======================#
+#= Decoder constructor =#
+#=======================#
 
 """
     Decoder(z, y; vars=nothing, heteroscedastic=true, …) -> Decoder

@@ -49,68 +49,97 @@ function wis_pointwise(
 end
 
 
-#=========================================#
-#= Trajectory-aware entry points        =#
-#=========================================#
+#=================================#
+#= Trajectory-aware entry points =#
+#=================================#
 
 const DEFAULT_SIG = [0.1:0.1:0.9; 0.95; 0.98]
 
-"""
-    wis(y_true, traj::EnsembleDelaySolution; what=:y, sig=…, w=…) -> Matrix
-
-Compute WIS against the ensemble in `traj`. `y_true` is a `Do × T` matrix.
-`what` selects `:y` (data) or `:z` (phase). Returns a `Do × T` matrix of WIS
-scores (one score per variable per time step).
-"""
-function wis(
-        y_true::AbstractMatrix,
-        traj::EnsembleDelaySolution;
-        what::Symbol = :y,
-        sig::AbstractVector{<:Real} = DEFAULT_SIG,
-        w::Function = α -> α / 2,
-    )
-    α = sort(unique(1 .- sig))
-    Do, T = size(y_true)
-    n_traj = length(traj)
-    buf = Vector{Float64}(undef, n_traj)   # pre-allocated; reused each (v, t) cell
-    out = Matrix{Float64}(undef, Do, T)
-    @inbounds for v in 1:Do, t_idx in 1:T
-        _traj_samples!(buf, traj, what, v, t_idx)
-        m = quantile(buf, 0.5)
-        l = quantile.(Ref(buf), α ./ 2)
-        u = quantile.(Ref(buf), 1 .- α ./ 2)
-        out[v, t_idx] = wis_pointwise(y_true[v, t_idx], m, l, u, α, w)
-    end
-    return out
+# Normalize any _Input to a StateSpaceSet (T × Do), warning for raw AbstractMatrix
+# (treated as T × Do / row-major).
+_wis_to_sss(X::StateSpaceSet)                    = X
+_wis_to_sss(X::RowVecs)                          = StateSpaceSet(X)
+_wis_to_sss(X::ColVecs)                          = StateSpaceSet(X)
+_wis_to_sss(X::AbstractVector{<:AbstractVector}) = StateSpaceSet(X)
+function _wis_to_sss(X::AbstractMatrix{<:Real})
+    @warn "Passing a raw `AbstractMatrix` for x_true is ambiguous. " *
+        "Use `StateSpaceSet(X)` (times × dims) or `ColVecs(X)` (dims × times) " *
+        "to suppress this warning."
+    return StateSpaceSet(X)
 end
 
 """
-    wis(y_true, traj::EnsembleDelaySolution; what=:y, var=1, sig=…, w=…) -> Vector
+    wis(x_true, x̂; sig=…, w=…) -> StateSpaceSet
 
-Single-variable variant. `y_true` is a length-`T` vector; `var` selects which
-data/phase dimension to score. Returns a length-`T` vector.
+Compute WIS against ensemble forecast `x̂`. `x_true` is any `_Input` in T × Do
+orientation (preferably `StateSpaceSet{Do}` of length T); `x_true` may be shorter
+than the forecast horizon.
+
+`x̂` is one of:
+  - `sol.y` or `sol.z`  (`EnsembleDataSolution` / `EnsemblePhaseSolution`)
+  - `Array(sol.y)`  (D × n_t × n_traj raw array)
+  - a transformed copy:
+
+    y = copy(Array(sol.y))
+    y[2, :, :] .= exp.(Array(sol.y)[2, :, :])
+    wis(x_true, y)
+
+Returns a `StateSpaceSet{Do}` of length T (each row: WIS scores for all variables).
 """
 function wis(
-        y_true::AbstractVector,
-        traj::EnsembleDelaySolution;
-        what::Symbol = :y,
-        var::Int = 1,
+        x_true::_Input,
+        x̂::AbstractArray{<:Real,3};
         sig::AbstractVector{<:Real} = DEFAULT_SIG,
         w::Function = α -> α / 2,
     )
-    α = sort(unique(1 .- sig))
-    T = length(y_true)
-    n_traj = length(traj)
-    buf = Vector{Float64}(undef, n_traj)
-    out = Vector{Float64}(undef, T)
-    @inbounds for t_idx in 1:T
-        _traj_samples!(buf, traj, what, var, t_idx)
-        m = quantile(buf, 0.5)
-        l = quantile.(Ref(buf), α ./ 2)
-        u = quantile.(Ref(buf), 1 .- α ./ 2)
-        out[t_idx] = wis_pointwise(y_true[t_idx], m, l, u, α, w)
+    x   = _wis_to_sss(x_true)
+    α   = sort(unique(1 .- sig))
+    T   = length(x)
+    Do  = length(first(x))
+    size(x̂, 1) == Do ||
+        throw(DimensionMismatch("x̂ dim 1 (D=$(size(x̂,1))) ≠ Do=$Do from x_true"))
+    size(x̂, 2) >= T  ||
+        throw(DimensionMismatch("x̂ has $(size(x̂,2)) time steps but x_true has $T"))
+    out = Matrix{Float64}(undef, T, Do)
+    @inbounds for t_idx in 1:T, v in 1:Do
+        s = @view x̂[v, t_idx, :]
+        m = median(s)
+        l = quantile.(Ref(s), α ./ 2)
+        u = quantile.(Ref(s), 1 .- α ./ 2)
+        out[t_idx, v] = wis_pointwise(x[t_idx][v], m, l, u, α, w)
     end
-    return out
+    return StateSpaceSet(out)
+end
+
+# Thin dispatch for sol.y / sol.z objects.
+function wis(
+        x_true::_Input,
+        x̂::Union{EnsembleDataSolution, EnsemblePhaseSolution};
+        sig::AbstractVector{<:Real} = DEFAULT_SIG,
+        w::Function = α -> α / 2,
+    )
+    wis(x_true, getfield(x̂, :_data); sig, w)
+end
+
+"""
+    wis(x_true, x̂; sig=…, w=…) -> Vector{Float64}
+
+Single-variable variant. `x_true` is a length-T vector; `x̂` is the (n_t, n_traj)
+slice for one variable (e.g. `sol.y[v, :, :]` or `Array(sol.y)[v, :, :]`).
+`x_true` may be shorter than n_t. Returns a length-T `Vector{Float64}`.
+"""
+function wis(
+        x_true::AbstractVector{<:Real},
+        x̂::AbstractMatrix{<:Real};
+        sig::AbstractVector{<:Real} = DEFAULT_SIG,
+        w::Function = α -> α / 2,
+    )
+    ws = wis(
+        StateSpaceSet(reshape(collect(x_true), :, 1)),
+        reshape(x̂, 1, size(x̂, 1), size(x̂, 2));
+        sig, w,
+    )
+    return getindex.(ws, 1)
 end
 
 # Direct scalar entry — bypasses the trajectory machinery.
@@ -120,20 +149,3 @@ wis(
     α::AbstractVector{<:Real}; w::Function = α -> α / 2
 ) =
     wis_pointwise(y, m, l, u, α, w)
-
-
-#==========================#
-#= Sample extraction     =#
-#==========================#
-
-# Write n_traj samples into pre-allocated `buf` — no allocation in the hot loop.
-# Storage layout (D, n_t, n_traj): variable dim is first, time second, traj third.
-function _traj_samples!(buf::Vector{Float64}, traj::EnsembleDelaySolution,
-                         what::Symbol, var::Int, t_idx::Int)
-    arr = what === :y ? _ydata(traj) :
-        what === :z ? _zdata(traj) :
-        throw(ArgumentError("`what` must be :y or :z, got $what"))
-    @inbounds for k in eachindex(buf)
-        buf[k] = arr[var, t_idx, k]
-    end
-end

@@ -1,6 +1,6 @@
-#=============================================#
-#= Stage application primitives (in-place)   =#
-#=============================================#
+#===========================================#
+#= Stage application primitives (in-place) =#
+#===========================================#
 #
 # Conventions:
 #  - `apply!(out, stage, in)` writes the stage's output into pre-allocated `out`.

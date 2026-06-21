@@ -1,6 +1,4 @@
-#====================#
-#= Shared utilities =#
-#====================#
+## Shared utilities ##
 
 """
     fix_signs!(Φ) -> Φ
@@ -50,9 +48,7 @@ function spectral_decomp(
     return λ, Φ
 end
 
-#=======================#
-#= Bandwidth selection =#
-#=======================#
+## Bandwidth selection ##
 
 """
     _bw_median_fixed(idx, dist) -> T
@@ -115,9 +111,7 @@ function select_bandwidth_bgh(
     return ϵ_star, d_int
 end
 
-#=============================#
-#= FixedBwDiffusionMap — fit =#
-#=============================#
+## FixedBwDiffusionMap — fit ##
 
 """
     fit(FixedBwDiffusionMap, X, r=2; n_neighbors, ϵ, α, t, maxiter, tol) -> FixedBwDiffusionMap
@@ -221,9 +215,7 @@ function fit(
     return FixedBwDiffusionMap(X_mat, λ, Ψ, q_α, n_neighbors, ϵ_T, α_T, t)
 end
 
-#================================#
-#= VariableBwDiffusionMap — fit =#
-#================================#
+## VariableBwDiffusionMap — fit ##
 
 """
     fit(VariableBwDiffusionMap, X, r=2; n_neighbors, k0, ϵ, d, α, β, t,
@@ -477,9 +469,7 @@ function fit(
     )
 end
 
-#=====================================#
-#= DiffusionMap convenience dispatch =#
-#=====================================#
+## DiffusionMap convenience dispatch ##
 
 """
     fit(DiffusionMap, X, r=2; kernel=:variable, kwargs...) -> DiffusionMap
@@ -503,9 +493,7 @@ function fit(
     end
 end
 
-#===========#
-#= predict =#
-#===========#
+## predict ##
 
 """
     predict(m::DiffusionMap) -> Matrix{T}

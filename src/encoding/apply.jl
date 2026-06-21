@@ -1,6 +1,4 @@
-#===========================================#
-#= Stage application primitives (in-place) =#
-#===========================================#
+## Stage application primitives (in-place) ##
 #
 # Conventions:
 #  - `apply!(out, stage, in)` writes the stage's output into pre-allocated `out`.
@@ -14,9 +12,7 @@
 # The vector flavour avoids materializing single-column matrix views in the hot path.
 
 
-#===================#
-#= NoStage (skip) =#
-#===================#
+## NoStage (skip) ##
 
 apply!(out::AbstractMatrix, ::NoStage, src::AbstractMatrix) =
     out === src ? out : copyto!(out, src)
@@ -25,9 +21,7 @@ apply_step!(out::AbstractVector, ::NoStage, src::AbstractVector) =
     out === src ? out : copyto!(out, src)
 
 
-#===========================#
-#= Standardize (ZScoreTransform) =#
-#===========================#
+## Standardize (ZScoreTransform) ##
 
 function apply!(out::AbstractMatrix{T}, std::ZScoreTransform, src::AbstractMatrix) where {T}
     if out !== src
@@ -46,9 +40,7 @@ function apply_step!(out::AbstractVector{T}, std::ZScoreTransform, src::Abstract
 end
 
 
-#=============================#
-#= Delay embedding (in-place) =#
-#=============================#
+## Delay embedding (in-place) ##
 
 """
     delay_embed!(Z, Y, d, τ, delay)
@@ -151,9 +143,7 @@ function delay_embed_step!(
 end
 
 
-#====================#
-#= DelayReducer apply =#
-#====================#
+## DelayReducer apply ##
 
 """
     apply_delay_reducer!(Z_out, dr, Z_in, d, dim_data_total)
@@ -237,9 +227,7 @@ apply_delay_reducer_step!(z_out::AbstractVector, ::NoStage, z_in::AbstractVector
     z_out === z_in ? z_out : copyto!(z_out, z_in)
 
 
-#======================#
-#= PhaseReducer apply =#
-#======================#
+## PhaseReducer apply ##
 
 function apply_phase_reducer!(
         Z_out::AbstractMatrix{T}, pr::PhaseReducer{T, R}, Z_in::AbstractMatrix,

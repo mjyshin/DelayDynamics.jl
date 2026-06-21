@@ -1,6 +1,4 @@
-#===================================#
-#= DiscreteProblem builders + step =#
-#===================================#
+## DiscreteProblem builders + step ##
 #
 # Each `Dynamics` subtype maps to a `DiscreteProblem(f!, u0, tspan, p)` where:
 #   • `u` is a `ComponentArray` of rolling buffers (`Y_buf`, `Z_buf`, …)
@@ -9,9 +7,7 @@
 #     per-trajectory scratch cache (thread-safe — freshly allocated per trajectory)
 
 
-#==================#
-#= State builders =#
-#==================#
+## State builders ##
 
 """
     build_initial_state(dynamics::Dynamics, Y::AbstractMatrix) -> ComponentArray
@@ -100,9 +96,7 @@ function build_initial_state(
 end
 
 
-#==================#
-#= Step functions =#
-#==================#
+## Step functions ##
 
 """
     simple_data_step!(du, u, p, t)
@@ -223,9 +217,7 @@ function phase_step!(du, u, p, _t)
 end
 
 
-#================#
-#= Step helpers =#
-#================#
+## Step helpers ##
 
 # If a fixed-value override matrix `yt` is supplied, copy non-NaN entries from
 # column `t` into the last column of `Y_buf`. No-op when no override supplied.
@@ -241,9 +233,7 @@ function _overlay_yt!(Y_buf::AbstractMatrix, yt::AbstractMatrix, t::Integer)
 end
 
 
-#===================#
-#= DiscreteProblem =#
-#===================#
+## DiscreteProblem ##
 
 # NB: the public `DiscreteProblem(dyn, y0, tspan; ...)` lives in `sciml.jl`
 # and extends `SciMLBase.DiscreteProblem` directly. The `build_initial_state`,

@@ -1,6 +1,4 @@
-#=========#
-#= MLHGP =#
-#=========#
+## MLHGP ##
 
 """
     MLHGP{T, P}
@@ -28,9 +26,7 @@ struct MLHGP{T <: AbstractFloat, P} <: HeteroscedasticGP{T, P}
 end
 
 
-#=============================#
-#= Callable (JuliaGPs style) =#
-#=============================#
+## Callable (JuliaGPs style) ##
 
 """
     (gp::MLHGP)(X::AbstractVector{<:AbstractVector}) -> FiniteGP
@@ -45,9 +41,7 @@ function (gp::MLHGP)(X::AbstractVector{<:AbstractVector})
 end
 
 
-#============#
-#= Training =#
-#============#
+## Training ##
 
 """
     fit(::Type{MLHGP}, X, y; max_iter=20, tol=1e-4, θ_init=NamedTuple(),

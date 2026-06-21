@@ -1,6 +1,4 @@
-#================#
-#= EncoderCache =#
-#================#
+## EncoderCache ##
 
 """
     EncoderCache{T}
@@ -70,9 +68,7 @@ _after_reducer_rows(::NoStage, dim_data::Int, delay::Vector{Int}, d::Int) =
     delay_rows(dim_data, delay, d)
 
 
-#=========================#
-#= predict! — full batch =#
-#=========================#
+## predict! — full batch ##
 
 """
     predict!(Z, enc::Encoder, Y; cache=make_cache(enc, size(Y,2)))
@@ -141,9 +137,7 @@ function predict!(
 end
 
 
-#========================#
-#= predict — allocating =#
-#========================#
+## predict — allocating ##
 
 """
     predict(enc::Encoder, y) -> StateSpaceSet{P, T}
@@ -178,9 +172,7 @@ function predict(enc::Encoder{T}, y::AbstractVector{<:Real}) where {T}
 end
 
 
-#==============================#
-#= predict_step! — one column =#
-#==============================#
+## predict_step! — one column ##
 
 """
     predict_step!(z, enc::Encoder, Y_window; cache)
@@ -261,9 +253,7 @@ function predict_step(
 end
 
 
-#===========================#
-#= Extended-phase variants =#
-#===========================#
+## Extended-phase variants ##
 #
 # `ExtendedDataDynamics` propagators consume a phase that concatenates the standardized
 # raw data with the reduced phase. These wrappers stack the two efficiently — they reuse
@@ -344,9 +334,7 @@ function predict_step_extended!(
 end
 
 
-#=================#
-#= Cache helpers =#
-#=================#
+## Cache helpers ##
 
 # Grow batch buffers if needed. We never shrink — a single cache works across
 # variable-width calls with monotonic growth.

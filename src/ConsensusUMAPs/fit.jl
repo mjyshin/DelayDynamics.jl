@@ -1,6 +1,4 @@
-#=================#
-#= Fit / predict =#
-#=================#
+## Fit / predict ##
 
 """
     fit(ConsensusUMAP, X, n_components=2; n_consensus=1, n_median=1, op=:median, kwargs...)
@@ -98,9 +96,7 @@ _match_umap_dtype(u::UMAP.UMAPResult, X::AbstractMatrix) =
     X isa typeof(u.data) ? X : convert(typeof(u.data), X)
 
 
-#==========================#
-#= MultivariateStats hook =#
-#==========================#
+## MultivariateStats hook ##
 
 """
     predict(c::ConsensusUMAP, X) -> Matrix

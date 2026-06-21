@@ -1,6 +1,4 @@
-#==============================#
-#= Predictor: ensemble of GPs =#
-#==============================#
+## Predictor: ensemble of GPs ##
 
 """
     Predictor{T<:AbstractFloat, P, D, K, G<:GaussianProcess{T, P}}
@@ -45,9 +43,7 @@ function Predictor(preds::AbstractVector{<:Predictor{T, P}}) where {T, P}
 end
 
 
-#===================#
-#= Query interface =#
-#===================#
+## Query interface ##
 
 Base.eltype(::Predictor{T}) where {T} = T
 Base.size(::Predictor{T, P, D, K}) where {T, P, D, K} = (D, K)
@@ -59,9 +55,7 @@ MultivariateStats.indim(::Predictor{T, P}) where {T, P} = P
 MultivariateStats.outdim(::Predictor{T, P, D}) where {T, P, D} = D
 
 
-#==============================#
-#= Callable / FinitePredictor =#
-#==============================#
+## Callable / FinitePredictor ##
 
 """
     FinitePredictor{T, P, D, K, G}
@@ -123,9 +117,7 @@ Base.size(bfp::BatchFinitePredictor) = size(bfp.predictor)
 Base.size(bfp::BatchFinitePredictor, d::Int) = size(bfp)[d]
 
 
-#======================#
-#= Callable operators =#
-#======================#
+## Callable operators ##
 
 """
     (p::Predictor)(x::AbstractVector{<:Real}) -> FinitePredictor

@@ -1,6 +1,4 @@
-#===========#
-#= NoStage =#
-#===========#
+## NoStage ##
 
 """
     NoStage
@@ -17,9 +15,7 @@ struct NoStage end
 const _NO = NoStage()
 
 
-#================#
-#= DelayReducer =#
-#================#
+## DelayReducer ##
 
 """
     DelayReducer{T, R}
@@ -47,9 +43,7 @@ DelayReducer(::Type{T}, delay::Vector{Int}, reducers::Vector{R}) where {T <: Abs
     DelayReducer{T, R}(delay, reducers)
 
 
-#================#
-#= PhaseReducer =#
-#================#
+## PhaseReducer ##
 
 """
     PhaseReducer{T, R}
@@ -66,9 +60,7 @@ end
 PhaseReducer(::Type{T}, reducer::R) where {T <: AbstractFloat, R} = PhaseReducer{T, R}(reducer)
 
 
-#==================#
-#= Reducer outdim =#
-#==================#
+## Reducer outdim ##
 
 # Each supported reducer type exposes its output dimension. Defined here so the same
 # helper can be used in both DelayReducer and PhaseReducer layout math.
@@ -77,9 +69,7 @@ _reducer_outdim(r::DiffusionMap) = MultivariateStats.outdim(r)
 _reducer_outdim(r::UMAP.UMAPResult) = length(r.embedding[1])
 
 
-#===========#
-#= Encoder =#
-#===========#
+## Encoder ##
 
 """
     Encoder{T, S0, R0, S1, R1, S2}
@@ -147,9 +137,7 @@ struct Encoder{T <: AbstractFloat, S0, R0, S1, R1, S2}
 end
 
 
-#===================#
-#= Query interface =#
-#===================#
+## Query interface ##
 
 Base.eltype(::Encoder{T}) where {T} = T
 
@@ -171,9 +159,7 @@ Base.size(enc::Encoder) = (indim(enc), outdim(enc))
 Base.size(enc::Encoder, i::Int) = size(enc)[i]
 
 
-#====================#
-#= Delay-embed math =#
-#====================#
+## Delay-embed math ##
 
 """
     delay_rows(dim_data, delay, d) -> Int
@@ -195,9 +181,7 @@ minimum buffer width consumed by `predict_step!`.
 delay_window(d::Int, τ::Int) = (d - 1) * τ + 1
 
 
-#=======================#
-#= UMAP usage detection =#
-#=======================#
+## UMAP usage detection ##
 
 # UMAP's spectral init isn't thread-safe; forecast loops must downgrade to serial
 # execution when the encoder uses a UMAP reducer anywhere in the pipeline.
@@ -216,9 +200,7 @@ to thread the encoder must disable parallelism in that case.
 uses_umap(enc::Encoder) = _stage_uses_umap(enc.reducer_delay) || _stage_uses_umap(enc.reducer_phase)
 
 
-#====================================#
-#= ConsensusUMAP reducer extensions =#
-#====================================#
+## ConsensusUMAP reducer extensions ##
 #
 # Defined here (not inline above) because ConsensusUMAP lives in a submodule
 # loaded after encoder.jl.
@@ -228,9 +210,7 @@ _stage_uses_umap(::DelayReducer{T, <:ConsensusUMAP}) where {T} = true
 _stage_uses_umap(::PhaseReducer{T, <:ConsensusUMAP}) where {T} = true
 
 
-#========================================#
-#= Backward-compat: predict on raw UMAP =#
-#========================================#
+## Backward-compat: predict on raw UMAP ##
 #
 # Extends MultivariateStats.predict for UMAP.UMAPResult so encoder stages that
 # wrap a raw UMAP result work alongside ConsensusUMAP.

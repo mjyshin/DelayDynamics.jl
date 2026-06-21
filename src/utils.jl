@@ -1,6 +1,4 @@
-#=======================================================#
-#= Cross-type constructors for vector-of-vectors types =#
-#=======================================================#
+## Cross-type constructors for vector-of-vectors types ##
 #
 # TYPE PIRACY: these extend constructors from AbstractGPs (ColVecs, RowVecs)
 # and DynamicalSystemsBase (StateSpaceSet) with argument types from the other
@@ -19,9 +17,7 @@ StateSpaceSet(rv::RowVecs) = StateSpaceSet(rv.X)
 StateSpaceSet(cv::ColVecs) = StateSpaceSet(Matrix(cv.X'))
 
 
-#=============================#
-#= Shared input type aliases =#
-#=============================#
+## Shared input type aliases ##
 
 # Accepted multi-point input types — preferred forms suppress the ambiguity warning.
 const _Input = Union{
@@ -36,9 +32,7 @@ const _Input = Union{
 const _Target = Union{_Input, AbstractVector{<:Real}}
 
 
-#==========================#
-#= Input coercion helpers =#
-#==========================#
+## Input coercion helpers ##
 
 # Converts any accepted input type to a (dims × samples) column-major AbstractMatrix.
 function _to_colmajor(X::AbstractMatrix{<:Real})
@@ -92,9 +86,7 @@ function _align_yz(Z::AbstractMatrix, Y::AbstractMatrix)
 end
 
 
-#============================#
-#= StateSpaceSet arithmetic =#
-#============================#
+## StateSpaceSet arithmetic ##
 # TYPE PIRACY on DynamicalSystemsBase.StateSpaceSet.
 
 Base.diff(X::StateSpaceSet, n::Integer = 1) = X[(1 + n):end] - X[1:(end - n)]
@@ -108,9 +100,7 @@ Base.:/(X::StateSpaceSet, a::Number) = StateSpaceSet(vec(X) ./ a)
 Base.:\(a::Number, X::StateSpaceSet) = StateSpaceSet(a .\ vec(X))
 
 
-#============================#
-#= Lag-difference overloads =#
-#============================#
+## Lag-difference overloads ##
 # Extend Base.diff with an n-lag variant for plain arrays.
 
 Base.diff(A::AbstractVector{<:Real}, n::Integer = 1) = A[(1 + n):end] .- A[1:(end - n)]

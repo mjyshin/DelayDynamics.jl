@@ -1,6 +1,4 @@
-#====================#
-#= Homoscedastic GP =#
-#====================#
+## Homoscedastic GP ##
 
 """
     GaussianProcess{T<:AbstractFloat, P}
@@ -74,9 +72,7 @@ HomoscedasticGP(
 end
 
 
-#=============================#
-#= Callable (JuliaGPs style) =#
-#=============================#
+## Callable (JuliaGPs style) ##
 
 """
     (gp::HomoscedasticGP)(vecs::AbstractVector{<:AbstractVector}) -> FiniteGP
@@ -88,9 +84,7 @@ Evaluate the predictive distribution at the query inputs `vecs` (e.g. `ColVecs(X
 (gp::HomoscedasticGP)(X::AbstractVector{<:AbstractVector}) = gp.ρ(X, gp.θ.ϵ^2)
 
 
-#==============================#
-#= Input normalization helper =#
-#==============================#
+## Input normalization helper ##
 #
 # All `fit` methods call `_to_colmajor` at entry so that:
 #   - raw AbstractMatrix  → @warn + use as-is (column-major assumed)
@@ -109,9 +103,7 @@ _to_colmajor(v::RowVecs) = permutedims(v.X)         # n×P → P×n
 _to_colmajor(v::AbstractVector{<:AbstractVector}) = reduce(hcat, v)
 
 
-#==========================#
-#= GP-building primitives =#
-#==========================#
+## GP-building primitives ##
 
 build_prior(k::Kernel, θ::NamedTuple) =
     GP(θ.m, θ.σ^2 * with_lengthscale(k, θ.l))
@@ -127,9 +119,7 @@ loss(k::Kernel, θ::NamedTuple, X::ColVecs, y::AbstractVector{<:Real}, δ::Real)
 end
 
 
-#============================#
-#= Hyperparameter optimization =#
-#============================#
+## Hyperparameter optimization ##
 
 const default_optimizer = LBFGS(;
     alphaguess = Optim.LineSearches.InitialStatic(; scaled = true),
@@ -170,9 +160,7 @@ function optimize_loss(
 end
 
 
-#=======================#
-#= Jitter retry helper =#
-#=======================#
+## Jitter retry helper ##
 
 """
     _fit_with_jitter(builder, δ_start, δ_max) -> (result, δ_used)
@@ -196,9 +184,7 @@ function _fit_with_jitter(builder, δ_start::Real, δ_max::Real)
 end
 
 
-#============#
-#= Training =#
-#============#
+## Training ##
 
 const θ_default = (σ = 1, l = 1, ϵ = 1.0e-1)
 

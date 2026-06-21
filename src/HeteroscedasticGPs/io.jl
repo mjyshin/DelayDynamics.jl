@@ -1,6 +1,4 @@
-#==================#
-#= Compact GP I/O =#
-#==================#
+## Compact GP I/O ##
 #
 # `AbstractGPs.PosteriorGP` stores the training data plus a Cholesky factor of
 # the kernel matrix — bulky on disk. We round-trip a minimal payload `(θ, X, y,

@@ -1,6 +1,4 @@
-#==================#
-#= Solution types =#
-#==================#
+## Solution types ##
 #
 # All result types returned by `trajectory()` and `solve()`.
 #
@@ -23,9 +21,7 @@
 #   DelayEnsembleSummary     — full EnsembleSummary result
 
 
-#================================#
-#= Abstract solution base types =#
-#================================#
+## Abstract solution base types ##
 
 """
     DelaySolution
@@ -52,9 +48,7 @@ Abstract base for single-trajectory (`DiscretePhaseSolution`) and ensemble
 abstract type PhaseSolution end
 
 
-#================================#
-#= Discrete component solutions =#
-#================================#
+## Discrete component solutions ##
 
 """
     DiscreteDataSolution{T, D, R, A}
@@ -198,10 +192,8 @@ Base.lastindex(s::DiscretePhaseSolution) = size(getfield(s, :_data), 2)
 DynamicalSystemsBase.StateSpaceSet(s::DiscretePhaseSolution) = s.u
 
 
-#========================#
-#= EnsembleDataSolution =#
-#= EnsemblePhaseSolution =#
-#=========================#
+## EnsembleDataSolution ##
+## EnsemblePhaseSolution ##
 
 """
     EnsembleDataSolution{T, D, R, A}
@@ -339,9 +331,7 @@ end
 Base.propertynames(::EnsemblePhaseSolution) = (:u, :t)
 
 
-#=================#
-#= DelaySolution =#
-#=================#
+## DelaySolution ##
 
 """
     DiscreteDelaySolution{T, D, P, R, Ay, Az}
@@ -419,9 +409,7 @@ function (s::DiscreteDelaySolution{T, D, P})(ts::AbstractRange) where {T, D, P}
 end
 
 
-#=========================#
-#= EnsembleDelaySolution =#
-#=========================#
+## EnsembleDelaySolution ##
 
 """
     EnsembleDelaySolution{T, D, P, R, Ay, Az}
@@ -586,9 +574,7 @@ end
 (sol::EnsembleDelaySolution{T, D, P, R, Ay, Az})(time::Real) where {T, D, P, R, Ay, Az} = sol(floor(Int, time))
 
 
-#==========================#
-#= DelayEnsembleStatistic =#
-#==========================#
+## DelayEnsembleStatistic ##
 
 """
     DelayEnsembleStatistic{T, D, P, R}
@@ -690,9 +676,7 @@ Statistics.quantile(sol::EnsembleDelaySolution, qs::AbstractVector) =
     [quantile(sol, q) for q in qs]
 
 
-#==========================#
-#= DelaySummaryStatistics =#
-#==========================#
+## DelaySummaryStatistics ##
 
 """
     DelaySummaryStatistics{T, N}
@@ -722,9 +706,7 @@ Base.getindex(s::DelaySummaryStatistics, i::Int) = s.mean[i]
 Base.length(s::DelaySummaryStatistics) = length(s.mean)
 
 
-#========================#
-#= DelayEnsembleSummary =#
-#========================#
+## DelayEnsembleSummary ##
 
 """
     DelayEnsembleSummary{T, D, P, R}
@@ -759,9 +741,7 @@ struct DelayEnsembleSummary{T <: AbstractFloat, D, P, R <: AbstractVector}
 end
 
 
-#============================#
-#= EnsembleSummary override =#
-#============================#
+## EnsembleSummary override ##
 
 """
     EnsembleSummary(sol::EnsembleDelaySolution; quantiles=[0.05, 0.95])

@@ -1,6 +1,4 @@
-#========================#
-#= Procrustes alignment =#
-#========================#
+## Procrustes alignment ##
 
 """
     align(X_src, X_tgt) -> Matrix

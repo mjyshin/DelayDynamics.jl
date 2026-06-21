@@ -1,6 +1,4 @@
-#===========#
-#= Decoder =#
-#===========#
+## Decoder ##
 
 """
     Decoder{T, P, D}
@@ -38,9 +36,7 @@ MultivariateStats.indim(::Decoder{T, P}) where {T, P} = P
 MultivariateStats.outdim(::Decoder{T, P, D}) where {T, P, D} = D
 
 
-#================#
-#= FiniteDecoder =#
-#================#
+## FiniteDecoder ##
 
 """
     FiniteDecoder{T, P, D, G}
@@ -65,9 +61,7 @@ MultivariateStats.indim(::FiniteDecoder{T, P}) where {T, P} = P
 MultivariateStats.outdim(::FiniteDecoder{T, P, D}) where {T, P, D} = D
 
 
-#=====================================#
-#= Callable: decoder → FiniteDecoder =#
-#=====================================#
+## Callable: decoder → FiniteDecoder ##
 
 """
     (dec::Decoder)(z::AbstractVector{<:Real}) -> FiniteDecoder

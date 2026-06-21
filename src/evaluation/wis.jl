@@ -1,6 +1,4 @@
-#===========================#
-#= Weighted interval score =#
-#===========================#
+## Weighted interval score ##
 
 """
     interval_score(y, l, u, α) -> Real
@@ -49,9 +47,7 @@ function wis_pointwise(
 end
 
 
-#=================================#
-#= Trajectory-aware entry points =#
-#=================================#
+## Trajectory-aware entry points ##
 
 const DEFAULT_SIG = [0.1:0.1:0.9; 0.95; 0.98]
 

@@ -1,6 +1,4 @@
-#===================================#
-#= Predictor training constructors =#
-#===================================#
+## Predictor training constructors ##
 
 # `heteroscedastic` kwarg accepts either Bool (legacy convenience) or Symbol:
 #   :homoscedastic      → fit(HomoscedasticGP, …)

@@ -1,6 +1,4 @@
-#===========================#
-#= Unified fit entry point =#
-#===========================#
+## Unified fit entry point ##
 
 """
     fit(::Type{HeteroscedasticGP}, X, y; kwargs...)

@@ -1,15 +1,11 @@
-#================================================#
-#= FinitePredictor / BatchFinitePredictor stats =#
-#================================================#
+## FinitePredictor / BatchFinitePredictor stats ##
 #
 # Coerce Int selectors to unit ranges so length() and enumerate() work uniformly.
 _idx(s::Int) = s:s
 _idx(s::AbstractVector{<:Int}) = s
 
 
-#==============================#
-#= FinitePredictor statistics =#
-#==============================#
+## FinitePredictor statistics ##
 #
 # All methods return a StateSpaceSet: length(j) points of dim length(i).
 # The working matrix is allocated as length(j) × length(i) so
@@ -102,9 +98,7 @@ end
 Base.rand(fp::FinitePredictor; kwargs...) = rand(Random.default_rng(), fp; kwargs...)
 
 
-#===================================#
-#= FinitePredictor Normal building =#
-#===================================#
+## FinitePredictor Normal building ##
 #
 # Returns a (length(i) × length(j)) matrix of marginal Normal distributions.
 # Core building block for propagator/decoder stats — avoids duplicating GP eval.
@@ -130,9 +124,7 @@ function Distributions.Normal(
 end
 
 
-#===================================#
-#= BatchFinitePredictor statistics =#
-#===================================#
+## BatchFinitePredictor statistics ##
 #
 # All methods return a StateSpaceSet: N points of dim length(i).
 # Working matrix is N × length(i) so StateSpaceSet(out) needs no transpose.

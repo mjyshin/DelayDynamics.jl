@@ -1,6 +1,4 @@
-#=================#
-#= Data dynamics =#
-#=================#
+## Data dynamics ##
 
 abstract type Dynamics{F <: AbstractFloat, P, K} end
 abstract type AbstractDataDynamics{F, Di, P, Do, K} <: Dynamics{F, P, K} end
@@ -69,9 +67,7 @@ struct ExtendedDataDynamics{F <: AbstractFloat, Di, P, Do, K} <: AbstractDataDyn
 end
 
 
-#==================#
-#= Phase dynamics =#
-#==================#
+## Phase dynamics ##
 
 """
     PhaseDynamics{F, P, D, K}
@@ -94,9 +90,7 @@ end
 Base.size(::PhaseDynamics{F, P, D, K}) where {F, P, D, K} = (P, D, K)
 
 
-#=========================#
-#= Dynamics constructors =#
-#=========================#
+## Dynamics constructors ##
 
 """
     Dynamics(propagator, encoder::Encoder) -> DataDynamics or ExtendedDataDynamics
@@ -123,9 +117,7 @@ DataDynamics(p::JointExtendedDataPropagator, enc::Encoder) = ExtendedDataDynamic
 DataDynamics(p::ExtendedDataPropagator, enc::Encoder) = ExtendedDataDynamics(p, enc)
 
 
-#======================================#
-#= From-data convenience constructors =#
-#======================================#
+## From-data convenience constructors ##
 
 """
     DataDynamics(y, d, τ=1; reducer_phase=true, prop_mode=:joint, extend_phase=false,

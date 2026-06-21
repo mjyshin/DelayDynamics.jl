@@ -1,6 +1,4 @@
-#======================#
-#= Heteroscedastic GP =#
-#======================#
+## Heteroscedastic GP ##
 
 """
     HeteroscedasticGP{T<:AbstractFloat, P}
@@ -18,9 +16,7 @@ variational HGP, etc. The default (via `fit(HeteroscedasticGP, ...)`) is
 abstract type HeteroscedasticGP{T <: AbstractFloat, P} <: GaussianProcess{T, P} end
 
 
-#=========================#
-#= Shared het primitives =#
-#=========================#
+## Shared het primitives ##
 
 build_het_post(k::Kernel, θ::NamedTuple, X::ColVecs, y::AbstractVector{<:Real}, δ::Real) = begin
     ρ_prior = build_prior(k, θ)

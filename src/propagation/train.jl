@@ -1,6 +1,4 @@
-#====================================#
-#= Propagator training constructors =#
-#====================================#
+## Propagator training constructors ##
 #
 # Type-specific entry points (each type carries the rollout mode and family in
 # its type signature, so no `method` kwarg is needed):
@@ -120,9 +118,7 @@ function _fit_phase_prop(
 end
 
 
-#=========================#
-#= Type-specific entries =#
-#=========================#
+## Type-specific entries ##
 
 for (T, mode) in ((:DataDeltaPropagator, :delta), (:DataValuePropagator, :value))
     @eval function $(T)(
@@ -186,9 +182,7 @@ function JointPhasePropagator(
 end
 
 
-#==========================#
-#= Convenience dispatcher =#
-#==========================#
+## Convenience dispatcher ##
 
 """
     Propagator(z, y; prop_mode=:joint, …) -> DataPropagator

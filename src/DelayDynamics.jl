@@ -1,8 +1,6 @@
 module DelayDynamics
 
-#================#
-#= Dependencies =#
-#================#
+## Dependencies ##
 
 using Reexport    # must come before any @reexport
 using ComponentArrays
@@ -36,9 +34,7 @@ export DiscreteProblem, EnsembleProblem, EnsembleSolution, EnsembleSummary, solv
 using UMAP
 
 
-#=======================#
-#= Internal submodules =#
-#=======================#
+## Internal submodules ##
 
 include("utils.jl")
 
@@ -58,9 +54,7 @@ export HeteroscedasticGP, MLHGP, ImprovedMLHGP
 export save_gp, load_gp
 
 
-#=====================#
-#= Stage 1: encoding =#
-#=====================#
+## Stage 1: encoding ##
 
 include("encoding/encoder.jl")
 export Encoder
@@ -71,9 +65,7 @@ include("encoding/encode.jl")
 include("encoding/embedding.jl")
 
 
-#=========================================#
-#= Stage 2: predictors (shared GP layer) =#
-#=========================================#
+## Stage 2: predictors (shared GP layer) ##
 
 include("prediction/predictor.jl")
 include("prediction/sample.jl")
@@ -82,9 +74,7 @@ export Predictor
 include("prediction/train.jl")
 
 
-#========================#
-#= Stage 3: propagation =#
-#========================#
+## Stage 3: propagation ##
 
 include("propagation/propagator.jl")
 export Propagator
@@ -99,9 +89,7 @@ export mixture
 include("propagation/train.jl")
 
 
-#======================#
-#= Stage 4: decoding =#
-#======================#
+## Stage 4: decoding ##
 
 include("decoding/decoder.jl")
 export Decoder
@@ -112,9 +100,7 @@ include("decoding/sample.jl")
 include("decoding/train.jl")
 
 
-#======================#
-#= Stage 5: dynamics =#
-#======================#
+## Stage 5: dynamics ##
 
 include("dynamics/dynamics.jl")
 export Dynamics
@@ -145,9 +131,7 @@ export DelayDynamicalSystem
 # `using DynamicalSystems` separately).
 
 
-#=======================#
-#= Stage 7: evaluation =#
-#=======================#
+## Stage 7: evaluation ##
 
 include("evaluation/wis.jl")
 export wis

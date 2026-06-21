@@ -56,16 +56,15 @@ end
 const DEFAULT_SIG = [0.1:0.1:0.9; 0.95; 0.98]
 
 """
-    wis(y_true, traj::DelayEnsembleSolution; what=:y, sig=…, w=…) -> Matrix
+    wis(y_true, traj::EnsembleDelaySolution; what=:y, sig=…, w=…) -> Matrix
 
-Compute WIS against the ensemble in `traj`. `y_true` is a `Do × T` matrix or
-a length-`T` vector (with `var` selecting the relevant component). `what`
-selects `:y` (data) or `:z` (phase). Returns a `Do × T` matrix (or length-`T`
-vector).
+Compute WIS against the ensemble in `traj`. `y_true` is a `Do × T` matrix.
+`what` selects `:y` (data) or `:z` (phase). Returns a `Do × T` matrix of WIS
+scores (one score per variable per time step).
 """
 function wis(
         y_true::AbstractMatrix,
-        traj::DelayEnsembleSolution;
+        traj::EnsembleDelaySolution;
         what::Symbol = :y,
         sig::AbstractVector{<:Real} = DEFAULT_SIG,
         w::Function = α -> α / 2,
@@ -83,9 +82,15 @@ function wis(
     return out
 end
 
+"""
+    wis(y_true, traj::EnsembleDelaySolution; what=:y, var=1, sig=…, w=…) -> Vector
+
+Single-variable variant. `y_true` is a length-`T` vector; `var` selects which
+data/phase dimension to score. Returns a length-`T` vector.
+"""
 function wis(
         y_true::AbstractVector,
-        traj::DelayEnsembleSolution;
+        traj::EnsembleDelaySolution;
         what::Symbol = :y,
         var::Int = 1,
         sig::AbstractVector{<:Real} = DEFAULT_SIG,
@@ -119,9 +124,10 @@ wis(
 
 # Pull the n_traj-long vector of values at component `what` (`:y` or `:z`),
 # variable `var`, saved-time-index `t_idx` (1-based into `traj.t`).
-function _traj_samples(traj::DelayEnsembleSolution, what::Symbol, var::Int, t_idx::Int)
-    arr = what === :y ? traj.y :
-        what === :z ? traj.z :
+# Storage layout is (D, n_t, n_traj): variable dim is first, time is second.
+function _traj_samples(traj::EnsembleDelaySolution, what::Symbol, var::Int, t_idx::Int)
+    arr = what === :y ? _ydata(traj) :
+        what === :z ? _zdata(traj) :
         throw(ArgumentError("`what` must be :y or :z, got $what"))
-    return @views collect(Float64, arr[t_idx, var, :])
+    return @views collect(Float64, arr[var, t_idx, :])   # (D, n_t, n_traj): var first
 end

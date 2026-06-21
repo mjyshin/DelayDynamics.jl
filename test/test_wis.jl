@@ -8,15 +8,16 @@ using Test
     t = range(0, 4π, length = N)
     y = hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N))   # N×M
 
-    emb = embed(y, 3, 1; reduce_phase = :pca, pratio = 0.99)
+    y_sss = StateSpaceSet(y)
+    emb = Embedding(y_sss, 3; reducer_phase = :pca, pratio = 0.99)
     prop = Propagator(
-        emb.z, y; method = :delta,
+        emb.z, y_sss; prop_mode = :delta,
         vars = 1:2, Δt = 1,
         heteroscedastic = false, progress = false
     )
     dyn = Dynamics(prop, emb.encoder)
-    sys = DynamicalSystem(dyn, y)
-    traj = trajectory(sys, 4; trajectories = 12)
+    sys = DynamicalSystem(dyn, y_sss)
+    sol = trajectory(sys, 4; trajectories = 12)
 
     @testset "interval_score primitive" begin
         @test DelayDynamics.interval_score(0.0, -1.0, 1.0, 0.5) ≈ 2.0
@@ -26,18 +27,18 @@ using Test
         @test_throws ArgumentError DelayDynamics.interval_score(0.0, 0.0, 1.0, 1.0)
     end
 
-    @testset "wis(y_true, traj) on a matrix of true values" begin
-        y_true = zeros(2, length(traj.t))
-        ws = wis(y_true, traj; what = :y, sig = [0.5, 0.9])
-        @test size(ws) == (2, length(traj.t))
+    @testset "wis(y_true, sol) on a Do×T matrix of true values" begin
+        y_true = zeros(2, length(sol.t))   # Do × T
+        ws = wis(y_true, sol; what = :y, sig = [0.5, 0.9])
+        @test size(ws) == (2, length(sol.t))   # Do × T output
         @test all(>=(0), ws)
         @test all(isfinite, ws)
     end
 
-    @testset "wis(y_true_vec, traj) for one variable" begin
-        y_true_v = zeros(length(traj.t))
-        ws = wis(y_true_v, traj; what = :y, var = 1, sig = [0.5, 0.9])
-        @test length(ws) == length(traj.t)
+    @testset "wis(y_true_vec, sol) for one variable" begin
+        y_true_v = zeros(length(sol.t))
+        ws = wis(y_true_v, sol; what = :y, var = 1, sig = [0.5, 0.9])
+        @test length(ws) == length(sol.t)
         @test all(>=(0), ws)
     end
 

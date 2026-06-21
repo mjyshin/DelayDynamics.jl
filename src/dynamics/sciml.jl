@@ -9,7 +9,7 @@
 #     sol       = solve(prob_ens; trajectories=100)   # → SciMLBase.EnsembleSolution
 #
 #     sys       = DynamicalSystem(prob_disc)          # → DelayDynamicalSystem
-#     traj      = trajectory(sys, 50; trajectories=200)
+#     sol       = trajectory(sys, 50; trajectories=200)
 #
 # `prob_disc.p` carries a `DelayStepParams` with the model, runtime options, and
 # per-trajectory scratch buffers. `EnsembleProblem(...)` injects a `prob_func`
@@ -201,10 +201,10 @@ end
 #==========================#
 
 """
-    solve(prob::DiscreteProblem, ...; saveat=nothing) -> DelayEnsembleSolution
+    solve(prob::DiscreteProblem, ...; saveat=nothing) -> DiscreteDelaySolution
 
-Single-trajectory convenience wrapper. Returns a [`DelayEnsembleSolution`](@ref)
-with one trajectory, `elapsedTime` set to the measured wall-clock time.
+Single-trajectory solve. Returns a [`DiscreteDelaySolution`](@ref) (not wrapped in an
+ensemble), with `elapsedTime` tracked internally.
 """
 function SciMLBase.solve(
         prob::_DelayDiscreteProblem, args...;
@@ -213,19 +213,23 @@ function SciMLBase.solve(
     t0 = time()
     sys = DynamicalSystem(prob)
     horizon = prob.tspan[2] - prob.tspan[1]
-    sol = trajectory(
+    ens = trajectory(
         sys, horizon;
         trajectories = 1,
-        saveat = isnothing(saveat) ? (0:horizon) : saveat
+        saveat = isnothing(saveat) ? (0:horizon) : saveat,
     )
-    return DelayEnsembleSolution(sol.y, sol.z, sol.t, sol.vars, time() - t0, true)
+    # Stamp wall-clock time, then return the single-trajectory view
+    timed = EnsembleDelaySolution(
+        getfield(ens, :_y), getfield(ens, :_z),
+        ens.t, ens.vars, time() - t0, true,
+    )
+    return timed[1]
 end
 
 """
-    solve(prob::EnsembleProblem, ...; trajectories=1, saveat=nothing) -> DelayEnsembleSolution
+    solve(prob::EnsembleProblem, ...; trajectories=1, saveat=nothing) -> EnsembleDelaySolution
 
-Ensemble solve returning a [`DelayEnsembleSolution`](@ref) instead of the raw
-`EnsembleSolution` with internal buffer states. Delegates to
+Ensemble solve returning an [`EnsembleDelaySolution`](@ref). Delegates to
 `DynamicalSystem` + `trajectory` internally — bypasses the SciML ODE loop
 for zero solver overhead.
 
@@ -242,10 +246,13 @@ function SciMLBase.solve(
     t0 = time()
     sys = DynamicalSystem(prob.prob)
     horizon = prob.prob.tspan[2] - prob.prob.tspan[1]
-    sol = trajectory(
+    ens = trajectory(
         sys, horizon;
         trajectories = trajectories,
-        saveat = isnothing(saveat) ? (0:horizon) : saveat
+        saveat = isnothing(saveat) ? (0:horizon) : saveat,
     )
-    return DelayEnsembleSolution(sol.y, sol.z, sol.t, sol.vars, time() - t0, true)
+    return EnsembleDelaySolution(
+        getfield(ens, :_y), getfield(ens, :_z),
+        ens.t, ens.vars, time() - t0, true,
+    )
 end

@@ -7,11 +7,11 @@ using Test
 
     n_vars, N = 2, 80
     t = range(0, 4π, length = N)
-    y = hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N))   # N×M
+    y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N)))   # N×M → SSS
 
-    emb = Embedding(y, 3; reduce_phase = :pca, pratio = 0.99)
+    emb = Embedding(y, 3; reducer_phase = :pca, pratio = 0.99)
     prop = Propagator(
-        emb.z, y; method = :delta, vars = 1:2, Δt = 1,
+        emb.z, y; prop_mode = :delta, vars = 1:2, Δt = 1,
         heteroscedastic = false, progress = false
     )
     dyn = Dynamics(prop, emb.encoder)
@@ -32,16 +32,16 @@ using Test
         prob_ens = EnsembleProblem(prob_disc)
         @test prob_ens isa EnsembleProblem
         sol = solve(prob_ens; trajectories = 3)
-        @test sol isa DelayEnsembleSolution
+        @test sol isa EnsembleDelaySolution && sol isa DelaySolution
         @test length(sol) == 3
-        @test size(sol.y, 3) == 3
-        @test size(sol.y, 1) == 5     # horizon+1 time points (0:4)
+        @test size(sol.y, 3) == 3       # n_traj is dim 3
+        @test size(sol.y, 2) == 5       # n_t is dim 2 (0:4 → 5 points)
         @test sol.t == 0:4
         @test sol.elapsedTime ≥ 0.0
         @test sol.converged == true
-        # Per-trajectory slice
+        # Per-trajectory slice → DiscreteDelaySolution
         s1 = sol[1]
-        @test s1 isa DelaySolution
+        @test s1 isa DiscreteDelaySolution && s1 isa DelaySolution
         @test length(s1) == 5
         @test s1(2).y isa SVector
     end
@@ -49,9 +49,10 @@ using Test
     @testset "solve(prob_disc) — single trajectory" begin
         prob_disc = DiscreteProblem(dyn, y, 4)
         sol = solve(prob_disc)
-        @test sol isa DelayEnsembleSolution
-        @test length(sol) == 1
-        @test size(sol.y) == (5, 2, 1)
+        @test sol isa DiscreteDelaySolution && sol isa DelaySolution
+        @test length(sol) == 5           # time steps (0:4)
+        @test length(sol.t) == 5
+        @test size(Matrix(sol.y)) == (2, 5)   # (D, n_t)
     end
 
     @testset "DynamicalSystem(prob_disc) bridge" begin
@@ -59,6 +60,6 @@ using Test
         sys = DynamicalSystem(prob_disc)
         @test sys isa DelayDynamicalSystem
         sol = trajectory(sys, 3; trajectories = 2)
-        @test sol isa DelayEnsembleSolution
+        @test sol isa EnsembleDelaySolution && sol isa DelaySolution
     end
 end

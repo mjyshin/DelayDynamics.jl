@@ -128,7 +128,13 @@ include("dynamics/sciml.jl")    # DelayStepParams + DiscreteProblem/EnsembleProb
 # (needed by system.jl below)
 
 include("dynamics/system.jl")
-export DelayDynamicalSystem, DelayEnsembleSolution, DelaySolution
+export DelayDynamicalSystem
+# Abstract solution base types
+export DelaySolution, DataSolution, PhaseSolution
+# Concrete solution types
+export DiscreteDelaySolution, EnsembleDelaySolution
+export DiscreteDataSolution, EnsembleDataSolution
+export DiscretePhaseSolution, EnsemblePhaseSolution
 export DelayEnsembleStatistic, DelayEnsembleSummary, DelaySummaryStatistics
 # Note: `step!`, `trajectory`, `reinit!`, `current_state`, `current_time`,
 # `initial_state`, `initial_time`, `dimension`, `ParallelDynamicalSystem`,

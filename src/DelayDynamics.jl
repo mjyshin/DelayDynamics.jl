@@ -45,6 +45,7 @@ export DiffusionMap
 include("ConsensusUMAPs/ConsensusUMAPs.jl")
 using .ConsensusUMAPs
 export ConsensusUMAP
+export spatial_median
 
 include("HeteroscedasticGPs/HeteroscedasticGPs.jl")
 using .HeteroscedasticGPs
@@ -59,9 +60,11 @@ export save_gp, load_gp
 include("encoding/encoder.jl")
 export Encoder
 export Embedding
+export delay_window, uses_umap
 
 include("encoding/apply.jl")
 include("encoding/encode.jl")
+export predict_step, predict_step!, make_step_cache
 include("encoding/embedding.jl")
 
 
@@ -78,6 +81,8 @@ include("prediction/train.jl")
 
 include("propagation/propagator.jl")
 export Propagator
+export PropMode, DeltaMode, ValueMode
+export DataPropagator, PhasePropagator
 export DeltaPropagator, ValuePropagator, JointPropagator
 export DataDeltaPropagator, DataValuePropagator, JointDataPropagator
 export ExtendedDataDeltaPropagator, ExtendedDataValuePropagator, JointExtendedDataPropagator

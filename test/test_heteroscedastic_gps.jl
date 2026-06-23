@@ -68,7 +68,7 @@ using Distributions: Normal
         σ² = var(fx)
         @test length(μ) == n
         @test length(σ²) == n
-        @test all(>=(0), σ²)
+        @test all(>=(-1e-8), σ²)   # AbstractGPs posterior can return machine-ε negatives
         @test all(isfinite, μ)
 
         # Heteroscedastic noise should vary across queries with very different |x[1]|.
@@ -135,8 +135,8 @@ using Distributions: Normal
         μi_before = mean(gp_i(ColVecs(Xq)))
         μm_before = mean(gp_m(ColVecs(Xq)))
         σ_before = sqrt.(var(gp(ColVecs(Xq))))
-        σi_before = sqrt.(var(gp_i(ColVecs(Xq))))
-        σm_before = sqrt.(var(gp_m(ColVecs(Xq))))
+        σi_before = sqrt.(max.(0, var(gp_i(ColVecs(Xq)))))   # clamp machine-ε negatives
+        σm_before = sqrt.(max.(0, var(gp_m(ColVecs(Xq)))))
 
         path1 = tempname() * ".jld2"
         path2 = tempname() * ".jld2"
@@ -156,7 +156,7 @@ using Distributions: Normal
         @test mean(gp_i2(ColVecs(Xq))) ≈ μi_before atol = 1.0e-10
         @test mean(gp_m2(ColVecs(Xq))) ≈ μm_before atol = 1.0e-10
         @test sqrt.(var(gp2(ColVecs(Xq)))) ≈ σ_before  atol = 1.0e-10
-        @test sqrt.(var(gp_i2(ColVecs(Xq)))) ≈ σi_before atol = 1.0e-10
-        @test sqrt.(var(gp_m2(ColVecs(Xq)))) ≈ σm_before atol = 1.0e-10
+        @test sqrt.(max.(0, var(gp_i2(ColVecs(Xq))))) ≈ σi_before atol = 1.0e-10
+        @test sqrt.(max.(0, var(gp_m2(ColVecs(Xq))))) ≈ σm_before atol = 1.0e-10
     end
 end

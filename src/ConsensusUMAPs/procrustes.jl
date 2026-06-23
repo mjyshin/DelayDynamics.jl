@@ -1,3 +1,33 @@
+## Spatial (geometric / L1) median ##
+
+"""
+    spatial_median(pts; maxiter=200, tol=1e-9) -> Vector
+
+Geometric median (L1 median, spatial median) of a collection of equal-length vectors in
+ℝⁿ, computed via the Weiszfeld algorithm. The geometric median minimises the sum of
+Euclidean distances ∑ ‖pᵢ − m‖₂ and has a breakdown point of 0.5 — it is robust to
+up to half the points being arbitrarily far outliers.
+
+Returns the median as a `Vector{T}` of the same length as each input vector.
+"""
+function spatial_median(
+        pts::AbstractVector{<:AbstractVector{T}};
+        maxiter::Int = 200,
+        tol::Real = 1.0e-9,
+    ) where {T <: AbstractFloat}
+    isempty(pts) && throw(ArgumentError("pts must be non-empty"))
+    M = mean(pts)
+    for _ in 1:maxiter
+        ws = [one(T) / max(norm(p .- M), eps(T)) for p in pts]
+        Σw = sum(ws)
+        M_new = sum(w .* p for (w, p) in zip(ws, pts)) ./ Σw
+        norm(M_new .- M) < tol && return M_new
+        M = M_new
+    end
+    return M
+end
+
+
 ## Procrustes alignment ##
 
 """

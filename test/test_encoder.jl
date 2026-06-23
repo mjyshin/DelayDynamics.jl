@@ -10,7 +10,7 @@ using Test
     Y = Matrix(y')          # M×N: features × samples (for predict! / predict_step calls)
 
     @testset "embed(...) basic shapes" begin
-        emb = embed(y, 3, 1; reduce_phase = :pca, pratio = 0.95)
+        emb = Embedding(StateSpaceSet(y), 3, 1; reducer_phase = :pca, pratio = 0.95)
         @test indim(emb.encoder) == n_vars
         @test outdim(emb.encoder) >= 1
         @test dimension(emb.z) == outdim(emb.encoder)
@@ -18,19 +18,19 @@ using Test
     end
 
     @testset "predict(...) ≈ embed.phase (PCA pipeline)" begin
-        emb = embed(y, 3, 1; reduce_phase = :pca, pratio = 0.95)
-        Z = predict(emb.encoder, y)                         # N×M input → StateSpaceSet
+        emb = Embedding(StateSpaceSet(y), 3, 1; reducer_phase = :pca, pratio = 0.95)
+        Z = predict(emb.encoder, StateSpaceSet(y))              # N×M input → StateSpaceSet
         @test dimension(Z) == outdim(emb.encoder)
         @test length(Z) == length(emb.z)
         @test maximum(abs.(Matrix(Z) .- Matrix(emb.z))) < 1.0e-10
     end
 
     @testset "predict_step(enc, Y_full) auto-slices last delay_window columns" begin
-        emb = embed(y, 3, 1; reduce_phase = :pca, pratio = 0.95)
+        emb = Embedding(StateSpaceSet(y), 3, 1; reducer_phase = :pca, pratio = 0.95)
         enc = emb.encoder
 
         w = delay_window(enc.d, enc.τ)
-        Yw = Y[:, (end - w + 1):end]
+        Yw = Y[:, (end - w + 1):end]   # Y is already M×N column-major
 
         z_auto = predict_step(enc, Y)
         z_manual = predict_step(enc, Yw)
@@ -39,7 +39,7 @@ using Test
     end
 
     @testset "predict_step!(z, enc, Y_window) byte-equals predict(.)[end]" begin
-        emb = embed(y, 3, 1; reduce_phase = :pca, pratio = 0.95)
+        emb = Embedding(StateSpaceSet(y), 3, 1; reducer_phase = :pca, pratio = 0.95)
         enc = emb.encoder
 
         w = delay_window(enc.d, enc.τ)
@@ -49,13 +49,13 @@ using Test
         cache = make_step_cache(enc)
         predict_step!(z, enc, Yw; cache = cache)
 
-        Z = predict(enc, y)                                    # StateSpaceSet
+        Z = predict(enc, StateSpaceSet(y))                     # StateSpaceSet
         @test z ≈ Vector(Z[end]) atol = 1.0e-10
     end
 
     @testset "uses_umap detection" begin
         Random.seed!(99)
-        emb_pca = embed(y, 3, 1; reduce_phase = :pca, pratio = 0.95)
+        emb_pca = Embedding(StateSpaceSet(y), 3, 1; reducer_phase = :pca, pratio = 0.95)
         @test !uses_umap(emb_pca.encoder)
     end
 end

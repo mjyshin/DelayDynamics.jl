@@ -12,5 +12,6 @@ include("types.jl")
 include("fit.jl")
 
 export ConsensusUMAP
+export spatial_median
 
 end  # module ConsensusUMAPs

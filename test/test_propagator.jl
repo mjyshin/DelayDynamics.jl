@@ -6,13 +6,13 @@ using Test
 @testset "Propagator dedup (PropMode trait)" begin
     Random.seed!(5)
     P, N = 2, 50
-    z = randn(N, P)      # N×M: samples × features
-    y = randn(N, 3)      # N×M: samples × features
+    z = randn(N, P)      # N×P: samples × features
+    y = randn(N, 3)      # N×3: samples × features
     vars = [1, 2]
     Δt = [1]
 
-    # Train a small predictor (Predictor expects N×M inputs)
-    p_pred = Predictor(z[1:(end - 1), :], y[2:end, vars]; heteroscedastic = false, progress = false)
+    # Train a small predictor (wrap raw N×P matrices with StateSpaceSet)
+    p_pred = Predictor(StateSpaceSet(z[1:(end - 1), :]), StateSpaceSet(y[2:end, vars]); heteroscedastic = false, progress = false)
 
     @testset "Type aliases dispatch on PropMode" begin
         pd = DataDeltaPropagator(p_pred, vars, Δt)
@@ -35,31 +35,32 @@ using Test
         @test_throws DimensionMismatch DataDeltaPropagator(p_pred, [1], Δt)       # length mismatch
     end
 
-    @testset "rand(::DataPropagator) returns NaN for unselected vars" begin
+    @testset "rand(::FiniteDataPropagator) returns selected vars" begin
         pd = DataDeltaPropagator(p_pred, vars, Δt)
-        # rand(prop, Z_past, Y_past) takes internal M×N format (features × lags)
+        # Pin the propagator at a phase history (P×K column-major), then sample.
         Z_past = randn(P, length(Δt))
-        Y_past = randn(3, length(Δt))
-        out = rand(pd, Z_past, Y_past)
-        @test length(out) == 3
-        # vars = [1, 2] are selected; index 3 should be NaN.
-        @test isnan(out[3])
-        @test !isnan(out[1])
-        @test !isnan(out[2])
+        Y_past = randn(length(vars), length(Δt))
+        fp_d = pd(ColVecs(Z_past))
+        out_sss = rand(fp_d, ColVecs(Y_past))   # DeltaMode requires current Y
+        @test length(out_sss) == 1              # 1-point StateSpaceSet
+        @test dimension(out_sss) == length(vars)
+        @test all(isfinite, out_sss[1])
     end
 
     @testset "Phase propagator: types + propagate shape" begin
-        # Train a phase propagator on z → z+1 (N×M convention)
-        pp_pred = Predictor(z[1:(end - 1), :], z[2:end, :]; heteroscedastic = false, progress = false)
+        # Train a phase propagator on z → z+1 (N×P convention, wrapped with StateSpaceSet)
+        pp_pred = Predictor(StateSpaceSet(z[1:(end - 1), :]), StateSpaceSet(z[2:end, :]); heteroscedastic = false, progress = false)
         pp_d = PhaseDeltaPropagator(pp_pred, Δt)
         pp_v = PhaseValuePropagator(pp_pred, Δt)
 
         @test pp_d isa PhasePropagator{<:Any, DeltaMode}
         @test pp_v isa PhasePropagator{<:Any, ValueMode}
 
-        Z_past = randn(P, length(Δt))   # internal M×N format for rand
-        z_new = rand(pp_d, Z_past)
-        @test length(z_new) == P
-        @test all(isfinite, z_new)
+        Z_past = randn(P, length(Δt))   # P×K column-major for pin
+        fp_pp = pp_d(ColVecs(Z_past))
+        z_new = rand(fp_pp)
+        @test length(z_new) == 1         # 1-point StateSpaceSet
+        @test dimension(z_new) == P
+        @test all(isfinite, z_new[1])
     end
 end

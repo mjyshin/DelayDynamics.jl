@@ -18,7 +18,7 @@ using Test
 
     @testset "constructors collapse to 2D" begin
         # Scalar → (1, 1)
-        p0 = Predictor(m1)
+        p0 = Predictor([m1])
         @test size(p0) == (1, 1)
 
         # Vector → (D, 1)
@@ -43,46 +43,51 @@ using Test
     end
 
     @testset "Statistics surface: shapes" begin
-        p = Predictor([m1, m2])                # (2 × 1)
-        Xq = randn(P, 5)                       # M×N format for direct GP queries
+        p = Predictor([m1, m2])                # (D=2, K=1)
+        Xq = randn(P, 5)                       # P×N query matrix
 
-        μ = mean(p, Xq)
-        σ² = var(p, Xq)
-        σ = std(p, Xq)
-        @test size(μ) == (2, 5)
-        @test size(σ²) == (2, 5)
-        @test size(σ) == (2, 5)
-        @test σ ≈ sqrt.(σ²)
+        bfp = p(Xq)                            # BatchFinitePredictor
+        μ  = mean(bfp)
+        σ² = var(bfp)
+        σ  = std(bfp)
+        @test length(μ)  == 5 && length(μ[1])  == 2    # N points of dim D
+        @test length(σ²) == 5 && length(σ²[1]) == 2
+        @test length(σ)  == 5 && length(σ[1])  == 2
+        @test Matrix(σ) ≈ sqrt.(Matrix(σ²))
 
-        μ_jv, σ²_jv = mean_and_var(p, Xq)
-        @test μ_jv ≈ μ
-        @test σ²_jv ≈ σ²
+        μ_jv, σ²_jv = mean_and_var(bfp)
+        @test Matrix(μ_jv) ≈ Matrix(μ)
+        @test Matrix(σ²_jv) ≈ Matrix(σ²)
 
-        # Single-point query
-        μ_pt = mean(p, Xq[:, 1])
-        @test size(μ_pt) == (2,)
-        @test μ_pt ≈ μ[:, 1]
+        # Single-point query → FinitePredictor (K=1 → 1-point StateSpaceSet)
+        fp = p(Xq[:, 1])
+        μ_pt = mean(fp)
+        @test length(μ_pt) == 1 && length(μ_pt[1]) == 2
+        @test μ_pt[1] ≈ μ[1]
     end
 
-    @testset "Normal constructor produces D × K matrix" begin
-        p = Predictor([m1, m2])
-        Xq = randn(P, 3)                       # M×N format for direct GP queries
-        D = Normal(p, Xq)
-        @test size(D) == (2, 3)
-        @test all(d -> d isa Normal, D)
+    @testset "Normal constructor returns D × K matrix" begin
+        p = Predictor([m1, m2])                # (D=2, K=1)
+        Xq = randn(P, 3)
+        fp = p(Xq[:, 1])                       # FinitePredictor (single point, K=1)
+        Ns = Normal(fp)
+        @test size(Ns) == (2, 1)              # D × K
+        @test all(d -> d isa Normal, Ns)
     end
 
     @testset "fit(Predictor,: scalar and vector" begin
-        # Scalar target → returns a GaussianProcess (not wrapped)
-        m_scalar = Predictor(X, y1; heteroscedastic = false, progress = false)
-        @test m_scalar isa HomoscedasticGP
+        # Scalar target → returns a (1, 1) Predictor
+        m_scalar = Predictor(StateSpaceSet(X), y1; heteroscedastic = false, progress = false)
+        @test m_scalar isa Predictor
+        @test size(m_scalar) == (1, 1)
 
-        m_scalar_het = Predictor(X, y1; heteroscedastic = true, progress = false)
-        @test m_scalar_het isa ImprovedMLHGP
+        m_scalar_het = Predictor(StateSpaceSet(X), y1; heteroscedastic = true, progress = false)
+        @test m_scalar_het isa Predictor
+        @test size(m_scalar_het) == (1, 1)
 
-        # Matrix target (N×M) → returns Predictor of shape (D, 1)
-        y = hcat(y1, y2)                       # N×M: N × 2
-        p = Predictor(X, y; heteroscedastic = false, progress = false)
+        # Matrix target (N×D) → returns Predictor of shape (D, 1)
+        y = hcat(y1, y2)                       # N×D: 40×2
+        p = Predictor(StateSpaceSet(X), StateSpaceSet(y); heteroscedastic = false, progress = false)
         @test p isa Predictor
         @test size(p) == (2, 1)
     end

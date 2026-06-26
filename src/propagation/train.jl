@@ -286,3 +286,226 @@ function JointExtendedDataPropagator(
     )
     return Propagator(emb, y; prop_mode = :joint, extend_phase = true, kwargs...)
 end
+
+
+## PCA propagator training ##
+
+function _fit_pca(Ỹ::AbstractMatrix{T}, pratio::Real) where {T}
+    Dpca = size(Ỹ, 1)
+    pca = fit(PCA, Ỹ; mean = 0, maxoutdim = Dpca)
+    λ = principalvars(pca)
+    W_full = projection(pca)                             # Dpca × Dpca
+    cum = cumsum(λ) ./ sum(λ)
+    R = something(findfirst(≥(T(pratio)), T.(cum)), Dpca)
+    return W_full, W_full[:, 1:R], λ[R + 1:end], R
+end
+
+function _fit_pca_data_prop(
+        ::Type{M},
+        Z::AbstractMatrix{T},
+        Y::AbstractMatrix{T},
+        vars_pca::Vector{Int},
+        vars_indep::Vector{Int},
+        Δt::Vector{Int},
+        pratio::Real,
+        heteroscedastic, θ_init, kernel, δ, δ_max, progress, kwargs,
+    ) where {M <: PropMode, T}
+    n = size(Y, 2)
+    Y_p = Y[vars_pca, :]                                # Dpca × n
+    progress_inner = progress && length(Δt) == 1
+
+    if M === ValueMode
+        std_target = StatsBase.fit(ZScoreTransform, Y_p; dims = 2)
+        Ỹ = StatsBase.transform(std_target, Y_p)
+        W_full, W_r, λ_res, R = _fit_pca(Ỹ, pratio)
+        C = W_r' * Ỹ                                    # R × n
+        models_pca = [
+            _fit_predictor(
+                Z[:, 1:n - l], C[:, 1 + l:n];
+                heteroscedastic = heteroscedastic, θ_init = θ_init, kernel = kernel,
+                δ = δ, δ_max = δ_max, progress = progress_inner, kwargs...,
+            ) for l in Δt
+        ]
+    else   # DeltaMode
+        ΔY_p = diff(Y_p, dims = 2)                      # Dpca × (n-1), lag-1 differences
+        std_target = StatsBase.fit(ZScoreTransform, ΔY_p; dims = 2)
+        ΔỸ = StatsBase.transform(std_target, ΔY_p)
+        W_full, W_r, λ_res, R = _fit_pca(ΔỸ, pratio)
+        models_pca = [
+            begin
+                ΔY_p_l = Y_p[:, 1 + l:n] .- Y_p[:, 1:n - l]
+                C_l = W_r' * StatsBase.transform(std_target, ΔY_p_l)
+                _fit_predictor(
+                    Z[:, 1:n - l], C_l;
+                    heteroscedastic = heteroscedastic, θ_init = θ_init, kernel = kernel,
+                    δ = δ, δ_max = δ_max, progress = progress_inner, kwargs...,
+                )
+            end for l in Δt
+        ]
+    end
+
+    inner_pca = DataValuePropagator(Predictor(models_pca), collect(1:R), Δt)
+
+    inner_indep = if isempty(vars_indep)
+        nothing
+    else
+        mode_sym = M === DeltaMode ? :delta : :value
+        _fit_data_prop_mat(
+            mode_sym, Z, Y, vars_indep, Δt,
+            heteroscedastic, θ_init, kernel, δ, δ_max, progress, kwargs,
+        )
+    end
+
+    return PCAPropagator(M, std_target, W_full, λ_res, inner_pca, inner_indep, vars_pca, vars_indep, Δt)
+end
+
+function _fit_pca_phase_prop(
+        ::Type{M},
+        Z::AbstractMatrix{T},
+        Δt::Vector{Int},
+        pratio::Real,
+        heteroscedastic, θ_init, kernel, δ, δ_max, progress, kwargs,
+    ) where {M <: PropMode, T}
+    n = size(Z, 2)
+    progress_inner = progress && length(Δt) == 1
+
+    if M === ValueMode
+        std_target = StatsBase.fit(ZScoreTransform, Z; dims = 2)
+        Z̃ = StatsBase.transform(std_target, Z)
+        W_full, W_r, λ_res, R = _fit_pca(Z̃, pratio)
+        C = W_r' * Z̃                                    # R × n
+        models_inner = [
+            _fit_predictor(
+                Z[:, 1:n - l], C[:, 1 + l:n];
+                heteroscedastic = heteroscedastic, θ_init = θ_init, kernel = kernel,
+                δ = δ, δ_max = δ_max, progress = progress_inner, kwargs...,
+            ) for l in Δt
+        ]
+    else   # DeltaMode
+        ΔZ = diff(Z, dims = 2)                          # P × (n-1)
+        std_target = StatsBase.fit(ZScoreTransform, ΔZ; dims = 2)
+        ΔZ̃ = StatsBase.transform(std_target, ΔZ)
+        W_full, W_r, λ_res, R = _fit_pca(ΔZ̃, pratio)
+        models_inner = [
+            begin
+                ΔZ_l = Z[:, 1 + l:n] .- Z[:, 1:n - l]
+                C_l = W_r' * StatsBase.transform(std_target, ΔZ_l)
+                _fit_predictor(
+                    Z[:, 1:n - l], C_l;
+                    heteroscedastic = heteroscedastic, θ_init = θ_init, kernel = kernel,
+                    δ = δ, δ_max = δ_max, progress = progress_inner, kwargs...,
+                )
+            end for l in Δt
+        ]
+    end
+
+    inner = DataValuePropagator(Predictor(models_inner), collect(1:R), Δt)
+    return PCAPhasePropagator(M, std_target, W_full, λ_res, inner, Δt)
+end
+
+for (TypeName, ModeType) in ((:PCADeltaPropagator, :DeltaMode), (:PCAValuePropagator, :ValueMode))
+    @eval function $(TypeName)(
+            z::_Input,
+            y::_Target;
+            vars_prop::Union{Nothing, AbstractVector{Int}} = nothing,
+            vars_pca::Union{Nothing, AbstractVector{Int}} = nothing,
+            Δt::Union{Int, AbstractVector{Int}} = 1,
+            pratio::Real = 1.0,
+            heteroscedastic::Union{Bool, Symbol} = true,
+            θ_init::NamedTuple = NamedTuple(),
+            kernel::Kernel = SEKernel(),
+            δ::Real = 1.0e-12,
+            δ_max::Real = 1.0e-3,
+            progress::Bool = true,
+            kwargs...,
+        )
+        Z = _to_colmajor(z)
+        Y = _align_yz(Z, _targets_to_colmajor(y))
+        Di = size(Y, 1)
+        Δt_vec = Δt isa Int ? [Δt] : sort(unique(collect(Int, Δt)))
+        vp = isnothing(vars_prop) ? collect(1:Di) : sort(unique(collect(Int, vars_prop)))
+        vc = isnothing(vars_pca) ? vp : sort(unique(collect(Int, vars_pca)))
+        vi = sort(setdiff(vp, vc))
+        return _fit_pca_data_prop(
+            $(ModeType), Z, Y, vc, vi, Δt_vec, pratio,
+            heteroscedastic, θ_init, kernel, δ, δ_max, progress, kwargs,
+        )
+    end
+end
+
+function JointPCAPropagator(
+        z::_Input,
+        y::_Target;
+        vars_prop::Union{Nothing, AbstractVector{Int}} = nothing,
+        vars_pca::Union{Nothing, AbstractVector{Int}} = nothing,
+        Δt::Union{Int, AbstractVector{Int}} = 1,
+        pratio::Real = 1.0,
+        heteroscedastic::Union{Bool, Symbol} = true,
+        θ_init::NamedTuple = NamedTuple(),
+        kernel::Kernel = SEKernel(),
+        δ::Real = 1.0e-12,
+        δ_max::Real = 1.0e-3,
+        progress::Bool = true,
+        kwargs...,
+    )
+    Z = _to_colmajor(z)
+    Y = _align_yz(Z, _targets_to_colmajor(y))
+    Di = size(Y, 1)
+    Δt_vec = Δt isa Int ? [Δt] : sort(unique(collect(Int, Δt)))
+    vp = isnothing(vars_prop) ? collect(1:Di) : sort(unique(collect(Int, vars_prop)))
+    vc = isnothing(vars_pca) ? vp : sort(unique(collect(Int, vars_pca)))
+    vi = sort(setdiff(vp, vc))
+    # Fit val/del PCA propagators for vars_pca only (no inner_indep — handled below)
+    val_prop = _fit_pca_data_prop(
+        ValueMode, Z, Y, vc, Int[], Δt_vec, pratio,
+        heteroscedastic, θ_init, kernel, δ, δ_max, progress, kwargs,
+    )
+    del_prop = _fit_pca_data_prop(
+        DeltaMode, Z, Y, vc, Int[], Δt_vec, pratio,
+        heteroscedastic, θ_init, kernel, δ, δ_max, progress, kwargs,
+    )
+    inner_indep = if isempty(vi)
+        nothing
+    else
+        JointDataPropagator(
+            DataDeltaPropagator(ColVecs(Z), ColVecs(Y); vars = vi, Δt = Δt_vec,
+                                heteroscedastic = heteroscedastic, θ_init = θ_init,
+                                kernel = kernel, δ = δ, δ_max = δ_max, progress = progress, kwargs...),
+            DataValuePropagator(ColVecs(Z), ColVecs(Y); vars = vi, Δt = Δt_vec,
+                                heteroscedastic = heteroscedastic, θ_init = θ_init,
+                                kernel = kernel, δ = δ, δ_max = δ_max, progress = progress, kwargs...),
+        )
+    end
+    return JointPCAPropagator(val_prop, del_prop, inner_indep, vc, vi)
+end
+
+for (TypeName, ModeType) in ((:PCADeltaPhasePropagator, :DeltaMode), (:PCAValuePhasePropagator, :ValueMode))
+    @eval function $(TypeName)(
+            z::_Input;
+            Δt::Union{Int, AbstractVector{Int}} = 1,
+            pratio::Real = 1.0,
+            heteroscedastic::Union{Bool, Symbol} = true,
+            θ_init::NamedTuple = NamedTuple(),
+            kernel::Kernel = SEKernel(),
+            δ::Real = 1.0e-12,
+            δ_max::Real = 1.0e-3,
+            progress::Bool = true,
+            kwargs...,
+        )
+        Z = _to_colmajor(z)
+        Δt_vec = Δt isa Int ? [Δt] : sort(unique(collect(Int, Δt)))
+        return _fit_pca_phase_prop(
+            $(ModeType), Z, Δt_vec, pratio,
+            heteroscedastic, θ_init, kernel, δ, δ_max, progress, kwargs,
+        )
+    end
+end
+
+function JointPCAPhasePropagator(
+        z::_Input;
+        kwargs...,
+    )
+    val_prop = PCAValuePhasePropagator(z; kwargs...)
+    del_prop = PCADeltaPhasePropagator(z; kwargs...)
+    return JointPCAPhasePropagator(val_prop, del_prop)
+end

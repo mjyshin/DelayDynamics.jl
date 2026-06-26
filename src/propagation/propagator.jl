@@ -434,3 +434,168 @@ function (prop::AbstractPhasePropagator{T, P, K})(z::AbstractVector{<:Real}) whe
     )
     return FinitePhasePropagator(prop, repeat(convert(Vector{T}, z), 1, K))
 end
+
+
+## PCA data propagator ##
+
+"""
+    PCAPropagator{T, M<:PropMode, P, D, K, InnerPCA, InnerIndep}
+
+Data propagator that predicts `vars_pca` jointly via PCA in PC-score space,
+preserving empirical inter-variable correlations in `rand` samples. Variables in
+`vars_indep` are predicted independently by a standard `DataPropagator`. `M` is
+the outer rollout mode (`DeltaMode`/`ValueMode`); `inner_pca` is always a
+`DataValuePropagator` in PC-score space.
+"""
+struct PCAPropagator{
+        T <: AbstractFloat, M <: PropMode, P, D, K,
+        InnerPCA <: DataValuePropagator{T, P},
+        InnerIndep,
+    } <: AbstractDataPropagator{T, P, D, K}
+    std_target::ZScoreTransform{T, Vector{T}}   # ZScore for Y_p (value) or ΔY_p (delta)
+    W_full::Matrix{T}               # Dpca × Dpca orthogonal loading matrix
+    λ_res::Vector{T}                # eigenvalues λ_r for r > R (empty when pratio=1)
+    inner_pca::InnerPCA             # DataValuePropagator{T,P,R,K} in PC space
+    inner_indep::InnerIndep         # DataPropagator for vars_indep, or Nothing
+    vars_pca::Vector{Int}           # variable indices jointly modelled via PCA
+    vars_indep::Vector{Int}         # variable indices predicted independently
+    vars::Vector{Int}               # sorted union of vars_pca and vars_indep
+    Δt::Vector{Int}
+end
+
+function PCAPropagator(
+        ::Type{M},
+        std_target::ZScoreTransform{T, Vector{T}},
+        W_full::Matrix{T},
+        λ_res::Vector{T},
+        inner_pca::InnerPCA,
+        inner_indep::InnerIndep,
+        vars_pca::AbstractVector{Int},
+        vars_indep::AbstractVector{Int},
+        Δt::AbstractVector{Int},
+    ) where {T, M <: PropMode, InnerPCA <: DataValuePropagator{T}, InnerIndep}
+    P, _, K = size(inner_pca)
+    vars = sort(union(collect(Int, vars_pca), collect(Int, vars_indep)))
+    D = length(vars)
+    _check_propagator_Δt(Δt, K)
+    return PCAPropagator{T, M, P, D, K, InnerPCA, InnerIndep}(
+        std_target, W_full, λ_res, inner_pca, inner_indep,
+        Vector{Int}(vars_pca), Vector{Int}(vars_indep), vars, Vector{Int}(Δt),
+    )
+end
+
+const PCADeltaPropagator{T, P, D, K, I1, I2} = PCAPropagator{T, DeltaMode, P, D, K, I1, I2}
+const PCAValuePropagator{T, P, D, K, I1, I2} = PCAPropagator{T, ValueMode, P, D, K, I1, I2}
+
+Base.size(::PCAPropagator{T, M, P, D, K}) where {T, M, P, D, K} = (P, D, K)
+
+
+## Joint PCA data propagator ##
+
+"""
+    JointPCAPropagator{T, P, D, K, ValProp, DelProp, InnerIndep}
+
+Combines a `PCAValuePropagator` (Y-PCA) and a `PCADeltaPropagator` (ΔY-PCA)
+for `vars_pca`. Their per-lag Gaussian predictions are pooled in original y space
+per variable, matching the pattern of [`JointDataPropagator`](@ref).
+"""
+struct JointPCAPropagator{
+        T <: AbstractFloat, P, D, K,
+        ValProp <: PCAValuePropagator{T, P},
+        DelProp <: PCADeltaPropagator{T, P},
+        InnerIndep,
+    } <: AbstractDataPropagator{T, P, D, K}
+    val_prop::ValProp
+    del_prop::DelProp
+    inner_indep::InnerIndep     # JointDataPropagator for vars_indep, or Nothing
+    vars_pca::Vector{Int}
+    vars_indep::Vector{Int}
+    vars::Vector{Int}
+    Δt::Vector{Int}
+
+    function JointPCAPropagator(
+            val_prop::ValProp,
+            del_prop::DelProp,
+            inner_indep::InnerIndep,
+            vars_pca::AbstractVector{Int},
+            vars_indep::AbstractVector{Int},
+        ) where {T, P, ValProp <: PCAValuePropagator{T, P}, DelProp <: PCADeltaPropagator{T, P}, InnerIndep}
+        vars = sort(union(collect(Int, vars_pca), collect(Int, vars_indep)))
+        D = length(vars)
+        Δt = sort(union(val_prop.Δt, del_prop.Δt))
+        K = length(Δt)
+        return new{T, P, D, K, ValProp, DelProp, InnerIndep}(
+            val_prop, del_prop, inner_indep,
+            Vector{Int}(vars_pca), Vector{Int}(vars_indep), vars, Vector{Int}(Δt),
+        )
+    end
+end
+
+Base.size(p::JointPCAPropagator{T, P, D, K}) where {T, P, D, K} = (P, D, K)
+
+
+## PCA phase propagator ##
+
+"""
+    PCAPhasePropagator{T, M<:PropMode, P, K, Inner}
+
+Phase propagator that jointly models all `P` phase dimensions via PCA, analogous
+to [`PCAPropagator`](@ref) for data variables. `inner` is a
+`DataValuePropagator` in PC-score space.
+"""
+struct PCAPhasePropagator{
+        T <: AbstractFloat, M <: PropMode, P, K,
+        Inner <: DataValuePropagator{T, P},
+    } <: AbstractPhasePropagator{T, P, K}
+    std_target::ZScoreTransform{T, Vector{T}}   # ZScore for Z (value) or ΔZ (delta)
+    W_full::Matrix{T}           # P × P orthogonal loading matrix
+    λ_res::Vector{T}
+    inner::Inner                # DataValuePropagator{T,P,R,K} in PC space
+    Δt::Vector{Int}
+end
+
+function PCAPhasePropagator(
+        ::Type{M},
+        std_target::ZScoreTransform{T, Vector{T}},
+        W_full::Matrix{T},
+        λ_res::Vector{T},
+        inner::Inner,
+        Δt::AbstractVector{Int},
+    ) where {T, M <: PropMode, Inner <: DataValuePropagator{T}}
+    P = size(inner)[1]
+    K = length(Δt)
+    _check_propagator_Δt(Δt, K)
+    return PCAPhasePropagator{T, M, P, K, Inner}(
+        std_target, W_full, λ_res, inner, Vector{Int}(Δt),
+    )
+end
+
+const PCADeltaPhasePropagator{T, P, K, Inner} = PCAPhasePropagator{T, DeltaMode, P, K, Inner}
+const PCAValuePhasePropagator{T, P, K, Inner} = PCAPhasePropagator{T, ValueMode, P, K, Inner}
+
+Base.size(::PCAPhasePropagator{T, M, P, K}) where {T, M, P, K} = (P, P, K)
+
+
+## Joint PCA phase propagator ##
+
+struct JointPCAPhasePropagator{
+        T <: AbstractFloat, P, K,
+        ValProp <: PCAValuePhasePropagator{T, P},
+        DelProp <: PCADeltaPhasePropagator{T, P},
+    } <: AbstractPhasePropagator{T, P, K}
+    val_prop::ValProp
+    del_prop::DelProp
+    Δt::Vector{Int}
+
+    function JointPCAPhasePropagator(val_prop::ValProp, del_prop::DelProp) where {
+            T, P,
+            ValProp <: PCAValuePhasePropagator{T, P},
+            DelProp <: PCADeltaPhasePropagator{T, P},
+        }
+        Δt = sort(union(val_prop.Δt, del_prop.Δt))
+        K = length(Δt)
+        return new{T, P, K, ValProp, DelProp}(val_prop, del_prop, Vector{Int}(Δt))
+    end
+end
+
+Base.size(::JointPCAPhasePropagator{T, P, K}) where {T, P, K} = (P, P, K)

@@ -87,6 +87,8 @@ export DeltaPropagator, ValuePropagator, JointPropagator
 export DataDeltaPropagator, DataValuePropagator, JointDataPropagator
 export ExtendedDataDeltaPropagator, ExtendedDataValuePropagator, JointExtendedDataPropagator
 export PhaseDeltaPropagator, PhaseValuePropagator, JointPhasePropagator
+export PCAPropagator, PCADeltaPropagator, PCAValuePropagator, JointPCAPropagator
+export PCAPhasePropagator, PCADeltaPhasePropagator, PCAValuePhasePropagator, JointPCAPhasePropagator
 
 include("propagation/sample.jl")
 export mixture

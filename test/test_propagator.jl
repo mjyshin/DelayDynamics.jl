@@ -3,7 +3,7 @@ using Random
 using Statistics
 using Test
 
-@testset "Propagator dedup (PropMode trait)" begin
+@testset "Propagator type hierarchy" begin
     Random.seed!(5)
     P, N = 2, 50
     z = randn(N, P)      # N×P: samples × features
@@ -14,29 +14,35 @@ using Test
     # Train a small predictor (wrap raw N×P matrices with StateSpaceSet)
     p_pred = Predictor(StateSpaceSet(z[1:(end - 1), :]), StateSpaceSet(y[2:end, vars]); heteroscedastic = false, progress = false)
 
-    @testset "Type aliases dispatch on PropMode" begin
-        pd = DataDeltaPropagator(p_pred, vars, Δt)
-        pv = DataValuePropagator(p_pred, vars, Δt)
+    @testset "Type hierarchy dispatch" begin
+        pd = IndepDataDeltaPropagator(p_pred, vars, Δt)
+        pv = IndepDataValuePropagator(p_pred, vars, Δt)
 
-        @test pd isa DataPropagator
-        @test pv isa DataPropagator
+        @test pd isa IndepDataDeltaPropagator
+        @test pv isa IndepDataValuePropagator
         @test pd isa DataDeltaPropagator
         @test pv isa DataValuePropagator
-        @test typeof(pd) <: DataPropagator{<:Any, DeltaMode}
-        @test typeof(pv) <: DataPropagator{<:Any, ValueMode}
+        @test pd isa AbstractDataPropagator
+        @test pv isa AbstractDataPropagator
+
+        # Backward-compatible constructor names still work
+        pd2 = DataDeltaPropagator(p_pred, vars, Δt)
+        pv2 = DataValuePropagator(p_pred, vars, Δt)
+        @test pd2 isa IndepDataDeltaPropagator
+        @test pv2 isa IndepDataValuePropagator
 
         # `DeltaPropagator` and `ValuePropagator` sugar dispatches on `vars`
-        @test DeltaPropagator(p_pred, vars, Δt) isa DataDeltaPropagator
-        @test ValuePropagator(p_pred, vars, Δt) isa DataValuePropagator
+        @test DeltaPropagator(p_pred, vars, Δt) isa IndepDataDeltaPropagator
+        @test ValuePropagator(p_pred, vars, Δt) isa IndepDataValuePropagator
     end
 
     @testset "Validation" begin
-        @test_throws ArgumentError DataDeltaPropagator(p_pred, [2, 1], Δt)        # unsorted vars
-        @test_throws DimensionMismatch DataDeltaPropagator(p_pred, [1], Δt)       # length mismatch
+        @test_throws ArgumentError IndepDataDeltaPropagator(p_pred, [2, 1], Δt)       # unsorted vars
+        @test_throws DimensionMismatch IndepDataDeltaPropagator(p_pred, [1], Δt)      # length mismatch
     end
 
     @testset "rand(::FiniteDataPropagator) returns selected vars" begin
-        pd = DataDeltaPropagator(p_pred, vars, Δt)
+        pd = IndepDataDeltaPropagator(p_pred, vars, Δt)
         # Pin the propagator at a phase history (P×K column-major), then sample.
         Z_past = randn(P, length(Δt))
         Y_past = randn(length(vars), length(Δt))
@@ -48,13 +54,18 @@ using Test
     end
 
     @testset "Phase propagator: types + propagate shape" begin
-        # Train a phase propagator on z → z+1 (N×P convention, wrapped with StateSpaceSet)
         pp_pred = Predictor(StateSpaceSet(z[1:(end - 1), :]), StateSpaceSet(z[2:end, :]); heteroscedastic = false, progress = false)
-        pp_d = PhaseDeltaPropagator(pp_pred, Δt)
-        pp_v = PhaseValuePropagator(pp_pred, Δt)
+        pp_d = IndepPhaseDeltaPropagator(pp_pred, Δt)
+        pp_v = IndepPhaseValuePropagator(pp_pred, Δt)
 
-        @test pp_d isa PhasePropagator{<:Any, DeltaMode}
-        @test pp_v isa PhasePropagator{<:Any, ValueMode}
+        @test pp_d isa IndepPhaseDeltaPropagator
+        @test pp_v isa IndepPhaseValuePropagator
+        @test pp_d isa PhaseDeltaPropagator
+        @test pp_v isa PhaseValuePropagator
+
+        # Backward-compatible constructor names still work
+        @test PhaseDeltaPropagator(pp_pred, Δt) isa IndepPhaseDeltaPropagator
+        @test PhaseValuePropagator(pp_pred, Δt) isa IndepPhaseValuePropagator
 
         Z_past = randn(P, length(Δt))   # P×K column-major for pin
         fp_pp = pp_d(ColVecs(Z_past))

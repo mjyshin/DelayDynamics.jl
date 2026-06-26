@@ -1,26 +1,26 @@
 ## Propagator training constructors ##
 #
-# Type-specific entry points (each type carries the rollout mode and family in
-# its type signature, so no `method` kwarg is needed):
+# Type-specific entry points:
 #
-#     DataDeltaPropagator(z, y; Δt=[1], vars=…, heteroscedastic=true, …)
-#     DataValuePropagator(z, y; …)
-#     JointDataPropagator(z, y; …) — fits both delta + value, returns the joint
-#     PhaseDeltaPropagator(z;    Δt=[1], …)
-#     PhaseValuePropagator(z;    …)
-#     JointPhasePropagator(z;    …)
+#     IndepDataDeltaPropagator(z, y; Δt=[1], vars=…, heteroscedastic=true, …)
+#     IndepDataValuePropagator(z, y; …)
+#     JointIndepDataPropagator(z, y; …)
+#     IndepPhaseDeltaPropagator(z; Δt=[1], …)
+#     IndepPhaseValuePropagator(z; …)
+#     JointIndepPhasePropagator(z; …)
+#
+# Backward-compatible aliases:
+#     DataDeltaPropagator(z, y; …)    → IndepDataDeltaPropagator(z, y; …)
+#     DataValuePropagator(z, y; …)   → IndepDataValuePropagator(z, y; …)
+#     JointDataPropagator(z, y; …)   → JointIndepDataPropagator(z, y; …)
+#     PhaseDeltaPropagator(z; …)     → IndepPhaseDeltaPropagator(z; …)
+#     PhaseValuePropagator(z; …)     → IndepPhaseValuePropagator(z; …)
+#     JointPhasePropagator(z; …)     → JointIndepPhasePropagator(z; …)
 #
 # Convenience dispatcher:
-#
-#     Propagator(z, y; prop_mode=:delta/:value/:joint, …) → DataPropagator
-#     Propagator(z;    prop_mode=:delta/:value/:joint, …) → PhasePropagator
-#     Propagator(emb;  prop_mode=:delta/:value/:joint, …) → PhasePropagator
-#
-# Input conventions (same as Predictor):
-#   - StateSpaceSet (preferred, no warning)
-#   - ColVecs / RowVecs (preferred, no warning)
-#   - AbstractVector{<:AbstractVector} (no warning)
-#   - raw AbstractMatrix → ambiguity warning; assumed dims × samples (column-major)
+#     Propagator(z, y; prop_mode=:delta/:value/:joint, vars_pca=false/true/[1,2], …)
+#     Propagator(z;    prop_mode=:delta/:value/:joint, pca_phase=false/true, …)
+#     Propagator(emb;  prop_mode=:delta/:value/:joint, …)
 #
 
 
@@ -58,12 +58,11 @@ function _fit_data_prop_mat(
         finish!(pm)
     end
 
-    PropType = mode == :delta ? DataDeltaPropagator : DataValuePropagator
+    PropType = mode == :delta ? IndepDataDeltaPropagator : IndepDataValuePropagator
     return PropType(Predictor(models), vars, Δt)
 end
 
 # Public entry for data propagators: coerces inputs to column-major, aligns, then delegates.
-# `vars=nothing` means "use all data dimensions" (resolved once Y is available).
 function _fit_data_prop(
         mode::Symbol, z::_Input, y::_Target,
         vars::Union{Int, AbstractVector{Int}, Nothing},
@@ -113,14 +112,14 @@ function _fit_phase_prop(
         finish!(pm)
     end
 
-    PropType = mode == :delta ? PhaseDeltaPropagator : PhaseValuePropagator
+    PropType = mode == :delta ? IndepPhaseDeltaPropagator : IndepPhaseValuePropagator
     return PropType(Predictor(models), Δt)
 end
 
 
 ## Type-specific entries ##
 
-for (T, mode) in ((:DataDeltaPropagator, :delta), (:DataValuePropagator, :value))
+for (T, mode) in ((:IndepDataDeltaPropagator, :delta), (:IndepDataValuePropagator, :value))
     @eval function $(T)(
             z::_Input,
             y::_Target;
@@ -142,17 +141,24 @@ for (T, mode) in ((:DataDeltaPropagator, :delta), (:DataValuePropagator, :value)
     end
 end
 
-function JointDataPropagator(
+# Backward-compatible aliases.
+for (Alias, Impl) in ((:DataDeltaPropagator, :IndepDataDeltaPropagator), (:DataValuePropagator, :IndepDataValuePropagator))
+    @eval $(Alias)(z::_Input, y::_Target; kwargs...) = $(Impl)(z, y; kwargs...)
+end
+
+function JointIndepDataPropagator(
         z::_Input,
         y::_Target;
         kwargs...,
     )
-    delta = DataDeltaPropagator(z, y; kwargs...)
-    value = DataValuePropagator(z, y; kwargs...)
-    return JointDataPropagator(delta, value)
+    delta = IndepDataDeltaPropagator(z, y; kwargs...)
+    value = IndepDataValuePropagator(z, y; kwargs...)
+    return JointIndepDataPropagator(delta, value)
 end
 
-for (T, mode) in ((:PhaseDeltaPropagator, :delta), (:PhaseValuePropagator, :value))
+# const JointDataPropagator = JointIndepDataPropagator already handles calling JointDataPropagator(z, y; ...)
+
+for (T, mode) in ((:IndepPhaseDeltaPropagator, :delta), (:IndepPhaseValuePropagator, :value))
     @eval function $(T)(
             z::_Input;
             Δt::Union{Int, AbstractVector{Int}} = 1,
@@ -172,59 +178,63 @@ for (T, mode) in ((:PhaseDeltaPropagator, :delta), (:PhaseValuePropagator, :valu
     end
 end
 
-function JointPhasePropagator(
+# Backward-compatible aliases.
+for (Alias, Impl) in ((:PhaseDeltaPropagator, :IndepPhaseDeltaPropagator), (:PhaseValuePropagator, :IndepPhaseValuePropagator))
+    @eval $(Alias)(z::_Input; kwargs...) = $(Impl)(z; kwargs...)
+end
+
+function JointIndepPhasePropagator(
         z::_Input;
         kwargs...,
     )
-    delta = PhaseDeltaPropagator(z; kwargs...)
-    value = PhaseValuePropagator(z; kwargs...)
-    return JointPhasePropagator(delta, value)
+    delta = IndepPhaseDeltaPropagator(z; kwargs...)
+    value = IndepPhaseValuePropagator(z; kwargs...)
+    return JointIndepPhasePropagator(delta, value)
 end
+
+# const JointPhasePropagator = JointIndepPhasePropagator already handles calling JointPhasePropagator(z; ...)
 
 
 ## Convenience dispatcher ##
 
 """
-    Propagator(z, y; prop_mode=:joint, …) -> DataPropagator
-    Propagator(z;    prop_mode=:joint, …) -> PhasePropagator
-    Propagator(emb;  prop_mode=:joint, …) -> PhasePropagator
+    Propagator(z, y; prop_mode=:joint, vars_pca=false, vars_prop=nothing, pratio=1.0, …)
+    Propagator(z;    prop_mode=:joint, pca_phase=false, pratio=1.0, …)
+    Propagator(emb;  prop_mode=:joint, …)
 
-Fit a propagator. Accepts `StateSpaceSet`, `ColVecs`, `RowVecs`,
-`AbstractVector{<:AbstractVector}`, or a raw `AbstractMatrix` (dims × samples,
-emits an ambiguity warning). If sample counts of `z` and `y` differ, `y` is
-auto-aligned to `z` with a warning.
+Fit a propagator. `vars_pca` controls PCA-based correlated prediction:
+- `false` (default): independent GPs for each variable
+- `true`: PCA on all `vars_prop` dimensions
+- `AbstractVector{Int}` (e.g. `2:4`): PCA on the specified variable indices
 
 `prop_mode` selects `:delta`, `:value`, or `:joint`.
-
-To train an [`ExtendedDataPropagator`](@ref) on `vcat(Y_std, Z)` where `Y_std`
-is standardized via the encoder, use `Propagator(emb, y; extend_phase=true, …)`.
 """
 function Propagator(
         z::_Input,
         y::_Target;
         prop_mode::Symbol = :joint,
-        vars_pca::Union{Nothing, AbstractVector{Int}} = nothing,
+        vars_pca::Union{Bool, AbstractVector{Int}} = false,
         vars_prop::Union{Nothing, AbstractVector{Int}} = nothing,
         pratio::Real = 1.0,
         kwargs...,
     )
-    if !isnothing(vars_pca)
+    if vars_pca !== false
         if prop_mode == :delta
-            return PCADeltaPropagator(z, y; vars_prop, vars_pca, pratio, kwargs...)
+            return PCADataDeltaPropagator(z, y; vars_prop, vars_pca, pratio, kwargs...)
         elseif prop_mode == :value
-            return PCAValuePropagator(z, y; vars_prop, vars_pca, pratio, kwargs...)
+            return PCADataValuePropagator(z, y; vars_prop, vars_pca, pratio, kwargs...)
         elseif prop_mode == :joint
-            return JointPCAPropagator(z, y; vars_prop, vars_pca, pratio, kwargs...)
+            return JointPCADataPropagator(z, y; vars_prop, vars_pca, pratio, kwargs...)
         else
             throw(ArgumentError("prop_mode must be :delta, :value, or :joint, got $prop_mode"))
         end
     end
     if prop_mode == :delta
-        return DataDeltaPropagator(z, y; kwargs...)
+        return IndepDataDeltaPropagator(z, y; kwargs...)
     elseif prop_mode == :value
-        return DataValuePropagator(z, y; kwargs...)
+        return IndepDataValuePropagator(z, y; kwargs...)
     elseif prop_mode == :joint
-        return JointDataPropagator(z, y; kwargs...)
+        return JointIndepDataPropagator(z, y; kwargs...)
     else
         throw(ArgumentError("prop_mode must be :delta, :value, or :joint, got $prop_mode"))
     end
@@ -235,6 +245,8 @@ function Propagator(
         prop_mode::Symbol = :joint,
         pca_phase::Bool = false,
         pratio::Real = 1.0,
+        vars_pca::Union{Bool, AbstractVector{Int}} = false,   # declared but ignored for phase
+        vars_prop::Union{Nothing, AbstractVector{Int}} = nothing,  # declared but ignored for phase
         kwargs...,
     )
     if pca_phase
@@ -249,35 +261,30 @@ function Propagator(
         end
     end
     if prop_mode == :delta
-        return PhaseDeltaPropagator(z; kwargs...)
+        return IndepPhaseDeltaPropagator(z; kwargs...)
     elseif prop_mode == :value
-        return PhaseValuePropagator(z; kwargs...)
+        return IndepPhaseValuePropagator(z; kwargs...)
     elseif prop_mode == :joint
-        return JointPhasePropagator(z; kwargs...)
+        return JointIndepPhasePropagator(z; kwargs...)
     else
         throw(ArgumentError("prop_mode must be :delta, :value, or :joint, got $prop_mode"))
     end
 end
 
 """
-    Propagator(emb::Embedding, y; prop_mode=:joint, extend_phase=false, …)
+    Propagator(emb::Embedding, y; prop_mode=:joint, extend_phase=false, vars_pca=false, …)
 
-Fit a data propagator using the phase coordinates from `emb` and training data
-`y`. `y` is auto-aligned to `emb.z`; a warning fires if sample counts differ.
+Fit a data propagator using the phase coordinates from `emb` and training data `y`.
 
-With `extend_phase=false` (default), delegates to `Propagator(emb.z, y; prop_mode=:joint, …)`.
-
-With `extend_phase=true`, returns an [`ExtendedDataPropagator`](@ref) trained on
-`vcat(Y_std, Z)` where `Y_std` is `y` standardised by the encoder's `std_data`
-stage — matching what [`predict_step_extended!`](@ref) produces at inference
-time. Not supported with `prop_mode=:joint`.
+With `extend_phase=true`, returns an [`IndepExtendedData*Propagator`](@ref) trained on
+`vcat(Y_std, Z)`. Not supported with `prop_mode=:joint`.
 """
 function Propagator(
         emb::Embedding,
         y::_Target;
         prop_mode::Symbol = :joint,
         extend_phase::Bool = false,
-        vars_pca::Union{Nothing, AbstractVector{Int}} = nothing,
+        vars_pca::Union{Bool, AbstractVector{Int}} = false,
         vars_prop::Union{Nothing, AbstractVector{Int}} = nothing,
         pratio::Real = 1.0,
         kwargs...,
@@ -292,31 +299,33 @@ function Propagator(
     Z_ext = vcat(Y_std, Z)                                    # (Di + P) × n′
 
     if prop_mode == :joint
-        delta = ExtendedDataPropagator(DataDeltaPropagator(ColVecs(Z_ext), ColVecs(Y_al); kwargs...))
-        value = ExtendedDataPropagator(DataValuePropagator(ColVecs(Z_ext), ColVecs(Y_al); kwargs...))
-        return JointExtendedDataPropagator(delta, value)
+        delta = ExtendedDataPropagator(IndepDataDeltaPropagator(ColVecs(Z_ext), ColVecs(Y_al); kwargs...))
+        value = ExtendedDataPropagator(IndepDataValuePropagator(ColVecs(Z_ext), ColVecs(Y_al); kwargs...))
+        return JointIndepExtendedDataPropagator(delta, value)
     end
 
-    PropType = prop_mode == :delta ? DataDeltaPropagator : DataValuePropagator
+    PropType = prop_mode == :delta ? IndepDataDeltaPropagator : IndepDataValuePropagator
     return ExtendedDataPropagator(PropType(ColVecs(Z_ext), ColVecs(Y_al); kwargs...))
 end
 
 """
-    Propagator(emb::Embedding; prop_mode=:joint, …) -> PhasePropagator
+    Propagator(emb::Embedding; prop_mode=:joint, pca_phase=false, …) -> PhasePropagator
 
-Fit a phase propagator from an `Embedding`. Equivalent to
-`Propagator(emb.z; prop_mode, …)`.
+Fit a phase propagator from an `Embedding`.
 """
-Propagator(emb::Embedding; pca_phase::Bool = false, pratio::Real = 1.0, kwargs...) =
+Propagator(emb::Embedding; pca_phase::Bool = false, pratio::Real = 1.0,
+           vars_pca::Union{Bool, AbstractVector{Int}} = false,
+           vars_prop::Union{Nothing, AbstractVector{Int}} = nothing, kwargs...) =
     Propagator(emb.z; pca_phase, pratio, kwargs...)
 
-function JointExtendedDataPropagator(
+function JointIndepExtendedDataPropagator(
         emb::Embedding,
         y::_Target;
         kwargs...,
     )
     return Propagator(emb, y; prop_mode = :joint, extend_phase = true, kwargs...)
 end
+# const JointExtendedDataPropagator = JointIndepExtendedDataPropagator already handles this alias.
 
 
 ## PCA propagator training ##
@@ -332,7 +341,7 @@ function _fit_pca(Ỹ::AbstractMatrix{T}, pratio::Real) where {T}
 end
 
 function _fit_pca_data_prop(
-        ::Type{M},
+        ::Type{PropT},
         Z::AbstractMatrix{T},
         Y::AbstractMatrix{T},
         vars_pca::Vector{Int},
@@ -340,12 +349,13 @@ function _fit_pca_data_prop(
         Δt::Vector{Int},
         pratio::Real,
         heteroscedastic, θ_init, kernel, δ, δ_max, progress, kwargs,
-    ) where {M <: PropMode, T}
+    ) where {PropT, T}
     n = size(Y, 2)
     Y_p = Y[vars_pca, :]                                # Dpca × n
     progress_inner = progress && length(Δt) == 1
 
-    if M === ValueMode
+    is_delta = PropT === PCADataDeltaPropagator
+    if !is_delta   # ValueMode
         std_target = StatsBase.fit(ZScoreTransform, Y_p; dims = 2)
         Ỹ = StatsBase.transform(std_target, Y_p)
         W_full, W_r, λ_res, R = _fit_pca(Ỹ, pratio)
@@ -375,32 +385,33 @@ function _fit_pca_data_prop(
         ]
     end
 
-    inner_pca = DataValuePropagator(Predictor(models_pca), collect(1:R), Δt)
+    pca_inner = IndepDataValuePropagator(Predictor(models_pca), collect(1:R), Δt)
 
-    inner_indep = if isempty(vars_indep)
+    indep = if isempty(vars_indep)
         nothing
     else
-        mode_sym = M === DeltaMode ? :delta : :value
+        mode_sym = is_delta ? :delta : :value
         _fit_data_prop_mat(
             mode_sym, Z, Y, vars_indep, Δt,
             heteroscedastic, θ_init, kernel, δ, δ_max, progress, kwargs,
         )
     end
 
-    return PCAPropagator(M, std_target, W_full, λ_res, inner_pca, inner_indep, vars_pca, vars_indep, Δt)
+    return PropT(std_target, W_full, λ_res, pca_inner, indep, vars_pca, vars_indep, Δt)
 end
 
 function _fit_pca_phase_prop(
-        ::Type{M},
+        ::Type{PropT},
         Z::AbstractMatrix{T},
         Δt::Vector{Int},
         pratio::Real,
         heteroscedastic, θ_init, kernel, δ, δ_max, progress, kwargs,
-    ) where {M <: PropMode, T}
+    ) where {PropT, T}
     n = size(Z, 2)
     progress_inner = progress && length(Δt) == 1
 
-    if M === ValueMode
+    is_delta = PropT === PCADeltaPhasePropagator
+    if !is_delta   # ValueMode
         std_target = StatsBase.fit(ZScoreTransform, Z; dims = 2)
         Z̃ = StatsBase.transform(std_target, Z)
         W_full, W_r, λ_res, R = _fit_pca(Z̃, pratio)
@@ -430,16 +441,24 @@ function _fit_pca_phase_prop(
         ]
     end
 
-    inner = DataValuePropagator(Predictor(models_inner), collect(1:R), Δt)
-    return PCAPhasePropagator(M, std_target, W_full, λ_res, inner, Δt)
+    pca_inner = IndepDataValuePropagator(Predictor(models_inner), collect(1:R), Δt)
+    return PropT(std_target, W_full, λ_res, pca_inner, Δt)
 end
 
-for (TypeName, ModeType) in ((:PCADeltaPropagator, :DeltaMode), (:PCAValuePropagator, :ValueMode))
+# Shared kwarg resolution for PCA data constructors.
+function _resolve_pca_vars(Di, vars_prop, vars_pca)
+    vp = isnothing(vars_prop) ? collect(1:Di) : sort(unique(collect(Int, vars_prop)))
+    vc = vars_pca === true ? vp : sort(unique(collect(Int, vars_pca)))
+    vi = sort(setdiff(vp, vc))
+    return vp, vc, vi
+end
+
+for (TypeName, PropType) in ((:PCADataDeltaPropagator, :PCADataDeltaPropagator), (:PCADataValuePropagator, :PCADataValuePropagator))
     @eval function $(TypeName)(
             z::_Input,
             y::_Target;
             vars_prop::Union{Nothing, AbstractVector{Int}} = nothing,
-            vars_pca::Union{Nothing, AbstractVector{Int}} = nothing,
+            vars_pca::Union{Bool, AbstractVector{Int}} = true,
             Δt::Union{Int, AbstractVector{Int}} = 1,
             pratio::Real = 1.0,
             heteroscedastic::Union{Bool, Symbol} = true,
@@ -454,21 +473,26 @@ for (TypeName, ModeType) in ((:PCADeltaPropagator, :DeltaMode), (:PCAValuePropag
         Y = _align_yz(Z, _targets_to_colmajor(y))
         Di = size(Y, 1)
         Δt_vec = Δt isa Int ? [Δt] : sort(unique(collect(Int, Δt)))
-        vp = isnothing(vars_prop) ? collect(1:Di) : sort(unique(collect(Int, vars_prop)))
-        vc = isnothing(vars_pca) ? vp : sort(unique(collect(Int, vars_pca)))
-        vi = sort(setdiff(vp, vc))
+        _, vc, vi = _resolve_pca_vars(Di, vars_prop, vars_pca)
+        # Single-variable degenerate case: PCA on 1 dim is trivial, fall back to Indep.
+        if length(vc) <= 1
+            vi_all = sort(union(vc, vi))
+            mode_sym = $(TypeName) === PCADataDeltaPropagator ? :delta : :value
+            return _fit_data_prop_mat(mode_sym, Z, Y, vi_all, Δt_vec,
+                heteroscedastic, θ_init, kernel, δ, δ_max, progress, kwargs)
+        end
         return _fit_pca_data_prop(
-            $(ModeType), Z, Y, vc, vi, Δt_vec, pratio,
+            $(PropType), Z, Y, vc, vi, Δt_vec, pratio,
             heteroscedastic, θ_init, kernel, δ, δ_max, progress, kwargs,
         )
     end
 end
 
-function JointPCAPropagator(
+function JointPCADataPropagator(
         z::_Input,
         y::_Target;
         vars_prop::Union{Nothing, AbstractVector{Int}} = nothing,
-        vars_pca::Union{Nothing, AbstractVector{Int}} = nothing,
+        vars_pca::Union{Bool, AbstractVector{Int}} = true,
         Δt::Union{Int, AbstractVector{Int}} = 1,
         pratio::Real = 1.0,
         heteroscedastic::Union{Bool, Symbol} = true,
@@ -483,34 +507,39 @@ function JointPCAPropagator(
     Y = _align_yz(Z, _targets_to_colmajor(y))
     Di = size(Y, 1)
     Δt_vec = Δt isa Int ? [Δt] : sort(unique(collect(Int, Δt)))
-    vp = isnothing(vars_prop) ? collect(1:Di) : sort(unique(collect(Int, vars_prop)))
-    vc = isnothing(vars_pca) ? vp : sort(unique(collect(Int, vars_pca)))
-    vi = sort(setdiff(vp, vc))
-    # Fit val/del PCA propagators for vars_pca only (no inner_indep — handled below)
+    _, vc, vi = _resolve_pca_vars(Di, vars_prop, vars_pca)
+    # Single-variable degenerate case: fall back to JointIndep.
+    if length(vc) <= 1
+        vi_all = sort(union(vc, vi))
+        return JointIndepDataPropagator(z, y; vars = vi_all, Δt = Δt_vec,
+            heteroscedastic = heteroscedastic, θ_init = θ_init, kernel = kernel,
+            δ = δ, δ_max = δ_max, progress = progress, kwargs...)
+    end
+    # Fit val/del PCA propagators for vars_pca only (no indep — handled below)
     val_prop = _fit_pca_data_prop(
-        ValueMode, Z, Y, vc, Int[], Δt_vec, pratio,
+        PCADataValuePropagator, Z, Y, vc, Int[], Δt_vec, pratio,
         heteroscedastic, θ_init, kernel, δ, δ_max, progress, kwargs,
     )
     del_prop = _fit_pca_data_prop(
-        DeltaMode, Z, Y, vc, Int[], Δt_vec, pratio,
+        PCADataDeltaPropagator, Z, Y, vc, Int[], Δt_vec, pratio,
         heteroscedastic, θ_init, kernel, δ, δ_max, progress, kwargs,
     )
-    inner_indep = if isempty(vi)
+    indep = if isempty(vi)
         nothing
     else
-        JointDataPropagator(
-            DataDeltaPropagator(ColVecs(Z), ColVecs(Y); vars = vi, Δt = Δt_vec,
-                                heteroscedastic = heteroscedastic, θ_init = θ_init,
-                                kernel = kernel, δ = δ, δ_max = δ_max, progress = progress, kwargs...),
-            DataValuePropagator(ColVecs(Z), ColVecs(Y); vars = vi, Δt = Δt_vec,
-                                heteroscedastic = heteroscedastic, θ_init = θ_init,
-                                kernel = kernel, δ = δ, δ_max = δ_max, progress = progress, kwargs...),
+        JointIndep(
+            IndepDataValuePropagator(ColVecs(Z), ColVecs(Y); vars = vi, Δt = Δt_vec,
+                                     heteroscedastic = heteroscedastic, θ_init = θ_init,
+                                     kernel = kernel, δ = δ, δ_max = δ_max, progress = progress, kwargs...),
+            IndepDataDeltaPropagator(ColVecs(Z), ColVecs(Y); vars = vi, Δt = Δt_vec,
+                                     heteroscedastic = heteroscedastic, θ_init = θ_init,
+                                     kernel = kernel, δ = δ, δ_max = δ_max, progress = progress, kwargs...),
         )
     end
-    return JointPCAPropagator(val_prop, del_prop, inner_indep, vc, vi)
+    return JointPCADataPropagator(val_prop, del_prop, indep, vc, vi)
 end
 
-for (TypeName, ModeType) in ((:PCADeltaPhasePropagator, :DeltaMode), (:PCAValuePhasePropagator, :ValueMode))
+for (TypeName, PropType) in ((:PCADeltaPhasePropagator, :PCADeltaPhasePropagator), (:PCAValuePhasePropagator, :PCAValuePhasePropagator))
     @eval function $(TypeName)(
             z::_Input;
             Δt::Union{Int, AbstractVector{Int}} = 1,
@@ -521,12 +550,14 @@ for (TypeName, ModeType) in ((:PCADeltaPhasePropagator, :DeltaMode), (:PCAValueP
             δ::Real = 1.0e-12,
             δ_max::Real = 1.0e-3,
             progress::Bool = true,
+            vars_pca::Union{Bool, AbstractVector{Int}} = false,   # consumed, ignored for phase
+            vars_prop::Union{Nothing, AbstractVector{Int}} = nothing,  # consumed, ignored for phase
             kwargs...,
         )
         Z = _to_colmajor(z)
         Δt_vec = Δt isa Int ? [Δt] : sort(unique(collect(Int, Δt)))
         return _fit_pca_phase_prop(
-            $(ModeType), Z, Δt_vec, pratio,
+            $(PropType), Z, Δt_vec, pratio,
             heteroscedastic, θ_init, kernel, δ, δ_max, progress, kwargs,
         )
     end
@@ -534,6 +565,8 @@ end
 
 function JointPCAPhasePropagator(
         z::_Input;
+        vars_pca::Union{Bool, AbstractVector{Int}} = false,   # consumed, ignored for phase
+        vars_prop::Union{Nothing, AbstractVector{Int}} = nothing,  # consumed, ignored for phase
         kwargs...,
     )
     val_prop = PCAValuePhasePropagator(z; kwargs...)

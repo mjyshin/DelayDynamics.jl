@@ -82,13 +82,23 @@ include("prediction/train.jl")
 include("propagation/propagator.jl")
 export Propagator
 export PropMode, DeltaMode, ValueMode
-export DataPropagator, PhasePropagator
+export AbstractDataPropagator, AbstractPhasePropagator
 export DeltaPropagator, ValuePropagator, JointPropagator
+# Abstract mode-qualified types
+export DataDeltaPropagator, DataValuePropagator
+export ExtendedDataDeltaPropagator, ExtendedDataValuePropagator
+export PhaseDeltaPropagator, PhaseValuePropagator
+# Independent concrete types
+export IndepDataDeltaPropagator, IndepDataValuePropagator, JointIndepDataPropagator
+export IndepExtendedDataDeltaPropagator, IndepExtendedDataValuePropagator, JointIndepExtendedDataPropagator
+export IndepPhaseDeltaPropagator, IndepPhaseValuePropagator, JointIndepPhasePropagator
+# Backward-compatible aliases (still exported)
 export DataDeltaPropagator, DataValuePropagator, JointDataPropagator
 export ExtendedDataDeltaPropagator, ExtendedDataValuePropagator, JointExtendedDataPropagator
 export PhaseDeltaPropagator, PhaseValuePropagator, JointPhasePropagator
-export PCAPropagator, PCADeltaPropagator, PCAValuePropagator, JointPCAPropagator
-export PCAPhasePropagator, PCADeltaPhasePropagator, PCAValuePhasePropagator, JointPCAPhasePropagator
+# PCA concrete types
+export PCADataDeltaPropagator, PCADataValuePropagator, JointPCADataPropagator
+export PCADeltaPhasePropagator, PCAValuePhasePropagator, JointPCAPhasePropagator
 
 include("propagation/sample.jl")
 export mixture

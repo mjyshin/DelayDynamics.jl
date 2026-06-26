@@ -9,10 +9,9 @@ Concrete subtypes:
 - [`DeltaMode`](@ref): `x' = x + f(x)` — the propagator GPs model increments.
 - [`ValueMode`](@ref): `x' = f(x)`     — the propagator GPs model raw values.
 
-Used as a phantom type parameter on `DataPropagator` / `PhasePropagator` to
-collapse the formerly-duplicated `*Delta*` / `*Value*` structs into one
-generic struct per family. Specialization on `M::PropMode` happens via Julia
-multiple dispatch in [`propagate`](@ref).
+The mode is encoded in the concrete propagator struct name (`Indep*Delta*` vs
+`Indep*Value*`, `PCA*Delta*` vs `PCA*Value*`) rather than as a type parameter.
+`PropMode` singletons are returned by `_propmode` helpers for dispatch.
 """
 abstract type PropMode end
 struct DeltaMode <: PropMode end
@@ -26,9 +25,8 @@ abstract type Propagator{T <: AbstractFloat, P, K} end
 """
     AbstractDataPropagator{T, P, D, K} <: Propagator{T, P, K}
 
-Common supertype for both [`DataPropagator`](@ref) (single-mode) and
-[`JointDataPropagator`](@ref) (delta + value mixture). `Dynamics` types accept
-this abstract type as their `propagator` field so either flavour works.
+Common supertype for all data propagators. `Dynamics` types accept this abstract
+type as their `propagator` field so any flavour works.
 """
 abstract type AbstractDataPropagator{T <: AbstractFloat, P, D, K} <: Propagator{T, P, K} end
 
@@ -40,76 +38,94 @@ Phase-side analogue of [`AbstractDataPropagator`](@ref).
 abstract type AbstractPhasePropagator{T <: AbstractFloat, P, K} <: Propagator{T, P, K} end
 
 
-## Data propagator ##
+## Mode-specific abstract data propagator types ##
+
+abstract type DataDeltaPropagator{T <: AbstractFloat, P, D, K} <: AbstractDataPropagator{T, P, D, K} end
+abstract type DataValuePropagator{T <: AbstractFloat, P, D, K} <: AbstractDataPropagator{T, P, D, K} end
+abstract type ExtendedDataDeltaPropagator{T <: AbstractFloat, Pe, Do, K} <: AbstractDataPropagator{T, Pe, Do, K} end
+abstract type ExtendedDataValuePropagator{T <: AbstractFloat, Pe, Do, K} <: AbstractDataPropagator{T, Pe, Do, K} end
+
+
+## Mode-specific abstract phase propagator types ##
+
+abstract type PhaseDeltaPropagator{T <: AbstractFloat, P, K} <: AbstractPhasePropagator{T, P, K} end
+abstract type PhaseValuePropagator{T <: AbstractFloat, P, K} <: AbstractPhasePropagator{T, P, K} end
+
+
+## Independent data propagators ##
 
 """
-    DataPropagator{T, M<:PropMode, P, D, K}
+    IndepDataDeltaPropagator{T, P, D, K} <: DataDeltaPropagator{T, P, D, K}
 
-Propagates data variables forward in time. Holds a `Predictor` of shape `(D × K)`
-(one GP per (output var, time lag)), plus the `vars` it predicts and the time
-lags `Δt` they correspond to. `M` is the rollout mode (`DeltaMode` ⇒ delta-style,
-`ValueMode` ⇒ value-style).
+Propagates data variables forward via independent GPs in delta (increment) mode.
+Each GP predicts `yᵢ(t+Δt) − yᵢ(t)` for the selected `vars`.
 """
-struct DataPropagator{T <: AbstractFloat, M <: PropMode, P, D, K} <: AbstractDataPropagator{T, P, D, K}
+struct IndepDataDeltaPropagator{T <: AbstractFloat, P, D, K} <: DataDeltaPropagator{T, P, D, K}
     predictor::Predictor{T, P, D, K}
     vars::Vector{Int}
     Δt::Vector{Int}
 
-    function DataPropagator{T, M, P, D, K}(
+    function IndepDataDeltaPropagator{T, P, D, K}(
             predictor::Predictor{T, P, D, K},
             vars::AbstractVector{Int},
             Δt::AbstractVector{Int},
-        ) where {T, M <: PropMode, P, D, K}
+        ) where {T, P, D, K}
         _check_propagator_vars(vars, D)
         _check_propagator_Δt(Δt, K)
-        return new{T, M, P, D, K}(predictor, Vector{Int}(vars), Vector{Int}(Δt))
+        return new{T, P, D, K}(predictor, Vector{Int}(vars), Vector{Int}(Δt))
     end
 end
-"""
-    DataPropagator(::Type{M<:PropMode}, predictor, vars, Δt) -> DataPropagator{T, M, P, D, K}
-
-Outer constructor that takes the mode `M` as a positional first argument rather
-than as a parametric prefix. This avoids the type-parameter ordering issue:
-`DataPropagator{DeltaMode}(…)` would try to set the leading `T<:AbstractFloat`
-parameter to `DeltaMode`.
-"""
-function DataPropagator(
-        ::Type{M}, predictor::Predictor{T, P, D, K},
-        vars::AbstractVector{Int},
-        Δt::AbstractVector{Int}
-    ) where {M <: PropMode, T, P, D, K}
-    return DataPropagator{T, M, P, D, K}(predictor, vars, Δt)
-end
-
-# User-facing aliases — preserved verbatim from the pre-dedup API.
-const DataDeltaPropagator{T, P, D, K} = DataPropagator{T, DeltaMode, P, D, K}
-const DataValuePropagator{T, P, D, K} = DataPropagator{T, ValueMode, P, D, K}
-
-# Constructor forms callers expect: `DataDeltaPropagator(predictor, vars, Δt)` etc.
-DataDeltaPropagator(predictor::Predictor, vars::AbstractVector{Int}, Δt::AbstractVector{Int}) =
-    DataPropagator(DeltaMode, predictor, vars, Δt)
-DataValuePropagator(predictor::Predictor, vars::AbstractVector{Int}, Δt::AbstractVector{Int}) =
-    DataPropagator(ValueMode, predictor, vars, Δt)
-
-
-## Joint data propagator ##
+IndepDataDeltaPropagator(predictor::Predictor{T, P, D, K}, vars::AbstractVector{Int}, Δt::AbstractVector{Int}) where {T, P, D, K} =
+    IndepDataDeltaPropagator{T, P, D, K}(predictor, vars, Δt)
 
 """
-    JointDataPropagator{T, P, D, K}
+    IndepDataValuePropagator{T, P, D, K} <: DataValuePropagator{T, P, D, K}
 
-Pair of `DataPropagator`s — one in `DeltaMode`, one in `ValueMode` — sharing the
-same output `vars` and time lags `Δt`. Used when the user wants to combine the
-two rollout styles at each step.
+Propagates data variables forward via independent GPs in value (absolute) mode.
+Each GP predicts `yᵢ(t+Δt)` directly for the selected `vars`.
 """
-struct JointDataPropagator{T <: AbstractFloat, P, D, K} <: AbstractDataPropagator{T, P, D, K}
-    delta::DataPropagator{T, DeltaMode, P}
-    value::DataPropagator{T, ValueMode, P}
+struct IndepDataValuePropagator{T <: AbstractFloat, P, D, K} <: DataValuePropagator{T, P, D, K}
+    predictor::Predictor{T, P, D, K}
     vars::Vector{Int}
     Δt::Vector{Int}
 
-    function JointDataPropagator(
-            delta::DataPropagator{T, DeltaMode, P},
-            value::DataPropagator{T, ValueMode, P},
+    function IndepDataValuePropagator{T, P, D, K}(
+            predictor::Predictor{T, P, D, K},
+            vars::AbstractVector{Int},
+            Δt::AbstractVector{Int},
+        ) where {T, P, D, K}
+        _check_propagator_vars(vars, D)
+        _check_propagator_Δt(Δt, K)
+        return new{T, P, D, K}(predictor, Vector{Int}(vars), Vector{Int}(Δt))
+    end
+end
+IndepDataValuePropagator(predictor::Predictor{T, P, D, K}, vars::AbstractVector{Int}, Δt::AbstractVector{Int}) where {T, P, D, K} =
+    IndepDataValuePropagator{T, P, D, K}(predictor, vars, Δt)
+
+# Backward-compatible constructor functions (no longer const aliases — now concrete types).
+DataDeltaPropagator(predictor::Predictor, vars::AbstractVector{Int}, Δt::AbstractVector{Int}) =
+    IndepDataDeltaPropagator(predictor, vars, Δt)
+DataValuePropagator(predictor::Predictor, vars::AbstractVector{Int}, Δt::AbstractVector{Int}) =
+    IndepDataValuePropagator(predictor, vars, Δt)
+
+
+## Joint independent data propagator ##
+
+"""
+    JointIndepDataPropagator{T, P, D, K}
+
+Pair of independent-GP propagators — one `IndepDataDeltaPropagator`, one
+`IndepDataValuePropagator` — sharing the same output `vars` and time lags `Δt`.
+"""
+struct JointIndepDataPropagator{T <: AbstractFloat, P, D, K} <: AbstractDataPropagator{T, P, D, K}
+    delta::IndepDataDeltaPropagator{T, P}
+    value::IndepDataValuePropagator{T, P}
+    vars::Vector{Int}
+    Δt::Vector{Int}
+
+    function JointIndepDataPropagator(
+            delta::IndepDataDeltaPropagator{T, P},
+            value::IndepDataValuePropagator{T, P},
             vars::AbstractVector{Int},
             Δt::AbstractVector{Int},
         ) where {T, P}
@@ -122,53 +138,65 @@ struct JointDataPropagator{T <: AbstractFloat, P, D, K} <: AbstractDataPropagato
         return new{T, P, D, K}(delta, value, Vector{Int}(vars), Vector{Int}(Δt))
     end
 end
-JointDataPropagator(delta::DataDeltaPropagator, value::DataValuePropagator) =
-    JointDataPropagator(delta, value, sort(union(delta.vars, value.vars)), sort(union(delta.Δt, value.Δt)))
+JointIndepDataPropagator(delta::IndepDataDeltaPropagator, value::IndepDataValuePropagator) =
+    JointIndepDataPropagator(delta, value, sort(union(delta.vars, value.vars)), sort(union(delta.Δt, value.Δt)))
+
+# Backward-compatible alias.
+const JointDataPropagator = JointIndepDataPropagator
 
 
-## Extended data propagator ##
+## Extended data propagators ##
 
 """
-    ExtendedDataPropagator{T, M<:PropMode, Pe, Do, K}
+    IndepExtendedDataDeltaPropagator{T, Pe, Do, K} <: ExtendedDataDeltaPropagator{T, Pe, Do, K}
 
-Typed wrapper around a [`DataPropagator`](@ref) trained on extended phase input
-`vcat(Y_std, Z)` (size `Pe = Di + P`). The wrapper signals to
-`Dynamics(propagator, encoder)` that [`ExtendedDataDynamics`](@ref) should be
-built rather than [`DataDynamics`](@ref).
+Typed wrapper around an [`IndepDataDeltaPropagator`](@ref) trained on extended phase input
+`vcat(Y_std, Z)` (size `Pe = Di + P`). Signals to `Dynamics(propagator, encoder)`
+that [`ExtendedDataDynamics`](@ref) should be built.
 """
-struct ExtendedDataPropagator{T <: AbstractFloat, M <: PropMode, Pe, Do, K} <: AbstractDataPropagator{T, Pe, Do, K}
-    inner::DataPropagator{T, M, Pe, Do, K}
+struct IndepExtendedDataDeltaPropagator{T <: AbstractFloat, Pe, Do, K} <: ExtendedDataDeltaPropagator{T, Pe, Do, K}
+    prop::IndepDataDeltaPropagator{T, Pe, Do, K}
 end
 
-ExtendedDataPropagator(inner::DataPropagator{T, M, Pe, Do, K}) where {T, M <: PropMode, Pe, Do, K} =
-    ExtendedDataPropagator{T, M, Pe, Do, K}(inner)
+"""
+    IndepExtendedDataValuePropagator{T, Pe, Do, K} <: ExtendedDataValuePropagator{T, Pe, Do, K}
 
-const ExtendedDataDeltaPropagator{T, Pe, Do, K} = ExtendedDataPropagator{T, DeltaMode, Pe, Do, K}
-const ExtendedDataValuePropagator{T, Pe, Do, K} = ExtendedDataPropagator{T, ValueMode, Pe, Do, K}
+Value-mode analogue of [`IndepExtendedDataDeltaPropagator`](@ref).
+"""
+struct IndepExtendedDataValuePropagator{T <: AbstractFloat, Pe, Do, K} <: ExtendedDataValuePropagator{T, Pe, Do, K}
+    prop::IndepDataValuePropagator{T, Pe, Do, K}
+end
 
-Base.getproperty(p::ExtendedDataPropagator, s::Symbol) =
-    s === :inner ? getfield(p, :inner) : getproperty(getfield(p, :inner), s)
+# Convenience constructors that infer the Extended variant from the inner type.
+ExtendedDataPropagator(inner::IndepDataDeltaPropagator{T, Pe, Do, K}) where {T, Pe, Do, K} =
+    IndepExtendedDataDeltaPropagator{T, Pe, Do, K}(inner)
+ExtendedDataPropagator(inner::IndepDataValuePropagator{T, Pe, Do, K}) where {T, Pe, Do, K} =
+    IndepExtendedDataValuePropagator{T, Pe, Do, K}(inner)
+
+# Delegate property access to the inner propagator so callers can write `p.vars`, etc.
+Base.getproperty(p::IndepExtendedDataDeltaPropagator, s::Symbol) =
+    s === :prop ? getfield(p, :prop) : getproperty(getfield(p, :prop), s)
+Base.getproperty(p::IndepExtendedDataValuePropagator, s::Symbol) =
+    s === :prop ? getfield(p, :prop) : getproperty(getfield(p, :prop), s)
 
 
 ## Joint extended data propagator ##
 
 """
-    JointExtendedDataPropagator{T, Pe, Do, K}
+    JointIndepExtendedDataPropagator{T, Pe, Do, K}
 
-Pair of [`ExtendedDataPropagator`](@ref)s — one in `DeltaMode`, one in
-`ValueMode` — sharing the same extended phase input dimension `Pe = Di + P`.
-Used when joint delta+value rollout is desired in the extended phase space.
-Build via `Propagator(emb, Y; prop_mode=:joint, extend_phase=true)`.
+Pair of [`IndepExtendedData{Delta,Value}Propagator`](@ref)s sharing the same
+extended phase dimension `Pe = Di + P`.
 """
-struct JointExtendedDataPropagator{T <: AbstractFloat, Pe, Do, K} <: AbstractDataPropagator{T, Pe, Do, K}
-    delta::ExtendedDataPropagator{T, DeltaMode, Pe}
-    value::ExtendedDataPropagator{T, ValueMode, Pe}
+struct JointIndepExtendedDataPropagator{T <: AbstractFloat, Pe, Do, K} <: AbstractDataPropagator{T, Pe, Do, K}
+    delta::IndepExtendedDataDeltaPropagator{T, Pe}
+    value::IndepExtendedDataValuePropagator{T, Pe}
     vars::Vector{Int}
     Δt::Vector{Int}
 
-    function JointExtendedDataPropagator(
-            delta::ExtendedDataPropagator{T, DeltaMode, Pe},
-            value::ExtendedDataPropagator{T, ValueMode, Pe},
+    function JointIndepExtendedDataPropagator(
+            delta::IndepExtendedDataDeltaPropagator{T, Pe},
+            value::IndepExtendedDataValuePropagator{T, Pe},
             vars::AbstractVector{Int},
             Δt::AbstractVector{Int},
         ) where {T, Pe}
@@ -182,60 +210,76 @@ struct JointExtendedDataPropagator{T <: AbstractFloat, Pe, Do, K} <: AbstractDat
     end
 end
 
-JointExtendedDataPropagator(delta, value) =
-    JointExtendedDataPropagator(
+JointIndepExtendedDataPropagator(delta, value) =
+    JointIndepExtendedDataPropagator(
     delta, value,
     sort(union(delta.vars, value.vars)),
     sort(union(delta.Δt, value.Δt))
 )
 
+# Backward-compatible alias.
+const JointExtendedDataPropagator = JointIndepExtendedDataPropagator
 
-## Phase propagator ##
+
+## Independent phase propagators ##
 
 """
-    PhasePropagator{T, M<:PropMode, P, K}
+    IndepPhaseDeltaPropagator{T, P, K} <: PhaseDeltaPropagator{T, P, K}
 
-Propagates phase-space coordinates. Predicts all `P` phase dimensions at each of
-`K` past time lags. `M` is the rollout mode.
+Propagates phase-space coordinates via independent GPs in delta mode.
 """
-struct PhasePropagator{T <: AbstractFloat, M <: PropMode, P, K} <: AbstractPhasePropagator{T, P, K}
+struct IndepPhaseDeltaPropagator{T <: AbstractFloat, P, K} <: PhaseDeltaPropagator{T, P, K}
     predictor::Predictor{T, P, P, K}
     Δt::Vector{Int}
 
-    function PhasePropagator{T, M, P, K}(
+    function IndepPhaseDeltaPropagator{T, P, K}(
             predictor::Predictor{T, P, P, K},
             Δt::AbstractVector{Int},
-        ) where {T, M <: PropMode, P, K}
+        ) where {T, P, K}
         _check_propagator_Δt(Δt, K)
-        return new{T, M, P, K}(predictor, Vector{Int}(Δt))
+        return new{T, P, K}(predictor, Vector{Int}(Δt))
     end
 end
-function PhasePropagator(
-        ::Type{M}, predictor::Predictor{T, P, P, K},
-        Δt::AbstractVector{Int}
-    ) where {M <: PropMode, T, P, K}
-    return PhasePropagator{T, M, P, K}(predictor, Δt)
-end
+IndepPhaseDeltaPropagator(predictor::Predictor{T, P, P, K}, Δt::AbstractVector{Int}) where {T, P, K} =
+    IndepPhaseDeltaPropagator{T, P, K}(predictor, Δt)
 
-const PhaseDeltaPropagator{T, P, K} = PhasePropagator{T, DeltaMode, P, K}
-const PhaseValuePropagator{T, P, K} = PhasePropagator{T, ValueMode, P, K}
+"""
+    IndepPhaseValuePropagator{T, P, K} <: PhaseValuePropagator{T, P, K}
 
-PhaseDeltaPropagator(predictor::Predictor, Δt::AbstractVector{Int}) =
-    PhasePropagator(DeltaMode, predictor, Δt)
-PhaseValuePropagator(predictor::Predictor, Δt::AbstractVector{Int}) =
-    PhasePropagator(ValueMode, predictor, Δt)
-
-
-## Joint phase propagator ##
-
-struct JointPhasePropagator{T <: AbstractFloat, P, K} <: AbstractPhasePropagator{T, P, K}
-    delta::PhasePropagator{T, DeltaMode, P}
-    value::PhasePropagator{T, ValueMode, P}
+Propagates phase-space coordinates via independent GPs in value (absolute) mode.
+"""
+struct IndepPhaseValuePropagator{T <: AbstractFloat, P, K} <: PhaseValuePropagator{T, P, K}
+    predictor::Predictor{T, P, P, K}
     Δt::Vector{Int}
 
-    function JointPhasePropagator(
-            delta::PhasePropagator{T, DeltaMode, P},
-            value::PhasePropagator{T, ValueMode, P},
+    function IndepPhaseValuePropagator{T, P, K}(
+            predictor::Predictor{T, P, P, K},
+            Δt::AbstractVector{Int},
+        ) where {T, P, K}
+        _check_propagator_Δt(Δt, K)
+        return new{T, P, K}(predictor, Vector{Int}(Δt))
+    end
+end
+IndepPhaseValuePropagator(predictor::Predictor{T, P, P, K}, Δt::AbstractVector{Int}) where {T, P, K} =
+    IndepPhaseValuePropagator{T, P, K}(predictor, Δt)
+
+# Backward-compatible constructor functions.
+PhaseDeltaPropagator(predictor::Predictor, Δt::AbstractVector{Int}) =
+    IndepPhaseDeltaPropagator(predictor, Δt)
+PhaseValuePropagator(predictor::Predictor, Δt::AbstractVector{Int}) =
+    IndepPhaseValuePropagator(predictor, Δt)
+
+
+## Joint independent phase propagator ##
+
+struct JointIndepPhasePropagator{T <: AbstractFloat, P, K} <: AbstractPhasePropagator{T, P, K}
+    delta::IndepPhaseDeltaPropagator{T, P}
+    value::IndepPhaseValuePropagator{T, P}
+    Δt::Vector{Int}
+
+    function JointIndepPhasePropagator(
+            delta::IndepPhaseDeltaPropagator{T, P},
+            value::IndepPhaseValuePropagator{T, P},
             Δt::AbstractVector{Int},
         ) where {T, P}
         K = length(Δt)
@@ -244,8 +288,11 @@ struct JointPhasePropagator{T <: AbstractFloat, P, K} <: AbstractPhasePropagator
         return new{T, P, K}(delta, value, Vector{Int}(Δt))
     end
 end
-JointPhasePropagator(delta::PhaseDeltaPropagator, value::PhaseValuePropagator) =
-    JointPhasePropagator(delta, value, sort(union(delta.Δt, value.Δt)))
+JointIndepPhasePropagator(delta::IndepPhaseDeltaPropagator, value::IndepPhaseValuePropagator) =
+    JointIndepPhasePropagator(delta, value, sort(union(delta.Δt, value.Δt)))
+
+# Backward-compatible alias.
+const JointPhasePropagator = JointIndepPhasePropagator
 
 
 ## Friendly aliases ##
@@ -254,19 +301,19 @@ JointPhasePropagator(delta::PhaseDeltaPropagator, value::PhaseValuePropagator) =
 # dispatches on whether `vars` is supplied (data vs phase).
 
 DeltaPropagator(model::Predictor, vars::AbstractVector{Int}, Δt::AbstractVector{Int}) =
-    DataDeltaPropagator(model, vars, Δt)
+    IndepDataDeltaPropagator(model, vars, Δt)
 DeltaPropagator(model::Predictor, Δt::AbstractVector{Int}) =
-    PhaseDeltaPropagator(model, Δt)
+    IndepPhaseDeltaPropagator(model, Δt)
 
 ValuePropagator(model::Predictor, vars::AbstractVector{Int}, Δt::AbstractVector{Int}) =
-    DataValuePropagator(model, vars, Δt)
+    IndepDataValuePropagator(model, vars, Δt)
 ValuePropagator(model::Predictor, Δt::AbstractVector{Int}) =
-    PhaseValuePropagator(model, Δt)
+    IndepPhaseValuePropagator(model, Δt)
 
-JointPropagator(delta::DataDeltaPropagator, value::DataValuePropagator) =
-    JointDataPropagator(delta, value)
-JointPropagator(delta::PhaseDeltaPropagator, value::PhaseValuePropagator) =
-    JointPhasePropagator(delta, value)
+JointPropagator(delta::IndepDataDeltaPropagator, value::IndepDataValuePropagator) =
+    JointIndepDataPropagator(delta, value)
+JointPropagator(delta::IndepPhaseDeltaPropagator, value::IndepPhaseValuePropagator) =
+    JointIndepPhasePropagator(delta, value)
 
 
 ## Validation helpers ##
@@ -290,12 +337,15 @@ end
 
 ## Size API ##
 
-Base.size(::DataPropagator{T, M, P, D, K}) where {T, M, P, D, K} = (P, D, K)
-Base.size(::ExtendedDataPropagator{T, M, Pe, Do, K}) where {T, M, Pe, Do, K} = (Pe, Do, K)
-Base.size(::PhasePropagator{T, M, P, K}) where {T, M, P, K} = (P, P, K)
-Base.size(::JointDataPropagator{T, P, D, K}) where {T, P, D, K} = (P, D, K)
-Base.size(::JointExtendedDataPropagator{T, Pe, Do, K}) where {T, Pe, Do, K} = (Pe, Do, K)
-Base.size(::JointPhasePropagator{T, P, K}) where {T, P, K} = (P, P, K)
+Base.size(::IndepDataDeltaPropagator{T, P, D, K}) where {T, P, D, K} = (P, D, K)
+Base.size(::IndepDataValuePropagator{T, P, D, K}) where {T, P, D, K} = (P, D, K)
+Base.size(::IndepExtendedDataDeltaPropagator{T, Pe, Do, K}) where {T, Pe, Do, K} = (Pe, Do, K)
+Base.size(::IndepExtendedDataValuePropagator{T, Pe, Do, K}) where {T, Pe, Do, K} = (Pe, Do, K)
+Base.size(::IndepPhaseDeltaPropagator{T, P, K}) where {T, P, K} = (P, P, K)
+Base.size(::IndepPhaseValuePropagator{T, P, K}) where {T, P, K} = (P, P, K)
+Base.size(::JointIndepDataPropagator{T, P, D, K}) where {T, P, D, K} = (P, D, K)
+Base.size(::JointIndepExtendedDataPropagator{T, Pe, Do, K}) where {T, Pe, Do, K} = (Pe, Do, K)
+Base.size(::JointIndepPhasePropagator{T, P, K}) where {T, P, K} = (P, P, K)
 Base.size(p::Propagator, i::Int) = size(p)[i]
 
 
@@ -436,144 +486,198 @@ function (prop::AbstractPhasePropagator{T, P, K})(z::AbstractVector{<:Real}) whe
 end
 
 
-## PCA data propagator ##
+## PCA propagator internal helpers ##
+
+struct JointPCA{Val, Del}
+    value::Val
+    delta::Del
+end
+
+struct JointIndep{Val, Del}
+    value::Val
+    delta::Del
+end
+
+
+## PCA data propagators ##
 
 """
-    PCAPropagator{T, M<:PropMode, P, D, K, InnerPCA, InnerIndep}
+    PCADataDeltaPropagator{T, P, D, K, SinglePCA, SingleIndep} <: DataDeltaPropagator{T, P, D, K}
 
-Data propagator that predicts `vars_pca` jointly via PCA in PC-score space,
-preserving empirical inter-variable correlations in `rand` samples. Variables in
-`vars_indep` are predicted independently by a standard `DataPropagator`. `M` is
-the outer rollout mode (`DeltaMode`/`ValueMode`); `inner_pca` is always a
-`DataValuePropagator` in PC-score space.
+Data propagator in delta mode that predicts `vars_pca` jointly via PCA in PC-score
+space. `pca` (a `SinglePCA <: IndepDataValuePropagator`) is the inner GP predicting
+absolute PC scores; `indep` handles `vars_indep` independently.
 """
-struct PCAPropagator{
-        T <: AbstractFloat, M <: PropMode, P, D, K,
-        InnerPCA <: DataValuePropagator{T, P},
-        InnerIndep,
-    } <: AbstractDataPropagator{T, P, D, K}
-    std_target::ZScoreTransform{T, Vector{T}}   # ZScore for Y_p (value) or ΔY_p (delta)
-    W_full::Matrix{T}               # Dpca × Dpca orthogonal loading matrix
-    λ_res::Vector{T}                # eigenvalues λ_r for r > R (empty when pratio=1)
-    inner_pca::InnerPCA             # DataValuePropagator{T,P,R,K} in PC space
-    inner_indep::InnerIndep         # DataPropagator for vars_indep, or Nothing
-    vars_pca::Vector{Int}           # variable indices jointly modelled via PCA
-    vars_indep::Vector{Int}         # variable indices predicted independently
-    vars::Vector{Int}               # sorted union of vars_pca and vars_indep
+struct PCADataDeltaPropagator{
+        T <: AbstractFloat, P, D, K,
+        SinglePCA <: IndepDataValuePropagator{T, P},
+        SingleIndep,
+    } <: DataDeltaPropagator{T, P, D, K}
+    std_target::ZScoreTransform{T, Vector{T}}
+    W_full::Matrix{T}
+    λ_res::Vector{T}
+    pca::SinglePCA
+    indep::SingleIndep
+    vars_pca::Vector{Int}
+    vars_indep::Vector{Int}
+    vars::Vector{Int}
     Δt::Vector{Int}
 end
 
-function PCAPropagator(
-        ::Type{M},
+"""
+    PCADataValuePropagator{T, P, D, K, SinglePCA, SingleIndep} <: DataValuePropagator{T, P, D, K}
+
+Value-mode analogue of [`PCADataDeltaPropagator`](@ref).
+"""
+struct PCADataValuePropagator{
+        T <: AbstractFloat, P, D, K,
+        SinglePCA <: IndepDataValuePropagator{T, P},
+        SingleIndep,
+    } <: DataValuePropagator{T, P, D, K}
+    std_target::ZScoreTransform{T, Vector{T}}
+    W_full::Matrix{T}
+    λ_res::Vector{T}
+    pca::SinglePCA
+    indep::SingleIndep
+    vars_pca::Vector{Int}
+    vars_indep::Vector{Int}
+    vars::Vector{Int}
+    Δt::Vector{Int}
+end
+
+# Shared inner constructor logic for both PCAData propagators.
+function _make_pca_data_prop(
+        ::Type{PropT},
         std_target::ZScoreTransform{T, Vector{T}},
         W_full::Matrix{T},
         λ_res::Vector{T},
-        inner_pca::InnerPCA,
-        inner_indep::InnerIndep,
+        pca::SinglePCA,
+        indep::SingleIndep,
         vars_pca::AbstractVector{Int},
         vars_indep::AbstractVector{Int},
         Δt::AbstractVector{Int},
-    ) where {T, M <: PropMode, InnerPCA <: DataValuePropagator{T}, InnerIndep}
-    P, _, K = size(inner_pca)
+    ) where {T, PropT, SinglePCA <: IndepDataValuePropagator{T}, SingleIndep}
+    P, _, K = size(pca)
     vars = sort(union(collect(Int, vars_pca), collect(Int, vars_indep)))
     D = length(vars)
     _check_propagator_Δt(Δt, K)
-    return PCAPropagator{T, M, P, D, K, InnerPCA, InnerIndep}(
-        std_target, W_full, λ_res, inner_pca, inner_indep,
+    return PropT{T, P, D, K, SinglePCA, SingleIndep}(
+        std_target, W_full, λ_res, pca, indep,
         Vector{Int}(vars_pca), Vector{Int}(vars_indep), vars, Vector{Int}(Δt),
     )
 end
 
-const PCADeltaPropagator{T, P, D, K, I1, I2} = PCAPropagator{T, DeltaMode, P, D, K, I1, I2}
-const PCAValuePropagator{T, P, D, K, I1, I2} = PCAPropagator{T, ValueMode, P, D, K, I1, I2}
+PCADataDeltaPropagator(std_target, W_full, λ_res, pca, indep, vars_pca, vars_indep, Δt) =
+    _make_pca_data_prop(PCADataDeltaPropagator, std_target, W_full, λ_res, pca, indep, vars_pca, vars_indep, Δt)
 
-Base.size(::PCAPropagator{T, M, P, D, K}) where {T, M, P, D, K} = (P, D, K)
+PCADataValuePropagator(std_target, W_full, λ_res, pca, indep, vars_pca, vars_indep, Δt) =
+    _make_pca_data_prop(PCADataValuePropagator, std_target, W_full, λ_res, pca, indep, vars_pca, vars_indep, Δt)
+
+Base.size(::PCADataDeltaPropagator{T, P, D, K}) where {T, P, D, K} = (P, D, K)
+Base.size(::PCADataValuePropagator{T, P, D, K}) where {T, P, D, K} = (P, D, K)
 
 
 ## Joint PCA data propagator ##
 
 """
-    JointPCAPropagator{T, P, D, K, ValProp, DelProp, InnerIndep}
+    JointPCADataPropagator{T, P, D, K, ValProp, DelProp, Indep}
 
-Combines a `PCAValuePropagator` (Y-PCA) and a `PCADeltaPropagator` (ΔY-PCA)
-for `vars_pca`. Their per-lag Gaussian predictions are pooled in original y space
-per variable, matching the pattern of [`JointDataPropagator`](@ref).
+Combines a [`PCADataValuePropagator`](@ref) and a [`PCADataDeltaPropagator`](@ref)
+for `vars_pca` under a `JointPCA` container. `indep` is `Nothing` when there are
+no independent variables, or a `JointIndep{IV,ID}` pair otherwise. Access the
+sub-propagators via `prop.pca.value`, `prop.pca.delta`, `prop.indep.value`, `prop.indep.delta`.
 """
-struct JointPCAPropagator{
+struct JointPCADataPropagator{
         T <: AbstractFloat, P, D, K,
-        ValProp <: PCAValuePropagator{T, P},
-        DelProp <: PCADeltaPropagator{T, P},
-        InnerIndep,
+        ValProp <: PCADataValuePropagator{T, P},
+        DelProp <: PCADataDeltaPropagator{T, P},
+        Indep,
     } <: AbstractDataPropagator{T, P, D, K}
-    val_prop::ValProp
-    del_prop::DelProp
-    inner_indep::InnerIndep     # JointDataPropagator for vars_indep, or Nothing
+    pca::JointPCA{ValProp, DelProp}
+    indep::Indep    # Nothing  or  JointIndep{IndepDataValueProp, IndepDataDeltaProp}
     vars_pca::Vector{Int}
     vars_indep::Vector{Int}
     vars::Vector{Int}
     Δt::Vector{Int}
 
-    function JointPCAPropagator(
+    function JointPCADataPropagator(
             val_prop::ValProp,
             del_prop::DelProp,
-            inner_indep::InnerIndep,
+            indep::Indep,
             vars_pca::AbstractVector{Int},
             vars_indep::AbstractVector{Int},
-        ) where {T, P, ValProp <: PCAValuePropagator{T, P}, DelProp <: PCADeltaPropagator{T, P}, InnerIndep}
+        ) where {T, P, ValProp <: PCADataValuePropagator{T, P}, DelProp <: PCADataDeltaPropagator{T, P}, Indep}
         vars = sort(union(collect(Int, vars_pca), collect(Int, vars_indep)))
         D = length(vars)
         Δt = sort(union(val_prop.Δt, del_prop.Δt))
         K = length(Δt)
-        return new{T, P, D, K, ValProp, DelProp, InnerIndep}(
-            val_prop, del_prop, inner_indep,
+        return new{T, P, D, K, ValProp, DelProp, Indep}(
+            JointPCA(val_prop, del_prop), indep,
             Vector{Int}(vars_pca), Vector{Int}(vars_indep), vars, Vector{Int}(Δt),
         )
     end
 end
 
-Base.size(p::JointPCAPropagator{T, P, D, K}) where {T, P, D, K} = (P, D, K)
+Base.size(p::JointPCADataPropagator{T, P, D, K}) where {T, P, D, K} = (P, D, K)
 
 
-## PCA phase propagator ##
+## PCA phase propagators ##
 
 """
-    PCAPhasePropagator{T, M<:PropMode, P, K, Inner}
+    PCADeltaPhasePropagator{T, P, K, SinglePCA} <: PhaseDeltaPropagator{T, P, K}
 
-Phase propagator that jointly models all `P` phase dimensions via PCA, analogous
-to [`PCAPropagator`](@ref) for data variables. `inner` is a
-`DataValuePropagator` in PC-score space.
+Phase propagator in delta mode that jointly models all `P` phase dimensions via PCA.
+`pca` is an [`IndepDataValuePropagator`](@ref) in PC-score space.
 """
-struct PCAPhasePropagator{
-        T <: AbstractFloat, M <: PropMode, P, K,
-        Inner <: DataValuePropagator{T, P},
-    } <: AbstractPhasePropagator{T, P, K}
-    std_target::ZScoreTransform{T, Vector{T}}   # ZScore for Z (value) or ΔZ (delta)
-    W_full::Matrix{T}           # P × P orthogonal loading matrix
+struct PCADeltaPhasePropagator{
+        T <: AbstractFloat, P, K,
+        SinglePCA <: IndepDataValuePropagator{T, P},
+    } <: PhaseDeltaPropagator{T, P, K}
+    std_target::ZScoreTransform{T, Vector{T}}
+    W_full::Matrix{T}
     λ_res::Vector{T}
-    inner::Inner                # DataValuePropagator{T,P,R,K} in PC space
+    pca::SinglePCA
     Δt::Vector{Int}
 end
 
-function PCAPhasePropagator(
-        ::Type{M},
+"""
+    PCAValuePhasePropagator{T, P, K, SinglePCA} <: PhaseValuePropagator{T, P, K}
+
+Value-mode analogue of [`PCADeltaPhasePropagator`](@ref).
+"""
+struct PCAValuePhasePropagator{
+        T <: AbstractFloat, P, K,
+        SinglePCA <: IndepDataValuePropagator{T, P},
+    } <: PhaseValuePropagator{T, P, K}
+    std_target::ZScoreTransform{T, Vector{T}}
+    W_full::Matrix{T}
+    λ_res::Vector{T}
+    pca::SinglePCA
+    Δt::Vector{Int}
+end
+
+function _make_pca_phase_prop(
+        ::Type{PropT},
         std_target::ZScoreTransform{T, Vector{T}},
         W_full::Matrix{T},
         λ_res::Vector{T},
-        inner::Inner,
+        pca::SinglePCA,
         Δt::AbstractVector{Int},
-    ) where {T, M <: PropMode, Inner <: DataValuePropagator{T}}
-    P = size(inner)[1]
+    ) where {T, PropT, SinglePCA <: IndepDataValuePropagator{T}}
+    P = size(pca)[1]
     K = length(Δt)
     _check_propagator_Δt(Δt, K)
-    return PCAPhasePropagator{T, M, P, K, Inner}(
-        std_target, W_full, λ_res, inner, Vector{Int}(Δt),
-    )
+    return PropT{T, P, K, SinglePCA}(std_target, W_full, λ_res, pca, Vector{Int}(Δt))
 end
 
-const PCADeltaPhasePropagator{T, P, K, Inner} = PCAPhasePropagator{T, DeltaMode, P, K, Inner}
-const PCAValuePhasePropagator{T, P, K, Inner} = PCAPhasePropagator{T, ValueMode, P, K, Inner}
+PCADeltaPhasePropagator(std_target, W_full, λ_res, pca, Δt) =
+    _make_pca_phase_prop(PCADeltaPhasePropagator, std_target, W_full, λ_res, pca, Δt)
 
-Base.size(::PCAPhasePropagator{T, M, P, K}) where {T, M, P, K} = (P, P, K)
+PCAValuePhasePropagator(std_target, W_full, λ_res, pca, Δt) =
+    _make_pca_phase_prop(PCAValuePhasePropagator, std_target, W_full, λ_res, pca, Δt)
+
+Base.size(::PCADeltaPhasePropagator{T, P, K}) where {T, P, K} = (P, P, K)
+Base.size(::PCAValuePhasePropagator{T, P, K}) where {T, P, K} = (P, P, K)
 
 
 ## Joint PCA phase propagator ##
@@ -583,8 +687,7 @@ struct JointPCAPhasePropagator{
         ValProp <: PCAValuePhasePropagator{T, P},
         DelProp <: PCADeltaPhasePropagator{T, P},
     } <: AbstractPhasePropagator{T, P, K}
-    val_prop::ValProp
-    del_prop::DelProp
+    pca::JointPCA{ValProp, DelProp}
     Δt::Vector{Int}
 
     function JointPCAPhasePropagator(val_prop::ValProp, del_prop::DelProp) where {
@@ -594,8 +697,10 @@ struct JointPCAPhasePropagator{
         }
         Δt = sort(union(val_prop.Δt, del_prop.Δt))
         K = length(Δt)
-        return new{T, P, K, ValProp, DelProp}(val_prop, del_prop, Vector{Int}(Δt))
+        return new{T, P, K, ValProp, DelProp}(JointPCA(val_prop, del_prop), Vector{Int}(Δt))
     end
 end
 
 Base.size(::JointPCAPhasePropagator{T, P, K}) where {T, P, K} = (P, P, K)
+
+

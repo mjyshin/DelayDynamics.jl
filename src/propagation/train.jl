@@ -203,8 +203,22 @@ function Propagator(
         z::_Input,
         y::_Target;
         prop_mode::Symbol = :joint,
+        vars_pca::Union{Nothing, AbstractVector{Int}} = nothing,
+        vars_prop::Union{Nothing, AbstractVector{Int}} = nothing,
+        pratio::Real = 1.0,
         kwargs...,
     )
+    if !isnothing(vars_pca)
+        if prop_mode == :delta
+            return PCADeltaPropagator(z, y; vars_prop, vars_pca, pratio, kwargs...)
+        elseif prop_mode == :value
+            return PCAValuePropagator(z, y; vars_prop, vars_pca, pratio, kwargs...)
+        elseif prop_mode == :joint
+            return JointPCAPropagator(z, y; vars_prop, vars_pca, pratio, kwargs...)
+        else
+            throw(ArgumentError("prop_mode must be :delta, :value, or :joint, got $prop_mode"))
+        end
+    end
     if prop_mode == :delta
         return DataDeltaPropagator(z, y; kwargs...)
     elseif prop_mode == :value
@@ -219,8 +233,21 @@ end
 function Propagator(
         z::_Input;
         prop_mode::Symbol = :joint,
+        pca_phase::Bool = false,
+        pratio::Real = 1.0,
         kwargs...,
     )
+    if pca_phase
+        if prop_mode == :delta
+            return PCADeltaPhasePropagator(z; pratio, kwargs...)
+        elseif prop_mode == :value
+            return PCAValuePhasePropagator(z; pratio, kwargs...)
+        elseif prop_mode == :joint
+            return JointPCAPhasePropagator(z; pratio, kwargs...)
+        else
+            throw(ArgumentError("prop_mode must be :delta, :value, or :joint, got $prop_mode"))
+        end
+    end
     if prop_mode == :delta
         return PhaseDeltaPropagator(z; kwargs...)
     elseif prop_mode == :value
@@ -250,9 +277,12 @@ function Propagator(
         y::_Target;
         prop_mode::Symbol = :joint,
         extend_phase::Bool = false,
+        vars_pca::Union{Nothing, AbstractVector{Int}} = nothing,
+        vars_prop::Union{Nothing, AbstractVector{Int}} = nothing,
+        pratio::Real = 1.0,
         kwargs...,
     )
-    extend_phase || return Propagator(emb.z, y; prop_mode, kwargs...)
+    extend_phase || return Propagator(emb.z, y; prop_mode, vars_pca, vars_prop, pratio, kwargs...)
 
     Z = _to_colmajor(emb.z)
     Y_al = _align_yz(Z, _targets_to_colmajor(y))           # Di × n′
@@ -277,7 +307,8 @@ end
 Fit a phase propagator from an `Embedding`. Equivalent to
 `Propagator(emb.z; prop_mode, …)`.
 """
-Propagator(emb::Embedding; kwargs...) = Propagator(emb.z; kwargs...)
+Propagator(emb::Embedding; pca_phase::Bool = false, pratio::Real = 1.0, kwargs...) =
+    Propagator(emb.z; pca_phase, pratio, kwargs...)
 
 function JointExtendedDataPropagator(
         emb::Embedding,

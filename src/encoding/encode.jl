@@ -78,7 +78,7 @@ using the supplied cache. Returns `Z`.
 
 The pipeline is:
 
-    Y → std_data → delay-embed → reducer_delay → std_delay → reducer_phase → std_phase → Z
+    Y → std_data → delay-embed → reducer_delay → reducer_phase → std_phase → Z
 
 A `NoStage` field in the encoder skips its stage with zero overhead. For repeated calls
 in a sampling loop, allocate the cache once with [`make_cache`](@ref) and pass it in.
@@ -124,13 +124,10 @@ function predict!(
     # (3) reducer_delay
     apply_delay_reducer!(Z_delay, enc.reducer_delay, X, enc.d, enc.dim_data)
 
-    # (4) std_delay (in-place)
-    apply!(Z_delay, enc.std_delay, Z_delay)
-
-    # (5) reducer_phase → caller's Z
+    # (4) reducer_phase → caller's Z
     apply_phase_reducer!(Z, enc.reducer_phase, Z_delay)
 
-    # (6) std_phase (in-place on Z)
+    # (5) std_phase (in-place on Z)
     apply!(Z, enc.std_phase, Z)
 
     return Z
@@ -218,13 +215,10 @@ function predict_step!(
         enc.d, enc.dim_data
     )
 
-    # (4) std_delay in-place
-    apply_step!(cache.z_delay, enc.std_delay, cache.z_delay)
-
-    # (5) reducer_phase → caller's z
+    # (4) reducer_phase → caller's z
     apply_phase_reducer_step!(z, enc.reducer_phase, cache.z_delay)
 
-    # (6) std_phase in-place
+    # (5) std_phase in-place
     apply_step!(z, enc.std_phase, z)
 
     return z

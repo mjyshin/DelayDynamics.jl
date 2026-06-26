@@ -72,19 +72,19 @@ _reducer_outdim(r::UMAP.UMAPResult) = length(r.embedding[1])
 ## Encoder ##
 
 """
-    Encoder{T, S0, R0, S1, R1, S2}
+    Encoder{T, R0, R1}
 
 A typed pipeline of encoding stages from `dim_data`-dimensional raw data to a phase-space
 representation. The pipeline is:
 
-    Y ─ std_data ─ delay-embed ─ reducer_delay ─ std_delay ─ reducer_phase ─ std_phase ─→ Z
+    Y ─ std_data ─ delay-embed ─ reducer_delay ─ reducer_phase ─ std_phase ─→ Z
 
-Each `Sᵢ`/`Rᵢ` is either a concrete fitted transform or `NoStage`. The type parameters
-let Julia specialize `predict!` to the exact pipeline at compile time.
+`R0`/`R1` are either a concrete fitted reducer or `NoStage`. The type parameters let
+Julia specialize `predict!` to the exact pipeline at compile time. `std_data` and
+`std_phase` are always active `ZScoreTransform` stages.
 
 # Type parameters
 - `T`: element type (e.g. `Float32`, `Float64`)
-- `S0, S1, S2`: standardization stage types (`ZScoreTransform{T,Vector{T}}` or `NoStage`)
 - `R0`: per-variable reducer (`DelayReducer{T,R}` or `NoStage`)
 - `R1`: phase reducer (`PhaseReducer{T,R}` or `NoStage`)
 
@@ -93,20 +93,19 @@ let Julia specialize `predict!` to the exact pipeline at compile time.
 - `dim_data`: number of input rows (ambient data dimension)
 - `delay`: indices of rows that get delay-embedded; non-`delay` rows pass through as 1×n′
 - `dim_phase`: cached phase-space dimension (output rows of `predict`)
-- `std_data`, `reducer_delay`, `std_delay`, `reducer_phase`, `std_phase`: the stages
+- `std_data`, `reducer_delay`, `reducer_phase`, `std_phase`: the stages
 """
-struct Encoder{T <: AbstractFloat, S0, R0, S1, R1, S2}
+struct Encoder{T <: AbstractFloat, R0, R1}
     d::Int
     τ::Int
     dim_data::Int
     delay::Vector{Int}
     dim_phase::Int
 
-    std_data::S0
+    std_data::ZScoreTransform{T, Vector{T}}
     reducer_delay::R0
-    std_delay::S1
     reducer_phase::R1
-    std_phase::S2
+    std_phase::ZScoreTransform{T, Vector{T}}
 
     function Encoder{T}(
             d::Int,
@@ -114,12 +113,11 @@ struct Encoder{T <: AbstractFloat, S0, R0, S1, R1, S2}
             dim_data::Int,
             delay::Vector{Int},
             dim_phase::Int,
-            std_data::S0,
+            std_data::ZScoreTransform{T, Vector{T}},
             reducer_delay::R0,
-            std_delay::S1,
             reducer_phase::R1,
-            std_phase::S2,
-        ) where {T <: AbstractFloat, S0, R0, S1, R1, S2}
+            std_phase::ZScoreTransform{T, Vector{T}},
+        ) where {T <: AbstractFloat, R0, R1}
         d > 0 || throw(ArgumentError("d must be a positive integer, got $d"))
         τ > 0 || throw(ArgumentError("τ must be a positive integer, got $τ"))
         dim_data > 0 || throw(ArgumentError("dim_data must be positive, got $dim_data"))
@@ -129,9 +127,9 @@ struct Encoder{T <: AbstractFloat, S0, R0, S1, R1, S2}
         issorted(delay) && allunique(delay) ||
             throw(ArgumentError("delay must be sorted and unique"))
 
-        return new{T, S0, R0, S1, R1, S2}(
+        return new{T, R0, R1}(
             d, τ, dim_data, delay, dim_phase,
-            std_data, reducer_delay, std_delay, reducer_phase, std_phase,
+            std_data, reducer_delay, reducer_phase, std_phase,
         )
     end
 end

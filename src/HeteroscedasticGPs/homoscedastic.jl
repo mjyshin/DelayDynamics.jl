@@ -176,7 +176,7 @@ function _fit_with_jitter(builder, δ_start::Real, δ_max::Real)
             return builder(δ), δ
         catch e
             e isa LinearAlgebra.PosDefException || rethrow(e)
-            # Advance from zero to the first nonzero jitter, then multiply by 10.
+            # Multiply by 10 each retry; treat exact zero as unset → 1e-12.
             δ = δ > 0 ? δ * 10 : 1.0e-12
         end
     end
@@ -187,21 +187,6 @@ end
 ## Training ##
 
 const θ_default = (σ = 1, l = 1, ϵ = 1.0e-1)
-
-function train_post(
-        k::Kernel,
-        θ_init::NamedTuple,
-        X::ColVecs,
-        ỹ::AbstractVector{<:Real},
-        δ::Real;
-        kwargs...,
-    )
-    J = θ -> loss(k, θ, X, ỹ, δ)
-    θ_opt = first(optimize_loss(J, θ_init; kwargs...))
-    θ_opt = (θ_opt..., ϵ = sqrt(θ_opt.ϵ^2 + δ))    # absorb jitter into reported noise
-
-    return θ_opt
-end
 
 """
     fit(::Type{HomoscedasticGP}, X, y; θ_init=NamedTuple(), kernel=SEKernel(), δ=1e-12, δ_max=1e-3, kwargs...)
@@ -236,23 +221,24 @@ function fit(
         m = fixed(0.0),
     )
 
-    # Standardize targets for stable optimization
+    # Standardize targets for stable optimization.
+    # s_eff = 1 when std(y) = 0 exactly (constant targets) to avoid 0/0;
+    # for any std(y) > 0, σ/ϵ ratio is preserved after de-standardization so
+    # covariance condition number is unaffected by how small s_y is.
     m_y = mean(y)
     s_y = std(y)
-    scale = s_y > 1.0e-5
-    ỹ = scale ? (y .- m_y) ./ s_y : y
+    s_eff = iszero(s_y) ? one(eltype(y)) : s_y
+    ỹ = (y .- m_y) ./ s_eff
 
     θ_opt = first(
         _fit_with_jitter(δ, δ_max) do δ_curr
-            train_post(kernel, θ_init, X, ỹ, δ_curr; kwargs...)
+            J = θ -> loss(kernel, θ, X, ỹ, δ_curr)
+            θ = first(optimize_loss(J, θ_init; kwargs...))
+            (θ..., ϵ = sqrt(θ.ϵ^2 + δ_curr))    # absorb jitter into noise
         end
     )
 
-    # De-standardize: signal amplitude and noise std scale linearly with s_y
-    if scale
-        θ_opt = (θ_opt..., σ = θ_opt.σ * s_y, ϵ = θ_opt.ϵ * s_y)
-    end
-    θ_opt = (θ_opt..., m = m_y)
+    θ_opt = (θ_opt..., σ = θ_opt.σ * s_eff, ϵ = θ_opt.ϵ * s_eff, m = m_y)
 
     ρ_post = build_post(kernel, θ_opt, X, y, 0)
     lml = -loss(kernel, θ_opt, X, y, 0)

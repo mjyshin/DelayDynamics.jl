@@ -72,11 +72,9 @@ Embedding(y::AbstractVector{<:Real}, d::Int, τ::Int = 1; kwargs...) =
 # `(stage, out)`: `stage` is either a concrete fitted stage or `NoStage()`,
 # `out` is the data after applying that stage. This keeps fit and apply in sync.
 
-function _fit_std(Y::AbstractMatrix{T}, enable::Bool) where {T <: AbstractFloat}
-    enable || return _NO, copy(Y)
+function _fit_std(Y::AbstractMatrix{T}) where {T <: AbstractFloat}
     std = StatsBase.fit(ZScoreTransform, Y; dims = 2)
-    Y_out = StatsBase.transform(std, copy(Y))
-    return std, Y_out
+    return std, StatsBase.transform(std, Y)
 end
 
 function _fit_delay_reducer(
@@ -188,24 +186,20 @@ The pipeline applies these stages in order:
 1. `std_data` — z-score each input variable.
 2. Delay embedding of the selected `delay` rows into `d`-step windows.
 3. `reducer_delay` — per-variable dimensionality reduction across the delay window.
-4. `std_delay` — z-score the concatenated reduced delay blocks.
-5. `reducer_phase` — global dimensionality reduction to the final phase space.
-6. `std_phase` — z-score the final phase coordinates.
+4. `reducer_phase` — global dimensionality reduction to the final phase space.
+5. `std_phase` — z-score the final phase coordinates.
 
 # Keyword arguments
 
 ## Stage toggles
 - `delay`: which input row indices to delay-embed (default: all rows). Pass
   `nothing` or an empty vector to skip delay embedding entirely.
-- `std_data::Bool=true`: whether to z-score the raw input before embedding.
 - `reducer_delay=false`: per-variable reduction applied to each delay block.
   `false` skips reduction; `true` or `:pca` uses PCA; `:umap` / `:dmap` use
   the respective nonlinear method.
-- `std_delay::Bool=true`: whether to z-score after concatenating the delay blocks.
 - `reducer_phase=true`: global reduction from the concatenated representation to
   phase space. `true` defaults to PCA. Same values as `reducer_delay` (`false`,
   `true`/`:pca`, `:umap`, `:dmap`).
-- `std_phase::Bool=true`: whether to z-score the final phase coordinates.
 
 ## Reducer options
 - `n_components::Union{Nothing,Int}=nothing`: output dimensionality. Sets
@@ -222,11 +216,8 @@ function _fit_embedding(
         d::Int,
         τ::Int = 1;
         delay::Union{Nothing, Int, AbstractVector{Int}} = 1:size(Y, 1),
-        std_data::Bool = true,
         reducer_delay = false,
-        std_delay::Bool = true,
         reducer_phase = true,
-        std_phase::Bool = true,
         n_components::Union{Nothing, Int} = nothing,
         pratio::Real = 0.9,
         n_neighbors::Int = 32,
@@ -250,7 +241,7 @@ function _fit_embedding(
     rd_sym = reducer_delay === false ? nothing : (reducer_delay === true ? :pca : reducer_delay)
     rp_sym = reducer_phase === false ? nothing : (reducer_phase === true ? :pca : reducer_phase)
 
-    s0, Y_std = _fit_std(Y, std_data)
+    s0, Y_std = _fit_std(Y)
 
     drows = delay_rows(dim_data, delay_vec, d)
     X = Matrix{T}(undef, drows, n)
@@ -259,15 +250,13 @@ function _fit_embedding(
     r0, Z_delay = isnothing(rd_sym) ? (_NO, copy(X)) :
         _fit_delay_reducer(X, delay_vec, dim_data, d, rd_sym, kwargs_pca, kwargs_umap, kwargs_dmap)
 
-    s1, Z_stddelay = _fit_std(Z_delay, std_delay)
+    r1, Z_phase = isnothing(rp_sym) ? (_NO, copy(Z_delay)) :
+        _fit_phase_reducer(Z_delay, rp_sym, kwargs_pca, kwargs_umap, kwargs_dmap)
 
-    r1, Z_phase = isnothing(rp_sym) ? (_NO, copy(Z_stddelay)) :
-        _fit_phase_reducer(Z_stddelay, rp_sym, kwargs_pca, kwargs_umap, kwargs_dmap)
-
-    s2, Z_final = _fit_std(Z_phase, std_phase)
+    s2, Z_final = _fit_std(Z_phase)
 
     dim_phase = size(Z_final, 1)
-    enc = Encoder{T}(d, τ, dim_data, delay_vec, dim_phase, s0, r0, s1, r1, s2)
+    enc = Encoder{T}(d, τ, dim_data, delay_vec, dim_phase, s0, r0, r1, s2)
 
     return Embedding(enc, StateSpaceSet(Matrix{T}(transpose(Z_final))))
 end

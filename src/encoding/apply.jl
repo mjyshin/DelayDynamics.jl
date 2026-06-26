@@ -4,21 +4,11 @@
 #  - `apply!(out, stage, in)` writes the stage's output into pre-allocated `out`.
 #  - All matrices are column-major with samples along columns (Julia convention for
 #    multivariate data; one observation = one column).
-#  - `NoStage` is a no-op: dispatched directly so the call is elided after specialization.
 #
 # Two flavours are provided per stage:
 #  - matrix flavour: `apply!(Matrix, stage, Matrix)`  — used by `predict!` (full batch)
 #  - vector flavour: `apply_step!(Vector, stage, Vector)` — used by `predict_step!` (1 column)
 # The vector flavour avoids materializing single-column matrix views in the hot path.
-
-
-## NoStage (skip) ##
-
-apply!(out::AbstractMatrix, ::NoStage, src::AbstractMatrix) =
-    out === src ? out : copyto!(out, src)
-
-apply_step!(out::AbstractVector, ::NoStage, src::AbstractVector) =
-    out === src ? out : copyto!(out, src)
 
 
 ## Standardize (ZScoreTransform) ##

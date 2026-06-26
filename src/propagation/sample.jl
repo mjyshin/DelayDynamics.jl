@@ -48,7 +48,7 @@ _propmode(::PCAValuePhasePropagator) = ValueMode
 
 function _data_normals(
         prop::Union{IndepDataDeltaPropagator{T, P, D, K}, IndepDataValuePropagator{T, P, D, K}},
-        zs::Matrix{T},
+        zs::AbstractMatrix{T},
         sel_idx::AbstractVector{Int},
     ) where {T, P, D, K}
     fp = FinitePredictor(prop.predictor, zs)
@@ -60,7 +60,7 @@ _data_normals(prop::Union{IndepExtendedDataDeltaPropagator, IndepExtendedDataVal
 
 function _phase_normals(
         prop::Union{IndepPhaseDeltaPropagator{T, P, K}, IndepPhaseValuePropagator{T, P, K}},
-        zs::Matrix{T},
+        zs::AbstractMatrix{T},
         sel_idx::AbstractVector{Int} = 1:P,
     ) where {T, P, K}
     fp = FinitePredictor(prop.predictor, zs)
@@ -639,8 +639,8 @@ end
 function _joint_indep_rand(
         rng::Random.AbstractRNG,
         prop::JointPCADataPropagator{T},
-        fp_zs::Matrix{T},
-        Ym::Matrix{T},
+        fp_zs::AbstractMatrix{T},
+        Ym::AbstractMatrix{T},
         aggregator::Function,
     ) where {T}
     indep = prop.indep
@@ -666,7 +666,7 @@ function _joint_indep_rand(
     return y_ind
 end
 
-function _joint_indep_mean(prop::JointPCADataPropagator{T}, fp_zs::Matrix{T}, Ym::Matrix{T}) where {T}
+function _joint_indep_mean(prop::JointPCADataPropagator{T}, fp_zs::AbstractMatrix{T}, Ym::AbstractMatrix{T}) where {T}
     indep = prop.indep
     n_indep = length(prop.vars_indep)
     Δt_iv = prop.Δt .∈ Ref(indep.value.Δt)
@@ -682,7 +682,7 @@ function _joint_indep_mean(prop::JointPCADataPropagator{T}, fp_zs::Matrix{T}, Ym
     return μ_ind
 end
 
-function _joint_indep_var(prop::JointPCADataPropagator{T}, fp_zs::Matrix{T}) where {T}
+function _joint_indep_var(prop::JointPCADataPropagator{T}, fp_zs::AbstractMatrix{T}) where {T}
     indep = prop.indep
     n_indep = length(prop.vars_indep)
     Δt_iv = prop.Δt .∈ Ref(indep.value.Δt)

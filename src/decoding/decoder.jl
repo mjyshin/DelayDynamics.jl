@@ -7,22 +7,26 @@ Maps phase-space coordinates back to the original data variables via a single
 [`MIMOGaussianProcess`](@ref) `gp` (D outputs, P-dimensional input). `vars`
 records which ambient data indices the D outputs correspond to.
 """
-struct Decoder{T <: AbstractFloat, P, D, G <: MIMOGaussianProcess{T, P, D}}
+struct Decoder{T <: AbstractFloat, P, D, G <: GaussianProcess{T}}
     gp::G
     vars::Vector{Int}
+end
 
-    function Decoder(gp::G, vars::AbstractVector{Int}) where {T, P, D, G <: MIMOGaussianProcess{T, P, D}}
-        D_v = length(vars)
-        D_v == D || throw(
-            DimensionMismatch(
-                "vars has length $D_v but GP predicts D=$D outputs"
-            )
-        )
-        length(unique(vars)) == D || throw(ArgumentError("Repeated variables."))
-        issorted(vars)             || throw(ArgumentError("Unordered variables."))
-        all(vars .> 0)             || throw(ArgumentError("Invalid variables."))
-        return new{T, P, D, G}(gp, Vector{Int}(vars))
-    end
+# MIMO outer constructor
+function Decoder(gp::G, vars::AbstractVector{Int}) where {T, P, D, G <: MIMOGaussianProcess{T, P, D}}
+    D_v = length(vars)
+    D_v == D || throw(DimensionMismatch("vars has length $D_v but GP predicts D=$D outputs"))
+    length(unique(vars)) == D || throw(ArgumentError("Repeated variables."))
+    issorted(vars)             || throw(ArgumentError("Unordered variables."))
+    all(vars .> 0)             || throw(ArgumentError("Invalid variables."))
+    return Decoder{T, P, D, G}(gp, Vector{Int}(vars))
+end
+
+# MISO outer constructor (D=1)
+function Decoder(gp::G, vars::AbstractVector{Int}) where {T, P, G <: MISOGaussianProcess{T, P}}
+    length(vars) == 1 || throw(DimensionMismatch("MISO GP has 1 output; vars must have 1 entry"))
+    all(vars .> 0)    || throw(ArgumentError("Invalid variables."))
+    return Decoder{T, P, 1, G}(gp, Vector{Int}(vars))
 end
 
 Base.size(::Decoder{T, P, D}) where {T, P, D} = (P, D)
@@ -43,16 +47,24 @@ calling a decoder: `dec(z)` or `dec(Z)`.
 Statistics return `N`-point `StateSpaceSet`s:
     mean(fd), var(fd), std(fd), rand([rng,] fd)
 """
-struct FiniteDecoder{T <: AbstractFloat, P, D, G <: MIMOGaussianProcess{T, P, D}}
+struct FiniteDecoder{T <: AbstractFloat, P, D, G <: GaussianProcess{T}}
     gp::G
     X::Matrix{T}       # P×N query points
     vars::Vector{Int}  # global ambient data indices for the D outputs
 end
 
+# MIMO outer constructor
 function FiniteDecoder(
         gp::G, X::AbstractMatrix, vars::AbstractVector{Int},
     ) where {T, P, D, G <: MIMOGaussianProcess{T, P, D}}
     FiniteDecoder{T, P, D, G}(gp, Matrix{T}(X), Vector{Int}(vars))
+end
+
+# MISO outer constructor (D=1)
+function FiniteDecoder(
+        gp::G, X::AbstractMatrix, vars::AbstractVector{Int},
+    ) where {T, P, G <: MISOGaussianProcess{T, P}}
+    FiniteDecoder{T, P, 1, G}(gp, Matrix{T}(X), Vector{Int}(vars))
 end
 
 Base.eltype(::FiniteDecoder{T}) where {T} = T

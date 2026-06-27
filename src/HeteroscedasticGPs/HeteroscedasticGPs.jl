@@ -26,8 +26,9 @@ include("pca.jl")       # AbstractPCAMIMOGP, PCA* types
 include("io.jl")
 include("fit.jl")       # must be last — depends on all concrete types
 
-# Public surface — MISO
-export GaussianProcess
+# Public surface — abstract hierarchy
+export GaussianProcess, MISOGaussianProcess
+# MISO concrete types
 export HomoscedasticGP
 export HeteroscedasticGP, MLHGP, ImprovedMLHGP
 

@@ -65,7 +65,7 @@ Stops after `max_iter` iterations regardless of convergence.
 """
 function fit(
         ::Type{MLHGP},
-        X_raw::Union{AbstractMatrix{<:Real}, AbstractVector{<:AbstractVector}},
+        X_raw::_GPInput,
         y::AbstractVector{<:Real};
         max_iter::Int = 20,
         tol::Real = 1.0e-4,

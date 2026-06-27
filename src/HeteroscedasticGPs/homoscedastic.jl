@@ -1,10 +1,20 @@
-## Homoscedastic GP ##
+## GP type hierarchy ##
 
 """
-    GaussianProcess{T<:AbstractFloat, P}
+    GaussianProcess{T<:AbstractFloat}
 
-Common abstract supertype for all GP-style predictors in this submodule. `T` is the
-floating-point precision; `P` is the dimensionality of the input space.
+Unified abstract root for all GP predictors — both single-output (MISO) and
+multi-output (MIMO). `T` is the floating-point precision.
+"""
+abstract type GaussianProcess{T <: AbstractFloat} end
+
+Base.eltype(::GaussianProcess{T}) where {T} = T
+
+"""
+    MISOGaussianProcess{T<:AbstractFloat, P}
+
+Abstract supertype for single-output GP predictors. `T` is the floating-point
+precision; `P` is the dimensionality of the input space.
 
 Concrete subtypes are callable:
 
@@ -14,11 +24,23 @@ gp(RowVecs(X))   # batch, row-major inputs
 gp(x)            # single point (AbstractVector{<:Real}) → Distributions.Normal
 ```
 """
-abstract type GaussianProcess{T <: AbstractFloat, P} end
+abstract type MISOGaussianProcess{T <: AbstractFloat, P} <: GaussianProcess{T} end
 
-Base.eltype(::GaussianProcess{T}) where {T} = T
-indim(::GaussianProcess{T, P}) where {T, P} = P
-outdim(::GaussianProcess) = 1
+indim(::MISOGaussianProcess{T, P}) where {T, P} = P
+outdim(::MISOGaussianProcess) = 1
+
+## Input type alias ##
+
+"""
+    _GPInput
+
+Accepted input forms for X and Y in GP fit functions. Covers raw matrices (with
+ambiguity warning), ColVecs/RowVecs wrappers, plain vectors (treated as P=1 or D=1),
+and Vector{Vector}.
+"""
+const _GPInput = Union{AbstractMatrix{<:Real}, AbstractVector}
+
+## Homoscedastic GP ##
 
 """
     HomoscedasticGP{T, P}
@@ -28,7 +50,7 @@ additive Gaussian noise of standard deviation `θ.ϵ`. Wraps an `AbstractGPs.Pos
 plus the fitted hyperparameter `NamedTuple` and the log-marginal-likelihood at the
 optimum.
 """
-struct HomoscedasticGP{T <: AbstractFloat, P} <: GaussianProcess{T, P}
+struct HomoscedasticGP{T <: AbstractFloat, P} <: MISOGaussianProcess{T, P}
     ρ::AbstractGPs.PosteriorGP
     θ::NamedTuple
     lml::T
@@ -101,6 +123,21 @@ end
 _to_colmajor(v::ColVecs) = v.X                      # P×n — already column-major
 _to_colmajor(v::RowVecs) = permutedims(v.X)         # n×P → P×n
 _to_colmajor(v::AbstractVector{<:AbstractVector}) = reduce(hcat, v)
+_to_colmajor(v::AbstractVector{<:Real}) = reshape(v, 1, length(v))   # P=1 scalar input
+
+
+## Y-target normalisation (same convention as _to_colmajor but with Y label in warning) ##
+
+function _to_colmajor_y(Y::AbstractMatrix{<:Real})
+    @warn "Passing a raw `AbstractMatrix` for Y is ambiguous. " *
+        "Use `ColVecs(Y)` for column-major or `RowVecs(Y)` for row-major targets " *
+        "to suppress this warning."
+    return Y
+end
+_to_colmajor_y(v::ColVecs) = v.X
+_to_colmajor_y(v::RowVecs) = permutedims(v.X)
+_to_colmajor_y(v::AbstractVector{<:AbstractVector}) = reduce(hcat, v)
+_to_colmajor_y(v::AbstractVector{<:Real}) = reshape(v, 1, length(v))
 
 
 ## GP-building primitives ##
@@ -202,7 +239,7 @@ factorization fails, the jitter is bumped up by 10× until success or `δ > δ_m
 """
 function fit(
         ::Type{HomoscedasticGP},
-        X_raw::Union{AbstractMatrix{<:Real}, AbstractVector{<:AbstractVector}},
+        X_raw::_GPInput,
         y::AbstractVector{<:Real};
         θ_init::NamedTuple = NamedTuple(),
         kernel::Kernel = SEKernel(),

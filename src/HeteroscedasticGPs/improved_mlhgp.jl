@@ -73,7 +73,7 @@ Algorithm:
 """
 function fit(
         ::Type{ImprovedMLHGP},
-        X_raw::Union{AbstractMatrix{<:Real}, AbstractVector{<:AbstractVector}},
+        X_raw::_GPInput,
         y::AbstractVector{<:Real};
         v::Int = 2,
         θ_init::NamedTuple = NamedTuple(),

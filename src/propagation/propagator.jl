@@ -63,7 +63,7 @@ Propagates `D` data variables forward via `K` independent MIMO GPs in delta
 """
 struct IndepDataDeltaPropagator{
         T <: AbstractFloat, P, D, K,
-        G <: MIMOGaussianProcess{T, P, D},
+        G <: GaussianProcess{T},
     } <: DataDeltaPropagator{T, P, D, K}
     gps::Vector{G}
     vars::Vector{Int}
@@ -79,11 +79,19 @@ struct IndepDataDeltaPropagator{
         return new{T, P, D, K, G}(gps, Vector{Int}(vars), Vector{Int}(Δt))
     end
 end
+# MIMO outer constructor (D from type param)
 function IndepDataDeltaPropagator(
         gps::Vector{G}, vars::AbstractVector{Int}, Δt::AbstractVector{Int},
     ) where {T, P, D, G <: MIMOGaussianProcess{T, P, D}}
     K = length(gps)
     IndepDataDeltaPropagator{T, P, D, K, G}(gps, vars, Δt)
+end
+# MISO outer constructor (D=1 fixed)
+function IndepDataDeltaPropagator(
+        gps::Vector{G}, vars::AbstractVector{Int}, Δt::AbstractVector{Int},
+    ) where {T, P, G <: MISOGaussianProcess{T, P}}
+    K = length(gps)
+    IndepDataDeltaPropagator{T, P, 1, K, G}(gps, vars, Δt)
 end
 
 
@@ -95,7 +103,7 @@ Propagates `D` data variables forward via `K` independent MIMO GPs in value
 """
 struct IndepDataValuePropagator{
         T <: AbstractFloat, P, D, K,
-        G <: MIMOGaussianProcess{T, P, D},
+        G <: GaussianProcess{T},
     } <: DataValuePropagator{T, P, D, K}
     gps::Vector{G}
     vars::Vector{Int}
@@ -116,6 +124,12 @@ function IndepDataValuePropagator(
     ) where {T, P, D, G <: MIMOGaussianProcess{T, P, D}}
     K = length(gps)
     IndepDataValuePropagator{T, P, D, K, G}(gps, vars, Δt)
+end
+function IndepDataValuePropagator(
+        gps::Vector{G}, vars::AbstractVector{Int}, Δt::AbstractVector{Int},
+    ) where {T, P, G <: MISOGaussianProcess{T, P}}
+    K = length(gps)
+    IndepDataValuePropagator{T, P, 1, K, G}(gps, vars, Δt)
 end
 
 # Backward-compatible constructor shims (name changes only).
@@ -237,7 +251,7 @@ Propagates phase-space coordinates via `K` independent MIMO GPs in delta mode.
 """
 struct IndepPhaseDeltaPropagator{
         T <: AbstractFloat, P, K,
-        G <: MIMOGaussianProcess{T, P, P},
+        G <: GaussianProcess{T},
     } <: PhaseDeltaPropagator{T, P, K}
     gps::Vector{G}
     Δt::Vector{Int}
@@ -257,6 +271,12 @@ function IndepPhaseDeltaPropagator(
     K = length(gps)
     IndepPhaseDeltaPropagator{T, P, K, G}(gps, Δt)
 end
+function IndepPhaseDeltaPropagator(
+        gps::Vector{G}, Δt::AbstractVector{Int},
+    ) where {T, P, G <: MISOGaussianProcess{T, P}}
+    K = length(gps)
+    IndepPhaseDeltaPropagator{T, P, K, G}(gps, Δt)
+end
 
 """
     IndepPhaseValuePropagator{T, P, K, G} <: PhaseValuePropagator{T, P, K}
@@ -265,7 +285,7 @@ Propagates phase-space coordinates via `K` independent MIMO GPs in value mode.
 """
 struct IndepPhaseValuePropagator{
         T <: AbstractFloat, P, K,
-        G <: MIMOGaussianProcess{T, P, P},
+        G <: GaussianProcess{T},
     } <: PhaseValuePropagator{T, P, K}
     gps::Vector{G}
     Δt::Vector{Int}
@@ -282,6 +302,12 @@ end
 function IndepPhaseValuePropagator(
         gps::Vector{G}, Δt::AbstractVector{Int},
     ) where {T, P, G <: MIMOGaussianProcess{T, P, P}}
+    K = length(gps)
+    IndepPhaseValuePropagator{T, P, K, G}(gps, Δt)
+end
+function IndepPhaseValuePropagator(
+        gps::Vector{G}, Δt::AbstractVector{Int},
+    ) where {T, P, G <: MISOGaussianProcess{T, P}}
     K = length(gps)
     IndepPhaseValuePropagator{T, P, K, G}(gps, Δt)
 end

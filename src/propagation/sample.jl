@@ -41,16 +41,20 @@ _propmode(::PCADeltaPhasePropagator)   = DeltaMode
 _propmode(::PCAValuePhasePropagator)   = ValueMode
 
 
-## Internal helper: build D×K Normal matrix from MIMO gps ##
+## Internal helpers: build D×K Normal matrix from gps ##
 #
-# For each lag k, gp[k](z_k) returns a FiniteMIMOGP (D×1 query).
-# We extract the marginal Normal for each output dimension (D rows) per lag (K cols).
+# _data_normals dispatches on eltype(prop.gps) to handle both MIMO and MISO (D=1).
 
-function _data_normals_mimo(
-        prop::Union{IndepDataDeltaPropagator{T, P, D, K}, IndepDataValuePropagator{T, P, D, K}},
-        zs::AbstractMatrix{T},
-        sel_idx::AbstractVector{Int},
-    ) where {T, P, D, K}
+function _data_normals(prop, zs::AbstractMatrix{T}, sel_idx) where {T}
+    _data_normals_impl(eltype(prop.gps), prop, zs, sel_idx)
+end
+
+# MIMO GP: evaluate batch (D×1 query point per lag)
+function _data_normals_impl(
+        ::Type{<:MIMOGaussianProcess},
+        prop, zs::AbstractMatrix{T}, sel_idx,
+    ) where {T}
+    K = length(prop.gps)
     out = Matrix{Normal{T}}(undef, length(sel_idx), K)
     @inbounds for k in 1:K
         fgp = prop.gps[k](view(zs, :, k))          # FiniteMIMOGP, 1 query point
@@ -60,17 +64,35 @@ function _data_normals_mimo(
             out[ii, k] = Normal(μ[d, 1], sqrt(max(σ²[d, 1], zero(T))))
         end
     end
-    return out    # length(sel_idx) × K
+    return out
 end
 
-_data_normals_mimo(prop::Union{IndepExtendedDataDeltaPropagator, IndepExtendedDataValuePropagator}, zs, sel_idx) =
-    _data_normals_mimo(prop.prop, zs, sel_idx)
+# MISO GP (D=1): single-point callable returns Normal directly
+function _data_normals_impl(
+        ::Type{<:MISOGaussianProcess},
+        prop, zs::AbstractMatrix{T}, sel_idx,
+    ) where {T}
+    K = length(prop.gps)
+    out = Matrix{Normal{T}}(undef, length(sel_idx), K)
+    isempty(sel_idx) && return out
+    @inbounds for k in 1:K
+        out[1, k] = prop.gps[k](view(zs, :, k))    # gp(z) → Normal for MISO
+    end
+    return out
+end
 
-function _phase_normals_mimo(
-        prop::Union{IndepPhaseDeltaPropagator{T, P, K}, IndepPhaseValuePropagator{T, P, K}},
-        zs::AbstractMatrix{T},
-        sel_idx::AbstractVector{Int},
-    ) where {T, P, K}
+_data_normals(prop::Union{IndepExtendedDataDeltaPropagator, IndepExtendedDataValuePropagator}, zs, sel_idx) =
+    _data_normals(prop.prop, zs, sel_idx)
+
+function _phase_normals(prop, zs::AbstractMatrix{T}, sel_idx) where {T}
+    _phase_normals_impl(eltype(prop.gps), prop, zs, sel_idx)
+end
+
+function _phase_normals_impl(
+        ::Type{<:MIMOGaussianProcess},
+        prop, zs::AbstractMatrix{T}, sel_idx,
+    ) where {T}
+    K = length(prop.gps)
     out = Matrix{Normal{T}}(undef, length(sel_idx), K)
     @inbounds for k in 1:K
         fgp = prop.gps[k](view(zs, :, k))
@@ -79,6 +101,19 @@ function _phase_normals_mimo(
         for (ii, d) in enumerate(sel_idx)
             out[ii, k] = Normal(μ[d, 1], sqrt(max(σ²[d, 1], zero(T))))
         end
+    end
+    return out
+end
+
+function _phase_normals_impl(
+        ::Type{<:MISOGaussianProcess},
+        prop, zs::AbstractMatrix{T}, sel_idx,
+    ) where {T}
+    K = length(prop.gps)
+    out = Matrix{Normal{T}}(undef, length(sel_idx), K)
+    isempty(sel_idx) && return out
+    @inbounds for k in 1:K
+        out[1, k] = prop.gps[k](view(zs, :, k))
     end
     return out
 end
@@ -111,7 +146,7 @@ function Base.rand(
         ArgumentError("DeltaMode rand requires y (the current data history, dims × K)")
     )
     sel, sel_idx = _resolve_sel(fp.prop.vars, vars)
-    𝒩 = _data_normals_mimo(fp.prop, fp.zs, sel_idx)
+    𝒩 = _data_normals(fp.prop, fp.zs, sel_idx)
     if M === DeltaMode
         Y = _to_colmajor(y)
         𝒩 = 𝒩 .+ Y[sel, :]
@@ -135,7 +170,7 @@ function Statistics.mean(
         vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
     ) where {T, P, D, K}
     sel, sel_idx = _resolve_sel(fp.prop.vars, vars)
-    𝒩 = _data_normals_mimo(fp.prop, fp.zs, sel_idx)
+    𝒩 = _data_normals(fp.prop, fp.zs, sel_idx)
     out = [mean(mean(view(𝒩, k, :))) for k in 1:length(sel)]
     return StateSpaceSet(reshape(T.(out), 1, length(sel)); warn = false)
 end
@@ -149,7 +184,7 @@ function Statistics.mean(
         vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
     ) where {T, P, D, K}
     sel, sel_idx = _resolve_sel(fp.prop.vars, vars)
-    𝒩 = _data_normals_mimo(fp.prop, fp.zs, sel_idx)
+    𝒩 = _data_normals(fp.prop, fp.zs, sel_idx)
     Y = _to_colmajor(y)
     𝒩 = 𝒩 .+ Y[sel, :]
     out = [mean(mean(view(𝒩, k, :))) for k in 1:length(sel)]
@@ -164,7 +199,7 @@ function Statistics.var(
         vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
     ) where {T, P, D, K}
     sel, sel_idx = _resolve_sel(fp.prop.vars, vars)
-    𝒩 = _data_normals_mimo(fp.prop, fp.zs, sel_idx)
+    𝒩 = _data_normals(fp.prop, fp.zs, sel_idx)
     out = Vector{T}(undef, length(sel))
     @inbounds for k in 1:length(sel)
         row = view(𝒩, k, :)
@@ -192,7 +227,7 @@ function StatsBase.mean_and_var(
         vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
     ) where {T, P, D, K}
     sel, sel_idx = _resolve_sel(fp.prop.vars, vars)
-    𝒩 = _data_normals_mimo(fp.prop, fp.zs, sel_idx)
+    𝒩 = _data_normals(fp.prop, fp.zs, sel_idx)
     μv = Vector{T}(undef, length(sel))
     σ²v = Vector{T}(undef, length(sel))
     @inbounds for k in 1:length(sel)
@@ -213,7 +248,7 @@ function StatsBase.mean_and_var(
         vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
     ) where {T, P, D, K}
     sel, sel_idx = _resolve_sel(fp.prop.vars, vars)
-    𝒩 = _data_normals_mimo(fp.prop, fp.zs, sel_idx) .+ _to_colmajor(Y)[sel, :]
+    𝒩 = _data_normals(fp.prop, fp.zs, sel_idx) .+ _to_colmajor(Y)[sel, :]
     μv = Vector{T}(undef, length(sel))
     σ²v = Vector{T}(undef, length(sel))
     @inbounds for k in 1:length(sel)
@@ -260,11 +295,11 @@ function Base.rand(
     Δt_value = prop.Δt .∈ Ref(prop.value.Δt)
     vars_delta = intersect(prop.delta.vars, sel)
     sel_d_idx  = [findfirst(==(v), prop.delta.vars) for v in vars_delta]
-    𝒩_delta = _data_normals_mimo(prop.delta, fp.zs[:, Δt_delta], sel_d_idx) .+
+    𝒩_delta = _data_normals(prop.delta, fp.zs[:, Δt_delta], sel_d_idx) .+
               Ym[vars_delta, Δt_delta]
     vars_value = intersect(prop.value.vars, sel)
     sel_v_idx  = [findfirst(==(v), prop.value.vars) for v in vars_value]
-    𝒩_value = _data_normals_mimo(prop.value, fp.zs[:, Δt_value], sel_v_idx)
+    𝒩_value = _data_normals(prop.value, fp.zs[:, Δt_value], sel_v_idx)
     out = Vector{T}(undef, length(sel))
     @inbounds for (k, v) in enumerate(sel)
         d_idx = findfirst(==(v), vars_delta)
@@ -294,11 +329,11 @@ function Statistics.mean(
     Δt_value = prop.Δt .∈ Ref(prop.value.Δt)
     vars_delta = intersect(prop.delta.vars, sel)
     sel_d_idx  = [findfirst(==(v), prop.delta.vars) for v in vars_delta]
-    𝒩_delta = _data_normals_mimo(prop.delta, fp.zs[:, Δt_delta], sel_d_idx) .+
+    𝒩_delta = _data_normals(prop.delta, fp.zs[:, Δt_delta], sel_d_idx) .+
               Ym[vars_delta, Δt_delta]
     vars_value = intersect(prop.value.vars, sel)
     sel_v_idx  = [findfirst(==(v), prop.value.vars) for v in vars_value]
-    𝒩_value = _data_normals_mimo(prop.value, fp.zs[:, Δt_value], sel_v_idx)
+    𝒩_value = _data_normals(prop.value, fp.zs[:, Δt_value], sel_v_idx)
     out = Vector{T}(undef, length(sel))
     @inbounds for (k, v) in enumerate(sel)
         d_idx = findfirst(==(v), vars_delta)
@@ -322,10 +357,10 @@ function Statistics.var(
     Δt_value = prop.Δt .∈ Ref(prop.value.Δt)
     vars_delta = intersect(prop.delta.vars, sel)
     sel_d_idx  = [findfirst(==(v), prop.delta.vars) for v in vars_delta]
-    𝒩_delta = _data_normals_mimo(prop.delta, fp.zs[:, Δt_delta], sel_d_idx)
+    𝒩_delta = _data_normals(prop.delta, fp.zs[:, Δt_delta], sel_d_idx)
     vars_value = intersect(prop.value.vars, sel)
     sel_v_idx  = [findfirst(==(v), prop.value.vars) for v in vars_value]
-    𝒩_value = _data_normals_mimo(prop.value, fp.zs[:, Δt_value], sel_v_idx)
+    𝒩_value = _data_normals(prop.value, fp.zs[:, Δt_value], sel_v_idx)
     out = Vector{T}(undef, length(sel))
     @inbounds for (k, v) in enumerate(sel)
         d_idx = findfirst(==(v), vars_delta)
@@ -356,11 +391,11 @@ function Base.rand(
     Δt_value = prop.Δt .∈ Ref(prop.value.Δt)
     vars_delta = intersect(prop.delta.vars, sel)
     sel_d_idx  = [findfirst(==(v), prop.delta.vars) for v in vars_delta]
-    𝒩_delta = _data_normals_mimo(prop.delta.prop, fp.zs[:, Δt_delta], sel_d_idx) .+
+    𝒩_delta = _data_normals(prop.delta.prop, fp.zs[:, Δt_delta], sel_d_idx) .+
               Ym[vars_delta, Δt_delta]
     vars_value = intersect(prop.value.vars, sel)
     sel_v_idx  = [findfirst(==(v), prop.value.vars) for v in vars_value]
-    𝒩_value = _data_normals_mimo(prop.value.prop, fp.zs[:, Δt_value], sel_v_idx)
+    𝒩_value = _data_normals(prop.value.prop, fp.zs[:, Δt_value], sel_v_idx)
     out = Vector{T}(undef, length(sel))
     @inbounds for (k, v) in enumerate(sel)
         d_idx = findfirst(==(v), vars_delta)
@@ -400,7 +435,7 @@ function Base.rand(
     ) where {T, P, K}
     M = _propmode(fp.prop)
     sel = vars isa Int ? (vars:vars) : vars
-    𝒩 = _phase_normals_mimo(fp.prop, fp.zs, collect(sel))
+    𝒩 = _phase_normals(fp.prop, fp.zs, collect(sel))
     if M === DeltaMode
         𝒩 = 𝒩 .+ fp.zs[sel, :]
     end
@@ -421,7 +456,7 @@ function Statistics.mean(
     ) where {T, P, K}
     M = _propmode(fp.prop)
     sel = vars isa Int ? (vars:vars) : vars
-    𝒩 = _phase_normals_mimo(fp.prop, fp.zs, collect(sel))
+    𝒩 = _phase_normals(fp.prop, fp.zs, collect(sel))
     if M === DeltaMode
         𝒩 = 𝒩 .+ fp.zs[sel, :]
     end
@@ -434,7 +469,7 @@ function Statistics.var(
         vars::Union{Int, AbstractVector{Int}} = 1:P,
     ) where {T, P, K}
     sel = vars isa Int ? (vars:vars) : vars
-    𝒩 = _phase_normals_mimo(fp.prop, fp.zs, collect(sel))
+    𝒩 = _phase_normals(fp.prop, fp.zs, collect(sel))
     out = Vector{T}(undef, length(sel))
     @inbounds for k in 1:length(sel)
         row = view(𝒩, k, :); μs = mean.(row); μ̄ = mean(μs)
@@ -454,7 +489,7 @@ function StatsBase.mean_and_var(
     ) where {T, P, K}
     M = _propmode(fp.prop)
     sel = vars isa Int ? (vars:vars) : vars
-    𝒩 = _phase_normals_mimo(fp.prop, fp.zs, collect(sel))
+    𝒩 = _phase_normals(fp.prop, fp.zs, collect(sel))
     if M === DeltaMode
         𝒩 = 𝒩 .+ fp.zs[sel, :]
     end
@@ -487,9 +522,9 @@ function Base.rand(
     sel  = vars isa Int ? (vars:vars) : vars
     Δt_delta = prop.Δt .∈ Ref(prop.delta.Δt)
     Δt_value = prop.Δt .∈ Ref(prop.value.Δt)
-    𝒩_delta = _phase_normals_mimo(prop.delta, fp.zs[:, Δt_delta], collect(sel)) .+
+    𝒩_delta = _phase_normals(prop.delta, fp.zs[:, Δt_delta], collect(sel)) .+
               fp.zs[sel, Δt_delta]
-    𝒩_value = _phase_normals_mimo(prop.value, fp.zs[:, Δt_value], collect(sel))
+    𝒩_value = _phase_normals(prop.value, fp.zs[:, Δt_value], collect(sel))
     out = Vector{T}(undef, length(sel))
     @inbounds for k in 1:length(sel)
         𝒩 = vcat(vec(𝒩_delta[k, :]), vec(𝒩_value[k, :]))
@@ -510,9 +545,9 @@ function Statistics.mean(
     sel  = vars isa Int ? (vars:vars) : vars
     Δt_delta = prop.Δt .∈ Ref(prop.delta.Δt)
     Δt_value = prop.Δt .∈ Ref(prop.value.Δt)
-    𝒩_delta = _phase_normals_mimo(prop.delta, fp.zs[:, Δt_delta], collect(sel)) .+
+    𝒩_delta = _phase_normals(prop.delta, fp.zs[:, Δt_delta], collect(sel)) .+
               fp.zs[sel, Δt_delta]
-    𝒩_value = _phase_normals_mimo(prop.value, fp.zs[:, Δt_value], collect(sel))
+    𝒩_value = _phase_normals(prop.value, fp.zs[:, Δt_value], collect(sel))
     out = Vector{T}(undef, length(sel))
     @inbounds for k in 1:length(sel)
         𝒩 = vcat(vec(𝒩_delta[k, :]), vec(𝒩_value[k, :]))
@@ -529,8 +564,8 @@ function Statistics.var(
     sel  = vars isa Int ? (vars:vars) : vars
     Δt_delta = prop.Δt .∈ Ref(prop.delta.Δt)
     Δt_value = prop.Δt .∈ Ref(prop.value.Δt)
-    𝒩_delta = _phase_normals_mimo(prop.delta, fp.zs[:, Δt_delta], collect(sel))
-    𝒩_value = _phase_normals_mimo(prop.value, fp.zs[:, Δt_value], collect(sel))
+    𝒩_delta = _phase_normals(prop.delta, fp.zs[:, Δt_delta], collect(sel))
+    𝒩_value = _phase_normals(prop.value, fp.zs[:, Δt_value], collect(sel))
     out = Vector{T}(undef, length(sel))
     @inbounds for k in 1:length(sel)
         𝒩 = vcat(vec(𝒩_delta[k, :]), vec(𝒩_value[k, :]))

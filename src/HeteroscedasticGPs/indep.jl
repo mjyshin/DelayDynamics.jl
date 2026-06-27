@@ -9,7 +9,7 @@ Abstract supertype for multi-input multi-output GP predictors.
 Concrete subtypes are callable: `gp(X)` where `X` is a `P×N` matrix returns a
 [`FiniteMIMOGP`](@ref) on which `mean`, `var`, `std`, `rand` can be called.
 """
-abstract type MIMOGaussianProcess{T <: AbstractFloat, P, D} end
+abstract type MIMOGaussianProcess{T <: AbstractFloat, P, D} <: GaussianProcess{T} end
 
 Base.eltype(::MIMOGaussianProcess{T}) where {T} = T
 indim(::MIMOGaussianProcess{T, P}) where {T, P} = P

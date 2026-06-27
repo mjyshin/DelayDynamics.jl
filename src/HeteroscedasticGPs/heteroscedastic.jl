@@ -13,7 +13,7 @@ noise process: MLHGP (Kersting et al. 2007), improved MLHGP (Zhang & Ni 2020),
 variational HGP, etc. The default (via `fit(HeteroscedasticGP, ...)`) is
 [`ImprovedMLHGP`](@ref).
 """
-abstract type HeteroscedasticGP{T <: AbstractFloat, P} <: GaussianProcess{T, P} end
+abstract type HeteroscedasticGP{T <: AbstractFloat, P} <: MISOGaussianProcess{T, P} end
 
 
 ## Shared het primitives ##

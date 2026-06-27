@@ -1,26 +1,19 @@
-## Unified fit entry point ##
+## Unified fit entry points ##
+
+## MISO dispatches ##
 
 """
     fit(::Type{HeteroscedasticGP}, X, y; kwargs...)
 
 Train a heteroscedastic GP using the default algorithm (currently [`ImprovedMLHGP`](@ref)).
-This is the single definition that controls which algorithm `:heteroscedastic` maps to;
-changing it here automatically propagates to `fit(GaussianProcess, ...; method=:heteroscedastic)`.
 """
-fit(
-    ::Type{HeteroscedasticGP},
-    X::Union{AbstractMatrix{<:Real}, AbstractVector{<:AbstractVector}},
-    y::AbstractVector{<:Real}; kwargs...
-) =
+fit(::Type{HeteroscedasticGP}, X::_GPInput, y::AbstractVector{<:Real}; kwargs...) =
     fit(ImprovedMLHGP, X, y; kwargs...)
 
 """
     fit(::Type{GaussianProcess}, X, y; method=:heteroscedastic, kwargs...)
-    fit(::Type{GaussianProcess}, X, Y::AbstractMatrix; method=:heteroscedastic, pca=false, pratio=1.0, kwargs...)
 
-Unified entry point for all GP algorithms.
-
-**MISO** (vector `y`):
+Unified entry point for all MISO GP algorithms.
 
 | `method`           | Dispatches to                                  |
 |--------------------|------------------------------------------------|
@@ -28,15 +21,10 @@ Unified entry point for all GP algorithms.
 | `:imlhgp`          | `fit(ImprovedMLHGP, ...)`                      |
 | `:mlhgp`           | `fit(MLHGP, ...)`                              |
 | `:homoscedastic`   | `fit(HomoscedasticGP, ...)`                    |
-
-**MIMO** (matrix `Y`, D×N):
-- `pca=false` → `Indep*GP` (D independent MISO GPs)
-- `pca=true`  → `PCA*GP`   (R PCs, `pratio` controls variance threshold)
-- If `size(Y, 1) == 1`, reduces to the MISO case.
 """
 function fit(
         ::Type{GaussianProcess},
-        X::Union{AbstractMatrix{<:Real}, AbstractVector{<:AbstractVector}},
+        X::_GPInput,
         y::AbstractVector{<:Real};
         method::Symbol = :heteroscedastic,
         kwargs...,
@@ -58,11 +46,12 @@ function fit(
     end
 end
 
-## MIMO fit helpers (defined before the public dispatcher to avoid forward refs) ##
+
+## MIMO private helpers (defined first to avoid forward references) ##
 
 function _fit_indep_mimo(
         method::Symbol,
-        X,
+        X::_GPInput,
         Y::AbstractMatrix{<:Real};
         kwargs...,
     )
@@ -88,34 +77,31 @@ end
 
 function _fit_pca_mimo(
         method::Symbol,
-        X,
+        X::_GPInput,
         Y::AbstractMatrix{<:Real};
         pratio::Real = 1.0,
         kwargs...,
     )
     D = size(Y, 1)
 
-    # Standardize Y row-wise; extract T from the result.
     std_t = StatsBase.fit(ZScoreTransform, Y; dims = 2)
-    Ỹ     = StatsBase.transform(std_t, Y)              # D×N, eltype = float(eltype(Y))
+    Ỹ     = StatsBase.transform(std_t, Y)
     T     = eltype(Ỹ)
 
-    # PCA on standardized outputs (mean is already 0 after z-score).
     pca    = MultivariateStats.fit(MultivariateStats.PCA, Ỹ; mean = 0, maxoutdim = D)
-    λ      = MultivariateStats.principalvars(pca)       # D eigenvalues
-    W_full = MultivariateStats.projection(pca)          # D×D
+    λ      = MultivariateStats.principalvars(pca)
+    W_full = MultivariateStats.projection(pca)
 
     cum = cumsum(λ) ./ sum(λ)
     R   = something(findfirst(≥(T(pratio)), T.(cum)), D)
 
-    W       = W_full[:, 1:R]                            # D×R retained loadings
-    λ_pc    = λ[1:R]                                    # R retained eigenvalues
-    λ_trunc = λ[R + 1:end]                              # D-R truncated eigenvalues
-    W_trunc = W_full[:, R + 1:end]                      # D×(D-R)
-    λ_res   = isempty(λ_trunc) ? zeros(T, D) :
-              W_trunc .^ 2 * λ_trunc                    # D per-output residual (std space)
+    W       = W_full[:, 1:R]
+    λ_pc    = λ[1:R]
+    λ_trunc = λ[R + 1:end]
+    W_trunc = W_full[:, R + 1:end]
+    λ_res   = isempty(λ_trunc) ? zeros(T, D) : W_trunc .^ 2 * λ_trunc
 
-    C = W' * Ỹ                                          # R×N  PC scores
+    C = W' * Ỹ
 
     if method === :heteroscedastic || method === :imlhgp
         return PCAImprovedMLHGP(
@@ -141,16 +127,106 @@ function _fit_pca_mimo(
     end
 end
 
+
+## Concrete-type MIMO dispatches ##
+#
+# Each concrete type handles D=1 by reducing to MISO so D=1 NEVER produces a MIMO GP.
+# Julia's dispatch prefers y::AbstractVector{<:Real} (more specific than _GPInput)
+# for the existing MISO dispatches, so the MIMO dispatch only fires for matrix /
+# ColVecs / RowVecs / Vector{Vector} targets.
+
+function fit(
+        ::Type{HomoscedasticGP},
+        X::_GPInput,
+        Y::_GPInput;
+        pca::Bool = false,
+        pratio::Real = 1.0,
+        kwargs...,
+    )
+    Y_mat = _to_colmajor_y(Y)
+    size(Y_mat, 1) == 1 && return fit(HomoscedasticGP, X, vec(Y_mat); kwargs...)
+    return pca ? _fit_pca_mimo(:homoscedastic, X, Y_mat; pratio, kwargs...) :
+                 _fit_indep_mimo(:homoscedastic, X, Y_mat; kwargs...)
+end
+
+function fit(
+        ::Type{MLHGP},
+        X::_GPInput,
+        Y::_GPInput;
+        pca::Bool = false,
+        pratio::Real = 1.0,
+        kwargs...,
+    )
+    Y_mat = _to_colmajor_y(Y)
+    size(Y_mat, 1) == 1 && return fit(MLHGP, X, vec(Y_mat); kwargs...)
+    return pca ? _fit_pca_mimo(:mlhgp, X, Y_mat; pratio, kwargs...) :
+                 _fit_indep_mimo(:mlhgp, X, Y_mat; kwargs...)
+end
+
+function fit(
+        ::Type{ImprovedMLHGP},
+        X::_GPInput,
+        Y::_GPInput;
+        pca::Bool = false,
+        pratio::Real = 1.0,
+        kwargs...,
+    )
+    Y_mat = _to_colmajor_y(Y)
+    size(Y_mat, 1) == 1 && return fit(ImprovedMLHGP, X, vec(Y_mat); kwargs...)
+    return pca ? _fit_pca_mimo(:imlhgp, X, Y_mat; pratio, kwargs...) :
+                 _fit_indep_mimo(:imlhgp, X, Y_mat; kwargs...)
+end
+
+fit(
+    ::Type{HeteroscedasticGP},
+    X::_GPInput,
+    Y::_GPInput;
+    pca::Bool = false,
+    pratio::Real = 1.0,
+    kwargs...,
+) = fit(ImprovedMLHGP, X, Y; pca, pratio, kwargs...)
+
+
+## Unified MIMO router ##
+
+"""
+    fit(::Type{GaussianProcess}, X, Y; method=:heteroscedastic, pca=false, pratio=1.0, kwargs...)
+
+Unified entry point for both MISO (vector `y`) and MIMO (matrix/ColVecs/RowVecs `Y`).
+
+**MISO** (`y::AbstractVector{<:Real}`): see the vector-y overload above.
+
+**MIMO** (`Y` is a matrix or ColVecs/RowVecs/Vector{Vector}):
+- `pca=false` → `Indep*GP` (D independent MISO GPs per output)
+- `pca=true`  → `PCA*GP`   (R PC scores, `pratio` controls variance threshold)
+- If `size(Y, 1) == 1`, the single-row matrix is reduced to a MISO GP (same as vector).
+
+Both X and Y accept `ColVecs`, `RowVecs`, `Vector{Vector}`, raw `AbstractMatrix`
+(with an ambiguity warning), or a plain `AbstractVector` (treated as P=1 / D=1).
+"""
 function fit(
         ::Type{GaussianProcess},
-        X::Union{AbstractMatrix{<:Real}, AbstractVector{<:AbstractVector}},
-        Y::AbstractMatrix{<:Real};
+        X::_GPInput,
+        Y::_GPInput;
         method::Symbol = :heteroscedastic,
         pca::Bool = false,
         pratio::Real = 1.0,
         kwargs...,
     )
-    size(Y, 1) == 1 && return fit(GaussianProcess, X, vec(Y); method, kwargs...)
-    return pca ? _fit_pca_mimo(method, X, Y; pratio, kwargs...) :
-                 _fit_indep_mimo(method, X, Y; kwargs...)
+    Y_mat = _to_colmajor_y(Y)
+    if method === :heteroscedastic
+        return fit(HeteroscedasticGP, X, Y_mat; pca, pratio, kwargs...)
+    elseif method === :imlhgp
+        return fit(ImprovedMLHGP, X, Y_mat; pca, pratio, kwargs...)
+    elseif method === :mlhgp
+        return fit(MLHGP, X, Y_mat; pca, pratio, kwargs...)
+    elseif method === :homoscedastic
+        return fit(HomoscedasticGP, X, Y_mat; pca, pratio, kwargs...)
+    else
+        throw(
+            ArgumentError(
+                "Unknown method :$method. Valid: :heteroscedastic, :imlhgp, :mlhgp, :homoscedastic."
+            )
+        )
+    end
 end

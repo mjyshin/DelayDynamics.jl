@@ -1,44 +1,34 @@
 ## Decoder constructor ##
 
 """
-    Decoder(z, y; vars=nothing, heteroscedastic=true, …) -> Decoder
+    Decoder(z, y; vars=nothing, method=:heteroscedastic, pca=false, …) -> Decoder
 
-Train a [`Decoder`](@ref) from phase coordinates `z` to data `y`. One GP per
-output variable (column of the internal `(D × 1)` Predictor).
-
-Accepts the same input forms as [`Predictor`](@ref):
-- `StateSpaceSet` (preferred, no warning)
-- `ColVecs` / `RowVecs` (preferred, no warning)
-- `AbstractVector{<:AbstractVector}` (no warning)
-- raw `AbstractMatrix` (dims × samples, emits an ambiguity warning)
-- `AbstractVector{<:Real}` for `y` only (single-output, treated as `1 × N`)
+Train a [`Decoder`](@ref) from phase coordinates `z` to data `y`.
+Fits one [`MIMOGaussianProcess`](@ref) mapping `P`-dimensional phase to `D` outputs.
 
 `vars` selects which ambient data indices this decoder maps to (default: `1:D`
-inferred from `y`). `z` and `y` are auto-aligned; a warning fires if sample
-counts differ.
+inferred from `y`). `z` and `y` are auto-aligned.
+
+`method` and `pca` are forwarded to
+`fit(GaussianProcess, z, Y; method, pca)` — see that function for options.
 """
 function Decoder(
         z::_Input,
         y::_Target;
         vars::Union{AbstractVector{Int}, Nothing} = nothing,
-        heteroscedastic::Union{Bool, Symbol} = true,
+        method::Symbol = :heteroscedastic,
+        pca::Bool = false,
         θ_init::NamedTuple = NamedTuple(),
         kernel::Kernel = SEKernel(),
         δ::Real = 1.0e-12,
         δ_max::Real = 1.0e-3,
-        progress::Bool = true,
         kwargs...,
     )
     Z = _to_colmajor(z)
     Y = _align_yz(Z, _targets_to_colmajor(y))
     resolved_vars = isnothing(vars) ? collect(1:size(Y, 1)) : collect(vars)
-    model = _fit_predictor(
-        Z, Y;
-        heteroscedastic = heteroscedastic,
-        θ_init = θ_init, kernel = kernel,
-        δ = δ, δ_max = δ_max, progress = progress, kwargs...
-    )
-    return Decoder(model, resolved_vars)
+    gp = fit(GaussianProcess, Z, Y; method, pca, θ_init, kernel, δ, δ_max, kwargs...)
+    return Decoder(gp, resolved_vars)
 end
 
 """

@@ -80,10 +80,9 @@ end
 """
     load_gp(path::AbstractString) -> GaussianProcess
 
-Inverse of [`save_gp`](@ref). Reconstructs a [`HomoscedasticGP`](@ref),
-[`ImprovedMLHGP`](@ref), or [`MLHGP`](@ref) from a JLD2 file.
+Inverse of [`save_gp`](@ref). Reconstructs any GP type from a JLD2 file.
 """
-function load_gp(path::AbstractString)::GaussianProcess
+function load_gp(path::AbstractString)
     return JLD2.jldopen(path, "r") do f
         format = f["format"]
         format == _GP_FORMAT_VERSION || throw(
@@ -110,8 +109,6 @@ function load_gp(path::AbstractString)::GaussianProcess
             θ_n = f["θ_noise"];   X_n = f["X_noise"];   y_n = f["y_noise"]
             lml_n = f["lml_noise"]; k_n = f["kernel_noise"]
             v = f["v"]
-
-            # Trend GP uses diagonal het noise; noise GP is plain homoscedastic.
             ρ_t = build_het_post(k_t, θ_t, ColVecs(X_t), y_t, 0)
             trend = HomoscedasticGP{T, P}(ρ_t, θ_t, T(lml_t), k_t, X_t, y_t)
             ρ_n = build_post(k_n, θ_n, ColVecs(X_n), y_n, 0)
@@ -123,16 +120,168 @@ function load_gp(path::AbstractString)::GaussianProcess
             lml_t = f["lml_trend"]; k_t = f["kernel_trend"]
             θ_n = f["θ_noise"];   X_n = f["X_noise"];   y_n = f["y_noise"]
             lml_n = f["lml_noise"]; k_n = f["kernel_noise"]
-
-            # Trend GP uses diagonal het noise; noise GP models log noise variances.
             ρ_t = build_het_post(k_t, θ_t, ColVecs(X_t), y_t, 0)
             trend = HomoscedasticGP{T, P}(ρ_t, θ_t, T(lml_t), k_t, X_t, y_t)
             ρ_n = build_post(k_n, θ_n, ColVecs(X_n), y_n, 0)
             noise = HomoscedasticGP{T, P}(ρ_n, θ_n, T(lml_n), k_n, X_n, y_n)
             return MLHGP(trend, noise)
 
+        elseif kind === :indep_homoscedastic || kind === :indep_improved_mlhgp ||
+               kind === :indep_mlhgp
+            return _load_indep_mimo(kind, T, P, f["D"], f)
+
+        elseif kind === :pca_homoscedastic || kind === :pca_improved_mlhgp ||
+               kind === :pca_mlhgp
+            return _load_pca_mimo(kind, T, P, f)
+
         else
             throw(ArgumentError("Unknown GP kind: $kind"))
         end
     end
+end
+
+
+## MIMO I/O — per-model helpers ##
+
+function _save_miso_to_file(f, gp::HomoscedasticGP, prefix)
+    f["$(prefix)_θ"] = gp.θ;  f["$(prefix)_X"] = gp.X;  f["$(prefix)_y"] = gp.y
+    f["$(prefix)_lml"] = gp.lml;  f["$(prefix)_kernel"] = gp.kernel
+end
+
+function _save_imlhgp_to_file(f, gp::ImprovedMLHGP, prefix)
+    f["$(prefix)_θ_trend"] = gp.trend.θ;  f["$(prefix)_X_trend"] = gp.trend.X
+    f["$(prefix)_y_trend"] = gp.trend.y;  f["$(prefix)_lml_trend"] = gp.trend.lml
+    f["$(prefix)_kernel_trend"] = gp.trend.kernel
+    f["$(prefix)_θ_noise"] = gp.noise.θ;  f["$(prefix)_X_noise"] = gp.noise.X
+    f["$(prefix)_y_noise"] = gp.noise.y;  f["$(prefix)_lml_noise"] = gp.noise.lml
+    f["$(prefix)_kernel_noise"] = gp.noise.kernel
+    f["$(prefix)_v"] = gp.v
+end
+
+function _save_mlhgp_to_file(f, gp::MLHGP, prefix)
+    f["$(prefix)_θ_trend"] = gp.trend.θ;  f["$(prefix)_X_trend"] = gp.trend.X
+    f["$(prefix)_y_trend"] = gp.trend.y;  f["$(prefix)_lml_trend"] = gp.trend.lml
+    f["$(prefix)_kernel_trend"] = gp.trend.kernel
+    f["$(prefix)_θ_noise"] = gp.noise.θ;  f["$(prefix)_X_noise"] = gp.noise.X
+    f["$(prefix)_y_noise"] = gp.noise.y;  f["$(prefix)_lml_noise"] = gp.noise.lml
+    f["$(prefix)_kernel_noise"] = gp.noise.kernel
+end
+
+function _load_miso_from_file(T, P, f, prefix)
+    θ = f["$(prefix)_θ"];  X = f["$(prefix)_X"];  y = f["$(prefix)_y"]
+    lml = f["$(prefix)_lml"];  k = f["$(prefix)_kernel"]
+    HomoscedasticGP{T, P}(build_post(k, θ, ColVecs(X), y, 0), θ, T(lml), k, X, y)
+end
+
+function _load_imlhgp_from_file(T, P, f, prefix)
+    θ_t = f["$(prefix)_θ_trend"];  X_t = f["$(prefix)_X_trend"]
+    y_t = f["$(prefix)_y_trend"];  lml_t = f["$(prefix)_lml_trend"]
+    k_t = f["$(prefix)_kernel_trend"]
+    θ_n = f["$(prefix)_θ_noise"];  X_n = f["$(prefix)_X_noise"]
+    y_n = f["$(prefix)_y_noise"];  lml_n = f["$(prefix)_lml_noise"]
+    k_n = f["$(prefix)_kernel_noise"];  v = f["$(prefix)_v"]
+    trend = HomoscedasticGP{T, P}(build_het_post(k_t, θ_t, ColVecs(X_t), y_t, 0),
+                                   θ_t, T(lml_t), k_t, X_t, y_t)
+    noise = HomoscedasticGP{T, P}(build_post(k_n, θ_n, ColVecs(X_n), y_n, 0),
+                                   θ_n, T(lml_n), k_n, X_n, y_n)
+    ImprovedMLHGP(trend, noise, v)
+end
+
+function _load_mlhgp_from_file(T, P, f, prefix)
+    θ_t = f["$(prefix)_θ_trend"];  X_t = f["$(prefix)_X_trend"]
+    y_t = f["$(prefix)_y_trend"];  lml_t = f["$(prefix)_lml_trend"]
+    k_t = f["$(prefix)_kernel_trend"]
+    θ_n = f["$(prefix)_θ_noise"];  X_n = f["$(prefix)_X_noise"]
+    y_n = f["$(prefix)_y_noise"];  lml_n = f["$(prefix)_lml_noise"]
+    k_n = f["$(prefix)_kernel_noise"]
+    trend = HomoscedasticGP{T, P}(build_het_post(k_t, θ_t, ColVecs(X_t), y_t, 0),
+                                   θ_t, T(lml_t), k_t, X_t, y_t)
+    noise = HomoscedasticGP{T, P}(build_post(k_n, θ_n, ColVecs(X_n), y_n, 0),
+                                   θ_n, T(lml_n), k_n, X_n, y_n)
+    MLHGP(trend, noise)
+end
+
+function _load_indep_mimo(kind, T, P, D, f)
+    if kind === :indep_homoscedastic
+        return IndepHomoscedasticGP([_load_miso_from_file(T, P, f, "m$d") for d in 1:D])
+    elseif kind === :indep_improved_mlhgp
+        return IndepImprovedMLHGP([_load_imlhgp_from_file(T, P, f, "m$d") for d in 1:D])
+    else  # :indep_mlhgp
+        return IndepMLHGP([_load_mlhgp_from_file(T, P, f, "m$d") for d in 1:D])
+    end
+end
+
+function _load_pca_mimo(kind, T, P, f)
+    std = f["std"];  W = f["W"];  λ_pc = f["λ_pc"];  λ_res = f["λ_res"]
+    R = size(W, 2)
+    if kind === :pca_homoscedastic
+        return PCAHomoscedasticGP(std, W, λ_pc, λ_res,
+                                   [_load_miso_from_file(T, P, f, "r$r") for r in 1:R])
+    elseif kind === :pca_improved_mlhgp
+        return PCAImprovedMLHGP(std, W, λ_pc, λ_res,
+                                 [_load_imlhgp_from_file(T, P, f, "r$r") for r in 1:R])
+    else  # :pca_mlhgp
+        return PCAMLHGP(std, W, λ_pc, λ_res,
+                         [_load_mlhgp_from_file(T, P, f, "r$r") for r in 1:R])
+    end
+end
+
+
+## MIMO save_gp methods ##
+
+function _write_mimo_header(f, kind, T, P, D)
+    f["format"] = _GP_FORMAT_VERSION;  f["kind"] = kind
+    f["T"] = T;  f["P"] = P;  f["D"] = D
+end
+
+function save_gp(path::AbstractString, gp::IndepHomoscedasticGP{T, P, D}) where {T, P, D}
+    JLD2.jldopen(path, "w") do f
+        _write_mimo_header(f, :indep_homoscedastic, T, P, D)
+        for (d, m) in enumerate(gp.models);  _save_miso_to_file(f, m, "m$d");  end
+    end
+    return path
+end
+
+function save_gp(path::AbstractString, gp::IndepImprovedMLHGP{T, P, D}) where {T, P, D}
+    JLD2.jldopen(path, "w") do f
+        _write_mimo_header(f, :indep_improved_mlhgp, T, P, D)
+        for (d, m) in enumerate(gp.models);  _save_imlhgp_to_file(f, m, "m$d");  end
+    end
+    return path
+end
+
+function save_gp(path::AbstractString, gp::IndepMLHGP{T, P, D}) where {T, P, D}
+    JLD2.jldopen(path, "w") do f
+        _write_mimo_header(f, :indep_mlhgp, T, P, D)
+        for (d, m) in enumerate(gp.models);  _save_mlhgp_to_file(f, m, "m$d");  end
+    end
+    return path
+end
+
+function _write_pca_fields(f, gp::AbstractPCAMIMOGP)
+    f["std"] = gp.std;  f["W"] = gp.W;  f["λ_pc"] = gp.λ_pc;  f["λ_res"] = gp.λ_res
+end
+
+function save_gp(path::AbstractString, gp::PCAHomoscedasticGP{T, P, D}) where {T, P, D}
+    JLD2.jldopen(path, "w") do f
+        _write_mimo_header(f, :pca_homoscedastic, T, P, D);  _write_pca_fields(f, gp)
+        for (r, m) in enumerate(gp.models);  _save_miso_to_file(f, m, "r$r");  end
+    end
+    return path
+end
+
+function save_gp(path::AbstractString, gp::PCAImprovedMLHGP{T, P, D}) where {T, P, D}
+    JLD2.jldopen(path, "w") do f
+        _write_mimo_header(f, :pca_improved_mlhgp, T, P, D);  _write_pca_fields(f, gp)
+        for (r, m) in enumerate(gp.models);  _save_imlhgp_to_file(f, m, "r$r");  end
+    end
+    return path
+end
+
+function save_gp(path::AbstractString, gp::PCAMLHGP{T, P, D}) where {T, P, D}
+    JLD2.jldopen(path, "w") do f
+        _write_mimo_header(f, :pca_mlhgp, T, P, D);  _write_pca_fields(f, gp)
+        for (r, m) in enumerate(gp.models);  _save_mlhgp_to_file(f, m, "r$r");  end
+    end
+    return path
 end

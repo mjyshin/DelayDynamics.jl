@@ -1,94 +1,113 @@
+## Tests for MIMO Gaussian Process types (replaces the old Predictor tests)
+
 using DelayDynamics
-using Distributions: Normal
 using Random
 using Statistics
 using StatsBase
 using Test
 
-@testset "Predictor" begin
-    Random.seed!(4)
-    P, N = 2, 40
-    Xm = randn(P, N)                         # M×N: features × samples (for direct GP calls)
-    X = Matrix(Xm')                          # N×M: samples × features (for Predictor calls)
-    y1 = sin.(Xm[1, :]) .+ 0.1randn(N)
-    y2 = cos.(Xm[2, :]) .+ 0.1randn(N)
+@testset "MIMO GaussianProcess" begin
+    Random.seed!(7)
+    P, D, N = 3, 2, 60
+    X = randn(P, N)           # P×N inputs
+    Y = randn(D, N)           # D×N outputs
 
-    m1 = fit(HomoscedasticGP, Xm, y1)
-    m2 = fit(HomoscedasticGP, Xm, y2)
+    @testset "IndepImprovedMLHGP via fit(GaussianProcess, X, Y)" begin
+        gp = fit(GaussianProcess, X, Y; method = :homoscedastic)
+        @test gp isa IndepHomoscedasticGP
+        @test indim(gp) == P
+        @test outdim(gp) == D
 
-    @testset "constructors collapse to 2D" begin
-        # Scalar → (1, 1)
-        p0 = Predictor([m1])
-        @test size(p0) == (1, 1)
+        Xq = randn(P, 5)
+        fgp = gp(Xq)
+        @test fgp isa FiniteMIMOGP
+        @test indim(fgp) == P
+        @test outdim(fgp) == D
 
-        # Vector → (D, 1)
-        p1 = Predictor([m1, m2])
-        @test size(p1) == (2, 1)
-        @test indim(p1) == P
-        @test outdim(p1) == 2
+        μ  = mean(fgp)
+        σ² = var(fgp)
+        @test size(μ)  == (D, 5)
+        @test size(σ²) == (D, 5)
+        @test all(σ² .> 0)
+        @test size(std(fgp)) == (D, 5)
+        @test std(fgp) ≈ sqrt.(σ²)
 
-        # Matrix (D × K)
-        models_mat = [m1 m1; m2 m2]            # (2 × 2)
-        p2 = Predictor(models_mat)
-        @test size(p2) == (2, 2)
-        @test indim(p2) == P
-        @test outdim(p2) == 2
+        s = rand(fgp)
+        @test size(s) == (D, 5)
+
+        μ2, σ²2 = mean_and_var(fgp)
+        @test μ2 ≈ μ
+        @test σ²2 ≈ σ²
+        @test mean_and_std(fgp)[1] ≈ μ
     end
 
-    @testset "Vector of Predictors → horizontal concatenation" begin
-        p1 = Predictor([m1, m2])               # (2, 1)
-        p2 = Predictor([m1, m2])               # (2, 1)
-        pc = Predictor([p1, p2])
-        @test size(pc) == (2, 2)
+    @testset "1-row Y reduces to MISO GP" begin
+        gp = fit(GaussianProcess, X, Y[1:1, :]; method = :homoscedastic)
+        @test gp isa HomoscedasticGP
     end
 
-    @testset "Statistics surface: shapes" begin
-        p = Predictor([m1, m2])                # (D=2, K=1)
-        Xq = randn(P, 5)                       # P×N query matrix
-
-        bfp = p(Xq)                            # BatchFinitePredictor
-        μ  = mean(bfp)
-        σ² = var(bfp)
-        σ  = std(bfp)
-        @test length(μ)  == 5 && length(μ[1])  == 2    # N points of dim D
-        @test length(σ²) == 5 && length(σ²[1]) == 2
-        @test length(σ)  == 5 && length(σ[1])  == 2
-        @test Matrix(σ) ≈ sqrt.(Matrix(σ²))
-
-        μ_jv, σ²_jv = mean_and_var(bfp)
-        @test Matrix(μ_jv) ≈ Matrix(μ)
-        @test Matrix(σ²_jv) ≈ Matrix(σ²)
-
-        # Single-point query → FinitePredictor (K=1 → 1-point StateSpaceSet)
-        fp = p(Xq[:, 1])
-        μ_pt = mean(fp)
-        @test length(μ_pt) == 1 && length(μ_pt[1]) == 2
-        @test μ_pt[1] ≈ μ[1]
+    @testset "IndepMLHGP" begin
+        gp = fit(GaussianProcess, X, Y; method = :mlhgp)
+        @test gp isa IndepMLHGP
+        @test size(mean(gp(randn(P, 3)))) == (D, 3)
     end
 
-    @testset "Normal constructor returns D × K matrix" begin
-        p = Predictor([m1, m2])                # (D=2, K=1)
+    @testset "IndepImprovedMLHGP (default)" begin
+        gp = fit(GaussianProcess, X, Y)
+        @test gp isa IndepImprovedMLHGP
+        @test outdim(gp) == D
+    end
+
+    @testset "PCAImprovedMLHGP via pca=true" begin
+        gp = fit(GaussianProcess, X, Y; pca = true, pratio = 1.0, method = :homoscedastic)
+        @test gp isa PCAHomoscedasticGP
+        @test indim(gp) == P
+        @test outdim(gp) == D
+
+        ve = variance_explained(gp)
+        @test 0 < ve ≤ 1.0
+        @test isapprox(ve, 1.0, atol = 1e-6)   # pratio=1 → all variance captured
+
+        Xq = randn(P, 5)
+        fgp = gp(Xq)
+        μ  = mean(fgp)
+        σ² = var(fgp)
+        @test size(μ)  == (D, 5)
+        @test size(σ²) == (D, 5)
+        @test all(σ² .>= 0)
+    end
+
+    @testset "PCAImprovedMLHGP with pratio < 1" begin
+        # Use correlated Y so PCA actually reduces dimensions.
+        Ycorr = [randn(N); randn(N)]
+        Ycorr = hcat(Ycorr[1:N], Ycorr[1:N] .+ 0.01 .* randn(N))'
+        gp = fit(GaussianProcess, X, Ycorr; pca = true, pratio = 0.5, method = :homoscedastic)
+        @test gp isa PCAHomoscedasticGP
+        @test length(gp.models) < D          # fewer PCs than outputs
+        @test variance_explained(gp) < 1.0
+        @test sum(gp.λ_res) > 0             # non-zero residual
+    end
+
+    @testset "save_gp / load_gp roundtrip — IndepHomoscedasticGP" begin
+        gp = fit(GaussianProcess, X, Y; method = :homoscedastic)
+        path = tempname() * ".jld2"
+        save_gp(path, gp)
+        gp2 = load_gp(path)
+        @test gp2 isa IndepHomoscedasticGP
+        @test outdim(gp2) == D
         Xq = randn(P, 3)
-        fp = p(Xq[:, 1])                       # FinitePredictor (single point, K=1)
-        Ns = Normal(fp)
-        @test size(Ns) == (2, 1)              # D × K
-        @test all(d -> d isa Normal, Ns)
+        @test mean(gp(Xq)) ≈ mean(gp2(Xq))
+        rm(path)
     end
 
-    @testset "fit(Predictor,: scalar and vector" begin
-        # Scalar target → returns a (1, 1) Predictor
-        m_scalar = Predictor(StateSpaceSet(X), y1; heteroscedastic = false, progress = false)
-        @test m_scalar isa Predictor
-        @test size(m_scalar) == (1, 1)
-
-        m_scalar_het = Predictor(StateSpaceSet(X), y1; heteroscedastic = true, progress = false)
-        @test m_scalar_het isa Predictor
-        @test size(m_scalar_het) == (1, 1)
-
-        # Matrix target (N×D) → returns Predictor of shape (D, 1)
-        y = hcat(y1, y2)                       # N×D: 40×2
-        p = Predictor(StateSpaceSet(X), StateSpaceSet(y); heteroscedastic = false, progress = false)
-        @test p isa Predictor
-        @test size(p) == (2, 1)
+    @testset "save_gp / load_gp roundtrip — PCAHomoscedasticGP" begin
+        gp = fit(GaussianProcess, X, Y; pca = true, pratio = 1.0, method = :homoscedastic)
+        path = tempname() * ".jld2"
+        save_gp(path, gp)
+        gp2 = load_gp(path)
+        @test gp2 isa PCAHomoscedasticGP
+        Xq = randn(P, 3)
+        @test mean(gp(Xq)) ≈ mean(gp2(Xq)) atol=1e-10
+        rm(path)
     end
 end

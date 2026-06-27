@@ -49,9 +49,15 @@ export spatial_median
 
 include("HeteroscedasticGPs/HeteroscedasticGPs.jl")
 using .HeteroscedasticGPs
+# MISO GP types
 export GaussianProcess
 export HomoscedasticGP
 export HeteroscedasticGP, MLHGP, ImprovedMLHGP
+# MIMO GP types
+export MIMOGaussianProcess, FiniteMIMOGP
+export IndepHomoscedasticGP, IndepMLHGP, IndepImprovedMLHGP
+export PCAHomoscedasticGP, PCAMLHGP, PCAImprovedMLHGP
+export variance_explained
 export save_gp, load_gp
 
 
@@ -68,22 +74,12 @@ export predict_step, predict_step!, make_step_cache
 include("encoding/embedding.jl")
 
 
-## Stage 2: predictors (shared GP layer) ##
-
-include("prediction/predictor.jl")
-include("prediction/sample.jl")
-export Predictor
-
-include("prediction/train.jl")
-
-
-## Stage 3: propagation ##
+## Stage 2: propagation ##
 
 include("propagation/propagator.jl")
 export Propagator
 export PropMode, DeltaMode, ValueMode
 export AbstractDataPropagator, AbstractPhasePropagator
-export DeltaPropagator, ValuePropagator, JointPropagator
 # Abstract mode-qualified types
 export DataDeltaPropagator, DataValuePropagator
 export ExtendedDataDeltaPropagator, ExtendedDataValuePropagator
@@ -92,10 +88,8 @@ export PhaseDeltaPropagator, PhaseValuePropagator
 export IndepDataDeltaPropagator, IndepDataValuePropagator, JointIndepDataPropagator
 export IndepExtendedDataDeltaPropagator, IndepExtendedDataValuePropagator, JointIndepExtendedDataPropagator
 export IndepPhaseDeltaPropagator, IndepPhaseValuePropagator, JointIndepPhasePropagator
-# Backward-compatible aliases (still exported)
-export DataDeltaPropagator, DataValuePropagator, JointDataPropagator
-export ExtendedDataDeltaPropagator, ExtendedDataValuePropagator, JointExtendedDataPropagator
-export PhaseDeltaPropagator, PhaseValuePropagator, JointPhasePropagator
+# Backward-compatible aliases
+export JointDataPropagator, JointPhasePropagator, JointExtendedDataPropagator
 # PCA concrete types
 export PCADataDeltaPropagator, PCADataValuePropagator, JointPCADataPropagator
 export PCADeltaPhasePropagator, PCAValuePhasePropagator, JointPCAPhasePropagator

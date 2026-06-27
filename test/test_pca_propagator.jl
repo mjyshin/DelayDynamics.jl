@@ -15,13 +15,14 @@ using Test
 
     @testset "PCADataValuePropagator — types and shapes" begin
         prop = PCADataValuePropagator(StateSpaceSet(z_raw'), StateSpaceSet(y_raw');
-                                      Δt = 1, progress = false, heteroscedastic = false)
+                                      Δt = 1, method = :homoscedastic)
         @test prop isa PCADataValuePropagator
         @test prop isa DataValuePropagator
         @test size(prop) == (2, 3, 1)
-        @test length(prop.vars_pca) == 3
-        @test isempty(prop.vars_indep)
-        @test isempty(prop.λ_res)           # pratio=1 → no residuals
+
+        # With pratio=1 all eigenvalues retained → λ_res ≈ zeros
+        @test all(iszero, prop.gps[1].λ_res)
+        @test variance_explained(prop.gps[1]) ≈ 1.0
 
         fp = prop(z_raw[:, end])
         @test size(fp) == (2, 3, 1)
@@ -42,7 +43,7 @@ using Test
 
     @testset "PCADataDeltaPropagator — types and shapes" begin
         prop = PCADataDeltaPropagator(StateSpaceSet(z_raw'), StateSpaceSet(y_raw');
-                                       Δt = 1, progress = false, heteroscedastic = false)
+                                       Δt = 1, method = :homoscedastic)
         @test prop isa PCADataDeltaPropagator
         @test prop isa DataDeltaPropagator
         @test size(prop) == (2, 3, 1)
@@ -58,7 +59,7 @@ using Test
 
     @testset "JointPCADataPropagator — types and shapes" begin
         prop = JointPCADataPropagator(StateSpaceSet(z_raw'), StateSpaceSet(y_raw');
-                                       Δt = 1, progress = false, heteroscedastic = false)
+                                       Δt = 1, method = :homoscedastic)
         @test prop isa JointPCADataPropagator
         @test size(prop) == (2, 3, 1)
 
@@ -68,51 +69,36 @@ using Test
         @test all(isfinite, y_next[1])
     end
 
-    @testset "vars_pca subset — PCA only on dims 1,2; dim 3 independent" begin
-        prop = PCADataValuePropagator(StateSpaceSet(z_raw'), StateSpaceSet(y_raw');
-                                       vars_pca = [1, 2], Δt = 1, progress = false,
-                                       heteroscedastic = false)
-        @test prop.vars_pca == [1, 2]
-        @test prop.vars_indep == [3]
-        @test prop.vars == [1, 2, 3]
-        @test size(prop) == (2, 3, 1)
-
-        fp = prop(z_raw[:, end])
-        y_next = rand(fp)
-        @test dimension(y_next) == 3
-        @test all(isfinite, y_next[1])
-    end
-
-    @testset "vars_pca = true (all vars) via Propagator dispatcher" begin
+    @testset "pca=true routes to PCA via Propagator dispatcher" begin
         prop = Propagator(StateSpaceSet(z_raw'), StateSpaceSet(y_raw');
-                          vars_pca = true, prop_mode = :value,
-                          Δt = 1, progress = false, heteroscedastic = false)
+                          pca = true, prop_mode = :value,
+                          Δt = 1, method = :homoscedastic)
         @test prop isa PCADataValuePropagator
         @test size(prop) == (2, 3, 1)
     end
 
-    @testset "vars_pca = false routes to IndepData via Propagator dispatcher" begin
+    @testset "pca=false routes to IndepData via Propagator dispatcher" begin
         prop = Propagator(StateSpaceSet(z_raw'), StateSpaceSet(y_raw');
-                          vars_pca = false, prop_mode = :value,
-                          Δt = 1, progress = false, heteroscedastic = false)
+                          pca = false, prop_mode = :value,
+                          Δt = 1, method = :homoscedastic)
         @test prop isa IndepDataValuePropagator
         @test !(prop isa PCADataValuePropagator)
     end
 
-    @testset "vars_pca = [1] reduces to IndepData (single-var degenerate case)" begin
-        prop = PCADataValuePropagator(StateSpaceSet(z_raw'), StateSpaceSet(y_raw');
-                                       vars_pca = [1], Δt = 1, progress = false,
-                                       heteroscedastic = false)
-        @test !(prop isa PCADataValuePropagator)  # fell back to Indep
+    @testset "single-variable degenerate case falls back to Indep" begin
+        prop = PCADataValuePropagator(StateSpaceSet(z_raw'), StateSpaceSet(y_raw[1:1, :]');
+                                       Δt = 1, method = :homoscedastic)
+        @test !(prop isa PCADataValuePropagator)
         @test prop isa AbstractDataPropagator
     end
 
-    @testset "pratio < 1 — residual dims sampled from N(0,λ)" begin
+    @testset "pratio < 1 — residual dims non-zero" begin
         prop = PCADataValuePropagator(StateSpaceSet(z_raw'), StateSpaceSet(y_raw');
-                                       Δt = 1, pratio = 0.8, progress = false,
-                                       heteroscedastic = false)
-        @test !isempty(prop.λ_res)          # some residual dims
-        @test length(prop.λ_res) == 3 - size(prop.pca)[2]   # was: prop.inner_pca
+                                       Δt = 1, pratio = 0.8, method = :homoscedastic)
+        gp = prop.gps[1]
+        @test !all(iszero, gp.λ_res)          # some residual variance
+        @test variance_explained(gp) < 1.0
+        @test length(gp.models) < 3           # R < D retained PCs
 
         fp = prop(z_raw[:, end])
         y_next = rand(fp)
@@ -122,20 +108,19 @@ using Test
     @testset "Correlated sampling — PCA should recover training correlation" begin
         Random.seed!(123)
         prop = PCADataValuePropagator(StateSpaceSet(z_raw'), StateSpaceSet(y_raw');
-                                       Δt = 1, progress = false, heteroscedastic = false)
+                                       Δt = 1, method = :homoscedastic)
         fp = prop(z_raw[:, end])
         n_samples = 2000
         samples = [rand(fp)[1] for _ in 1:n_samples]
         dim1 = [s[1] for s in samples]
         dim2 = [s[2] for s in samples]
         ρ_sample = cor(dim1, dim2)
-        # Should be close to training correlation (not near zero as with independent GPs)
         @test abs(ρ_sample) > 0.5
     end
 
     @testset "mean_and_var and mean_and_std" begin
         prop = PCADataValuePropagator(StateSpaceSet(z_raw'), StateSpaceSet(y_raw');
-                                       Δt = 1, progress = false, heteroscedastic = false)
+                                       Δt = 1, method = :homoscedastic)
         fp = prop(z_raw[:, end])
         μ, σ2 = mean_and_var(fp)
         @test dimension(μ) == 3
@@ -147,7 +132,7 @@ using Test
 
     @testset "PCAValuePhasePropagator" begin
         prop = PCAValuePhasePropagator(StateSpaceSet(z_raw');
-                                        Δt = 1, progress = false, heteroscedastic = false)
+                                        Δt = 1, method = :homoscedastic)
         @test prop isa PCAValuePhasePropagator
         @test prop isa PhaseValuePropagator
         @test size(prop) == (2, 2, 1)
@@ -166,7 +151,7 @@ using Test
 
     @testset "PCADeltaPhasePropagator" begin
         prop = PCADeltaPhasePropagator(StateSpaceSet(z_raw');
-                                        Δt = 1, progress = false, heteroscedastic = false)
+                                        Δt = 1, method = :homoscedastic)
         @test prop isa PCADeltaPhasePropagator
         @test prop isa PhaseDeltaPropagator
         fp = prop(z_raw[:, end])
@@ -176,7 +161,7 @@ using Test
 
     @testset "JointPCAPhasePropagator" begin
         prop = JointPCAPhasePropagator(StateSpaceSet(z_raw');
-                                        Δt = 1, progress = false, heteroscedastic = false)
+                                        Δt = 1, method = :homoscedastic)
         @test prop isa JointPCAPhasePropagator
         @test size(prop) == (2, 2, 1)
         fp = prop(z_raw[:, end])
@@ -184,11 +169,11 @@ using Test
         @test all(isfinite, z_next[1])
     end
 
-    @testset "PCA round-trip — W W' ≈ I at pratio=1" begin
+    @testset "PCA round-trip — W is orthonormal at pratio=1" begin
         prop = PCADataValuePropagator(StateSpaceSet(z_raw'), StateSpaceSet(y_raw');
-                                       Δt = 1, pratio = 1.0, progress = false,
-                                       heteroscedastic = false)
-        W = prop.W_full
-        @test W * W' ≈ I atol=1e-10
+                                       Δt = 1, pratio = 1.0, method = :homoscedastic)
+        gp = prop.gps[1]
+        W = gp.W   # D×R where R=D when pratio=1
+        @test W' * W ≈ I atol=1e-10   # columns are orthonormal
     end
 end

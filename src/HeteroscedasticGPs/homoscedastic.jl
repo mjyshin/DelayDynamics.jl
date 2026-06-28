@@ -1,34 +1,63 @@
+## GP type hierarchy ##
+
+"""
+    GaussianProcess{T<:AbstractFloat}
+
+Unified abstract root for all GP predictors — both single-output (MISO) and
+multi-output (MIMO). `T` is the floating-point precision.
+"""
+abstract type GaussianProcess{T <: AbstractFloat} end
+
+Base.eltype(::GaussianProcess{T}) where {T} = T
+
+"""
+    HomoscedasticGP{T<:AbstractFloat}
+
+Abstract family type for all homoscedastic GPs — those with constant (non-input-
+dependent) noise. Concrete subtypes are [`MISOHomoscedasticGP`](@ref) (single-output)
+and [`MIMOHomoscedasticGP`](@ref) (multi-output, abstract parent of `IndepHomoscedasticGP`
+and `PCAHomoscedasticGP`).
+
+Use `fit(HomoscedasticGP, X, y)` for MISO or `fit(HomoscedasticGP, X, Y)` for MIMO.
+"""
+abstract type HomoscedasticGP{T <: AbstractFloat} <: GaussianProcess{T} end
+
+"""
+    MIMOHomoscedasticGP{T, P, D}
+
+Abstract supertype for multi-output homoscedastic GP predictors. `T` = float type,
+`P` = input dimension, `D` = number of outputs.
+
+Concrete subtypes: [`IndepHomoscedasticGP`](@ref), [`PCAHomoscedasticGP`](@ref).
+"""
+abstract type MIMOHomoscedasticGP{T <: AbstractFloat, P, D} <: HomoscedasticGP{T} end
+
+indim(::MIMOHomoscedasticGP{T, P}) where {T, P} = P
+outdim(::MIMOHomoscedasticGP{T, P, D}) where {T, P, D} = D
+
+
+## Input type alias ##
+
+"""
+    _GPInput
+
+Accepted input forms for X and Y in GP fit functions. Covers raw matrices (with
+ambiguity warning), ColVecs/RowVecs wrappers, plain vectors (treated as P=1 or D=1),
+and Vector{Vector}.
+"""
+const _GPInput = Union{AbstractMatrix{<:Real}, AbstractVector}
+
 ## Homoscedastic GP ##
 
 """
-    GaussianProcess{T<:AbstractFloat, P}
-
-Common abstract supertype for all GP-style predictors in this submodule. `T` is the
-floating-point precision; `P` is the dimensionality of the input space.
-
-Concrete subtypes are callable:
-
-```julia
-gp(ColVecs(X))   # batch → AbstractGPs.FiniteGP (mean, var, rand, marginals, …)
-gp(RowVecs(X))   # batch, row-major inputs
-gp(x)            # single point (AbstractVector{<:Real}) → Distributions.Normal
-```
-"""
-abstract type GaussianProcess{T <: AbstractFloat, P} end
-
-Base.eltype(::GaussianProcess{T}) where {T} = T
-indim(::GaussianProcess{T, P}) where {T, P} = P
-outdim(::GaussianProcess) = 1
-
-"""
-    HomoscedasticGP{T, P}
+    MISOHomoscedasticGP{T, P}
 
 A single-output, homoscedastic Gaussian process predictor: GP trend with constant
 additive Gaussian noise of standard deviation `θ.ϵ`. Wraps an `AbstractGPs.PosteriorGP`
 plus the fitted hyperparameter `NamedTuple` and the log-marginal-likelihood at the
 optimum.
 """
-struct HomoscedasticGP{T <: AbstractFloat, P} <: GaussianProcess{T, P}
+struct MISOHomoscedasticGP{T <: AbstractFloat, P} <: HomoscedasticGP{T}
     ρ::AbstractGPs.PosteriorGP
     θ::NamedTuple
     lml::T
@@ -36,7 +65,7 @@ struct HomoscedasticGP{T <: AbstractFloat, P} <: GaussianProcess{T, P}
     X::Matrix{T}              # training inputs  (P × n) — retained for serialization
     y::Vector{T}              # training targets (n)     — retained for serialization
 
-    function HomoscedasticGP{T, P}(
+    function MISOHomoscedasticGP{T, P}(
             ρ::AbstractGPs.PosteriorGP,
             θ::NamedTuple,
             lml::T,
@@ -62,26 +91,29 @@ struct HomoscedasticGP{T <: AbstractFloat, P} <: GaussianProcess{T, P}
         return new{T, P}(ρ, θ, lml, kernel, Matrix{T}(X), Vector{T}(y))
     end
 end
-HomoscedasticGP(
+MISOHomoscedasticGP(
     ρ::AbstractGPs.PosteriorGP, θ::NamedTuple, lml::Real, kernel::Kernel,
     X::AbstractMatrix, y::AbstractVector
 ) = begin
     T = typeof(float(lml))
     P = length(ρ.data.x[1])
-    HomoscedasticGP{T, P}(ρ, θ, T(lml), kernel, Matrix{T}(X), Vector{T}(y))
+    MISOHomoscedasticGP{T, P}(ρ, θ, T(lml), kernel, Matrix{T}(X), Vector{T}(y))
 end
+
+indim(::MISOHomoscedasticGP{T, P}) where {T, P} = P
+outdim(::MISOHomoscedasticGP) = 1
 
 
 ## Callable (JuliaGPs style) ##
 
 """
-    (gp::HomoscedasticGP)(vecs::AbstractVector{<:AbstractVector}) -> FiniteGP
+    (gp::MISOHomoscedasticGP)(vecs::AbstractVector{<:AbstractVector}) -> FiniteGP
 
 Evaluate the predictive distribution at the query inputs `vecs` (e.g. `ColVecs(X)` or
 `RowVecs(X)`). Returns an `AbstractGPs.FiniteGP` with homoscedastic noise `θ.ϵ²` so that
 `mean`, `var`, `rand`, `marginals`, `logpdf`, etc. all work via AbstractGPs.
 """
-(gp::HomoscedasticGP)(X::AbstractVector{<:AbstractVector}) = gp.ρ(X, gp.θ.ϵ^2)
+(gp::MISOHomoscedasticGP)(X::AbstractVector{<:AbstractVector}) = gp.ρ(X, gp.θ.ϵ^2)
 
 
 ## Input normalization helper ##
@@ -101,6 +133,21 @@ end
 _to_colmajor(v::ColVecs) = v.X                      # P×n — already column-major
 _to_colmajor(v::RowVecs) = permutedims(v.X)         # n×P → P×n
 _to_colmajor(v::AbstractVector{<:AbstractVector}) = reduce(hcat, v)
+_to_colmajor(v::AbstractVector{<:Real}) = reshape(v, 1, length(v))   # P=1 scalar input
+
+
+## Y-target normalisation (same convention as _to_colmajor but with Y label in warning) ##
+
+function _to_colmajor_y(Y::AbstractMatrix{<:Real})
+    @warn "Passing a raw `AbstractMatrix` for Y is ambiguous. " *
+        "Use `ColVecs(Y)` for column-major or `RowVecs(Y)` for row-major targets " *
+        "to suppress this warning."
+    return Y
+end
+_to_colmajor_y(v::ColVecs) = v.X
+_to_colmajor_y(v::RowVecs) = permutedims(v.X)
+_to_colmajor_y(v::AbstractVector{<:AbstractVector}) = reduce(hcat, v)
+_to_colmajor_y(v::AbstractVector{<:Real}) = reshape(v, 1, length(v))
 
 
 ## GP-building primitives ##
@@ -192,7 +239,7 @@ const θ_default = (σ = 1, l = 1, ϵ = 1.0e-1)
     fit(::Type{HomoscedasticGP}, X, y; θ_init=NamedTuple(), kernel=SEKernel(), δ=1e-12, δ_max=1e-3, kwargs...)
 
 Train a single-output homoscedastic GP on inputs `X` and targets `y` (`n`).
-Returns a [`HomoscedasticGP`](@ref).
+Returns a [`MISOHomoscedasticGP`](@ref).
 
 `X` can be `ColVecs(M)` (column-major, P×n), `RowVecs(M)` (row-major, n×P), or a plain
 `AbstractMatrix` (column-major assumed, with an ambiguity warning).
@@ -202,8 +249,10 @@ factorization fails, the jitter is bumped up by 10× until success or `δ > δ_m
 """
 function fit(
         ::Type{HomoscedasticGP},
-        X_raw::Union{AbstractMatrix{<:Real}, AbstractVector{<:AbstractVector}},
+        X_raw::_GPInput,
         y::AbstractVector{<:Real};
+        pca::Bool = false,
+        pratio::Real = 1.0,
         θ_init::NamedTuple = NamedTuple(),
         kernel::Kernel = SEKernel(),
         δ::Real = 1.0e-12,
@@ -246,5 +295,5 @@ function fit(
     T = typeof(float(lml))
     Xt = Matrix{T}(X_mat)
     yt = Vector{T}(y)
-    return HomoscedasticGP{T, P}(ρ_post, θ_opt, T(lml), kernel, Xt, yt)
+    return MISOHomoscedasticGP{T, P}(ρ_post, θ_opt, T(lml), kernel, Xt, yt)
 end

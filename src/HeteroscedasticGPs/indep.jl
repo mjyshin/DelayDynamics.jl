@@ -1,0 +1,161 @@
+## MIMO Gaussian Process types — base + independent outputs ##
+
+"""
+    FiniteMIMOGP{T, P, D, G}
+
+A MIMO Gaussian process evaluated at a fixed `P×N` matrix of query points.
+Created by calling a MIMO GP on a matrix: `gp(X)`.
+
+Statistics all return `D×N Matrix{T}`:
+
+    mean(fgp), var(fgp), std(fgp), rand([rng,] fgp)
+"""
+struct FiniteMIMOGP{T <: AbstractFloat, P, D, G <: GaussianProcess{T}}
+    gp::G
+    X::Matrix{T}    # P×N
+end
+
+FiniteMIMOGP(gp::G, X::AbstractMatrix) where {T, P, D, G <: MIMOHomoscedasticGP{T, P, D}} =
+    FiniteMIMOGP{T, P, D, G}(gp, Matrix{T}(X))
+FiniteMIMOGP(gp::G, X::AbstractMatrix) where {T, P, D, G <: MIMOMLHGP{T, P, D}} =
+    FiniteMIMOGP{T, P, D, G}(gp, Matrix{T}(X))
+FiniteMIMOGP(gp::G, X::AbstractMatrix) where {T, P, D, G <: MIMOImprovedMLHGP{T, P, D}} =
+    FiniteMIMOGP{T, P, D, G}(gp, Matrix{T}(X))
+
+Base.eltype(::FiniteMIMOGP{T}) where {T} = T
+indim(::FiniteMIMOGP{T, P}) where {T, P} = P
+outdim(::FiniteMIMOGP{T, P, D}) where {T, P, D} = D
+
+
+## No-rng rand fallback for all FiniteMIMOGP ##
+
+Random.rand(fgp::FiniteMIMOGP) = rand(Random.default_rng(), fgp)
+
+
+## Callables for all MIMO family abstract types ##
+#
+# Defined here after FiniteMIMOGP exists; the abstract types themselves are defined
+# in homoscedastic.jl, mlhgp.jl, and improved_mlhgp.jl.
+
+(gp::MIMOHomoscedasticGP)(X::AbstractMatrix{<:Real}) = FiniteMIMOGP(gp, X)
+(gp::MIMOMLHGP)(X::AbstractMatrix{<:Real}) = FiniteMIMOGP(gp, X)
+(gp::MIMOImprovedMLHGP)(X::AbstractMatrix{<:Real}) = FiniteMIMOGP(gp, X)
+
+# Single-point vector → reshape to P×1 for propagator sampling compatibility.
+(gp::MIMOHomoscedasticGP)(x::AbstractVector{<:Real}) = FiniteMIMOGP(gp, reshape(x, :, 1))
+(gp::MIMOMLHGP)(x::AbstractVector{<:Real}) = FiniteMIMOGP(gp, reshape(x, :, 1))
+(gp::MIMOImprovedMLHGP)(x::AbstractVector{<:Real}) = FiniteMIMOGP(gp, reshape(x, :, 1))
+
+# P=1 convenience: scalar → N=1 FiniteMIMOGP; plain Vector → N-point FiniteMIMOGP.
+# These shadow the generic AbstractVector method above for P=1 types, since
+# MIMOHomoscedasticGP{T,1} etc. are more specific dispatch targets.
+(gp::MIMOHomoscedasticGP{T, 1})(x::Real) where {T} = FiniteMIMOGP(gp, reshape([float(x)], 1, 1))
+(gp::MIMOMLHGP{T, 1})(x::Real) where {T} = FiniteMIMOGP(gp, reshape([float(x)], 1, 1))
+(gp::MIMOImprovedMLHGP{T, 1})(x::Real) where {T} = FiniteMIMOGP(gp, reshape([float(x)], 1, 1))
+
+(gp::MIMOHomoscedasticGP{T, 1})(X::AbstractVector{<:Real}) where {T} = FiniteMIMOGP(gp, reshape(float.(X), 1, :))
+(gp::MIMOMLHGP{T, 1})(X::AbstractVector{<:Real}) where {T} = FiniteMIMOGP(gp, reshape(float.(X), 1, :))
+(gp::MIMOImprovedMLHGP{T, 1})(X::AbstractVector{<:Real}) where {T} = FiniteMIMOGP(gp, reshape(float.(X), 1, :))
+
+
+## Concrete Indep MIMO types ##
+
+"""
+    IndepHomoscedasticGP{T, P, D}
+
+MIMO GP with `D` independent [`MISOHomoscedasticGP`](@ref) outputs.
+"""
+struct IndepHomoscedasticGP{T <: AbstractFloat, P, D} <: MIMOHomoscedasticGP{T, P, D}
+    models::Vector{MISOHomoscedasticGP{T, P}}
+
+    function IndepHomoscedasticGP{T, P, D}(
+            models::Vector{MISOHomoscedasticGP{T, P}},
+        ) where {T, P, D}
+        length(models) == D ||
+            throw(DimensionMismatch("Expected $D models, got $(length(models))"))
+        return new{T, P, D}(models)
+    end
+end
+IndepHomoscedasticGP(models::Vector{MISOHomoscedasticGP{T, P}}) where {T, P} =
+    IndepHomoscedasticGP{T, P, length(models)}(models)
+
+
+"""
+    IndepMLHGP{T, P, D}
+
+MIMO GP with `D` independent [`MISOMLHGP`](@ref) outputs.
+"""
+struct IndepMLHGP{T <: AbstractFloat, P, D} <: MIMOMLHGP{T, P, D}
+    models::Vector{MISOMLHGP{T, P}}
+
+    function IndepMLHGP{T, P, D}(models::Vector{MISOMLHGP{T, P}}) where {T, P, D}
+        length(models) == D ||
+            throw(DimensionMismatch("Expected $D models, got $(length(models))"))
+        return new{T, P, D}(models)
+    end
+end
+IndepMLHGP(models::Vector{MISOMLHGP{T, P}}) where {T, P} =
+    IndepMLHGP{T, P, length(models)}(models)
+
+
+"""
+    IndepImprovedMLHGP{T, P, D}
+
+MIMO GP with `D` independent [`MISOImprovedMLHGP`](@ref) outputs.
+"""
+struct IndepImprovedMLHGP{T <: AbstractFloat, P, D} <: MIMOImprovedMLHGP{T, P, D}
+    models::Vector{MISOImprovedMLHGP{T, P}}
+
+    function IndepImprovedMLHGP{T, P, D}(
+            models::Vector{MISOImprovedMLHGP{T, P}},
+        ) where {T, P, D}
+        length(models) == D ||
+            throw(DimensionMismatch("Expected $D models, got $(length(models))"))
+        return new{T, P, D}(models)
+    end
+end
+IndepImprovedMLHGP(models::Vector{MISOImprovedMLHGP{T, P}}) where {T, P} =
+    IndepImprovedMLHGP{T, P, length(models)}(models)
+
+
+## Statistics for all Indep MIMO types ##
+#
+# All delegate to the inner MISO models. Each model returns a Vector{T} (length N)
+# for mean/var/rand; stack(...; dims=1) assembles these into a D×N matrix.
+#
+# Shared helpers avoid repeating the stack logic across the three Indep types.
+
+function _indep_mean(fgp::FiniteMIMOGP)
+    stack(mean(m(ColVecs(fgp.X))) for m in fgp.gp.models; dims = 1)
+end
+function _indep_var(fgp::FiniteMIMOGP)
+    stack(var(m(ColVecs(fgp.X))) for m in fgp.gp.models; dims = 1)
+end
+function _indep_rand(rng::Random.AbstractRNG, fgp::FiniteMIMOGP)
+    stack(rand(rng, m(ColVecs(fgp.X))) for m in fgp.gp.models; dims = 1)
+end
+
+Statistics.mean(fgp::FiniteMIMOGP{T, P, D, <:IndepHomoscedasticGP}) where {T, P, D} = _indep_mean(fgp)
+Statistics.mean(fgp::FiniteMIMOGP{T, P, D, <:IndepMLHGP}) where {T, P, D} = _indep_mean(fgp)
+Statistics.mean(fgp::FiniteMIMOGP{T, P, D, <:IndepImprovedMLHGP}) where {T, P, D} = _indep_mean(fgp)
+
+Statistics.var(fgp::FiniteMIMOGP{T, P, D, <:IndepHomoscedasticGP}) where {T, P, D} = _indep_var(fgp)
+Statistics.var(fgp::FiniteMIMOGP{T, P, D, <:IndepMLHGP}) where {T, P, D} = _indep_var(fgp)
+Statistics.var(fgp::FiniteMIMOGP{T, P, D, <:IndepImprovedMLHGP}) where {T, P, D} = _indep_var(fgp)
+
+Random.rand(rng::Random.AbstractRNG, fgp::FiniteMIMOGP{T, P, D, <:IndepHomoscedasticGP}) where {T, P, D} = _indep_rand(rng, fgp)
+Random.rand(rng::Random.AbstractRNG, fgp::FiniteMIMOGP{T, P, D, <:IndepMLHGP}) where {T, P, D} = _indep_rand(rng, fgp)
+Random.rand(rng::Random.AbstractRNG, fgp::FiniteMIMOGP{T, P, D, <:IndepImprovedMLHGP}) where {T, P, D} = _indep_rand(rng, fgp)
+
+# std, mean_and_var, mean_and_std are the same expression for all FiniteMIMOGP types;
+# they delegate to mean/var which dispatch correctly per concrete type.
+Statistics.std(fgp::FiniteMIMOGP) = sqrt.(Statistics.var(fgp))
+StatsBase.mean_and_var(fgp::FiniteMIMOGP) = (Statistics.mean(fgp), Statistics.var(fgp))
+StatsBase.mean_and_std(fgp::FiniteMIMOGP) = (Statistics.mean(fgp), Statistics.std(fgp))
+
+# MIMO single-point marginals: mirror of `(gp::MISOGaussianProcess)(x) → Normal`.
+# Assumes the FiniteMIMOGP was created with a single query point (N=1).
+AbstractGPs.marginals(fgp::FiniteMIMOGP{T, P, D}) where {T, P, D} =
+    let (μ, σ) = mean_and_std(fgp)
+        [Normal(μ[d, 1], σ[d, 1]) for d in 1:D]
+    end

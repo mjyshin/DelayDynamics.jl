@@ -1,19 +1,16 @@
 ## Heteroscedastic GP ##
 
 """
-    HeteroscedasticGP{T<:AbstractFloat, P}
+    HeteroscedasticGP{T<:AbstractFloat}
 
-Abstract supertype for heteroscedastic Gaussian-process predictors — GP trend with
-input-dependent noise. Concrete subtypes (e.g. [`ImprovedMLHGP`](@ref)) implement
-the JuliaGPs-style query surface (`mean`, `var`, `std`, `mean_and_var`,
-`mean_and_std`, `Distributions.Normal`).
+Abstract family type for all heteroscedastic GPs — those with input-dependent noise.
+Concrete subtypes correspond to different noise-inference algorithms:
+[`MLHGP`](@ref) (Kersting et al. 2007) and [`ImprovedMLHGP`](@ref) (Zhang & Ni 2020).
+Each of these is itself abstract with `MISO*` (concrete) and `MIMO*` (abstract) children.
 
-Different concrete subtypes correspond to different inference algorithms for the
-noise process: MLHGP (Kersting et al. 2007), improved MLHGP (Zhang & Ni 2020),
-variational HGP, etc. The default (via `fit(HeteroscedasticGP, ...)`) is
-[`ImprovedMLHGP`](@ref).
+The default algorithm via `fit(HeteroscedasticGP, ...)` is [`ImprovedMLHGP`](@ref).
 """
-abstract type HeteroscedasticGP{T <: AbstractFloat, P} <: GaussianProcess{T, P} end
+abstract type HeteroscedasticGP{T <: AbstractFloat} <: GaussianProcess{T} end
 
 
 ## Shared het primitives ##

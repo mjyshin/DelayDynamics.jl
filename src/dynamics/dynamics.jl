@@ -103,19 +103,19 @@ Pass an [`ExtendedDataPropagator`](@ref) or [`JointExtendedDataPropagator`](@ref
 as `propagator` to obtain `ExtendedDataDynamics`; any other
 `AbstractDataPropagator` gives `DataDynamics`.
 """
-Dynamics(propagator::JointIndepExtendedDataPropagator, encoder::Encoder) = ExtendedDataDynamics(propagator, encoder)
+Dynamics(propagator::JointExtendedDataPropagator, encoder::Encoder) = ExtendedDataDynamics(propagator, encoder)
 Dynamics(propagator::ExtendedDataDeltaPropagator, encoder::Encoder) = ExtendedDataDynamics(propagator, encoder)
 Dynamics(propagator::ExtendedDataValuePropagator, encoder::Encoder) = ExtendedDataDynamics(propagator, encoder)
 Dynamics(propagator::AbstractDataPropagator, encoder::Encoder) = DataDynamics(propagator, encoder)
 Dynamics(propagator::AbstractPhasePropagator, decoder::Decoder) = PhaseDynamics(propagator, decoder)
 
-Dynamics(p::JointIndepExtendedDataPropagator, emb::Embedding) = Dynamics(p, emb.encoder)
+Dynamics(p::JointExtendedDataPropagator, emb::Embedding) = Dynamics(p, emb.encoder)
 Dynamics(p::ExtendedDataDeltaPropagator, emb::Embedding) = Dynamics(p, emb.encoder)
 Dynamics(p::ExtendedDataValuePropagator, emb::Embedding) = Dynamics(p, emb.encoder)
 Dynamics(p::AbstractDataPropagator, emb::Embedding) = Dynamics(p, emb.encoder)
 
 # Type-promotion: DataDynamics(Extended*, enc) → ExtendedDataDynamics
-DataDynamics(p::JointIndepExtendedDataPropagator, enc::Encoder) = ExtendedDataDynamics(p, enc)
+DataDynamics(p::JointExtendedDataPropagator, enc::Encoder) = ExtendedDataDynamics(p, enc)
 DataDynamics(p::ExtendedDataDeltaPropagator, enc::Encoder) = ExtendedDataDynamics(p, enc)
 DataDynamics(p::ExtendedDataValuePropagator, enc::Encoder) = ExtendedDataDynamics(p, enc)
 

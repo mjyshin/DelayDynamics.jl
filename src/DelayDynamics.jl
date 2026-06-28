@@ -15,9 +15,9 @@ import DynamicalSystemsBase: trajectory, step!, reinit!,
     current_parameters, initial_parameters, set_state!,
     isdiscretetime
 import DynamicalSystemsBase.StateSpaceSets: dimension
-using MultivariateStats                   # NOT @reexport: avoids pulling in MultivariateStats names we don't need
-import MultivariateStats: fit, predict    # we extend `fit` and `predict` with new method tables
-export indim, outdim                      # exposed here because StatsBase doesn't export them
+using MultivariateStats                              # NOT @reexport: avoids pulling in MultivariateStats names we don't need
+import MultivariateStats: fit, predict, indim, outdim  # `import` so all submodule extensions share the same function object
+export indim, outdim                                 # exposed here because StatsBase doesn't export them
 using OrdinaryDiffEq                      # provides FunctionMap solver for DiscreteProblem
 using ProgressMeter
 using Random
@@ -49,9 +49,16 @@ export spatial_median
 
 include("HeteroscedasticGPs/HeteroscedasticGPs.jl")
 using .HeteroscedasticGPs
-export GaussianProcess
+# GP type hierarchy
+export GaussianProcess, MISOGaussianProcess
+# MISO concrete types
 export HomoscedasticGP
 export HeteroscedasticGP, MLHGP, ImprovedMLHGP
+# MIMO GP types
+export MIMOGaussianProcess, FiniteMIMOGP
+export IndepHomoscedasticGP, IndepMLHGP, IndepImprovedMLHGP
+export PCAHomoscedasticGP, PCAMLHGP, PCAImprovedMLHGP
+export variance_explained
 export save_gp, load_gp
 
 
@@ -68,37 +75,19 @@ export predict_step, predict_step!, make_step_cache
 include("encoding/embedding.jl")
 
 
-## Stage 2: predictors (shared GP layer) ##
-
-include("prediction/predictor.jl")
-include("prediction/sample.jl")
-export Predictor
-
-include("prediction/train.jl")
-
-
-## Stage 3: propagation ##
+## Stage 2: propagation ##
 
 include("propagation/propagator.jl")
 export Propagator
 export PropMode, DeltaMode, ValueMode
 export AbstractDataPropagator, AbstractPhasePropagator
-export DeltaPropagator, ValuePropagator, JointPropagator
-# Abstract mode-qualified types
-export DataDeltaPropagator, DataValuePropagator
-export ExtendedDataDeltaPropagator, ExtendedDataValuePropagator
-export PhaseDeltaPropagator, PhaseValuePropagator
-# Independent concrete types
-export IndepDataDeltaPropagator, IndepDataValuePropagator, JointIndepDataPropagator
-export IndepExtendedDataDeltaPropagator, IndepExtendedDataValuePropagator, JointIndepExtendedDataPropagator
-export IndepPhaseDeltaPropagator, IndepPhaseValuePropagator, JointIndepPhasePropagator
-# Backward-compatible aliases (still exported)
+# Concrete data propagators
 export DataDeltaPropagator, DataValuePropagator, JointDataPropagator
 export ExtendedDataDeltaPropagator, ExtendedDataValuePropagator, JointExtendedDataPropagator
+# Concrete phase propagators
 export PhaseDeltaPropagator, PhaseValuePropagator, JointPhasePropagator
-# PCA concrete types
-export PCADataDeltaPropagator, PCADataValuePropagator, JointPCADataPropagator
-export PCADeltaPhasePropagator, PCAValuePhasePropagator, JointPCAPhasePropagator
+# Finite (evaluated) propagators
+export FiniteDataPropagator, FinitePhasePropagator
 
 include("propagation/sample.jl")
 export mixture

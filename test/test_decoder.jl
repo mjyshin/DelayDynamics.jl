@@ -12,7 +12,7 @@ using Test
     n = length(emb.z)
     Yt = StateSpaceSet(y[(end - n + 1):end, :])        # aligned N×M slice → SSS
 
-    dec = Decoder(z, Yt; heteroscedastic = false, progress = false)
+    dec = Decoder(z, Yt; method = :homoscedastic)
     @test dec isa Decoder
     @test indim(dec) == outdim(emb.encoder)
     @test outdim(dec) == n_vars

@@ -82,15 +82,15 @@ end
 # MIMO outer constructor (D from type param)
 function IndepDataDeltaPropagator(
         gps::Vector{G}, vars::AbstractVector{Int}, Δt::AbstractVector{Int},
-    ) where {T, P, D, G <: MIMOGaussianProcess{T, P, D}}
-    K = length(gps)
+    ) where {G <: MIMOGaussianProcess}
+    g = first(gps); T = eltype(g); P = indim(g); D = outdim(g); K = length(gps)
     IndepDataDeltaPropagator{T, P, D, K, G}(gps, vars, Δt)
 end
 # MISO outer constructor (D=1 fixed)
 function IndepDataDeltaPropagator(
         gps::Vector{G}, vars::AbstractVector{Int}, Δt::AbstractVector{Int},
-    ) where {T, P, G <: MISOGaussianProcess{T, P}}
-    K = length(gps)
+    ) where {G <: MISOGaussianProcess}
+    g = first(gps); T = eltype(g); P = indim(g); K = length(gps)
     IndepDataDeltaPropagator{T, P, 1, K, G}(gps, vars, Δt)
 end
 
@@ -121,14 +121,14 @@ struct IndepDataValuePropagator{
 end
 function IndepDataValuePropagator(
         gps::Vector{G}, vars::AbstractVector{Int}, Δt::AbstractVector{Int},
-    ) where {T, P, D, G <: MIMOGaussianProcess{T, P, D}}
-    K = length(gps)
+    ) where {G <: MIMOGaussianProcess}
+    g = first(gps); T = eltype(g); P = indim(g); D = outdim(g); K = length(gps)
     IndepDataValuePropagator{T, P, D, K, G}(gps, vars, Δt)
 end
 function IndepDataValuePropagator(
         gps::Vector{G}, vars::AbstractVector{Int}, Δt::AbstractVector{Int},
-    ) where {T, P, G <: MISOGaussianProcess{T, P}}
-    K = length(gps)
+    ) where {G <: MISOGaussianProcess}
+    g = first(gps); T = eltype(g); P = indim(g); K = length(gps)
     IndepDataValuePropagator{T, P, 1, K, G}(gps, vars, Δt)
 end
 
@@ -267,14 +267,14 @@ struct IndepPhaseDeltaPropagator{
 end
 function IndepPhaseDeltaPropagator(
         gps::Vector{G}, Δt::AbstractVector{Int},
-    ) where {T, P, G <: MIMOGaussianProcess{T, P, P}}
-    K = length(gps)
+    ) where {G <: MIMOGaussianProcess}
+    g = first(gps); T = eltype(g); P = indim(g); K = length(gps)
     IndepPhaseDeltaPropagator{T, P, K, G}(gps, Δt)
 end
 function IndepPhaseDeltaPropagator(
         gps::Vector{G}, Δt::AbstractVector{Int},
-    ) where {T, P, G <: MISOGaussianProcess{T, P}}
-    K = length(gps)
+    ) where {G <: MISOGaussianProcess}
+    g = first(gps); T = eltype(g); P = indim(g); K = length(gps)
     IndepPhaseDeltaPropagator{T, P, K, G}(gps, Δt)
 end
 
@@ -301,14 +301,14 @@ struct IndepPhaseValuePropagator{
 end
 function IndepPhaseValuePropagator(
         gps::Vector{G}, Δt::AbstractVector{Int},
-    ) where {T, P, G <: MIMOGaussianProcess{T, P, P}}
-    K = length(gps)
+    ) where {G <: MIMOGaussianProcess}
+    g = first(gps); T = eltype(g); P = indim(g); K = length(gps)
     IndepPhaseValuePropagator{T, P, K, G}(gps, Δt)
 end
 function IndepPhaseValuePropagator(
         gps::Vector{G}, Δt::AbstractVector{Int},
-    ) where {T, P, G <: MISOGaussianProcess{T, P}}
-    K = length(gps)
+    ) where {G <: MISOGaussianProcess}
+    g = first(gps); T = eltype(g); P = indim(g); K = length(gps)
     IndepPhaseValuePropagator{T, P, K, G}(gps, Δt)
 end
 
@@ -347,12 +347,12 @@ const JointPhasePropagator = JointIndepPhasePropagator
     PCADataDeltaPropagator{T, P, D, K, G} <: DataDeltaPropagator{T, P, D, K}
 
 Data propagator in delta mode using `K` PCA-based MIMO GPs (one per lag).
-Each `gps[k]` is an `AbstractPCAMIMOGP{T,P,D}` that predicts increments in
-standardized PC-score space.
+Each `gps[k]` is a PCA GP ([`PCAHomoscedasticGP`](@ref), [`PCAMLHGP`](@ref), or
+[`PCAImprovedMLHGP`](@ref)) that predicts increments in standardized PC-score space.
 """
 struct PCADataDeltaPropagator{
         T <: AbstractFloat, P, D, K,
-        G <: AbstractPCAMIMOGP{T, P, D},
+        G <: GaussianProcess{T},
     } <: DataDeltaPropagator{T, P, D, K}
     gps::Vector{G}
     vars::Vector{Int}
@@ -370,8 +370,8 @@ struct PCADataDeltaPropagator{
 end
 function PCADataDeltaPropagator(
         gps::Vector{G}, vars::AbstractVector{Int}, Δt::AbstractVector{Int},
-    ) where {T, P, D, G <: AbstractPCAMIMOGP{T, P, D}}
-    K = length(gps)
+    ) where {G <: Union{PCAHomoscedasticGP, PCAMLHGP, PCAImprovedMLHGP}}
+    g = first(gps); T = eltype(g); P = indim(g); D = outdim(g); K = length(gps)
     PCADataDeltaPropagator{T, P, D, K, G}(gps, vars, Δt)
 end
 
@@ -382,7 +382,7 @@ Value-mode analogue of [`PCADataDeltaPropagator`](@ref).
 """
 struct PCADataValuePropagator{
         T <: AbstractFloat, P, D, K,
-        G <: AbstractPCAMIMOGP{T, P, D},
+        G <: GaussianProcess{T},
     } <: DataValuePropagator{T, P, D, K}
     gps::Vector{G}
     vars::Vector{Int}
@@ -400,8 +400,8 @@ struct PCADataValuePropagator{
 end
 function PCADataValuePropagator(
         gps::Vector{G}, vars::AbstractVector{Int}, Δt::AbstractVector{Int},
-    ) where {T, P, D, G <: AbstractPCAMIMOGP{T, P, D}}
-    K = length(gps)
+    ) where {G <: Union{PCAHomoscedasticGP, PCAMLHGP, PCAImprovedMLHGP}}
+    g = first(gps); T = eltype(g); P = indim(g); D = outdim(g); K = length(gps)
     PCADataValuePropagator{T, P, D, K, G}(gps, vars, Δt)
 end
 
@@ -417,8 +417,8 @@ all variables are handled by the PCA GPs.
 """
 struct JointPCADataPropagator{
         T <: AbstractFloat, P, D, K,
-        GV <: AbstractPCAMIMOGP{T, P, D},
-        GD <: AbstractPCAMIMOGP{T, P, D},
+        GV <: GaussianProcess{T},
+        GD <: GaussianProcess{T},
     } <: AbstractDataPropagator{T, P, D, K}
     value::PCADataValuePropagator{T, P, D, K, GV}
     delta::PCADataDeltaPropagator{T, P, D, K, GD}
@@ -447,7 +447,7 @@ Phase propagator in delta mode using `K` PCA MIMO GPs (one per lag).
 """
 struct PCADeltaPhasePropagator{
         T <: AbstractFloat, P, K,
-        G <: AbstractPCAMIMOGP{T, P, P},
+        G <: GaussianProcess{T},
     } <: PhaseDeltaPropagator{T, P, K}
     gps::Vector{G}
     Δt::Vector{Int}
@@ -463,8 +463,8 @@ struct PCADeltaPhasePropagator{
 end
 function PCADeltaPhasePropagator(
         gps::Vector{G}, Δt::AbstractVector{Int},
-    ) where {T, P, G <: AbstractPCAMIMOGP{T, P, P}}
-    K = length(gps)
+    ) where {G <: Union{PCAHomoscedasticGP, PCAMLHGP, PCAImprovedMLHGP}}
+    g = first(gps); T = eltype(g); P = indim(g); K = length(gps)
     PCADeltaPhasePropagator{T, P, K, G}(gps, Δt)
 end
 
@@ -475,7 +475,7 @@ Value-mode analogue of [`PCADeltaPhasePropagator`](@ref).
 """
 struct PCAValuePhasePropagator{
         T <: AbstractFloat, P, K,
-        G <: AbstractPCAMIMOGP{T, P, P},
+        G <: GaussianProcess{T},
     } <: PhaseValuePropagator{T, P, K}
     gps::Vector{G}
     Δt::Vector{Int}
@@ -491,8 +491,8 @@ struct PCAValuePhasePropagator{
 end
 function PCAValuePhasePropagator(
         gps::Vector{G}, Δt::AbstractVector{Int},
-    ) where {T, P, G <: AbstractPCAMIMOGP{T, P, P}}
-    K = length(gps)
+    ) where {G <: Union{PCAHomoscedasticGP, PCAMLHGP, PCAImprovedMLHGP}}
+    g = first(gps); T = eltype(g); P = indim(g); K = length(gps)
     PCAValuePhasePropagator{T, P, K, G}(gps, Δt)
 end
 
@@ -501,8 +501,8 @@ end
 
 struct JointPCAPhasePropagator{
         T <: AbstractFloat, P, K,
-        GV <: AbstractPCAMIMOGP{T, P, P},
-        GD <: AbstractPCAMIMOGP{T, P, P},
+        GV <: GaussianProcess{T},
+        GD <: GaussianProcess{T},
     } <: AbstractPhasePropagator{T, P, K}
     value::PCAValuePhasePropagator{T, P, K, GV}
     delta::PCADeltaPhasePropagator{T, P, K, GD}

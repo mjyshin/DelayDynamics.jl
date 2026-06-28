@@ -20,7 +20,7 @@ using Test
         prop = Propagator(
             emb.z, y_sss;
             prop_mode = :joint, vars = 1:2, Δt = 1,
-            heteroscedastic = false, progress = false
+            method = :homoscedastic
         )
         @test prop isa JointDataPropagator
 
@@ -90,7 +90,7 @@ using Test
         prop = Propagator(
             emb.z, y_sss;
             prop_mode = :delta, vars = 1:2, Δt = 1,
-            heteroscedastic = false, progress = false
+            method = :homoscedastic
         )
         @test prop isa DataDeltaPropagator
 
@@ -107,7 +107,7 @@ using Test
         prop = Propagator(
             emb.z, y_sss2;
             prop_mode = :delta, vars = 1:2, Δt = 1,
-            heteroscedastic = false, progress = false
+            method = :homoscedastic
         )
         sys = DynamicalSystem(Dynamics(prop, emb.encoder), y_sss2; trajectories = 3)
         @test length(sys) == 3

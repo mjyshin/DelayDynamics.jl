@@ -7,7 +7,7 @@
 
 Train a heteroscedastic GP using the default algorithm (currently [`ImprovedMLHGP`](@ref)).
 """
-fit(::Type{HeteroscedasticGP}, X::_GPInput, y::AbstractVector{<:Real}; kwargs...) =
+fit(::Type{HeteroscedasticGP}, X::_GPInput, y::AbstractVector{<:Real}; pca::Bool = false, pratio::Real = 1.0, kwargs...) =
     fit(ImprovedMLHGP, X, y; kwargs...)
 
 """
@@ -27,6 +27,8 @@ function fit(
         X::_GPInput,
         y::AbstractVector{<:Real};
         method::Symbol = :heteroscedastic,
+        pca::Bool = false,
+        pratio::Real = 1.0,
         kwargs...,
     )
     if method === :heteroscedastic
@@ -130,9 +132,13 @@ end
 
 ## Concrete-type MIMO dispatches ##
 #
-# Each concrete type handles D=1 by reducing to MISO so D=1 NEVER produces a MIMO GP.
+# Each function converts both X (to ColVecs) and Y (to D×N matrix) ONCE at entry,
+# then calls the helpers directly — never chains through another MIMO dispatch — so
+# raw-matrix ambiguity warnings fire at most once per argument regardless of which
+# entry point the user called.
+#
 # Julia's dispatch prefers y::AbstractVector{<:Real} (more specific than _GPInput)
-# for the existing MISO dispatches, so the MIMO dispatch only fires for matrix /
+# for the existing MISO dispatches, so these MIMO overloads only fire for matrix /
 # ColVecs / RowVecs / Vector{Vector} targets.
 
 function fit(
@@ -143,10 +149,11 @@ function fit(
         pratio::Real = 1.0,
         kwargs...,
     )
+    X_col = ColVecs(_to_colmajor(X))
     Y_mat = _to_colmajor_y(Y)
-    size(Y_mat, 1) == 1 && return fit(HomoscedasticGP, X, vec(Y_mat); kwargs...)
-    return pca ? _fit_pca_mimo(:homoscedastic, X, Y_mat; pratio, kwargs...) :
-                 _fit_indep_mimo(:homoscedastic, X, Y_mat; kwargs...)
+    size(Y_mat, 1) == 1 && return fit(HomoscedasticGP, X_col, vec(Y_mat); kwargs...)
+    return pca ? _fit_pca_mimo(:homoscedastic, X_col, Y_mat; pratio, kwargs...) :
+                 _fit_indep_mimo(:homoscedastic, X_col, Y_mat; kwargs...)
 end
 
 function fit(
@@ -157,10 +164,11 @@ function fit(
         pratio::Real = 1.0,
         kwargs...,
     )
+    X_col = ColVecs(_to_colmajor(X))
     Y_mat = _to_colmajor_y(Y)
-    size(Y_mat, 1) == 1 && return fit(MLHGP, X, vec(Y_mat); kwargs...)
-    return pca ? _fit_pca_mimo(:mlhgp, X, Y_mat; pratio, kwargs...) :
-                 _fit_indep_mimo(:mlhgp, X, Y_mat; kwargs...)
+    size(Y_mat, 1) == 1 && return fit(MLHGP, X_col, vec(Y_mat); kwargs...)
+    return pca ? _fit_pca_mimo(:mlhgp, X_col, Y_mat; pratio, kwargs...) :
+                 _fit_indep_mimo(:mlhgp, X_col, Y_mat; kwargs...)
 end
 
 function fit(
@@ -171,20 +179,27 @@ function fit(
         pratio::Real = 1.0,
         kwargs...,
     )
+    X_col = ColVecs(_to_colmajor(X))
     Y_mat = _to_colmajor_y(Y)
-    size(Y_mat, 1) == 1 && return fit(ImprovedMLHGP, X, vec(Y_mat); kwargs...)
-    return pca ? _fit_pca_mimo(:imlhgp, X, Y_mat; pratio, kwargs...) :
-                 _fit_indep_mimo(:imlhgp, X, Y_mat; kwargs...)
+    size(Y_mat, 1) == 1 && return fit(ImprovedMLHGP, X_col, vec(Y_mat); kwargs...)
+    return pca ? _fit_pca_mimo(:imlhgp, X_col, Y_mat; pratio, kwargs...) :
+                 _fit_indep_mimo(:imlhgp, X_col, Y_mat; kwargs...)
 end
 
-fit(
-    ::Type{HeteroscedasticGP},
-    X::_GPInput,
-    Y::_GPInput;
-    pca::Bool = false,
-    pratio::Real = 1.0,
-    kwargs...,
-) = fit(ImprovedMLHGP, X, Y; pca, pratio, kwargs...)
+function fit(
+        ::Type{HeteroscedasticGP},
+        X::_GPInput,
+        Y::_GPInput;
+        pca::Bool = false,
+        pratio::Real = 1.0,
+        kwargs...,
+    )
+    X_col = ColVecs(_to_colmajor(X))
+    Y_mat = _to_colmajor_y(Y)
+    size(Y_mat, 1) == 1 && return fit(HeteroscedasticGP, X_col, vec(Y_mat); kwargs...)
+    return pca ? _fit_pca_mimo(:imlhgp, X_col, Y_mat; pratio, kwargs...) :
+                 _fit_indep_mimo(:imlhgp, X_col, Y_mat; kwargs...)
+end
 
 
 ## Unified MIMO router ##
@@ -213,20 +228,9 @@ function fit(
         pratio::Real = 1.0,
         kwargs...,
     )
+    X_col = ColVecs(_to_colmajor(X))
     Y_mat = _to_colmajor_y(Y)
-    if method === :heteroscedastic
-        return fit(HeteroscedasticGP, X, Y_mat; pca, pratio, kwargs...)
-    elseif method === :imlhgp
-        return fit(ImprovedMLHGP, X, Y_mat; pca, pratio, kwargs...)
-    elseif method === :mlhgp
-        return fit(MLHGP, X, Y_mat; pca, pratio, kwargs...)
-    elseif method === :homoscedastic
-        return fit(HomoscedasticGP, X, Y_mat; pca, pratio, kwargs...)
-    else
-        throw(
-            ArgumentError(
-                "Unknown method :$method. Valid: :heteroscedastic, :imlhgp, :mlhgp, :homoscedastic."
-            )
-        )
-    end
+    size(Y_mat, 1) == 1 && return fit(GaussianProcess, X_col, vec(Y_mat); method, kwargs...)
+    return pca ? _fit_pca_mimo(method, X_col, Y_mat; pratio, kwargs...) :
+                 _fit_indep_mimo(method, X_col, Y_mat; kwargs...)
 end

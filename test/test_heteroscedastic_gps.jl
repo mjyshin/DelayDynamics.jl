@@ -15,7 +15,7 @@ using Distributions: Normal
     @testset "HomoscedasticGP: type, eltype, indim" begin
         gp = fit(HomoscedasticGP, ColVecs(X), y)
         @test gp isa HomoscedasticGP
-        @test gp isa GaussianProcess{Float64, P}
+        @test gp isa GaussianProcess{Float64}
         @test eltype(gp) == Float64
         @test DelayDynamics.HeteroscedasticGPs.indim(gp) == P
     end
@@ -60,7 +60,7 @@ using Distributions: Normal
         gp = fit(ImprovedMLHGP, ColVecs(X), y; v = 2)
         @test gp isa ImprovedMLHGP
         @test gp isa HeteroscedasticGP
-        @test gp isa GaussianProcess{Float64, P}
+        @test gp isa GaussianProcess{Float64}
 
         Xq = randn(P, n)
         fx = gp(ColVecs(Xq))
@@ -83,7 +83,7 @@ using Distributions: Normal
         gp = fit(MLHGP, ColVecs(X), y; max_iter = 5)
         @test gp isa MLHGP
         @test gp isa HeteroscedasticGP
-        @test gp isa GaussianProcess{Float64, P}
+        @test gp isa GaussianProcess{Float64}
 
         Xq = randn(P, n)
         fx = gp(ColVecs(Xq))

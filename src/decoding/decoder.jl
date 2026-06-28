@@ -13,7 +13,8 @@ struct Decoder{T <: AbstractFloat, P, D, G <: GaussianProcess{T}}
 end
 
 # MIMO outer constructor
-function Decoder(gp::G, vars::AbstractVector{Int}) where {T, P, D, G <: MIMOGaussianProcess{T, P, D}}
+function Decoder(gp::G, vars::AbstractVector{Int}) where {G <: MIMOGaussianProcess}
+    T = eltype(gp); P = indim(gp); D = outdim(gp)
     D_v = length(vars)
     D_v == D || throw(DimensionMismatch("vars has length $D_v but GP predicts D=$D outputs"))
     length(unique(vars)) == D || throw(ArgumentError("Repeated variables."))
@@ -23,7 +24,8 @@ function Decoder(gp::G, vars::AbstractVector{Int}) where {T, P, D, G <: MIMOGaus
 end
 
 # MISO outer constructor (D=1)
-function Decoder(gp::G, vars::AbstractVector{Int}) where {T, P, G <: MISOGaussianProcess{T, P}}
+function Decoder(gp::G, vars::AbstractVector{Int}) where {G <: MISOGaussianProcess}
+    T = eltype(gp); P = indim(gp)
     length(vars) == 1 || throw(DimensionMismatch("MISO GP has 1 output; vars must have 1 entry"))
     all(vars .> 0)    || throw(ArgumentError("Invalid variables."))
     return Decoder{T, P, 1, G}(gp, Vector{Int}(vars))
@@ -56,14 +58,16 @@ end
 # MIMO outer constructor
 function FiniteDecoder(
         gp::G, X::AbstractMatrix, vars::AbstractVector{Int},
-    ) where {T, P, D, G <: MIMOGaussianProcess{T, P, D}}
+    ) where {G <: MIMOGaussianProcess}
+    T = eltype(gp); P = indim(gp); D = outdim(gp)
     FiniteDecoder{T, P, D, G}(gp, Matrix{T}(X), Vector{Int}(vars))
 end
 
 # MISO outer constructor (D=1)
 function FiniteDecoder(
         gp::G, X::AbstractMatrix, vars::AbstractVector{Int},
-    ) where {T, P, G <: MISOGaussianProcess{T, P}}
+    ) where {G <: MISOGaussianProcess}
+    T = eltype(gp); P = indim(gp)
     FiniteDecoder{T, P, 1, G}(gp, Matrix{T}(X), Vector{Int}(vars))
 end
 

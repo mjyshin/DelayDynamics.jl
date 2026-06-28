@@ -1,12 +1,13 @@
 ## MISOGaussianProcess callable dispatch ##
 #
-# Concrete subtypes define their own batch callable:
+# Concrete MISO subtypes define their own batch callable:
 #
-#   (gp::HomoscedasticGP)(vecs::AbstractVector{<:AbstractVector})  → FiniteGP
-#   (gp::ImprovedMLHGP)(vecs::AbstractVector{<:AbstractVector})    → FiniteGP
-#   (gp::MLHGP)(vecs::AbstractVector{<:AbstractVector})            → FiniteGP
+#   (gp::MISOHomoscedasticGP)(vecs::AbstractVector{<:AbstractVector})  → FiniteGP
+#   (gp::MISOImprovedMLHGP)(vecs::AbstractVector{<:AbstractVector})    → FiniteGP
+#   (gp::MISOMLHGP)(vecs::AbstractVector{<:AbstractVector})            → FiniteGP
 #
-# These two methods complete the interface for ALL subtypes:
+# MISOGaussianProcess is a Union alias for the three MISO concrete types.
+# These two methods complete the interface for ALL MISO subtypes:
 
 """
     (gp::MISOGaussianProcess)(x::AbstractVector{<:Real}) -> Normal
@@ -29,6 +30,32 @@ function (gp::MISOGaussianProcess)(X::AbstractMatrix{<:Real})
         "inputs to suppress this warning."
     return gp(ColVecs(X))
 end
+
+
+## P=1 convenience callables ##
+#
+# When the GP has a 1-dimensional input space (P=1), the types of arguments become
+# unambiguous and the user can omit the vector/ColVecs wrapping:
+#
+#   gp(0.5)          scalar input  → single point → Normal   (any-P needs gp([0.5]))
+#   gp([0.5, 1.0])   plain Vector  → N=2 points  → FiniteGP (any-P treats as P-dim point)
+#
+# These P=1 overloads shadow the generic `(gp::MISOGaussianProcess)(x::AbstractVector)`
+# because `MISO*GP{T, 1}` is more specific than the Union type.
+
+(gp::MISOHomoscedasticGP{T, 1})(x::Real) where {T} =
+    first(marginals(gp(ColVecs(reshape([float(x)], 1, 1)))))
+(gp::MISOMLHGP{T, 1})(x::Real) where {T} =
+    first(marginals(gp(ColVecs(reshape([float(x)], 1, 1)))))
+(gp::MISOImprovedMLHGP{T, 1})(x::Real) where {T} =
+    first(marginals(gp(ColVecs(reshape([float(x)], 1, 1)))))
+
+(gp::MISOHomoscedasticGP{T, 1})(X::AbstractVector{<:Real}) where {T} =
+    gp(ColVecs(reshape(float.(X), 1, :)))
+(gp::MISOMLHGP{T, 1})(X::AbstractVector{<:Real}) where {T} =
+    gp(ColVecs(reshape(float.(X), 1, :)))
+(gp::MISOImprovedMLHGP{T, 1})(X::AbstractVector{<:Real}) where {T} =
+    gp(ColVecs(reshape(float.(X), 1, :)))
 
 
 ## Normal constructors on GPs ##

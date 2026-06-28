@@ -79,8 +79,9 @@ using Test
 
     @testset "PCAImprovedMLHGP with pratio < 1" begin
         # Use correlated Y so PCA actually reduces dimensions.
+        # 0.3-scale perturbation keeps the second eigenvalue clearly non-zero after ZScoring.
         Ycorr = [randn(N); randn(N)]
-        Ycorr = hcat(Ycorr[1:N], Ycorr[1:N] .+ 0.01 .* randn(N))'
+        Ycorr = hcat(Ycorr[1:N], Ycorr[1:N] .+ 0.3 .* randn(N))'
         gp = fit(GaussianProcess, X, Ycorr; pca = true, pratio = 0.5, method = :homoscedastic)
         @test gp isa PCAHomoscedasticGP
         @test length(gp.models) < D          # fewer PCs than outputs

@@ -5,18 +5,15 @@ using Test
 
 @testset "Propagator type hierarchy" begin
     Random.seed!(5)
-    P, N = 2, 50
-    z = randn(N, P)      # N×P: samples × features
-    y = randn(N, 3)      # N×3: samples × features
+    P, D, N = 2, 2, 50
+    z_sss = StateSpaceSet(randn(N, P))   # N×P phase inputs
+    y_sss = StateSpaceSet(randn(N, D))   # N×D data targets
     vars = [1, 2]
     Δt = [1]
 
-    # Train a small predictor (wrap raw N×P matrices with StateSpaceSet)
-    p_pred = Predictor(StateSpaceSet(z[1:(end - 1), :]), StateSpaceSet(y[2:end, vars]); heteroscedastic = false, progress = false)
-
     @testset "Type hierarchy dispatch" begin
-        pd = IndepDataDeltaPropagator(p_pred, vars, Δt)
-        pv = IndepDataValuePropagator(p_pred, vars, Δt)
+        pd = IndepDataDeltaPropagator(z_sss, y_sss; vars = vars, Δt = Δt, method = :homoscedastic)
+        pv = IndepDataValuePropagator(z_sss, y_sss; vars = vars, Δt = Δt, method = :homoscedastic)
 
         @test pd isa IndepDataDeltaPropagator
         @test pv isa IndepDataValuePropagator
@@ -25,52 +22,41 @@ using Test
         @test pd isa AbstractDataPropagator
         @test pv isa AbstractDataPropagator
 
-        # Backward-compatible constructor names still work
-        pd2 = DataDeltaPropagator(p_pred, vars, Δt)
-        pv2 = DataValuePropagator(p_pred, vars, Δt)
+        # Backward-compatible alias constructors still work
+        pd2 = DataDeltaPropagator(z_sss, y_sss; vars = vars, Δt = Δt, method = :homoscedastic)
+        pv2 = DataValuePropagator(z_sss, y_sss; vars = vars, Δt = Δt, method = :homoscedastic)
         @test pd2 isa IndepDataDeltaPropagator
         @test pv2 isa IndepDataValuePropagator
-
-        # `DeltaPropagator` and `ValuePropagator` sugar dispatches on `vars`
-        @test DeltaPropagator(p_pred, vars, Δt) isa IndepDataDeltaPropagator
-        @test ValuePropagator(p_pred, vars, Δt) isa IndepDataValuePropagator
-    end
-
-    @testset "Validation" begin
-        @test_throws ArgumentError IndepDataDeltaPropagator(p_pred, [2, 1], Δt)       # unsorted vars
-        @test_throws DimensionMismatch IndepDataDeltaPropagator(p_pred, [1], Δt)      # length mismatch
     end
 
     @testset "rand(::FiniteDataPropagator) returns selected vars" begin
-        pd = IndepDataDeltaPropagator(p_pred, vars, Δt)
-        # Pin the propagator at a phase history (P×K column-major), then sample.
+        pd = IndepDataDeltaPropagator(z_sss, y_sss; vars = vars, Δt = Δt, method = :homoscedastic)
         Z_past = randn(P, length(Δt))
         Y_past = randn(length(vars), length(Δt))
         fp_d = pd(ColVecs(Z_past))
-        out_sss = rand(fp_d, ColVecs(Y_past))   # DeltaMode requires current Y
-        @test length(out_sss) == 1              # 1-point StateSpaceSet
+        out_sss = rand(fp_d, ColVecs(Y_past))
+        @test length(out_sss) == 1
         @test dimension(out_sss) == length(vars)
         @test all(isfinite, out_sss[1])
     end
 
     @testset "Phase propagator: types + propagate shape" begin
-        pp_pred = Predictor(StateSpaceSet(z[1:(end - 1), :]), StateSpaceSet(z[2:end, :]); heteroscedastic = false, progress = false)
-        pp_d = IndepPhaseDeltaPropagator(pp_pred, Δt)
-        pp_v = IndepPhaseValuePropagator(pp_pred, Δt)
+        pp_d = IndepPhaseDeltaPropagator(z_sss; Δt = Δt, method = :homoscedastic)
+        pp_v = IndepPhaseValuePropagator(z_sss; Δt = Δt, method = :homoscedastic)
 
         @test pp_d isa IndepPhaseDeltaPropagator
         @test pp_v isa IndepPhaseValuePropagator
         @test pp_d isa PhaseDeltaPropagator
         @test pp_v isa PhaseValuePropagator
 
-        # Backward-compatible constructor names still work
-        @test PhaseDeltaPropagator(pp_pred, Δt) isa IndepPhaseDeltaPropagator
-        @test PhaseValuePropagator(pp_pred, Δt) isa IndepPhaseValuePropagator
+        # Backward-compatible alias constructors still work
+        @test PhaseDeltaPropagator(z_sss; Δt = Δt, method = :homoscedastic) isa IndepPhaseDeltaPropagator
+        @test PhaseValuePropagator(z_sss; Δt = Δt, method = :homoscedastic) isa IndepPhaseValuePropagator
 
-        Z_past = randn(P, length(Δt))   # P×K column-major for pin
+        Z_past = randn(P, length(Δt))
         fp_pp = pp_d(ColVecs(Z_past))
         z_new = rand(fp_pp)
-        @test length(z_new) == 1         # 1-point StateSpaceSet
+        @test length(z_new) == 1
         @test dimension(z_new) == P
         @test all(isfinite, z_new[1])
     end

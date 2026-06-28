@@ -15,9 +15,9 @@ import DynamicalSystemsBase: trajectory, step!, reinit!,
     current_parameters, initial_parameters, set_state!,
     isdiscretetime
 import DynamicalSystemsBase.StateSpaceSets: dimension
-using MultivariateStats                   # NOT @reexport: avoids pulling in MultivariateStats names we don't need
-import MultivariateStats: fit, predict    # we extend `fit` and `predict` with new method tables
-export indim, outdim                      # exposed here because StatsBase doesn't export them
+using MultivariateStats                              # NOT @reexport: avoids pulling in MultivariateStats names we don't need
+import MultivariateStats: fit, predict, indim, outdim  # `import` so all submodule extensions share the same function object
+export indim, outdim                                 # exposed here because StatsBase doesn't export them
 using OrdinaryDiffEq                      # provides FunctionMap solver for DiscreteProblem
 using ProgressMeter
 using Random

@@ -14,52 +14,26 @@
 #   models : R independent MISO GPs, one per retained PC score
 
 
-## Abstract PCA MIMO supertype ##
-
-"""
-    AbstractPCAMIMOGP{T, P, D}
-
-Abstract supertype for PCA-based MIMO GPs. `D` correlated outputs are modelled via
-`R ≤ D` independent MISO GPs on their PC scores; the remaining variance is stored as
-`λ_res`. All subtypes must have fields `std`, `W`, `λ_pc`, `λ_res`, and `models`.
-"""
-abstract type AbstractPCAMIMOGP{T, P, D} <: MIMOGaussianProcess{T, P, D} end
-
-(gp::AbstractPCAMIMOGP)(X::AbstractMatrix{<:Real}) = FiniteMIMOGP(gp, X)
-
-"""
-    variance_explained(gp::AbstractPCAMIMOGP) -> Float64
-
-Fraction of total output variance captured by the retained principal components.
-Equals `sum(λ_pc) / (sum(λ_pc) + sum(λ_res))`.
-
-Since `sum(λ_res) = sum(truncated eigenvalues)`, this equals the standard PCA
-variance-explained ratio computed from the eigenspectrum.
-"""
-variance_explained(gp::AbstractPCAMIMOGP) =
-    sum(gp.λ_pc) / (sum(gp.λ_pc) + sum(gp.λ_res))
-
-
 ## Concrete PCA MIMO types ##
 
 """
     PCAHomoscedasticGP{T, P, D}
 
-PCA MIMO GP whose `R` inner GPs are [`HomoscedasticGP`](@ref)s.
+PCA MIMO GP whose `R` inner GPs are [`MISOHomoscedasticGP`](@ref)s.
 """
-struct PCAHomoscedasticGP{T <: AbstractFloat, P, D} <: AbstractPCAMIMOGP{T, P, D}
+struct PCAHomoscedasticGP{T <: AbstractFloat, P, D} <: MIMOHomoscedasticGP{T, P, D}
     std::ZScoreTransform{T, Vector{T}}
-    W::Matrix{T}                          # D×R retained PC loadings
-    λ_pc::Vector{T}                       # R retained eigenvalues
-    λ_res::Vector{T}                      # D per-output residual variances (std space)
-    models::Vector{HomoscedasticGP{T, P}} # R independent GPs
+    W::Matrix{T}                               # D×R retained PC loadings
+    λ_pc::Vector{T}                            # R retained eigenvalues
+    λ_res::Vector{T}                           # D per-output residual variances (std space)
+    models::Vector{MISOHomoscedasticGP{T, P}}  # R independent GPs
 
     function PCAHomoscedasticGP{T, P, D}(
             std::ZScoreTransform{T, Vector{T}},
             W::Matrix{T},
             λ_pc::Vector{T},
             λ_res::Vector{T},
-            models::Vector{HomoscedasticGP{T, P}},
+            models::Vector{MISOHomoscedasticGP{T, P}},
         ) where {T, P, D}
         R = length(models)
         size(W) == (D, R) ||
@@ -76,7 +50,7 @@ function PCAHomoscedasticGP(
         W::Matrix{T},
         λ_pc::Vector{T},
         λ_res::Vector{T},
-        models::Vector{HomoscedasticGP{T, P}},
+        models::Vector{MISOHomoscedasticGP{T, P}},
     ) where {T, P}
     D = size(W, 1)
     PCAHomoscedasticGP{T, P, D}(std, W, λ_pc, λ_res, models)
@@ -86,21 +60,21 @@ end
 """
     PCAMLHGP{T, P, D}
 
-PCA MIMO GP whose `R` inner GPs are [`MLHGP`](@ref)s.
+PCA MIMO GP whose `R` inner GPs are [`MISOMLHGP`](@ref)s.
 """
-struct PCAMLHGP{T <: AbstractFloat, P, D} <: AbstractPCAMIMOGP{T, P, D}
+struct PCAMLHGP{T <: AbstractFloat, P, D} <: MIMOMLHGP{T, P, D}
     std::ZScoreTransform{T, Vector{T}}
     W::Matrix{T}
     λ_pc::Vector{T}
     λ_res::Vector{T}
-    models::Vector{MLHGP{T, P}}
+    models::Vector{MISOMLHGP{T, P}}
 
     function PCAMLHGP{T, P, D}(
             std::ZScoreTransform{T, Vector{T}},
             W::Matrix{T},
             λ_pc::Vector{T},
             λ_res::Vector{T},
-            models::Vector{MLHGP{T, P}},
+            models::Vector{MISOMLHGP{T, P}},
         ) where {T, P, D}
         R = length(models)
         size(W) == (D, R) ||
@@ -117,7 +91,7 @@ function PCAMLHGP(
         W::Matrix{T},
         λ_pc::Vector{T},
         λ_res::Vector{T},
-        models::Vector{MLHGP{T, P}},
+        models::Vector{MISOMLHGP{T, P}},
     ) where {T, P}
     D = size(W, 1)
     PCAMLHGP{T, P, D}(std, W, λ_pc, λ_res, models)
@@ -127,22 +101,22 @@ end
 """
     PCAImprovedMLHGP{T, P, D}
 
-PCA MIMO GP whose `R` inner GPs are [`ImprovedMLHGP`](@ref)s. Default for
+PCA MIMO GP whose `R` inner GPs are [`MISOImprovedMLHGP`](@ref)s. Default for
 `fit(GaussianProcess, X, Y; pca=true)`.
 """
-struct PCAImprovedMLHGP{T <: AbstractFloat, P, D} <: AbstractPCAMIMOGP{T, P, D}
+struct PCAImprovedMLHGP{T <: AbstractFloat, P, D} <: MIMOImprovedMLHGP{T, P, D}
     std::ZScoreTransform{T, Vector{T}}
     W::Matrix{T}
     λ_pc::Vector{T}
     λ_res::Vector{T}
-    models::Vector{ImprovedMLHGP{T, P}}
+    models::Vector{MISOImprovedMLHGP{T, P}}
 
     function PCAImprovedMLHGP{T, P, D}(
             std::ZScoreTransform{T, Vector{T}},
             W::Matrix{T},
             λ_pc::Vector{T},
             λ_res::Vector{T},
-            models::Vector{ImprovedMLHGP{T, P}},
+            models::Vector{MISOImprovedMLHGP{T, P}},
         ) where {T, P, D}
         R = length(models)
         size(W) == (D, R) ||
@@ -159,11 +133,26 @@ function PCAImprovedMLHGP(
         W::Matrix{T},
         λ_pc::Vector{T},
         λ_res::Vector{T},
-        models::Vector{ImprovedMLHGP{T, P}},
+        models::Vector{MISOImprovedMLHGP{T, P}},
     ) where {T, P}
     D = size(W, 1)
     PCAImprovedMLHGP{T, P, D}(std, W, λ_pc, λ_res, models)
 end
+
+
+## variance_explained ##
+
+"""
+    variance_explained(gp) -> Float64
+
+Fraction of total output variance captured by the retained principal components.
+Equals `sum(λ_pc) / (sum(λ_pc) + sum(λ_res))`.
+
+Since `sum(λ_res) = sum(truncated eigenvalues)`, this equals the standard PCA
+variance-explained ratio computed from the eigenspectrum.
+"""
+variance_explained(gp::Union{PCAHomoscedasticGP, PCAMLHGP, PCAImprovedMLHGP}) =
+    sum(gp.λ_pc) / (sum(gp.λ_pc) + sum(gp.λ_res))
 
 
 ## Statistics for PCA MIMO ##
@@ -176,35 +165,28 @@ end
 #
 # ZScoreTransform convention: scale = σ (not 1/σ), so:
 #   reconstruct(zt, Ỹ) = Ỹ .* scale .+ mean
+#
+# Shared helpers avoid repeating the reconstruction logic across the three PCA types.
 
-Statistics.mean(
-    fgp::FiniteMIMOGP{T, P, D, <:AbstractPCAMIMOGP{T, P, D}},
-) where {T, P, D} = begin
+function _pca_mean(fgp::FiniteMIMOGP)
     gp = fgp.gp
     C_mean = stack(mean(m(ColVecs(fgp.X))) for m in gp.models; dims = 1)  # R×N
     Ỹ = gp.W * C_mean                                                      # D×N (std space)
     return Ỹ .* gp.std.scale .+ gp.std.mean                                # D×N (orig space)
 end
 
-Statistics.var(
-    fgp::FiniteMIMOGP{T, P, D, <:AbstractPCAMIMOGP{T, P, D}},
-) where {T, P, D} = begin
+function _pca_var(fgp::FiniteMIMOGP)
     gp = fgp.gp
     V_pc  = stack(var(m(ColVecs(fgp.X))) for m in gp.models; dims = 1)    # R×N (std space)
     V_std = gp.W .^ 2 * V_pc .+ gp.λ_res                                  # D×N (std space)
     return V_std .* gp.std.scale .^ 2                                      # D×N (orig space)
 end
 
-Statistics.std(
-    fgp::FiniteMIMOGP{T, P, D, <:AbstractPCAMIMOGP{T, P, D}},
-) where {T, P, D} = sqrt.(var(fgp))
-
-function Random.rand(
-        rng::Random.AbstractRNG,
-        fgp::FiniteMIMOGP{T, P, D, <:AbstractPCAMIMOGP{T, P, D}},
-    ) where {T, P, D}
+function _pca_rand(rng::Random.AbstractRNG, fgp::FiniteMIMOGP)
     gp = fgp.gp
+    T = eltype(fgp)
     N = size(fgp.X, 2)
+    D = outdim(fgp)
     C_samp = stack(rand(rng, m(ColVecs(fgp.X))) for m in gp.models; dims = 1)  # R×N
     Ỹ_gp  = gp.W * C_samp                                                      # D×N (std space)
     ε     = randn(rng, T, D, N) .* sqrt.(gp.λ_res)                             # D×N residual
@@ -212,10 +194,31 @@ function Random.rand(
     return Ỹ .* gp.std.scale .+ gp.std.mean                                    # D×N (orig space)
 end
 
-StatsBase.mean_and_var(
-    fgp::FiniteMIMOGP{T, P, D, <:AbstractPCAMIMOGP{T, P, D}},
-) where {T, P, D} = (mean(fgp), var(fgp))
+Statistics.mean(fgp::FiniteMIMOGP{T, P, D, <:PCAHomoscedasticGP}) where {T, P, D} = _pca_mean(fgp)
+Statistics.mean(fgp::FiniteMIMOGP{T, P, D, <:PCAMLHGP}) where {T, P, D} = _pca_mean(fgp)
+Statistics.mean(fgp::FiniteMIMOGP{T, P, D, <:PCAImprovedMLHGP}) where {T, P, D} = _pca_mean(fgp)
 
-StatsBase.mean_and_std(
-    fgp::FiniteMIMOGP{T, P, D, <:AbstractPCAMIMOGP{T, P, D}},
-) where {T, P, D} = (mean(fgp), std(fgp))
+Statistics.var(fgp::FiniteMIMOGP{T, P, D, <:PCAHomoscedasticGP}) where {T, P, D} = _pca_var(fgp)
+Statistics.var(fgp::FiniteMIMOGP{T, P, D, <:PCAMLHGP}) where {T, P, D} = _pca_var(fgp)
+Statistics.var(fgp::FiniteMIMOGP{T, P, D, <:PCAImprovedMLHGP}) where {T, P, D} = _pca_var(fgp)
+
+Random.rand(rng::Random.AbstractRNG, fgp::FiniteMIMOGP{T, P, D, <:PCAHomoscedasticGP}) where {T, P, D} = _pca_rand(rng, fgp)
+Random.rand(rng::Random.AbstractRNG, fgp::FiniteMIMOGP{T, P, D, <:PCAMLHGP}) where {T, P, D} = _pca_rand(rng, fgp)
+Random.rand(rng::Random.AbstractRNG, fgp::FiniteMIMOGP{T, P, D, <:PCAImprovedMLHGP}) where {T, P, D} = _pca_rand(rng, fgp)
+
+
+## MIMO union alias ##
+
+"""
+    MIMOGaussianProcess
+
+Union of all multi-output (MIMO) GP abstract family types:
+[`MIMOHomoscedasticGP`](@ref), [`MIMOMLHGP`](@ref), [`MIMOImprovedMLHGP`](@ref).
+
+Useful for `isa` checks across all MIMO GPs:
+
+```julia
+gp isa MIMOGaussianProcess   # true for any MIMO GP (Indep or PCA)
+```
+"""
+const MIMOGaussianProcess = Union{MIMOHomoscedasticGP, MIMOMLHGP, MIMOImprovedMLHGP}

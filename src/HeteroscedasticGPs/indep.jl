@@ -152,3 +152,10 @@ Random.rand(rng::Random.AbstractRNG, fgp::FiniteMIMOGP{T, P, D, <:IndepImprovedM
 Statistics.std(fgp::FiniteMIMOGP) = sqrt.(Statistics.var(fgp))
 StatsBase.mean_and_var(fgp::FiniteMIMOGP) = (Statistics.mean(fgp), Statistics.var(fgp))
 StatsBase.mean_and_std(fgp::FiniteMIMOGP) = (Statistics.mean(fgp), Statistics.std(fgp))
+
+# MIMO single-point marginals: mirror of `(gp::MISOGaussianProcess)(x) → Normal`.
+# Assumes the FiniteMIMOGP was created with a single query point (N=1).
+AbstractGPs.marginals(fgp::FiniteMIMOGP{T, P, D}) where {T, P, D} =
+    let (μ, σ) = mean_and_std(fgp)
+        [Normal(μ[d, 1], σ[d, 1]) for d in 1:D]
+    end

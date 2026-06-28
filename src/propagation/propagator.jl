@@ -8,10 +8,6 @@ Concrete subtypes:
 
 - [`DeltaMode`](@ref): `x' = x + f(x)` — the propagator GPs model increments.
 - [`ValueMode`](@ref): `x' = f(x)`     — the propagator GPs model raw values.
-
-The mode is encoded in the concrete propagator struct name (`Indep*Delta*` vs
-`Indep*Value*`, `PCA*Delta*` vs `PCA*Value*`) rather than as a type parameter.
-`PropMode` singletons are returned by `_propmode` helpers for dispatch.
 """
 abstract type PropMode end
 struct DeltaMode <: PropMode end
@@ -25,8 +21,7 @@ abstract type Propagator{T <: AbstractFloat, P, K} end
 """
     AbstractDataPropagator{T, P, D, K} <: Propagator{T, P, K}
 
-Common supertype for all data propagators. `Dynamics` types accept this abstract
-type as their `propagator` field so any flavour works.
+Common supertype for all data propagators.
 """
 abstract type AbstractDataPropagator{T <: AbstractFloat, P, D, K} <: Propagator{T, P, K} end
 
@@ -38,122 +33,133 @@ Phase-side analogue of [`AbstractDataPropagator`](@ref).
 abstract type AbstractPhasePropagator{T <: AbstractFloat, P, K} <: Propagator{T, P, K} end
 
 
-## Mode-specific abstract data propagator types ##
-
-abstract type DataDeltaPropagator{T <: AbstractFloat, P, D, K} <: AbstractDataPropagator{T, P, D, K} end
-abstract type DataValuePropagator{T <: AbstractFloat, P, D, K} <: AbstractDataPropagator{T, P, D, K} end
-abstract type ExtendedDataDeltaPropagator{T <: AbstractFloat, Pe, Do, K} <: AbstractDataPropagator{T, Pe, Do, K} end
-abstract type ExtendedDataValuePropagator{T <: AbstractFloat, Pe, Do, K} <: AbstractDataPropagator{T, Pe, Do, K} end
-
-
-## Mode-specific abstract phase propagator types ##
-
-abstract type PhaseDeltaPropagator{T <: AbstractFloat, P, K} <: AbstractPhasePropagator{T, P, K} end
-abstract type PhaseValuePropagator{T <: AbstractFloat, P, K} <: AbstractPhasePropagator{T, P, K} end
-
-
-## Independent data propagators ##
+## Data propagators ##
 
 """
-    IndepDataDeltaPropagator{T, P, D, K, G} <: DataDeltaPropagator{T, P, D, K}
+    DataDeltaPropagator{T, P, D, K, GI, GP} <: AbstractDataPropagator{T, P, D, K}
 
-Propagates `D` data variables forward via `K` independent MIMO GPs in delta
-(increment) mode. Each GP predicts `yᵢ(t+Δtₖ) − yᵢ(t)` for the selected `vars`.
-`gps[k]` is a `MIMOGaussianProcess{T,P,D}` for lag `Δt[k]`.
+Propagates `D` data variables forward via `K` GPs per lag in delta (increment) mode.
+`gps_indep` holds independent MIMO (or MISO) GPs for `vars_indep`; `gps_pca` holds
+PCA MIMO GPs for `vars_pca`. Either vector may be empty (but not both).
+Default: all variables are `vars_indep`, `vars_pca` is empty.
 """
-struct IndepDataDeltaPropagator{
+struct DataDeltaPropagator{
         T <: AbstractFloat, P, D, K,
-        G <: GaussianProcess{T},
-    } <: DataDeltaPropagator{T, P, D, K}
-    gps::Vector{G}
+        GI <: GaussianProcess{T},
+        GP <: GaussianProcess{T},
+    } <: AbstractDataPropagator{T, P, D, K}
+    gps_indep::Vector{GI}
+    gps_pca::Vector{GP}
+    vars_indep::Vector{Int}
+    vars_pca::Vector{Int}
     vars::Vector{Int}
     Δt::Vector{Int}
 
-    function IndepDataDeltaPropagator{T, P, D, K, G}(
-            gps::Vector{G}, vars::AbstractVector{Int}, Δt::AbstractVector{Int},
-        ) where {T, P, D, K, G}
+    function DataDeltaPropagator{T, P, D, K, GI, GP}(
+            gps_indep::Vector{GI}, gps_pca::Vector{GP},
+            vars_indep::AbstractVector{Int}, vars_pca::AbstractVector{Int},
+            vars::AbstractVector{Int}, Δt::AbstractVector{Int},
+        ) where {T, P, D, K, GI, GP}
+        (isempty(gps_indep) && isempty(gps_pca)) &&
+            throw(ArgumentError("At least one of gps_indep, gps_pca must be non-empty"))
+        isempty(gps_indep) || length(gps_indep) == K ||
+            throw(DimensionMismatch("Expected $K gps_indep, got $(length(gps_indep))"))
+        isempty(gps_pca) || length(gps_pca) == K ||
+            throw(DimensionMismatch("Expected $K gps_pca, got $(length(gps_pca))"))
         _check_propagator_vars(vars, D)
         _check_propagator_Δt(Δt, K)
-        length(gps) == K ||
-            throw(DimensionMismatch("Expected $K GPs, got $(length(gps))"))
-        return new{T, P, D, K, G}(gps, Vector{Int}(vars), Vector{Int}(Δt))
+        isempty(intersect(vars_indep, vars_pca)) ||
+            throw(ArgumentError("vars_indep and vars_pca must be disjoint"))
+        return new{T, P, D, K, GI, GP}(
+            gps_indep, gps_pca,
+            Vector{Int}(vars_indep), Vector{Int}(vars_pca),
+            Vector{Int}(vars), Vector{Int}(Δt),
+        )
     end
 end
-# MIMO outer constructor (D from type param)
-function IndepDataDeltaPropagator(
-        gps::Vector{G}, vars::AbstractVector{Int}, Δt::AbstractVector{Int},
-    ) where {G <: MIMOGaussianProcess}
-    g = first(gps); T = eltype(g); P = indim(g); D = outdim(g); K = length(gps)
-    IndepDataDeltaPropagator{T, P, D, K, G}(gps, vars, Δt)
-end
-# MISO outer constructor (D=1 fixed)
-function IndepDataDeltaPropagator(
-        gps::Vector{G}, vars::AbstractVector{Int}, Δt::AbstractVector{Int},
-    ) where {G <: MISOGaussianProcess}
-    g = first(gps); T = eltype(g); P = indim(g); K = length(gps)
-    IndepDataDeltaPropagator{T, P, 1, K, G}(gps, vars, Δt)
+
+function DataDeltaPropagator(
+        gps_indep::Vector{GI}, gps_pca::Vector{GP},
+        vars_indep::AbstractVector{Int}, vars_pca::AbstractVector{Int},
+        Δt::AbstractVector{Int},
+    ) where {GI <: GaussianProcess, GP <: GaussianProcess}
+    ref = isempty(gps_indep) ? first(gps_pca) : first(gps_indep)
+    T = eltype(ref); P = indim(ref); K = length(Δt)
+    vars = sort(union(vars_indep, vars_pca))
+    D = length(vars)
+    DataDeltaPropagator{T, P, D, K, GI, GP}(gps_indep, gps_pca, vars_indep, vars_pca, vars, Δt)
 end
 
 
 """
-    IndepDataValuePropagator{T, P, D, K, G} <: DataValuePropagator{T, P, D, K}
+    DataValuePropagator{T, P, D, K, GI, GP} <: AbstractDataPropagator{T, P, D, K}
 
-Propagates `D` data variables forward via `K` independent MIMO GPs in value
-(absolute) mode. Each GP predicts `yᵢ(t+Δtₖ)` directly for the selected `vars`.
+Value-mode analogue of [`DataDeltaPropagator`](@ref): GPs predict `yᵢ(t+Δtₖ)` directly.
 """
-struct IndepDataValuePropagator{
+struct DataValuePropagator{
         T <: AbstractFloat, P, D, K,
-        G <: GaussianProcess{T},
-    } <: DataValuePropagator{T, P, D, K}
-    gps::Vector{G}
+        GI <: GaussianProcess{T},
+        GP <: GaussianProcess{T},
+    } <: AbstractDataPropagator{T, P, D, K}
+    gps_indep::Vector{GI}
+    gps_pca::Vector{GP}
+    vars_indep::Vector{Int}
+    vars_pca::Vector{Int}
     vars::Vector{Int}
     Δt::Vector{Int}
 
-    function IndepDataValuePropagator{T, P, D, K, G}(
-            gps::Vector{G}, vars::AbstractVector{Int}, Δt::AbstractVector{Int},
-        ) where {T, P, D, K, G}
+    function DataValuePropagator{T, P, D, K, GI, GP}(
+            gps_indep::Vector{GI}, gps_pca::Vector{GP},
+            vars_indep::AbstractVector{Int}, vars_pca::AbstractVector{Int},
+            vars::AbstractVector{Int}, Δt::AbstractVector{Int},
+        ) where {T, P, D, K, GI, GP}
+        (isempty(gps_indep) && isempty(gps_pca)) &&
+            throw(ArgumentError("At least one of gps_indep, gps_pca must be non-empty"))
+        isempty(gps_indep) || length(gps_indep) == K ||
+            throw(DimensionMismatch("Expected $K gps_indep, got $(length(gps_indep))"))
+        isempty(gps_pca) || length(gps_pca) == K ||
+            throw(DimensionMismatch("Expected $K gps_pca, got $(length(gps_pca))"))
         _check_propagator_vars(vars, D)
         _check_propagator_Δt(Δt, K)
-        length(gps) == K ||
-            throw(DimensionMismatch("Expected $K GPs, got $(length(gps))"))
-        return new{T, P, D, K, G}(gps, Vector{Int}(vars), Vector{Int}(Δt))
+        isempty(intersect(vars_indep, vars_pca)) ||
+            throw(ArgumentError("vars_indep and vars_pca must be disjoint"))
+        return new{T, P, D, K, GI, GP}(
+            gps_indep, gps_pca,
+            Vector{Int}(vars_indep), Vector{Int}(vars_pca),
+            Vector{Int}(vars), Vector{Int}(Δt),
+        )
     end
 end
-function IndepDataValuePropagator(
-        gps::Vector{G}, vars::AbstractVector{Int}, Δt::AbstractVector{Int},
-    ) where {G <: MIMOGaussianProcess}
-    g = first(gps); T = eltype(g); P = indim(g); D = outdim(g); K = length(gps)
-    IndepDataValuePropagator{T, P, D, K, G}(gps, vars, Δt)
+
+function DataValuePropagator(
+        gps_indep::Vector{GI}, gps_pca::Vector{GP},
+        vars_indep::AbstractVector{Int}, vars_pca::AbstractVector{Int},
+        Δt::AbstractVector{Int},
+    ) where {GI <: GaussianProcess, GP <: GaussianProcess}
+    ref = isempty(gps_indep) ? first(gps_pca) : first(gps_indep)
+    T = eltype(ref); P = indim(ref); K = length(Δt)
+    vars = sort(union(vars_indep, vars_pca))
+    D = length(vars)
+    DataValuePropagator{T, P, D, K, GI, GP}(gps_indep, gps_pca, vars_indep, vars_pca, vars, Δt)
 end
-function IndepDataValuePropagator(
-        gps::Vector{G}, vars::AbstractVector{Int}, Δt::AbstractVector{Int},
-    ) where {G <: MISOGaussianProcess}
-    g = first(gps); T = eltype(g); P = indim(g); K = length(gps)
-    IndepDataValuePropagator{T, P, 1, K, G}(gps, vars, Δt)
-end
-
-# Backward-compatible constructor shims (name changes only).
-DataDeltaPropagator(gps, vars, Δt) = IndepDataDeltaPropagator(gps, vars, Δt)
-DataValuePropagator(gps, vars, Δt) = IndepDataValuePropagator(gps, vars, Δt)
 
 
-## Joint independent data propagator ##
+## Joint data propagator ##
 
 """
-    JointIndepDataPropagator{T, P, D, K}
+    JointDataPropagator{T, P, D, K}
 
-Pair of `IndepDataDeltaPropagator` + `IndepDataValuePropagator` sharing the
-same output `vars` and time lags `Δt`.
+Pair of [`DataDeltaPropagator`](@ref) + [`DataValuePropagator`](@ref).
 """
-struct JointIndepDataPropagator{T <: AbstractFloat, P, D, K} <: AbstractDataPropagator{T, P, D, K}
-    delta::IndepDataDeltaPropagator{T, P}
-    value::IndepDataValuePropagator{T, P}
+struct JointDataPropagator{T <: AbstractFloat, P, D, K} <: AbstractDataPropagator{T, P, D, K}
+    delta::DataDeltaPropagator{T, P}
+    value::DataValuePropagator{T, P}
     vars::Vector{Int}
     Δt::Vector{Int}
 
-    function JointIndepDataPropagator(
-            delta::IndepDataDeltaPropagator{T, P},
-            value::IndepDataValuePropagator{T, P},
+    function JointDataPropagator(
+            delta::DataDeltaPropagator{T, P},
+            value::DataValuePropagator{T, P},
             vars::AbstractVector{Int},
             Δt::AbstractVector{Int},
         ) where {T, P}
@@ -166,64 +172,57 @@ struct JointIndepDataPropagator{T <: AbstractFloat, P, D, K} <: AbstractDataProp
         return new{T, P, D, K}(delta, value, Vector{Int}(vars), Vector{Int}(Δt))
     end
 end
-JointIndepDataPropagator(delta::IndepDataDeltaPropagator, value::IndepDataValuePropagator) =
-    JointIndepDataPropagator(
+
+JointDataPropagator(delta::DataDeltaPropagator, value::DataValuePropagator) =
+    JointDataPropagator(
         delta, value,
         sort(union(delta.vars, value.vars)),
         sort(union(delta.Δt, value.Δt)),
     )
 
-const JointDataPropagator = JointIndepDataPropagator
-
 
 ## Extended data propagators ##
 
 """
-    IndepExtendedDataDeltaPropagator{T, Pe, Do, K}
+    ExtendedDataDeltaPropagator{T, Pe, Do, K}
 
-Typed wrapper around an [`IndepDataDeltaPropagator`](@ref) trained on extended
-phase input `vcat(Y_std, Z)` (size `Pe = Di + P`).
+Wrapper around a [`DataDeltaPropagator`](@ref) trained on extended phase input
+`vcat(Y_std, Z)` (size `Pe = Di + P`). Always uses independent GPs.
 """
-struct IndepExtendedDataDeltaPropagator{T <: AbstractFloat, Pe, Do, K} <: ExtendedDataDeltaPropagator{T, Pe, Do, K}
-    prop::IndepDataDeltaPropagator{T, Pe, Do, K}
+struct ExtendedDataDeltaPropagator{T <: AbstractFloat, Pe, Do, K} <: AbstractDataPropagator{T, Pe, Do, K}
+    prop::DataDeltaPropagator{T, Pe, Do, K}
 end
 
 """
-    IndepExtendedDataValuePropagator{T, Pe, Do, K}
+    ExtendedDataValuePropagator{T, Pe, Do, K}
 
-Value-mode analogue of [`IndepExtendedDataDeltaPropagator`](@ref).
+Value-mode analogue of [`ExtendedDataDeltaPropagator`](@ref).
 """
-struct IndepExtendedDataValuePropagator{T <: AbstractFloat, Pe, Do, K} <: ExtendedDataValuePropagator{T, Pe, Do, K}
-    prop::IndepDataValuePropagator{T, Pe, Do, K}
+struct ExtendedDataValuePropagator{T <: AbstractFloat, Pe, Do, K} <: AbstractDataPropagator{T, Pe, Do, K}
+    prop::DataValuePropagator{T, Pe, Do, K}
 end
 
-ExtendedDataPropagator(inner::IndepDataDeltaPropagator{T, Pe, Do, K}) where {T, Pe, Do, K} =
-    IndepExtendedDataDeltaPropagator{T, Pe, Do, K}(inner)
-ExtendedDataPropagator(inner::IndepDataValuePropagator{T, Pe, Do, K}) where {T, Pe, Do, K} =
-    IndepExtendedDataValuePropagator{T, Pe, Do, K}(inner)
-
-Base.getproperty(p::IndepExtendedDataDeltaPropagator, s::Symbol) =
+Base.getproperty(p::ExtendedDataDeltaPropagator, s::Symbol) =
     s === :prop ? getfield(p, :prop) : getproperty(getfield(p, :prop), s)
-Base.getproperty(p::IndepExtendedDataValuePropagator, s::Symbol) =
+Base.getproperty(p::ExtendedDataValuePropagator, s::Symbol) =
     s === :prop ? getfield(p, :prop) : getproperty(getfield(p, :prop), s)
 
 
 ## Joint extended data propagator ##
 
-struct JointIndepExtendedDataPropagator{T <: AbstractFloat, Pe, Do, K} <: AbstractDataPropagator{T, Pe, Do, K}
-    delta::IndepExtendedDataDeltaPropagator{T, Pe}
-    value::IndepExtendedDataValuePropagator{T, Pe}
+struct JointExtendedDataPropagator{T <: AbstractFloat, Pe, Do, K} <: AbstractDataPropagator{T, Pe, Do, K}
+    delta::ExtendedDataDeltaPropagator{T, Pe}
+    value::ExtendedDataValuePropagator{T, Pe}
     vars::Vector{Int}
     Δt::Vector{Int}
 
-    function JointIndepExtendedDataPropagator(
-            delta::IndepExtendedDataDeltaPropagator{T, Pe},
-            value::IndepExtendedDataValuePropagator{T, Pe},
+    function JointExtendedDataPropagator(
+            delta::ExtendedDataDeltaPropagator{T, Pe},
+            value::ExtendedDataValuePropagator{T, Pe},
             vars::AbstractVector{Int},
             Δt::AbstractVector{Int},
         ) where {T, Pe}
-        Do = length(vars)
-        K = length(Δt)
+        Do = length(vars); K = length(Δt)
         vars == sort(union(delta.vars, value.vars)) ||
             throw(ArgumentError("Invalid joint extended propagator vars."))
         Δt == sort(union(delta.Δt, value.Δt)) ||
@@ -231,102 +230,122 @@ struct JointIndepExtendedDataPropagator{T <: AbstractFloat, Pe, Do, K} <: Abstra
         return new{T, Pe, Do, K}(delta, value, Vector{Int}(vars), Vector{Int}(Δt))
     end
 end
-JointIndepExtendedDataPropagator(delta, value) =
-    JointIndepExtendedDataPropagator(
+
+JointExtendedDataPropagator(delta::ExtendedDataDeltaPropagator, value::ExtendedDataValuePropagator) =
+    JointExtendedDataPropagator(
         delta, value,
         sort(union(delta.vars, value.vars)),
         sort(union(delta.Δt, value.Δt)),
     )
 
-const JointExtendedDataPropagator = JointIndepExtendedDataPropagator
 
-
-## Independent phase propagators ##
+## Phase propagators ##
 
 """
-    IndepPhaseDeltaPropagator{T, P, K, G} <: PhaseDeltaPropagator{T, P, K}
+    PhaseDeltaPropagator{T, P, K, GI, GP} <: AbstractPhasePropagator{T, P, K}
 
-Propagates phase-space coordinates via `K` independent MIMO GPs in delta mode.
-`gps[k]` is a `MIMOGaussianProcess{T,P,P}` for lag `Δt[k]`.
+Propagates phase-space coordinates via `K` GPs per lag in delta mode.
+`gps_indep` / `gps_pca` are independent / PCA MIMO GPs; either may be empty.
+`vars_indep` and `vars_pca` partition `1:P`.
 """
-struct IndepPhaseDeltaPropagator{
+struct PhaseDeltaPropagator{
         T <: AbstractFloat, P, K,
-        G <: GaussianProcess{T},
-    } <: PhaseDeltaPropagator{T, P, K}
-    gps::Vector{G}
+        GI <: GaussianProcess{T},
+        GP <: GaussianProcess{T},
+    } <: AbstractPhasePropagator{T, P, K}
+    gps_indep::Vector{GI}
+    gps_pca::Vector{GP}
+    vars_indep::Vector{Int}
+    vars_pca::Vector{Int}
     Δt::Vector{Int}
 
-    function IndepPhaseDeltaPropagator{T, P, K, G}(
-            gps::Vector{G}, Δt::AbstractVector{Int},
-        ) where {T, P, K, G}
+    function PhaseDeltaPropagator{T, P, K, GI, GP}(
+            gps_indep::Vector{GI}, gps_pca::Vector{GP},
+            vars_indep::AbstractVector{Int}, vars_pca::AbstractVector{Int},
+            Δt::AbstractVector{Int},
+        ) where {T, P, K, GI, GP}
+        (isempty(gps_indep) && isempty(gps_pca)) &&
+            throw(ArgumentError("At least one of gps_indep, gps_pca must be non-empty"))
+        isempty(gps_indep) || length(gps_indep) == K ||
+            throw(DimensionMismatch("Expected $K gps_indep, got $(length(gps_indep))"))
+        isempty(gps_pca) || length(gps_pca) == K ||
+            throw(DimensionMismatch("Expected $K gps_pca, got $(length(gps_pca))"))
         _check_propagator_Δt(Δt, K)
-        length(gps) == K ||
-            throw(DimensionMismatch("Expected $K GPs, got $(length(gps))"))
-        return new{T, P, K, G}(gps, Vector{Int}(Δt))
+        return new{T, P, K, GI, GP}(
+            gps_indep, gps_pca,
+            Vector{Int}(vars_indep), Vector{Int}(vars_pca),
+            Vector{Int}(Δt),
+        )
     end
 end
-function IndepPhaseDeltaPropagator(
-        gps::Vector{G}, Δt::AbstractVector{Int},
-    ) where {G <: MIMOGaussianProcess}
-    g = first(gps); T = eltype(g); P = indim(g); K = length(gps)
-    IndepPhaseDeltaPropagator{T, P, K, G}(gps, Δt)
-end
-function IndepPhaseDeltaPropagator(
-        gps::Vector{G}, Δt::AbstractVector{Int},
-    ) where {G <: MISOGaussianProcess}
-    g = first(gps); T = eltype(g); P = indim(g); K = length(gps)
-    IndepPhaseDeltaPropagator{T, P, K, G}(gps, Δt)
+
+function PhaseDeltaPropagator(
+        gps_indep::Vector{GI}, gps_pca::Vector{GP},
+        vars_indep::AbstractVector{Int}, vars_pca::AbstractVector{Int},
+        Δt::AbstractVector{Int},
+    ) where {GI <: GaussianProcess, GP <: GaussianProcess}
+    ref = isempty(gps_indep) ? first(gps_pca) : first(gps_indep)
+    T = eltype(ref); P = indim(ref); K = length(Δt)
+    PhaseDeltaPropagator{T, P, K, GI, GP}(gps_indep, gps_pca, vars_indep, vars_pca, Δt)
 end
 
 """
-    IndepPhaseValuePropagator{T, P, K, G} <: PhaseValuePropagator{T, P, K}
+    PhaseValuePropagator{T, P, K, GI, GP} <: AbstractPhasePropagator{T, P, K}
 
-Propagates phase-space coordinates via `K` independent MIMO GPs in value mode.
+Value-mode analogue of [`PhaseDeltaPropagator`](@ref).
 """
-struct IndepPhaseValuePropagator{
+struct PhaseValuePropagator{
         T <: AbstractFloat, P, K,
-        G <: GaussianProcess{T},
-    } <: PhaseValuePropagator{T, P, K}
-    gps::Vector{G}
+        GI <: GaussianProcess{T},
+        GP <: GaussianProcess{T},
+    } <: AbstractPhasePropagator{T, P, K}
+    gps_indep::Vector{GI}
+    gps_pca::Vector{GP}
+    vars_indep::Vector{Int}
+    vars_pca::Vector{Int}
     Δt::Vector{Int}
 
-    function IndepPhaseValuePropagator{T, P, K, G}(
-            gps::Vector{G}, Δt::AbstractVector{Int},
-        ) where {T, P, K, G}
+    function PhaseValuePropagator{T, P, K, GI, GP}(
+            gps_indep::Vector{GI}, gps_pca::Vector{GP},
+            vars_indep::AbstractVector{Int}, vars_pca::AbstractVector{Int},
+            Δt::AbstractVector{Int},
+        ) where {T, P, K, GI, GP}
+        (isempty(gps_indep) && isempty(gps_pca)) &&
+            throw(ArgumentError("At least one of gps_indep, gps_pca must be non-empty"))
+        isempty(gps_indep) || length(gps_indep) == K ||
+            throw(DimensionMismatch("Expected $K gps_indep, got $(length(gps_indep))"))
+        isempty(gps_pca) || length(gps_pca) == K ||
+            throw(DimensionMismatch("Expected $K gps_pca, got $(length(gps_pca))"))
         _check_propagator_Δt(Δt, K)
-        length(gps) == K ||
-            throw(DimensionMismatch("Expected $K GPs, got $(length(gps))"))
-        return new{T, P, K, G}(gps, Vector{Int}(Δt))
+        return new{T, P, K, GI, GP}(
+            gps_indep, gps_pca,
+            Vector{Int}(vars_indep), Vector{Int}(vars_pca),
+            Vector{Int}(Δt),
+        )
     end
 end
-function IndepPhaseValuePropagator(
-        gps::Vector{G}, Δt::AbstractVector{Int},
-    ) where {G <: MIMOGaussianProcess}
-    g = first(gps); T = eltype(g); P = indim(g); K = length(gps)
-    IndepPhaseValuePropagator{T, P, K, G}(gps, Δt)
-end
-function IndepPhaseValuePropagator(
-        gps::Vector{G}, Δt::AbstractVector{Int},
-    ) where {G <: MISOGaussianProcess}
-    g = first(gps); T = eltype(g); P = indim(g); K = length(gps)
-    IndepPhaseValuePropagator{T, P, K, G}(gps, Δt)
+
+function PhaseValuePropagator(
+        gps_indep::Vector{GI}, gps_pca::Vector{GP},
+        vars_indep::AbstractVector{Int}, vars_pca::AbstractVector{Int},
+        Δt::AbstractVector{Int},
+    ) where {GI <: GaussianProcess, GP <: GaussianProcess}
+    ref = isempty(gps_indep) ? first(gps_pca) : first(gps_indep)
+    T = eltype(ref); P = indim(ref); K = length(Δt)
+    PhaseValuePropagator{T, P, K, GI, GP}(gps_indep, gps_pca, vars_indep, vars_pca, Δt)
 end
 
-# Backward-compatible shims.
-PhaseDeltaPropagator(gps, Δt) = IndepPhaseDeltaPropagator(gps, Δt)
-PhaseValuePropagator(gps, Δt) = IndepPhaseValuePropagator(gps, Δt)
 
+## Joint phase propagator ##
 
-## Joint independent phase propagator ##
-
-struct JointIndepPhasePropagator{T <: AbstractFloat, P, K} <: AbstractPhasePropagator{T, P, K}
-    delta::IndepPhaseDeltaPropagator{T, P}
-    value::IndepPhaseValuePropagator{T, P}
+struct JointPhasePropagator{T <: AbstractFloat, P, K} <: AbstractPhasePropagator{T, P, K}
+    delta::PhaseDeltaPropagator{T, P}
+    value::PhaseValuePropagator{T, P}
     Δt::Vector{Int}
 
-    function JointIndepPhasePropagator(
-            delta::IndepPhaseDeltaPropagator{T, P},
-            value::IndepPhaseValuePropagator{T, P},
+    function JointPhasePropagator(
+            delta::PhaseDeltaPropagator{T, P},
+            value::PhaseValuePropagator{T, P},
             Δt::AbstractVector{Int},
         ) where {T, P}
         K = length(Δt)
@@ -335,190 +354,9 @@ struct JointIndepPhasePropagator{T <: AbstractFloat, P, K} <: AbstractPhasePropa
         return new{T, P, K}(delta, value, Vector{Int}(Δt))
     end
 end
-JointIndepPhasePropagator(delta::IndepPhaseDeltaPropagator, value::IndepPhaseValuePropagator) =
-    JointIndepPhasePropagator(delta, value, sort(union(delta.Δt, value.Δt)))
 
-const JointPhasePropagator = JointIndepPhasePropagator
-
-
-## PCA data propagators ##
-
-"""
-    PCADataDeltaPropagator{T, P, D, K, G} <: DataDeltaPropagator{T, P, D, K}
-
-Data propagator in delta mode using `K` PCA-based MIMO GPs (one per lag).
-Each `gps[k]` is a PCA GP ([`PCAHomoscedasticGP`](@ref), [`PCAMLHGP`](@ref), or
-[`PCAImprovedMLHGP`](@ref)) that predicts increments in standardized PC-score space.
-"""
-struct PCADataDeltaPropagator{
-        T <: AbstractFloat, P, D, K,
-        G <: GaussianProcess{T},
-    } <: DataDeltaPropagator{T, P, D, K}
-    gps::Vector{G}
-    vars::Vector{Int}
-    Δt::Vector{Int}
-
-    function PCADataDeltaPropagator{T, P, D, K, G}(
-            gps::Vector{G}, vars::AbstractVector{Int}, Δt::AbstractVector{Int},
-        ) where {T, P, D, K, G}
-        _check_propagator_vars(vars, D)
-        _check_propagator_Δt(Δt, K)
-        length(gps) == K ||
-            throw(DimensionMismatch("Expected $K GPs, got $(length(gps))"))
-        return new{T, P, D, K, G}(gps, Vector{Int}(vars), Vector{Int}(Δt))
-    end
-end
-function PCADataDeltaPropagator(
-        gps::Vector{G}, vars::AbstractVector{Int}, Δt::AbstractVector{Int},
-    ) where {G <: Union{PCAHomoscedasticGP, PCAMLHGP, PCAImprovedMLHGP}}
-    g = first(gps); T = eltype(g); P = indim(g); D = outdim(g); K = length(gps)
-    PCADataDeltaPropagator{T, P, D, K, G}(gps, vars, Δt)
-end
-
-"""
-    PCADataValuePropagator{T, P, D, K, G} <: DataValuePropagator{T, P, D, K}
-
-Value-mode analogue of [`PCADataDeltaPropagator`](@ref).
-"""
-struct PCADataValuePropagator{
-        T <: AbstractFloat, P, D, K,
-        G <: GaussianProcess{T},
-    } <: DataValuePropagator{T, P, D, K}
-    gps::Vector{G}
-    vars::Vector{Int}
-    Δt::Vector{Int}
-
-    function PCADataValuePropagator{T, P, D, K, G}(
-            gps::Vector{G}, vars::AbstractVector{Int}, Δt::AbstractVector{Int},
-        ) where {T, P, D, K, G}
-        _check_propagator_vars(vars, D)
-        _check_propagator_Δt(Δt, K)
-        length(gps) == K ||
-            throw(DimensionMismatch("Expected $K GPs, got $(length(gps))"))
-        return new{T, P, D, K, G}(gps, Vector{Int}(vars), Vector{Int}(Δt))
-    end
-end
-function PCADataValuePropagator(
-        gps::Vector{G}, vars::AbstractVector{Int}, Δt::AbstractVector{Int},
-    ) where {G <: Union{PCAHomoscedasticGP, PCAMLHGP, PCAImprovedMLHGP}}
-    g = first(gps); T = eltype(g); P = indim(g); D = outdim(g); K = length(gps)
-    PCADataValuePropagator{T, P, D, K, G}(gps, vars, Δt)
-end
-
-
-## Joint PCA data propagator ##
-
-"""
-    JointPCADataPropagator{T, P, D, K, GV, GD}
-
-Pairs a `PCADataValuePropagator` and a `PCADataDeltaPropagator` sharing the
-same output `vars` and lags. Removed: the old `vars_pca`/`vars_indep` mixing —
-all variables are handled by the PCA GPs.
-"""
-struct JointPCADataPropagator{
-        T <: AbstractFloat, P, D, K,
-        GV <: GaussianProcess{T},
-        GD <: GaussianProcess{T},
-    } <: AbstractDataPropagator{T, P, D, K}
-    value::PCADataValuePropagator{T, P, D, K, GV}
-    delta::PCADataDeltaPropagator{T, P, D, K, GD}
-    vars::Vector{Int}
-    Δt::Vector{Int}
-
-    function JointPCADataPropagator(
-            value::PCADataValuePropagator{T, P, D, K, GV},
-            delta::PCADataDeltaPropagator{T, P, D, K, GD},
-        ) where {T, P, D, K, GV, GD}
-        vars = sort(union(value.vars, delta.vars))
-        Δt   = sort(union(value.Δt, delta.Δt))
-        return new{T, P, D, K, GV, GD}(value, delta, Vector{Int}(vars), Vector{Int}(Δt))
-    end
-end
-
-Base.size(p::JointPCADataPropagator{T, P, D, K}) where {T, P, D, K} = (P, D, K)
-
-
-## PCA phase propagators ##
-
-"""
-    PCADeltaPhasePropagator{T, P, K, G} <: PhaseDeltaPropagator{T, P, K}
-
-Phase propagator in delta mode using `K` PCA MIMO GPs (one per lag).
-"""
-struct PCADeltaPhasePropagator{
-        T <: AbstractFloat, P, K,
-        G <: GaussianProcess{T},
-    } <: PhaseDeltaPropagator{T, P, K}
-    gps::Vector{G}
-    Δt::Vector{Int}
-
-    function PCADeltaPhasePropagator{T, P, K, G}(
-            gps::Vector{G}, Δt::AbstractVector{Int},
-        ) where {T, P, K, G}
-        _check_propagator_Δt(Δt, K)
-        length(gps) == K ||
-            throw(DimensionMismatch("Expected $K GPs, got $(length(gps))"))
-        return new{T, P, K, G}(gps, Vector{Int}(Δt))
-    end
-end
-function PCADeltaPhasePropagator(
-        gps::Vector{G}, Δt::AbstractVector{Int},
-    ) where {G <: Union{PCAHomoscedasticGP, PCAMLHGP, PCAImprovedMLHGP}}
-    g = first(gps); T = eltype(g); P = indim(g); K = length(gps)
-    PCADeltaPhasePropagator{T, P, K, G}(gps, Δt)
-end
-
-"""
-    PCAValuePhasePropagator{T, P, K, G} <: PhaseValuePropagator{T, P, K}
-
-Value-mode analogue of [`PCADeltaPhasePropagator`](@ref).
-"""
-struct PCAValuePhasePropagator{
-        T <: AbstractFloat, P, K,
-        G <: GaussianProcess{T},
-    } <: PhaseValuePropagator{T, P, K}
-    gps::Vector{G}
-    Δt::Vector{Int}
-
-    function PCAValuePhasePropagator{T, P, K, G}(
-            gps::Vector{G}, Δt::AbstractVector{Int},
-        ) where {T, P, K, G}
-        _check_propagator_Δt(Δt, K)
-        length(gps) == K ||
-            throw(DimensionMismatch("Expected $K GPs, got $(length(gps))"))
-        return new{T, P, K, G}(gps, Vector{Int}(Δt))
-    end
-end
-function PCAValuePhasePropagator(
-        gps::Vector{G}, Δt::AbstractVector{Int},
-    ) where {G <: Union{PCAHomoscedasticGP, PCAMLHGP, PCAImprovedMLHGP}}
-    g = first(gps); T = eltype(g); P = indim(g); K = length(gps)
-    PCAValuePhasePropagator{T, P, K, G}(gps, Δt)
-end
-
-
-## Joint PCA phase propagator ##
-
-struct JointPCAPhasePropagator{
-        T <: AbstractFloat, P, K,
-        GV <: GaussianProcess{T},
-        GD <: GaussianProcess{T},
-    } <: AbstractPhasePropagator{T, P, K}
-    value::PCAValuePhasePropagator{T, P, K, GV}
-    delta::PCADeltaPhasePropagator{T, P, K, GD}
-    Δt::Vector{Int}
-
-    function JointPCAPhasePropagator(
-            value::PCAValuePhasePropagator{T, P, K, GV},
-            delta::PCADeltaPhasePropagator{T, P, K, GD},
-        ) where {T, P, K, GV, GD}
-        Δt = sort(union(value.Δt, delta.Δt))
-        K2 = length(Δt)
-        return new{T, P, K2, GV, GD}(value, delta, Δt)
-    end
-end
-
-Base.size(::JointPCAPhasePropagator{T, P, K}) where {T, P, K} = (P, P, K)
+JointPhasePropagator(delta::PhaseDeltaPropagator, value::PhaseValuePropagator) =
+    JointPhasePropagator(delta, value, sort(union(delta.Δt, value.Δt)))
 
 
 ## Validation helpers ##
@@ -542,19 +380,15 @@ end
 
 ## Size API ##
 
-Base.size(::IndepDataDeltaPropagator{T, P, D, K}) where {T, P, D, K} = (P, D, K)
-Base.size(::IndepDataValuePropagator{T, P, D, K}) where {T, P, D, K} = (P, D, K)
-Base.size(::IndepExtendedDataDeltaPropagator{T, Pe, Do, K}) where {T, Pe, Do, K} = (Pe, Do, K)
-Base.size(::IndepExtendedDataValuePropagator{T, Pe, Do, K}) where {T, Pe, Do, K} = (Pe, Do, K)
-Base.size(::IndepPhaseDeltaPropagator{T, P, K}) where {T, P, K} = (P, P, K)
-Base.size(::IndepPhaseValuePropagator{T, P, K}) where {T, P, K} = (P, P, K)
-Base.size(::JointIndepDataPropagator{T, P, D, K}) where {T, P, D, K} = (P, D, K)
-Base.size(::JointIndepExtendedDataPropagator{T, Pe, Do, K}) where {T, Pe, Do, K} = (Pe, Do, K)
-Base.size(::JointIndepPhasePropagator{T, P, K}) where {T, P, K} = (P, P, K)
-Base.size(::PCADataDeltaPropagator{T, P, D, K}) where {T, P, D, K} = (P, D, K)
-Base.size(::PCADataValuePropagator{T, P, D, K}) where {T, P, D, K} = (P, D, K)
-Base.size(::PCADeltaPhasePropagator{T, P, K}) where {T, P, K} = (P, P, K)
-Base.size(::PCAValuePhasePropagator{T, P, K}) where {T, P, K} = (P, P, K)
+Base.size(::DataDeltaPropagator{T, P, D, K}) where {T, P, D, K} = (P, D, K)
+Base.size(::DataValuePropagator{T, P, D, K}) where {T, P, D, K} = (P, D, K)
+Base.size(::JointDataPropagator{T, P, D, K}) where {T, P, D, K} = (P, D, K)
+Base.size(::ExtendedDataDeltaPropagator{T, Pe, Do, K}) where {T, Pe, Do, K} = (Pe, Do, K)
+Base.size(::ExtendedDataValuePropagator{T, Pe, Do, K}) where {T, Pe, Do, K} = (Pe, Do, K)
+Base.size(::JointExtendedDataPropagator{T, Pe, Do, K}) where {T, Pe, Do, K} = (Pe, Do, K)
+Base.size(::PhaseDeltaPropagator{T, P, K}) where {T, P, K} = (P, P, K)
+Base.size(::PhaseValuePropagator{T, P, K}) where {T, P, K} = (P, P, K)
+Base.size(::JointPhasePropagator{T, P, K}) where {T, P, K} = (P, P, K)
 Base.size(p::Propagator, i::Int) = size(p)[i]
 
 
@@ -571,16 +405,14 @@ struct FiniteDataPropagator{
         Prop <: AbstractDataPropagator{T, P, D, K},
     }
     prop::Prop
-    zs::Matrix{T}   # P × K; column j is the phase input for lag j
+    zs::Matrix{T}   # P × K
 
     function FiniteDataPropagator(
             prop::AbstractDataPropagator{T, P, D, K},
             zs::AbstractMatrix{<:Real},
         ) where {T, P, D, K}
         size(zs) == (P, K) || throw(
-            DimensionMismatch(
-                "zs has size $(size(zs)) but propagator expects (P=$P, K=$K)"
-            )
+            DimensionMismatch("zs has size $(size(zs)) but propagator expects (P=$P, K=$K)")
         )
         return new{T, P, D, K, typeof(prop)}(prop, Matrix{T}(zs))
     end
@@ -604,9 +436,7 @@ struct FinitePhasePropagator{
             zs::AbstractMatrix{<:Real},
         ) where {T, P, K}
         size(zs) == (P, K) || throw(
-            DimensionMismatch(
-                "zs has size $(size(zs)) but phase propagator expects (P=$P, K=$K)"
-            )
+            DimensionMismatch("zs has size $(size(zs)) but phase propagator expects (P=$P, K=$K)")
         )
         return new{T, P, K, typeof(prop)}(prop, Matrix{T}(zs))
     end

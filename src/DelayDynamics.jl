@@ -81,19 +81,13 @@ include("propagation/propagator.jl")
 export Propagator
 export PropMode, DeltaMode, ValueMode
 export AbstractDataPropagator, AbstractPhasePropagator
-# Abstract mode-qualified types
-export DataDeltaPropagator, DataValuePropagator
-export ExtendedDataDeltaPropagator, ExtendedDataValuePropagator
-export PhaseDeltaPropagator, PhaseValuePropagator
-# Independent concrete types
-export IndepDataDeltaPropagator, IndepDataValuePropagator, JointIndepDataPropagator
-export IndepExtendedDataDeltaPropagator, IndepExtendedDataValuePropagator, JointIndepExtendedDataPropagator
-export IndepPhaseDeltaPropagator, IndepPhaseValuePropagator, JointIndepPhasePropagator
-# Backward-compatible aliases
-export JointDataPropagator, JointPhasePropagator, JointExtendedDataPropagator
-# PCA concrete types
-export PCADataDeltaPropagator, PCADataValuePropagator, JointPCADataPropagator
-export PCADeltaPhasePropagator, PCAValuePhasePropagator, JointPCAPhasePropagator
+# Concrete data propagators
+export DataDeltaPropagator, DataValuePropagator, JointDataPropagator
+export ExtendedDataDeltaPropagator, ExtendedDataValuePropagator, JointExtendedDataPropagator
+# Concrete phase propagators
+export PhaseDeltaPropagator, PhaseValuePropagator, JointPhasePropagator
+# Finite (evaluated) propagators
+export FiniteDataPropagator, FinitePhasePropagator
 
 include("propagation/sample.jl")
 export mixture

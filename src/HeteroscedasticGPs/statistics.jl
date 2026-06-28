@@ -78,3 +78,4 @@ per-point marginal `Normal` distributions from the GP posterior.
 """
 Distributions.Normal(gp::MISOGaussianProcess, X::AbstractVector{<:AbstractVector}) =
     marginals(gp(X))
+

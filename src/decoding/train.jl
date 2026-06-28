@@ -27,7 +27,7 @@ function Decoder(
     Z = _to_colmajor(z)
     Y = _align_yz(Z, _targets_to_colmajor(y))
     resolved_vars = isnothing(vars) ? collect(1:size(Y, 1)) : collect(vars)
-    gp = fit(GaussianProcess, Z, Y; method, pca, θ_init, kernel, δ, δ_max, kwargs...)
+    gp = fit(GaussianProcess, ColVecs(Z), ColVecs(Y); method, pca, θ_init, kernel, δ, δ_max, kwargs...)
     return Decoder(gp, resolved_vars)
 end
 

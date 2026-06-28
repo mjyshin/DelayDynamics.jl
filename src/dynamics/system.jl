@@ -154,13 +154,22 @@ DynamicalSystemsBase.DynamicalSystem(dyn::AbstractDataDynamics, y0::AbstractVect
 function DynamicalSystemsBase.DynamicalSystem(
         dyn::PhaseDynamics,
         z0::_Input;
-        y0::Union{AbstractVector, Real} = fill(eltype(dyn)(NaN), size(dyn, 2)),
+        y0::Union{_Input, AbstractVector{<:Real}, Real} = fill(eltype(dyn)(NaN), size(dyn, 2)),
         trajectories::Int = 1,
         aggregator::Function = mixture,
         rng::Random.AbstractRNG = Random.default_rng(),
     )
     F = eltype(dyn)
-    y0_raw = y0 isa Real ? F[y0] : Vector{F}(y0)
+    # Normalize y0 to a D-length vector.
+    # Multi-point inputs (StateSpaceSet, matrix, …) are reduced to their last
+    # observation — the natural "most recent" data point.
+    y0_raw = if y0 isa Real
+        F[y0]
+    elseif y0 isa AbstractVector{<:Real}
+        Vector{F}(y0)
+    else
+        vec(Matrix{F}(_to_colmajor(y0))[:, end])
+    end
     Z0 = Matrix{F}(_to_colmajor(z0))
     y0_init = _resolve_phase_y0(dyn, Z0, y0_raw)
     u0 = build_initial_state(dyn, Z0, y0_init)

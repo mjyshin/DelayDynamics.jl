@@ -50,7 +50,7 @@ using Test
     end
 
     @testset "DataDeltaPropagator — pure PCA" begin
-        pd_pca = DataDeltaPropagator(z_sss, y_sss; Δt, vars_pca = true, method = :homoscedastic)
+        pd_pca = DataDeltaPropagator(z_sss, y_sss; Δt, pca = true, method = :homoscedastic)
         @test pd_pca isa DataDeltaPropagator
         @test isempty(pd_pca.vars_indep)
         @test pd_pca.vars_pca == collect(1:D)
@@ -73,13 +73,13 @@ using Test
     end
 
     @testset "DataDeltaPropagator — mixed indep+PCA" begin
-        vars_pca_sel = [1, 2]
+        pca_sel = [1, 2]
         pd_mix = DataDeltaPropagator(
-            z_sss, y_sss; Δt, vars_pca = vars_pca_sel, method = :homoscedastic,
+            z_sss, y_sss; Δt, pca = pca_sel, method = :homoscedastic,
         )
         @test pd_mix isa DataDeltaPropagator
-        @test pd_mix.vars_pca == vars_pca_sel
-        @test pd_mix.vars_indep == setdiff(collect(1:D), vars_pca_sel)
+        @test pd_mix.vars_pca == pca_sel
+        @test pd_mix.vars_indep == setdiff(collect(1:D), pca_sel)
         @test pd_mix.vars == collect(1:D)
 
         fp = pd_mix(ColVecs(randn(P, length(Δt))))
@@ -89,23 +89,23 @@ using Test
         @test all(isfinite, out[1])
     end
 
-    @testset "vars_pca degenerate fallback" begin
+    @testset "pca degenerate fallback" begin
         # Single vars_pca entry → PCA on 1 output is trivial; falls back to all-indep
-        pd = DataDeltaPropagator(z_sss, y_sss; Δt, vars_pca = [2], method = :homoscedastic)
+        pd = DataDeltaPropagator(z_sss, y_sss; Δt, pca = [2], method = :homoscedastic)
         @test isempty(pd.vars_pca)
         @test pd.vars_indep == collect(1:D)
 
-        # vars_pca=true with only 1 selected var → falls back
-        pd2 = DataDeltaPropagator(z_sss, y_sss; Δt, vars = [3], vars_pca = true, method = :homoscedastic)
+        # pca=true with only 1 selected var → falls back
+        pd2 = DataDeltaPropagator(z_sss, y_sss; Δt, vars = [3], pca = true, method = :homoscedastic)
         @test isempty(pd2.vars_pca)
         @test pd2.vars_indep == [3]
 
-        # vars_pca pointing outside the model → treated as empty → falls back
-        pd3 = DataDeltaPropagator(z_sss, y_sss; Δt, vars_pca = [99], method = :homoscedastic)
+        # pca pointing outside the model → treated as empty → falls back
+        pd3 = DataDeltaPropagator(z_sss, y_sss; Δt, pca = [99], method = :homoscedastic)
         @test isempty(pd3.vars_pca)
 
-        # Two vars_pca entries → kept (not degenerate)
-        pd4 = DataDeltaPropagator(z_sss, y_sss; Δt, vars_pca = [1, 2], method = :homoscedastic)
+        # Two pca entries → kept (not degenerate)
+        pd4 = DataDeltaPropagator(z_sss, y_sss; Δt, pca = [1, 2], method = :homoscedastic)
         @test pd4.vars_pca == [1, 2]
         @test pd4.vars_indep == [3, 4]
     end
@@ -137,7 +137,7 @@ using Test
         p_joint = Propagator(z_sss, y_sss; prop_mode = :joint, method = :homoscedastic)
         @test p_joint isa JointDataPropagator
 
-        p_pca = Propagator(z_sss, y_sss; vars_pca = true, method = :homoscedastic)
+        p_pca = Propagator(z_sss, y_sss; pca = true, method = :homoscedastic)
         @test p_pca isa JointDataPropagator
         @test isempty(p_pca.delta.vars_indep)
     end
@@ -168,7 +168,7 @@ using Test
     end
 
     @testset "PhaseValuePropagator — pure PCA" begin
-        pp = PhaseValuePropagator(z_sss; Δt, vars_pca = true, method = :homoscedastic)
+        pp = PhaseValuePropagator(z_sss; Δt, pca = true, method = :homoscedastic)
         @test pp isa PhaseValuePropagator
         @test isempty(pp.vars_indep)
         @test pp.vars_pca == collect(1:P)
@@ -196,7 +196,7 @@ using Test
         pp = Propagator(z_sss; prop_mode = :delta, method = :homoscedastic)
         @test pp isa PhaseDeltaPropagator
 
-        pp_pca = Propagator(z_sss; vars_pca = true, method = :homoscedastic)
+        pp_pca = Propagator(z_sss; pca = true, method = :homoscedastic)
         @test pp_pca isa JointPhasePropagator
         @test isempty(pp_pca.delta.vars_indep)
     end

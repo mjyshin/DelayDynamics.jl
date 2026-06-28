@@ -89,7 +89,7 @@ function (dec::Decoder{T, P, D})(z::AbstractVector{<:Real}) where {T, P, D}
     length(z) == P || throw(
         DimensionMismatch("z has length $(length(z)) but decoder expects P = $P")
     )
-    return dec(reshape(z, P, 1))    # delegate to the _Input callable below
+    return FiniteDecoder(dec.gp, Matrix{T}(reshape(z, P, 1)), dec.vars)
 end
 
 """

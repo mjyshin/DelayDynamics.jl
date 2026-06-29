@@ -4,15 +4,15 @@
     Decoder(z, y; vars=nothing, method=:heteroscedastic, pca=false, pratio=1.0, …) -> Decoder
 
 Train a [`Decoder`](@ref) from phase coordinates `z` to data `y`.
-Fits one [`MIMOGaussianProcess`](@ref) mapping `P`-dimensional phase to `D` outputs.
 
 `vars` selects which ambient data indices this decoder maps to (default: `1:D`
 inferred from `y`). `z` and `y` are auto-aligned.
 
 `pca` mirrors the propagator convention: `false` (default) trains independent
-per-output GPs; `true` or a vector of variable indices trains a PCA MIMO GP (falls
-back to independent when ≤1 variable would use PCA). `pratio` sets the PCA
-variance-retention threshold (only used when PCA is active).
+per-output GPs for all variables; `true` trains a PCA MIMO GP for all variables;
+`pca=[i,j,…]` trains a PCA MIMO GP for the listed variables and independent GPs
+for the rest (falls back to all-independent when ≤1 variable would use PCA).
+`pratio` sets the PCA variance-retention threshold (only used when PCA is active).
 """
 function Decoder(
         z::_Input,
@@ -35,22 +35,16 @@ function Decoder(
     Z = _to_colmajor(z)
     Y = _align_yz(Z, _targets_to_colmajor(y))
     resolved_vars = isnothing(vars) ? collect(1:size(Y, 1)) : collect(vars)
-    # Convert pca → pca_bool with degenerate-single-var fallback.
-    pca_bool = if pca === false
-        false
-    elseif pca === true
-        length(resolved_vars) > 1
-    else
-        pca_v = filter(x -> x ∈ resolved_vars, sort(unique(collect(Int, pca isa Int ? [pca] : pca))))
-        length(pca_v) > 1
-    end
-    # Build fit kwargs; v is only valid for ImprovedMLHGP-family methods.
+    vars_indep, vars_pca_v = _resolve_pca(resolved_vars, pca)
     fit_kw = (; θ_init, kernel, δ, δ_max, iterations, g_tol, show_trace)
     method ∈ (:heteroscedastic, :imlhgp) && (fit_kw = merge(fit_kw, (; v)))
     isnothing(optimizer) || (fit_kw = merge(fit_kw, (; optimizer)))
     isnothing(backend)   || (fit_kw = merge(fit_kw, (; backend)))
-    gp = fit(GaussianProcess, ColVecs(Z), ColVecs(Y); method, pca=pca_bool, pratio, fit_kw...)
-    return Decoder(gp, resolved_vars)
+    gp_indep = isempty(vars_indep) ? nothing :
+               fit(GaussianProcess, ColVecs(Z), ColVecs(Y[vars_indep, :]); method, pca=false, pratio, fit_kw...)
+    gp_pca   = isempty(vars_pca_v) ? nothing :
+               fit(GaussianProcess, ColVecs(Z), ColVecs(Y[vars_pca_v, :]); method, pca=true, pratio, fit_kw...)
+    return Decoder(gp_indep, gp_pca, vars_indep, vars_pca_v)
 end
 
 """

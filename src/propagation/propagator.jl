@@ -39,33 +39,38 @@ abstract type AbstractPhasePropagator{T <: AbstractFloat, P, K} <: Propagator{T,
     DataDeltaPropagator{T, P, D, K, GI, GP} <: AbstractDataPropagator{T, P, D, K}
 
 Propagates `D` data variables forward via `K` GPs per lag in delta (increment) mode.
-`gps_indep` holds independent MIMO (or MISO) GPs for `vars_indep`; `gps_pca` holds
-PCA MIMO GPs for `vars_pca`. Either vector may be empty (but not both).
-Default: all variables are `vars_indep`, `vars_pca` is empty.
+`gps_indep` is a length-K `Vector{GI}` of independent MIMO/MISO GPs for `vars_indep`,
+or `nothing` when all variables use PCA. `gps_pca` is a length-K `Vector{GP}` of PCA
+MIMO GPs for `vars_pca`, or `nothing` when all variables use independent GPs.
 """
 struct DataDeltaPropagator{
         T <: AbstractFloat, P, D, K,
         GI <: GaussianProcess{T},
         GP <: GaussianProcess{T},
     } <: AbstractDataPropagator{T, P, D, K}
-    gps_indep::Vector{GI}
-    gps_pca::Vector{GP}
+    gps_indep::Union{Nothing, Vector{GI}}
+    gps_pca::Union{Nothing, Vector{GP}}
     vars_indep::Vector{Int}
     vars_pca::Vector{Int}
     vars::Vector{Int}
     Δt::Vector{Int}
 
     function DataDeltaPropagator{T, P, D, K, GI, GP}(
-            gps_indep::Vector{GI}, gps_pca::Vector{GP},
+            gps_indep::Union{Nothing, Vector{GI}},
+            gps_pca::Union{Nothing, Vector{GP}},
             vars_indep::AbstractVector{Int}, vars_pca::AbstractVector{Int},
             vars::AbstractVector{Int}, Δt::AbstractVector{Int},
         ) where {T, P, D, K, GI, GP}
-        (isempty(gps_indep) && isempty(gps_pca)) &&
-            throw(ArgumentError("At least one of gps_indep, gps_pca must be non-empty"))
-        isempty(gps_indep) || length(gps_indep) == K ||
-            throw(DimensionMismatch("Expected $K gps_indep, got $(length(gps_indep))"))
-        isempty(gps_pca) || length(gps_pca) == K ||
-            throw(DimensionMismatch("Expected $K gps_pca, got $(length(gps_pca))"))
+        (isnothing(gps_indep) && isnothing(gps_pca)) &&
+            throw(ArgumentError("At least one of gps_indep, gps_pca must be non-nothing"))
+        if !isnothing(gps_indep)
+            length(gps_indep) == K ||
+                throw(DimensionMismatch("Expected $K gps_indep, got $(length(gps_indep))"))
+        end
+        if !isnothing(gps_pca)
+            length(gps_pca) == K ||
+                throw(DimensionMismatch("Expected $K gps_pca, got $(length(gps_pca))"))
+        end
         _check_propagator_vars(vars, D)
         _check_propagator_Δt(Δt, K)
         isempty(intersect(vars_indep, vars_pca)) ||
@@ -79,14 +84,18 @@ struct DataDeltaPropagator{
 end
 
 function DataDeltaPropagator(
-        gps_indep::Vector{GI}, gps_pca::Vector{GP},
+        gps_indep::Union{Nothing, Vector{<:GaussianProcess}},
+        gps_pca::Union{Nothing, Vector{<:GaussianProcess}},
         vars_indep::AbstractVector{Int}, vars_pca::AbstractVector{Int},
         Δt::AbstractVector{Int},
-    ) where {GI <: GaussianProcess, GP <: GaussianProcess}
-    ref = isempty(gps_indep) ? first(gps_pca) : first(gps_indep)
-    T = eltype(ref); P = indim(ref); K = length(Δt)
-    vars = sort(union(vars_indep, vars_pca))
-    D = length(vars)
+    )
+    (isnothing(gps_indep) && isnothing(gps_pca)) &&
+        throw(ArgumentError("At least one of gps_indep, gps_pca must be non-nothing"))
+    ref_gp = isnothing(gps_indep) ? first(gps_pca) : first(gps_indep)
+    T = eltype(ref_gp); P = indim(ref_gp); K = length(Δt)
+    vars = sort(union(vars_indep, vars_pca)); D = length(vars)
+    GI = isnothing(gps_indep) ? typeof(ref_gp) : eltype(gps_indep)
+    GP = isnothing(gps_pca)   ? typeof(ref_gp) : eltype(gps_pca)
     DataDeltaPropagator{T, P, D, K, GI, GP}(gps_indep, gps_pca, vars_indep, vars_pca, vars, Δt)
 end
 
@@ -101,24 +110,29 @@ struct DataValuePropagator{
         GI <: GaussianProcess{T},
         GP <: GaussianProcess{T},
     } <: AbstractDataPropagator{T, P, D, K}
-    gps_indep::Vector{GI}
-    gps_pca::Vector{GP}
+    gps_indep::Union{Nothing, Vector{GI}}
+    gps_pca::Union{Nothing, Vector{GP}}
     vars_indep::Vector{Int}
     vars_pca::Vector{Int}
     vars::Vector{Int}
     Δt::Vector{Int}
 
     function DataValuePropagator{T, P, D, K, GI, GP}(
-            gps_indep::Vector{GI}, gps_pca::Vector{GP},
+            gps_indep::Union{Nothing, Vector{GI}},
+            gps_pca::Union{Nothing, Vector{GP}},
             vars_indep::AbstractVector{Int}, vars_pca::AbstractVector{Int},
             vars::AbstractVector{Int}, Δt::AbstractVector{Int},
         ) where {T, P, D, K, GI, GP}
-        (isempty(gps_indep) && isempty(gps_pca)) &&
-            throw(ArgumentError("At least one of gps_indep, gps_pca must be non-empty"))
-        isempty(gps_indep) || length(gps_indep) == K ||
-            throw(DimensionMismatch("Expected $K gps_indep, got $(length(gps_indep))"))
-        isempty(gps_pca) || length(gps_pca) == K ||
-            throw(DimensionMismatch("Expected $K gps_pca, got $(length(gps_pca))"))
+        (isnothing(gps_indep) && isnothing(gps_pca)) &&
+            throw(ArgumentError("At least one of gps_indep, gps_pca must be non-nothing"))
+        if !isnothing(gps_indep)
+            length(gps_indep) == K ||
+                throw(DimensionMismatch("Expected $K gps_indep, got $(length(gps_indep))"))
+        end
+        if !isnothing(gps_pca)
+            length(gps_pca) == K ||
+                throw(DimensionMismatch("Expected $K gps_pca, got $(length(gps_pca))"))
+        end
         _check_propagator_vars(vars, D)
         _check_propagator_Δt(Δt, K)
         isempty(intersect(vars_indep, vars_pca)) ||
@@ -132,14 +146,18 @@ struct DataValuePropagator{
 end
 
 function DataValuePropagator(
-        gps_indep::Vector{GI}, gps_pca::Vector{GP},
+        gps_indep::Union{Nothing, Vector{<:GaussianProcess}},
+        gps_pca::Union{Nothing, Vector{<:GaussianProcess}},
         vars_indep::AbstractVector{Int}, vars_pca::AbstractVector{Int},
         Δt::AbstractVector{Int},
-    ) where {GI <: GaussianProcess, GP <: GaussianProcess}
-    ref = isempty(gps_indep) ? first(gps_pca) : first(gps_indep)
-    T = eltype(ref); P = indim(ref); K = length(Δt)
-    vars = sort(union(vars_indep, vars_pca))
-    D = length(vars)
+    )
+    (isnothing(gps_indep) && isnothing(gps_pca)) &&
+        throw(ArgumentError("At least one of gps_indep, gps_pca must be non-nothing"))
+    ref_gp = isnothing(gps_indep) ? first(gps_pca) : first(gps_indep)
+    T = eltype(ref_gp); P = indim(ref_gp); K = length(Δt)
+    vars = sort(union(vars_indep, vars_pca)); D = length(vars)
+    GI = isnothing(gps_indep) ? typeof(ref_gp) : eltype(gps_indep)
+    GP = isnothing(gps_pca)   ? typeof(ref_gp) : eltype(gps_pca)
     DataValuePropagator{T, P, D, K, GI, GP}(gps_indep, gps_pca, vars_indep, vars_pca, vars, Δt)
 end
 
@@ -245,31 +263,37 @@ JointExtendedDataPropagator(delta::ExtendedDataDeltaPropagator, value::ExtendedD
     PhaseDeltaPropagator{T, P, K, GI, GP} <: AbstractPhasePropagator{T, P, K}
 
 Propagates phase-space coordinates via `K` GPs per lag in delta mode.
-`gps_indep` / `gps_pca` are independent / PCA MIMO GPs; either may be empty.
-`vars_indep` and `vars_pca` partition `1:P`.
+`gps_indep` is a length-K `Vector{GI}` of independent MIMO/MISO GPs for `vars_indep`,
+or `nothing`. `gps_pca` is a length-K `Vector{GP}` of PCA MIMO GPs for `vars_pca`,
+or `nothing`. `vars_indep` and `vars_pca` partition `1:P`.
 """
 struct PhaseDeltaPropagator{
         T <: AbstractFloat, P, K,
         GI <: GaussianProcess{T},
         GP <: GaussianProcess{T},
     } <: AbstractPhasePropagator{T, P, K}
-    gps_indep::Vector{GI}
-    gps_pca::Vector{GP}
+    gps_indep::Union{Nothing, Vector{GI}}
+    gps_pca::Union{Nothing, Vector{GP}}
     vars_indep::Vector{Int}
     vars_pca::Vector{Int}
     Δt::Vector{Int}
 
     function PhaseDeltaPropagator{T, P, K, GI, GP}(
-            gps_indep::Vector{GI}, gps_pca::Vector{GP},
+            gps_indep::Union{Nothing, Vector{GI}},
+            gps_pca::Union{Nothing, Vector{GP}},
             vars_indep::AbstractVector{Int}, vars_pca::AbstractVector{Int},
             Δt::AbstractVector{Int},
         ) where {T, P, K, GI, GP}
-        (isempty(gps_indep) && isempty(gps_pca)) &&
-            throw(ArgumentError("At least one of gps_indep, gps_pca must be non-empty"))
-        isempty(gps_indep) || length(gps_indep) == K ||
-            throw(DimensionMismatch("Expected $K gps_indep, got $(length(gps_indep))"))
-        isempty(gps_pca) || length(gps_pca) == K ||
-            throw(DimensionMismatch("Expected $K gps_pca, got $(length(gps_pca))"))
+        (isnothing(gps_indep) && isnothing(gps_pca)) &&
+            throw(ArgumentError("At least one of gps_indep, gps_pca must be non-nothing"))
+        if !isnothing(gps_indep)
+            length(gps_indep) == K ||
+                throw(DimensionMismatch("Expected $K gps_indep, got $(length(gps_indep))"))
+        end
+        if !isnothing(gps_pca)
+            length(gps_pca) == K ||
+                throw(DimensionMismatch("Expected $K gps_pca, got $(length(gps_pca))"))
+        end
         _check_propagator_Δt(Δt, K)
         return new{T, P, K, GI, GP}(
             gps_indep, gps_pca,
@@ -280,12 +304,17 @@ struct PhaseDeltaPropagator{
 end
 
 function PhaseDeltaPropagator(
-        gps_indep::Vector{GI}, gps_pca::Vector{GP},
+        gps_indep::Union{Nothing, Vector{<:GaussianProcess}},
+        gps_pca::Union{Nothing, Vector{<:GaussianProcess}},
         vars_indep::AbstractVector{Int}, vars_pca::AbstractVector{Int},
         Δt::AbstractVector{Int},
-    ) where {GI <: GaussianProcess, GP <: GaussianProcess}
-    ref = isempty(gps_indep) ? first(gps_pca) : first(gps_indep)
-    T = eltype(ref); P = indim(ref); K = length(Δt)
+    )
+    (isnothing(gps_indep) && isnothing(gps_pca)) &&
+        throw(ArgumentError("At least one of gps_indep, gps_pca must be non-nothing"))
+    ref_gp = isnothing(gps_indep) ? first(gps_pca) : first(gps_indep)
+    T = eltype(ref_gp); P = indim(ref_gp); K = length(Δt)
+    GI = isnothing(gps_indep) ? typeof(ref_gp) : eltype(gps_indep)
+    GP = isnothing(gps_pca)   ? typeof(ref_gp) : eltype(gps_pca)
     PhaseDeltaPropagator{T, P, K, GI, GP}(gps_indep, gps_pca, vars_indep, vars_pca, Δt)
 end
 
@@ -299,23 +328,28 @@ struct PhaseValuePropagator{
         GI <: GaussianProcess{T},
         GP <: GaussianProcess{T},
     } <: AbstractPhasePropagator{T, P, K}
-    gps_indep::Vector{GI}
-    gps_pca::Vector{GP}
+    gps_indep::Union{Nothing, Vector{GI}}
+    gps_pca::Union{Nothing, Vector{GP}}
     vars_indep::Vector{Int}
     vars_pca::Vector{Int}
     Δt::Vector{Int}
 
     function PhaseValuePropagator{T, P, K, GI, GP}(
-            gps_indep::Vector{GI}, gps_pca::Vector{GP},
+            gps_indep::Union{Nothing, Vector{GI}},
+            gps_pca::Union{Nothing, Vector{GP}},
             vars_indep::AbstractVector{Int}, vars_pca::AbstractVector{Int},
             Δt::AbstractVector{Int},
         ) where {T, P, K, GI, GP}
-        (isempty(gps_indep) && isempty(gps_pca)) &&
-            throw(ArgumentError("At least one of gps_indep, gps_pca must be non-empty"))
-        isempty(gps_indep) || length(gps_indep) == K ||
-            throw(DimensionMismatch("Expected $K gps_indep, got $(length(gps_indep))"))
-        isempty(gps_pca) || length(gps_pca) == K ||
-            throw(DimensionMismatch("Expected $K gps_pca, got $(length(gps_pca))"))
+        (isnothing(gps_indep) && isnothing(gps_pca)) &&
+            throw(ArgumentError("At least one of gps_indep, gps_pca must be non-nothing"))
+        if !isnothing(gps_indep)
+            length(gps_indep) == K ||
+                throw(DimensionMismatch("Expected $K gps_indep, got $(length(gps_indep))"))
+        end
+        if !isnothing(gps_pca)
+            length(gps_pca) == K ||
+                throw(DimensionMismatch("Expected $K gps_pca, got $(length(gps_pca))"))
+        end
         _check_propagator_Δt(Δt, K)
         return new{T, P, K, GI, GP}(
             gps_indep, gps_pca,
@@ -326,12 +360,17 @@ struct PhaseValuePropagator{
 end
 
 function PhaseValuePropagator(
-        gps_indep::Vector{GI}, gps_pca::Vector{GP},
+        gps_indep::Union{Nothing, Vector{<:GaussianProcess}},
+        gps_pca::Union{Nothing, Vector{<:GaussianProcess}},
         vars_indep::AbstractVector{Int}, vars_pca::AbstractVector{Int},
         Δt::AbstractVector{Int},
-    ) where {GI <: GaussianProcess, GP <: GaussianProcess}
-    ref = isempty(gps_indep) ? first(gps_pca) : first(gps_indep)
-    T = eltype(ref); P = indim(ref); K = length(Δt)
+    )
+    (isnothing(gps_indep) && isnothing(gps_pca)) &&
+        throw(ArgumentError("At least one of gps_indep, gps_pca must be non-nothing"))
+    ref_gp = isnothing(gps_indep) ? first(gps_pca) : first(gps_indep)
+    T = eltype(ref_gp); P = indim(ref_gp); K = length(Δt)
+    GI = isnothing(gps_indep) ? typeof(ref_gp) : eltype(gps_indep)
+    GP = isnothing(gps_pca)   ? typeof(ref_gp) : eltype(gps_pca)
     PhaseValuePropagator{T, P, K, GI, GP}(gps_indep, gps_pca, vars_indep, vars_pca, Δt)
 end
 

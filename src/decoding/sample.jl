@@ -1,9 +1,10 @@
 ## Decoder sampling ##
 #
-# _dec_sss: select local output rows from a D×N matrix, transpose, wrap as StateSpaceSet.
-# Two dispatch paths:
-#   MIMO (G<:MIMOGaussianProcess): gp(X) → FiniteMIMOGP → mean/var return D×N Matrix
-#   MISO (G<:MISOGaussianProcess, D=1): gp(ColVecs(X)) → AbstractGPs FiniteGP → mean/var return Vector
+# _dec_finite_gp: evaluate one GP at P×N matrix X → pinned finite GP.
+#   MIMO: gp(X) → FiniteMIMOGP; MISO: gp(ColVecs(X)) → AbstractGPs FiniteGP.
+# _dec_fgp_*: extract a D_gp×N Float matrix from the pinned finite GP.
+# _dec_fill!: scatter D_gp rows into the right rows of the full D×N matrix.
+# _dec_assemble_*: build D×N output matrix(ces) from gp_indep + gp_pca.
 
 function _dec_idx(fd::FiniteDecoder, vars::Union{Int, AbstractVector{<:Int}})
     vars_v = vars isa Int ? [vars] : collect(Int, vars)
@@ -15,79 +16,117 @@ function _dec_sss(M::AbstractMatrix{T}, idx) where {T}
     StateSpaceSet(Matrix{T}(M[idx, :]'); warn = false)    # N×D_sel
 end
 
+_dec_finite_gp(gp::MIMOGaussianProcess, X::AbstractMatrix) = gp(X)
+_dec_finite_gp(gp::MISOGaussianProcess, X::AbstractMatrix) = gp(ColVecs(X))
 
-## MIMO stats (D > 1 typical; also covers D=1 MIMO GPs if they ever exist) ##
+_dec_fgp_mean(fgp::FiniteMIMOGP) = mean(fgp)
+_dec_fgp_mean(fgp)                = reshape(mean(fgp), 1, :)
+_dec_fgp_var(fgp::FiniteMIMOGP)  = var(fgp)
+_dec_fgp_var(fgp)                 = reshape(var(fgp), 1, :)
+_dec_fgp_std(fgp::FiniteMIMOGP)  = std(fgp)
+_dec_fgp_std(fgp)                 = reshape(sqrt.(var(fgp)), 1, :)
+_dec_fgp_rand(rng, fgp::FiniteMIMOGP) = rand(rng, fgp)
+_dec_fgp_rand(rng, fgp)               = reshape(rand(rng, fgp), 1, :)
 
-Statistics.mean(fd::FiniteDecoder{T, P, D, <:MIMOGaussianProcess}; vars = fd.vars) where {T, P, D} =
-    _dec_sss(mean(fd.gp(fd.X)), _dec_idx(fd, vars))
+_dec_gp_mean(gp, X)       = _dec_fgp_mean(_dec_finite_gp(gp, X))
+_dec_gp_var(gp,  X)       = _dec_fgp_var(_dec_finite_gp(gp, X))
+_dec_gp_std(gp,  X)       = _dec_fgp_std(_dec_finite_gp(gp, X))
+_dec_gp_rand(rng, gp, X)  = _dec_fgp_rand(rng, _dec_finite_gp(gp, X))
 
-Statistics.var(fd::FiniteDecoder{T, P, D, <:MIMOGaussianProcess}; vars = fd.vars) where {T, P, D} =
-    _dec_sss(var(fd.gp(fd.X)), _dec_idx(fd, vars))
+# m is untyped: its concrete type depends on MIMO/MISO dispatch resolved at runtime.
+function _dec_fill!(M::AbstractMatrix, gp_vars::Vector{Int}, all_vars::Vector{Int}, m)
+    @inbounds for (j, v) in enumerate(gp_vars)
+        M[searchsortedfirst(all_vars, v), :] .= view(m, j, :)
+    end
+end
 
-Statistics.std(fd::FiniteDecoder{T, P, D, <:MIMOGaussianProcess}; vars = fd.vars) where {T, P, D} =
-    _dec_sss(std(fd.gp(fd.X)), _dec_idx(fd, vars))
+function _dec_assemble_mean(fd::FiniteDecoder{T}) where {T}
+    M = Matrix{T}(undef, outdim(fd), size(fd.X, 2))
+    if !isnothing(fd.gp_indep); _dec_fill!(M, fd.vars_indep, fd.vars, _dec_gp_mean(fd.gp_indep, fd.X)); end
+    if !isnothing(fd.gp_pca);   _dec_fill!(M, fd.vars_pca,   fd.vars, _dec_gp_mean(fd.gp_pca,   fd.X)); end
+    return M
+end
+
+function _dec_assemble_var(fd::FiniteDecoder{T}) where {T}
+    M = Matrix{T}(undef, outdim(fd), size(fd.X, 2))
+    if !isnothing(fd.gp_indep); _dec_fill!(M, fd.vars_indep, fd.vars, _dec_gp_var(fd.gp_indep, fd.X)); end
+    if !isnothing(fd.gp_pca);   _dec_fill!(M, fd.vars_pca,   fd.vars, _dec_gp_var(fd.gp_pca,   fd.X)); end
+    return M
+end
+
+function _dec_assemble_std(fd::FiniteDecoder{T}) where {T}
+    M = Matrix{T}(undef, outdim(fd), size(fd.X, 2))
+    if !isnothing(fd.gp_indep); _dec_fill!(M, fd.vars_indep, fd.vars, _dec_gp_std(fd.gp_indep, fd.X)); end
+    if !isnothing(fd.gp_pca);   _dec_fill!(M, fd.vars_pca,   fd.vars, _dec_gp_std(fd.gp_pca,   fd.X)); end
+    return M
+end
+
+function _dec_assemble_rand(rng, fd::FiniteDecoder{T}) where {T}
+    M = Matrix{T}(undef, outdim(fd), size(fd.X, 2))
+    if !isnothing(fd.gp_indep); _dec_fill!(M, fd.vars_indep, fd.vars, _dec_gp_rand(rng, fd.gp_indep, fd.X)); end
+    if !isnothing(fd.gp_pca);   _dec_fill!(M, fd.vars_pca,   fd.vars, _dec_gp_rand(rng, fd.gp_pca,   fd.X)); end
+    return M
+end
+
+function _dec_assemble_mv(fd::FiniteDecoder{T}) where {T}
+    D = outdim(fd); N = size(fd.X, 2)
+    M = Matrix{T}(undef, D, N); V = Matrix{T}(undef, D, N)
+    if !isnothing(fd.gp_indep)
+        fgp = _dec_finite_gp(fd.gp_indep, fd.X)
+        _dec_fill!(M, fd.vars_indep, fd.vars, _dec_fgp_mean(fgp))
+        _dec_fill!(V, fd.vars_indep, fd.vars, _dec_fgp_var(fgp))
+    end
+    if !isnothing(fd.gp_pca)
+        fgp = _dec_finite_gp(fd.gp_pca, fd.X)
+        _dec_fill!(M, fd.vars_pca, fd.vars, _dec_fgp_mean(fgp))
+        _dec_fill!(V, fd.vars_pca, fd.vars, _dec_fgp_var(fgp))
+    end
+    return M, V
+end
+
+function _dec_assemble_ms(fd::FiniteDecoder{T}) where {T}
+    D = outdim(fd); N = size(fd.X, 2)
+    M = Matrix{T}(undef, D, N); S = Matrix{T}(undef, D, N)
+    if !isnothing(fd.gp_indep)
+        fgp = _dec_finite_gp(fd.gp_indep, fd.X)
+        _dec_fill!(M, fd.vars_indep, fd.vars, _dec_fgp_mean(fgp))
+        _dec_fill!(S, fd.vars_indep, fd.vars, _dec_fgp_std(fgp))
+    end
+    if !isnothing(fd.gp_pca)
+        fgp = _dec_finite_gp(fd.gp_pca, fd.X)
+        _dec_fill!(M, fd.vars_pca, fd.vars, _dec_fgp_mean(fgp))
+        _dec_fill!(S, fd.vars_pca, fd.vars, _dec_fgp_std(fgp))
+    end
+    return M, S
+end
+
+
+Statistics.mean(fd::FiniteDecoder{T}; vars = fd.vars) where {T} =
+    _dec_sss(_dec_assemble_mean(fd), _dec_idx(fd, vars))
+
+Statistics.var(fd::FiniteDecoder{T}; vars = fd.vars) where {T} =
+    _dec_sss(_dec_assemble_var(fd), _dec_idx(fd, vars))
+
+Statistics.std(fd::FiniteDecoder{T}; vars = fd.vars) where {T} =
+    _dec_sss(_dec_assemble_std(fd), _dec_idx(fd, vars))
 
 """
     rand([rng,] fd::FiniteDecoder; vars=fd.vars) -> StateSpaceSet
 
 Sample from the posterior predictive distribution of `fd`.
 """
-Base.rand(rng::Random.AbstractRNG, fd::FiniteDecoder{T, P, D, <:MIMOGaussianProcess}; vars = fd.vars) where {T, P, D} =
-    _dec_sss(rand(rng, fd.gp(fd.X)), _dec_idx(fd, vars))
-Base.rand(fd::FiniteDecoder{<:Any, <:Any, <:Any, <:MIMOGaussianProcess}; kwargs...) =
-    rand(Random.default_rng(), fd; kwargs...)
+Base.rand(rng::Random.AbstractRNG, fd::FiniteDecoder{T}; vars = fd.vars) where {T} =
+    _dec_sss(_dec_assemble_rand(rng, fd), _dec_idx(fd, vars))
+Base.rand(fd::FiniteDecoder; kwargs...) = rand(Random.default_rng(), fd; kwargs...)
 
-function StatsBase.mean_and_var(fd::FiniteDecoder{T, P, D, <:MIMOGaussianProcess}; vars = fd.vars) where {T, P, D}
-    idx = _dec_idx(fd, vars)
-    fgp = fd.gp(fd.X)
-    return _dec_sss(mean(fgp), idx), _dec_sss(var(fgp), idx)
+function StatsBase.mean_and_var(fd::FiniteDecoder{T}; vars = fd.vars) where {T}
+    M, V = _dec_assemble_mv(fd)
+    idx  = _dec_idx(fd, vars)
+    return _dec_sss(M, idx), _dec_sss(V, idx)
 end
 
-function StatsBase.mean_and_std(fd::FiniteDecoder{T, P, D, <:MIMOGaussianProcess}; vars = fd.vars) where {T, P, D}
-    idx = _dec_idx(fd, vars)
-    fgp = fd.gp(fd.X)
-    return _dec_sss(mean(fgp), idx), _dec_sss(std(fgp), idx)
-end
-
-
-## MISO stats (D=1; G<:MISOGaussianProcess) ##
-#
-# MISO GP callable: gp(ColVecs(X)) → AbstractGPs FiniteGP
-# mean(FiniteGP) → Vector{T} (length N); var(FiniteGP) → Vector{T}; rand → Vector{T}
-# Reshape to 1×N, then _dec_sss selects idx=[1] → N×1 StateSpaceSet
-
-function Statistics.mean(fd::FiniteDecoder{T, P, 1, <:MISOGaussianProcess}; vars = fd.vars) where {T, P}
-    idx = _dec_idx(fd, vars)
-    return _dec_sss(reshape(mean(fd.gp(ColVecs(fd.X))), 1, :), idx)
-end
-
-function Statistics.var(fd::FiniteDecoder{T, P, 1, <:MISOGaussianProcess}; vars = fd.vars) where {T, P}
-    idx = _dec_idx(fd, vars)
-    return _dec_sss(reshape(var(fd.gp(ColVecs(fd.X))), 1, :), idx)
-end
-
-function Statistics.std(fd::FiniteDecoder{T, P, 1, <:MISOGaussianProcess}; vars = fd.vars) where {T, P}
-    idx = _dec_idx(fd, vars)
-    return _dec_sss(reshape(sqrt.(var(fd.gp(ColVecs(fd.X)))), 1, :), idx)
-end
-
-function Base.rand(rng::Random.AbstractRNG, fd::FiniteDecoder{T, P, 1, <:MISOGaussianProcess}; vars = fd.vars) where {T, P}
-    idx = _dec_idx(fd, vars)
-    return _dec_sss(reshape(rand(rng, fd.gp(ColVecs(fd.X))), 1, :), idx)
-end
-Base.rand(fd::FiniteDecoder{<:Any, <:Any, 1, <:MISOGaussianProcess}; kwargs...) =
-    rand(Random.default_rng(), fd; kwargs...)
-
-function StatsBase.mean_and_var(fd::FiniteDecoder{T, P, 1, <:MISOGaussianProcess}; vars = fd.vars) where {T, P}
-    idx = _dec_idx(fd, vars)
-    fgp = fd.gp(ColVecs(fd.X))
-    return _dec_sss(reshape(mean(fgp), 1, :), idx),
-           _dec_sss(reshape(var(fgp), 1, :), idx)
-end
-
-function StatsBase.mean_and_std(fd::FiniteDecoder{T, P, 1, <:MISOGaussianProcess}; vars = fd.vars) where {T, P}
-    idx = _dec_idx(fd, vars)
-    fgp = fd.gp(ColVecs(fd.X))
-    return _dec_sss(reshape(mean(fgp), 1, :), idx),
-           _dec_sss(reshape(sqrt.(var(fgp)), 1, :), idx)
+function StatsBase.mean_and_std(fd::FiniteDecoder{T}; vars = fd.vars) where {T}
+    M, S = _dec_assemble_ms(fd)
+    idx  = _dec_idx(fd, vars)
+    return _dec_sss(M, idx), _dec_sss(S, idx)
 end

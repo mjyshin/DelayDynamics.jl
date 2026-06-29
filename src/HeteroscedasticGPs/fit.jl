@@ -95,7 +95,7 @@ function _fit_pca_mimo(
     W_full = MultivariateStats.projection(pca)
 
     cum = cumsum(λ) ./ sum(λ)
-    R   = something(findfirst(≥(T(pratio)), T.(cum)), D)
+    R   = something(findfirst(≥(T(pratio)), T.(cum)), length(λ))
 
     W       = W_full[:, 1:R]
     λ_pc    = λ[1:R]

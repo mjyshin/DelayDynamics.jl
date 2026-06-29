@@ -106,3 +106,27 @@ Base.:\(a::Number, X::StateSpaceSet) = StateSpaceSet(a .\ vec(X))
 Base.diff(A::AbstractVector{<:Real}, n::Integer = 1) = A[(1 + n):end] .- A[1:(end - n)]
 Base.diff(A::AbstractArray{<:Real}, n::Integer = 1; dims::Integer) =
     selectdim(A, dims, (1 + n):size(A, dims)) .- selectdim(A, dims, 1:(size(A, dims) - n))
+
+
+## PCA group resolution ##
+
+# Resolve `pca` kwarg → (vars_indep, vars_pca) integer vectors.
+# `pca` may be false (all indep), true (all PCA), or a vector of variable indices.
+# If the PCA set resolves to ≤1 variable, it is silently moved to indep.
+function _resolve_pca(
+        all_vars::Vector{Int},
+        pca::Union{Bool, Int, AbstractVector{Int}},
+    )
+    if pca === false
+        return all_vars, Int[]
+    elseif pca === true
+        length(all_vars) <= 1 && return all_vars, Int[]
+        return Int[], all_vars
+    else
+        pca_v = sort(unique(collect(Int, pca isa Int ? [pca] : pca)))
+        pca_v = filter(v -> v ∈ all_vars, pca_v)
+        length(pca_v) <= 1 && return all_vars, Int[]
+        indep_v = sort(setdiff(all_vars, pca_v))
+        return indep_v, pca_v
+    end
+end

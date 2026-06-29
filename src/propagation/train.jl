@@ -85,26 +85,6 @@ function _fit_phase_gps(
     ]
 end
 
-# Resolve `pca` kwarg → (vars_indep, vars_pca) integer vectors.
-# `pca` may be false (all indep), true (all PCA), or a vector of variable indices.
-# If the PCA set resolves to ≤1 variable, it is silently moved to indep.
-function _resolve_pca(
-        all_vars::Vector{Int},
-        pca::Union{Bool, Int, AbstractVector{Int}},
-    )
-    if pca === false
-        return all_vars, Int[]
-    elseif pca === true
-        length(all_vars) <= 1 && return all_vars, Int[]
-        return Int[], all_vars
-    else
-        pca_v = sort(unique(collect(Int, pca isa Int ? [pca] : pca)))
-        pca_v = filter(v -> v ∈ all_vars, pca_v)
-        length(pca_v) <= 1 && return all_vars, Int[]
-        indep_v = sort(setdiff(all_vars, pca_v))
-        return indep_v, pca_v
-    end
-end
 
 function _build_gp_vectors(
         mode::Symbol,
@@ -114,12 +94,9 @@ function _build_gp_vectors(
         method::Symbol, pratio::Real,
         θ_init, kernel, δ, δ_max, v, optimizer, backend, iterations, g_tol, show_trace,
     )
-    T = eltype(Z)
     gp_kw = (; method, pratio, θ_init, kernel, δ, δ_max, v, optimizer, backend, iterations, g_tol, show_trace)
-    gps_i = isempty(vars_indep) ? Vector{GaussianProcess{T}}() :
-            _fit_data_gps(mode, Z, Y, vars_indep, Δt; pca=false, gp_kw...)
-    gps_p = isempty(vars_pca) ? Vector{GaussianProcess{T}}() :
-            _fit_data_gps(mode, Z, Y, vars_pca, Δt; pca=true, gp_kw...)
+    gps_i = isempty(vars_indep) ? nothing : _fit_data_gps(mode, Z, Y, vars_indep, Δt; pca=false, gp_kw...)
+    gps_p = isempty(vars_pca)   ? nothing : _fit_data_gps(mode, Z, Y, vars_pca,   Δt; pca=true,  gp_kw...)
     return gps_i, gps_p
 end
 
@@ -130,12 +107,9 @@ function _build_phase_gp_vectors(
         method::Symbol, pratio::Real,
         θ_init, kernel, δ, δ_max, v, optimizer, backend, iterations, g_tol, show_trace,
     )
-    T = eltype(Z)
     gp_kw = (; method, pratio, θ_init, kernel, δ, δ_max, v, optimizer, backend, iterations, g_tol, show_trace)
-    gps_i = isempty(vars_indep) ? Vector{GaussianProcess{T}}() :
-            _fit_phase_gps(mode, Z, vars_indep, Δt; pca=false, gp_kw...)
-    gps_p = isempty(vars_pca) ? Vector{GaussianProcess{T}}() :
-            _fit_phase_gps(mode, Z, vars_pca, Δt; pca=true, gp_kw...)
+    gps_i = isempty(vars_indep) ? nothing : _fit_phase_gps(mode, Z, vars_indep, Δt; pca=false, gp_kw...)
+    gps_p = isempty(vars_pca)   ? nothing : _fit_phase_gps(mode, Z, vars_pca,   Δt; pca=true,  gp_kw...)
     return gps_i, gps_p
 end
 
@@ -356,7 +330,7 @@ function Propagator(
         apply!(out, emb.encoder.std_data, out); out
     end
     Z_ext = vcat(Y_std, Z)
-    inner_kw = (; pca, pratio, gp_kw...)
+    inner_kw = (; vars, pca, pratio, gp_kw...)
 
     if prop_mode === :joint
         delta = ExtendedDataDeltaPropagator(DataDeltaPropagator(ColVecs(Z_ext), ColVecs(Y_al); inner_kw...))

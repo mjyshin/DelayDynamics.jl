@@ -1,34 +1,54 @@
 ## Decoder ##
 
 """
-    Decoder{T, P, D, G}
+    Decoder{T, P, D, GI, GP}
 
-Maps phase-space coordinates back to the original data variables via a single
-[`MIMOGaussianProcess`](@ref) `gp` (D outputs, P-dimensional input). `vars`
-records which ambient data indices the D outputs correspond to.
+Maps phase-space coordinates back to the original data variables.
+`gp_indep` is an independent MIMO/MISO GP for `vars_indep` (or `nothing`);
+`gp_pca` is a PCA MIMO GP for `vars_pca` (or `nothing`). Exactly one or both
+may be present; `vars = sort(union(vars_indep, vars_pca))` is the full set of
+ambient data indices.
 """
-struct Decoder{T <: AbstractFloat, P, D, G <: GaussianProcess{T}}
-    gp::G
+struct Decoder{T <: AbstractFloat, P, D, GI, GP}
+    gp_indep::GI   # GaussianProcess{T} subtype, or Nothing
+    gp_pca::GP     # GaussianProcess{T} subtype, or Nothing
+    vars_indep::Vector{Int}
+    vars_pca::Vector{Int}
     vars::Vector{Int}
 end
 
-# MIMO outer constructor
-function Decoder(gp::G, vars::AbstractVector{Int}) where {G <: MIMOGaussianProcess}
-    T = eltype(gp); P = indim(gp); D = outdim(gp)
-    D_v = length(vars)
-    D_v == D || throw(DimensionMismatch("vars has length $D_v but GP predicts D=$D outputs"))
-    length(unique(vars)) == D || throw(ArgumentError("Repeated variables."))
-    issorted(vars)             || throw(ArgumentError("Unordered variables."))
-    all(vars .> 0)             || throw(ArgumentError("Invalid variables."))
-    return Decoder{T, P, D, G}(gp, Vector{Int}(vars))
-end
-
-# MISO outer constructor (D=1)
-function Decoder(gp::G, vars::AbstractVector{Int}) where {G <: MISOGaussianProcess}
-    T = eltype(gp); P = indim(gp)
-    length(vars) == 1 || throw(DimensionMismatch("MISO GP has 1 output; vars must have 1 entry"))
-    all(vars .> 0)    || throw(ArgumentError("Invalid variables."))
-    return Decoder{T, P, 1, G}(gp, Vector{Int}(vars))
+function Decoder(
+        gp_indep,
+        gp_pca,
+        vars_indep::AbstractVector{Int},
+        vars_pca::AbstractVector{Int},
+    )
+    (isnothing(gp_indep) && isnothing(gp_pca)) &&
+        throw(ArgumentError("At least one of gp_indep, gp_pca must be non-nothing"))
+    isempty(intersect(vars_indep, vars_pca)) ||
+        throw(ArgumentError("vars_indep and vars_pca must be disjoint"))
+    all(v -> v > 0, vars_indep) || throw(ArgumentError("Invalid vars_indep."))
+    all(v -> v > 0, vars_pca)   || throw(ArgumentError("Invalid vars_pca."))
+    issorted(vars_indep) || throw(ArgumentError("Unordered vars_indep."))
+    issorted(vars_pca)   || throw(ArgumentError("Unordered vars_pca."))
+    if !isnothing(gp_indep)
+        D_i = outdim(gp_indep)
+        length(vars_indep) == D_i ||
+            throw(DimensionMismatch("vars_indep has length $(length(vars_indep)) but GP predicts $D_i outputs"))
+    end
+    if !isnothing(gp_pca)
+        D_p = outdim(gp_pca)
+        length(vars_pca) == D_p ||
+            throw(DimensionMismatch("vars_pca has length $(length(vars_pca)) but GP predicts $D_p outputs"))
+    end
+    ref = isnothing(gp_indep) ? gp_pca : gp_indep
+    T = eltype(ref); P = indim(ref)
+    vars = sort(union(vars_indep, vars_pca))
+    D = length(vars)
+    return Decoder{T, P, D, typeof(gp_indep), typeof(gp_pca)}(
+        gp_indep, gp_pca,
+        Vector{Int}(vars_indep), Vector{Int}(vars_pca), Vector{Int}(vars),
+    )
 end
 
 Base.size(::Decoder{T, P, D}) where {T, P, D} = (P, D)
@@ -41,7 +61,7 @@ outdim(::Decoder{T, P, D}) where {T, P, D} = D
 ## FiniteDecoder ##
 
 """
-    FiniteDecoder{T, P, D, G}
+    FiniteDecoder{T, P, D, GI, GP}
 
 A [`Decoder`](@ref) pinned at `N` phase points (P×N matrix). Created by
 calling a decoder: `dec(z)` or `dec(Z)`.
@@ -49,26 +69,22 @@ calling a decoder: `dec(z)` or `dec(Z)`.
 Statistics return `N`-point `StateSpaceSet`s:
     mean(fd), var(fd), std(fd), rand([rng,] fd)
 """
-struct FiniteDecoder{T <: AbstractFloat, P, D, G <: GaussianProcess{T}}
-    gp::G
-    X::Matrix{T}       # P×N query points
+struct FiniteDecoder{T <: AbstractFloat, P, D, GI, GP}
+    gp_indep::GI   # GaussianProcess{T} subtype, or Nothing
+    gp_pca::GP     # GaussianProcess{T} subtype, or Nothing
+    vars_indep::Vector{Int}
+    vars_pca::Vector{Int}
     vars::Vector{Int}  # global ambient data indices for the D outputs
+    X::Matrix{T}       # P×N query points
 end
 
-# MIMO outer constructor
-function FiniteDecoder(
-        gp::G, X::AbstractMatrix, vars::AbstractVector{Int},
-    ) where {G <: MIMOGaussianProcess}
-    T = eltype(gp); P = indim(gp); D = outdim(gp)
-    FiniteDecoder{T, P, D, G}(gp, Matrix{T}(X), Vector{Int}(vars))
-end
-
-# MISO outer constructor (D=1)
-function FiniteDecoder(
-        gp::G, X::AbstractMatrix, vars::AbstractVector{Int},
-    ) where {G <: MISOGaussianProcess}
-    T = eltype(gp); P = indim(gp)
-    FiniteDecoder{T, P, 1, G}(gp, Matrix{T}(X), Vector{Int}(vars))
+function FiniteDecoder(dec::Decoder, X::AbstractMatrix)
+    T = eltype(dec)
+    return FiniteDecoder{T, indim(dec), outdim(dec), typeof(dec.gp_indep), typeof(dec.gp_pca)}(
+        dec.gp_indep, dec.gp_pca,
+        dec.vars_indep, dec.vars_pca, dec.vars,
+        Matrix{T}(X),
+    )
 end
 
 Base.eltype(::FiniteDecoder{T}) where {T} = T
@@ -89,7 +105,7 @@ function (dec::Decoder{T, P, D})(z::AbstractVector{<:Real}) where {T, P, D}
     length(z) == P || throw(
         DimensionMismatch("z has length $(length(z)) but decoder expects P = $P")
     )
-    return FiniteDecoder(dec.gp, Matrix{T}(reshape(z, P, 1)), dec.vars)
+    return FiniteDecoder(dec, Matrix{T}(reshape(z, P, 1)))
 end
 
 """
@@ -104,5 +120,5 @@ function (dec::Decoder{T, P, D})(Z::_Input) where {T, P, D}
     size(Z_mat, 1) == P || throw(
         DimensionMismatch("Z is $(size(Z_mat, 1))-dimensional but decoder expects P = $P")
     )
-    return FiniteDecoder(dec.gp, Matrix{T}(Z_mat), dec.vars)
+    return FiniteDecoder(dec, Matrix{T}(Z_mat))
 end

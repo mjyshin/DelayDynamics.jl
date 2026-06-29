@@ -65,8 +65,8 @@ function _collect_normals(
     out = Matrix{Normal{T}}(undef, D, K)
     @inbounds for k in 1:K
         z = view(zs, :, k)
-        isempty(prop.gps_indep) || _fill_normals!(out, k, prop.gps_indep[k], z, prop.vars_indep, prop.vars)
-        isempty(prop.gps_pca)   || _fill_normals!(out, k, prop.gps_pca[k],   z, prop.vars_pca,   prop.vars)
+        if !isnothing(prop.gps_indep); _fill_normals!(out, k, prop.gps_indep[k], z, prop.vars_indep, prop.vars); end
+        if !isnothing(prop.gps_pca);   _fill_normals!(out, k, prop.gps_pca[k],   z, prop.vars_pca,   prop.vars); end
     end
     return out
 end
@@ -80,8 +80,8 @@ function _collect_normals(
     out = Matrix{Normal{T}}(undef, D, K)
     @inbounds for k in 1:K
         z = view(zs, :, k)
-        isempty(prop.gps_indep) || _fill_normals!(out, k, prop.gps_indep[k], z, prop.vars_indep, all_vars)
-        isempty(prop.gps_pca)   || _fill_normals!(out, k, prop.gps_pca[k],   z, prop.vars_pca,   all_vars)
+        if !isnothing(prop.gps_indep); _fill_normals!(out, k, prop.gps_indep[k], z, prop.vars_indep, all_vars); end
+        if !isnothing(prop.gps_pca);   _fill_normals!(out, k, prop.gps_pca[k],   z, prop.vars_pca,   all_vars); end
     end
     return out
 end
@@ -103,13 +103,13 @@ function _sample_at_lag(rng, prop, zs::AbstractMatrix, k::Int)
     z = view(zs, :, k)
     T = eltype(zs)
     y_out = Vector{T}(undef, D)
-    if !isempty(prop.gps_indep)
+    if !isnothing(prop.gps_indep)
         samp = _gp_sample(rng, prop.gps_indep[k], z)
         @inbounds for (j, v) in enumerate(prop.vars_indep)
             y_out[searchsortedfirst(prop.vars, v)] = samp[j]
         end
     end
-    if !isempty(prop.gps_pca)
+    if !isnothing(prop.gps_pca)
         samp = _gp_sample(rng, prop.gps_pca[k], z)
         @inbounds for (j, v) in enumerate(prop.vars_pca)
             y_out[searchsortedfirst(prop.vars, v)] = samp[j]
@@ -124,13 +124,13 @@ function _phase_sample_at_lag(rng, prop, zs::AbstractMatrix, k::Int)
     z = view(zs, :, k)
     T = eltype(zs)
     z_out = Vector{T}(undef, P)
-    if !isempty(prop.gps_indep)
+    if !isnothing(prop.gps_indep)
         samp = _gp_sample(rng, prop.gps_indep[k], z)
         @inbounds for (j, v) in enumerate(prop.vars_indep)
             z_out[searchsortedfirst(all_vars, v)] = samp[j]
         end
     end
-    if !isempty(prop.gps_pca)
+    if !isnothing(prop.gps_pca)
         samp = _gp_sample(rng, prop.gps_pca[k], z)
         @inbounds for (j, v) in enumerate(prop.vars_pca)
             z_out[searchsortedfirst(all_vars, v)] = samp[j]
@@ -704,4 +704,71 @@ function Statistics.var(
         out[k] = mean(var.(𝒩)) + mean((μs .- μ̄) .^ 2)
     end
     return StateSpaceSet(reshape(out, 1, length(sel)); warn = false)
+end
+
+
+## Missing std / mean_and_var / mean_and_std for Joint variants ##
+
+Statistics.std(
+    fp::FiniteDataPropagator{T, P, D, K, <:JointDataPropagator{T, P, D, K}};
+    vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
+) where {T, P, D, K} = StateSpaceSet(sqrt.(Matrix(var(fp; vars))); warn = false)
+
+function StatsBase.mean_and_var(
+        fp::FiniteDataPropagator{T, P, D, K, <:JointDataPropagator{T, P, D, K}},
+        Y::_Input;
+        vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
+    ) where {T, P, D, K}
+    return mean(fp, Y; vars), var(fp; vars)
+end
+
+StatsBase.mean_and_std(
+    fp::FiniteDataPropagator{T, P, D, K, <:JointDataPropagator{T, P, D, K}},
+    Y::_Input;
+    vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
+) where {T, P, D, K} = begin
+    μ, σ² = mean_and_var(fp, Y; vars)
+    return μ, StateSpaceSet(sqrt.(Matrix(σ²)); warn = false)
+end
+
+Statistics.std(
+    fp::FiniteDataPropagator{T, P, D, K, <:JointExtendedDataPropagator{T, P, D, K}};
+    vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
+) where {T, P, D, K} = StateSpaceSet(sqrt.(Matrix(var(fp; vars))); warn = false)
+
+function StatsBase.mean_and_var(
+        fp::FiniteDataPropagator{T, P, D, K, <:JointExtendedDataPropagator{T, P, D, K}},
+        Y::_Input;
+        vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
+    ) where {T, P, D, K}
+    return mean(fp, Y; vars), var(fp; vars)
+end
+
+StatsBase.mean_and_std(
+    fp::FiniteDataPropagator{T, P, D, K, <:JointExtendedDataPropagator{T, P, D, K}},
+    Y::_Input;
+    vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
+) where {T, P, D, K} = begin
+    μ, σ² = mean_and_var(fp, Y; vars)
+    return μ, StateSpaceSet(sqrt.(Matrix(σ²)); warn = false)
+end
+
+Statistics.std(
+    fp::FinitePhasePropagator{T, P, K, <:JointPhasePropagator{T, P, K}};
+    vars::Union{Int, AbstractVector{Int}} = 1:P,
+) where {T, P, K} = StateSpaceSet(sqrt.(Matrix(var(fp; vars))); warn = false)
+
+function StatsBase.mean_and_var(
+        fp::FinitePhasePropagator{T, P, K, <:JointPhasePropagator{T, P, K}};
+        vars::Union{Int, AbstractVector{Int}} = 1:P,
+    ) where {T, P, K}
+    return mean(fp; vars), var(fp; vars)
+end
+
+StatsBase.mean_and_std(
+    fp::FinitePhasePropagator{T, P, K, <:JointPhasePropagator{T, P, K}};
+    vars::Union{Int, AbstractVector{Int}} = 1:P,
+) where {T, P, K} = begin
+    μ, σ² = mean_and_var(fp; vars)
+    return μ, StateSpaceSet(sqrt.(Matrix(σ²)); warn = false)
 end

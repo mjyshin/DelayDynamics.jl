@@ -311,7 +311,7 @@ end
 Per-query full predictive output covariance. For `Indep*` types this is diagonal;
 for `PCA*` types it is `diag(σ) (W diag(v(x)) Wᵀ + diag(λ_res)) diag(σ)`.
 """
-function Statistics.cov(fgp::FiniteMIMOGP{T, P, D, <:Union{IndepHomoscedasticGP, IndepMLHGP, IndepImprovedMLHGP}}) where {T, P, D}
+function Statistics.cov(fgp::FiniteMIMOGP{T, P, D, <:Union{IndependentHomoscedasticGP, IndependentMLHGP, IndependentImprovedMLHGP}}) where {T, P, D}
     V = Statistics.var(fgp)                       # D×N
     N = size(V, 2)
     Σ = zeros(T, D, D, N)

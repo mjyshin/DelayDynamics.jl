@@ -58,17 +58,17 @@ Random.rand(fgp::FiniteMIMOGP) = rand(Random.default_rng(), fgp)
 (gp::MIMOImprovedMLHGP{T, 1})(X::AbstractVector{<:Real}) where {T} = FiniteMIMOGP(gp, reshape(float.(X), 1, :))
 
 
-## Concrete Indep MIMO types ##
+## Concrete Independent MIMO types ##
 
 """
-    IndepHomoscedasticGP{T, P, D}
+    IndependentHomoscedasticGP{T, P, D}
 
 MIMO GP with `D` independent [`MISOHomoscedasticGP`](@ref) outputs.
 """
-struct IndepHomoscedasticGP{T <: AbstractFloat, P, D} <: MIMOHomoscedasticGP{T, P, D}
+struct IndependentHomoscedasticGP{T <: AbstractFloat, P, D} <: MIMOHomoscedasticGP{T, P, D}
     models::Vector{MISOHomoscedasticGP{T, P}}
 
-    function IndepHomoscedasticGP{T, P, D}(
+    function IndependentHomoscedasticGP{T, P, D}(
             models::Vector{MISOHomoscedasticGP{T, P}},
         ) where {T, P, D}
         length(models) == D ||
@@ -76,37 +76,37 @@ struct IndepHomoscedasticGP{T <: AbstractFloat, P, D} <: MIMOHomoscedasticGP{T, 
         return new{T, P, D}(models)
     end
 end
-IndepHomoscedasticGP(models::Vector{MISOHomoscedasticGP{T, P}}) where {T, P} =
-    IndepHomoscedasticGP{T, P, length(models)}(models)
+IndependentHomoscedasticGP(models::Vector{MISOHomoscedasticGP{T, P}}) where {T, P} =
+    IndependentHomoscedasticGP{T, P, length(models)}(models)
 
 
 """
-    IndepMLHGP{T, P, D}
+    IndependentMLHGP{T, P, D}
 
 MIMO GP with `D` independent [`MISOMLHGP`](@ref) outputs.
 """
-struct IndepMLHGP{T <: AbstractFloat, P, D} <: MIMOMLHGP{T, P, D}
+struct IndependentMLHGP{T <: AbstractFloat, P, D} <: MIMOMLHGP{T, P, D}
     models::Vector{MISOMLHGP{T, P}}
 
-    function IndepMLHGP{T, P, D}(models::Vector{MISOMLHGP{T, P}}) where {T, P, D}
+    function IndependentMLHGP{T, P, D}(models::Vector{MISOMLHGP{T, P}}) where {T, P, D}
         length(models) == D ||
             throw(DimensionMismatch("Expected $D models, got $(length(models))"))
         return new{T, P, D}(models)
     end
 end
-IndepMLHGP(models::Vector{MISOMLHGP{T, P}}) where {T, P} =
-    IndepMLHGP{T, P, length(models)}(models)
+IndependentMLHGP(models::Vector{MISOMLHGP{T, P}}) where {T, P} =
+    IndependentMLHGP{T, P, length(models)}(models)
 
 
 """
-    IndepImprovedMLHGP{T, P, D}
+    IndependentImprovedMLHGP{T, P, D}
 
 MIMO GP with `D` independent [`MISOImprovedMLHGP`](@ref) outputs.
 """
-struct IndepImprovedMLHGP{T <: AbstractFloat, P, D} <: MIMOImprovedMLHGP{T, P, D}
+struct IndependentImprovedMLHGP{T <: AbstractFloat, P, D} <: MIMOImprovedMLHGP{T, P, D}
     models::Vector{MISOImprovedMLHGP{T, P}}
 
-    function IndepImprovedMLHGP{T, P, D}(
+    function IndependentImprovedMLHGP{T, P, D}(
             models::Vector{MISOImprovedMLHGP{T, P}},
         ) where {T, P, D}
         length(models) == D ||
@@ -114,16 +114,23 @@ struct IndepImprovedMLHGP{T <: AbstractFloat, P, D} <: MIMOImprovedMLHGP{T, P, D
         return new{T, P, D}(models)
     end
 end
-IndepImprovedMLHGP(models::Vector{MISOImprovedMLHGP{T, P}}) where {T, P} =
-    IndepImprovedMLHGP{T, P, length(models)}(models)
+IndependentImprovedMLHGP(models::Vector{MISOImprovedMLHGP{T, P}}) where {T, P} =
+    IndependentImprovedMLHGP{T, P, length(models)}(models)
 
 
-## Statistics for all Indep MIMO types ##
+## Backward-compat aliases (to be removed in a future cleanup PR) ##
+
+const IndepHomoscedasticGP = IndependentHomoscedasticGP
+const IndepMLHGP = IndependentMLHGP
+const IndepImprovedMLHGP = IndependentImprovedMLHGP
+
+
+## Statistics for all Independent MIMO types ##
 #
 # All delegate to the inner MISO models. Each model returns a Vector{T} (length N)
 # for mean/var/rand; stack(...; dims=1) assembles these into a D×N matrix.
 #
-# Shared helpers avoid repeating the stack logic across the three Indep types.
+# Shared helpers avoid repeating the stack logic across the three Independent types.
 
 function _indep_mean(fgp::FiniteMIMOGP)
     stack(mean(m(ColVecs(fgp.X))) for m in fgp.gp.models; dims = 1)
@@ -135,17 +142,17 @@ function _indep_rand(rng::Random.AbstractRNG, fgp::FiniteMIMOGP)
     stack(rand(rng, m(ColVecs(fgp.X))) for m in fgp.gp.models; dims = 1)
 end
 
-Statistics.mean(fgp::FiniteMIMOGP{T, P, D, <:IndepHomoscedasticGP}) where {T, P, D} = _indep_mean(fgp)
-Statistics.mean(fgp::FiniteMIMOGP{T, P, D, <:IndepMLHGP}) where {T, P, D} = _indep_mean(fgp)
-Statistics.mean(fgp::FiniteMIMOGP{T, P, D, <:IndepImprovedMLHGP}) where {T, P, D} = _indep_mean(fgp)
+Statistics.mean(fgp::FiniteMIMOGP{T, P, D, <:IndependentHomoscedasticGP}) where {T, P, D} = _indep_mean(fgp)
+Statistics.mean(fgp::FiniteMIMOGP{T, P, D, <:IndependentMLHGP}) where {T, P, D} = _indep_mean(fgp)
+Statistics.mean(fgp::FiniteMIMOGP{T, P, D, <:IndependentImprovedMLHGP}) where {T, P, D} = _indep_mean(fgp)
 
-Statistics.var(fgp::FiniteMIMOGP{T, P, D, <:IndepHomoscedasticGP}) where {T, P, D} = _indep_var(fgp)
-Statistics.var(fgp::FiniteMIMOGP{T, P, D, <:IndepMLHGP}) where {T, P, D} = _indep_var(fgp)
-Statistics.var(fgp::FiniteMIMOGP{T, P, D, <:IndepImprovedMLHGP}) where {T, P, D} = _indep_var(fgp)
+Statistics.var(fgp::FiniteMIMOGP{T, P, D, <:IndependentHomoscedasticGP}) where {T, P, D} = _indep_var(fgp)
+Statistics.var(fgp::FiniteMIMOGP{T, P, D, <:IndependentMLHGP}) where {T, P, D} = _indep_var(fgp)
+Statistics.var(fgp::FiniteMIMOGP{T, P, D, <:IndependentImprovedMLHGP}) where {T, P, D} = _indep_var(fgp)
 
-Random.rand(rng::Random.AbstractRNG, fgp::FiniteMIMOGP{T, P, D, <:IndepHomoscedasticGP}) where {T, P, D} = _indep_rand(rng, fgp)
-Random.rand(rng::Random.AbstractRNG, fgp::FiniteMIMOGP{T, P, D, <:IndepMLHGP}) where {T, P, D} = _indep_rand(rng, fgp)
-Random.rand(rng::Random.AbstractRNG, fgp::FiniteMIMOGP{T, P, D, <:IndepImprovedMLHGP}) where {T, P, D} = _indep_rand(rng, fgp)
+Random.rand(rng::Random.AbstractRNG, fgp::FiniteMIMOGP{T, P, D, <:IndependentHomoscedasticGP}) where {T, P, D} = _indep_rand(rng, fgp)
+Random.rand(rng::Random.AbstractRNG, fgp::FiniteMIMOGP{T, P, D, <:IndependentMLHGP}) where {T, P, D} = _indep_rand(rng, fgp)
+Random.rand(rng::Random.AbstractRNG, fgp::FiniteMIMOGP{T, P, D, <:IndependentImprovedMLHGP}) where {T, P, D} = _indep_rand(rng, fgp)
 
 # std, mean_and_var, mean_and_std are the same expression for all FiniteMIMOGP types;
 # they delegate to mean/var which dispatch correctly per concrete type.

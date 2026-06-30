@@ -128,11 +128,14 @@ function load_gp(path::AbstractString)
 
         elseif kind === :indep_homoscedastic || kind === :indep_improved_mlhgp ||
                kind === :indep_mlhgp
-            return _load_indep_mimo(kind, T, P, f["D"], f)
+            return _load_independent_mimo(kind, T, P, f["D"], f)
 
         elseif kind === :pca_homoscedastic || kind === :pca_improved_mlhgp ||
                kind === :pca_mlhgp
             return _load_pca_mimo(kind, T, P, f)
+
+        elseif kind === :residual_pca_improved_mlhgp
+            return _load_residual_pca_mimo(T, P, f)
 
         else
             throw(ArgumentError("Unknown GP kind: $kind"))
@@ -173,6 +176,15 @@ function _load_miso_from_file(T, P, f, prefix)
     MISOHomoscedasticGP{T, P}(build_post(k, θ, ColVecs(X), y, 0), θ, T(lml), k, X, y)
 end
 
+# Like _load_miso_from_file but uses build_het_post — for MISOHomoscedasticGPs that were
+# refit with a vector θ.ϵ (heteroscedastic per-point noise), e.g. ResidualPCAImprovedMLHGP
+# trend GPs. build_post uses θ.ϵ^2 (scalar assumption) which fails on a vector.
+function _load_miso_het_trend_from_file(T, P, f, prefix)
+    θ = f["$(prefix)_θ"];  X = f["$(prefix)_X"];  y = f["$(prefix)_y"]
+    lml = f["$(prefix)_lml"];  k = f["$(prefix)_kernel"]
+    MISOHomoscedasticGP{T, P}(build_het_post(k, θ, ColVecs(X), y, 0), θ, T(lml), k, X, y)
+end
+
 function _load_imlhgp_from_file(T, P, f, prefix)
     θ_t = f["$(prefix)_θ_trend"];  X_t = f["$(prefix)_X_trend"]
     y_t = f["$(prefix)_y_trend"];  lml_t = f["$(prefix)_lml_trend"]
@@ -201,14 +213,23 @@ function _load_mlhgp_from_file(T, P, f, prefix)
     MISOMLHGP(trend, noise)
 end
 
-function _load_indep_mimo(kind, T, P, D, f)
+function _load_independent_mimo(kind, T, P, D, f)
     if kind === :indep_homoscedastic
-        return IndepHomoscedasticGP([_load_miso_from_file(T, P, f, "m$d") for d in 1:D])
+        return IndependentHomoscedasticGP([_load_miso_from_file(T, P, f, "m$d") for d in 1:D])
     elseif kind === :indep_improved_mlhgp
-        return IndepImprovedMLHGP([_load_imlhgp_from_file(T, P, f, "m$d") for d in 1:D])
+        return IndependentImprovedMLHGP([_load_imlhgp_from_file(T, P, f, "m$d") for d in 1:D])
     else  # :indep_mlhgp
-        return IndepMLHGP([_load_mlhgp_from_file(T, P, f, "m$d") for d in 1:D])
+        return IndependentMLHGP([_load_mlhgp_from_file(T, P, f, "m$d") for d in 1:D])
     end
+end
+
+function _load_residual_pca_mimo(T, P, f)
+    std = f["std"]
+    W = f["W"]; λ_pc = f["λ_pc"]; λ_res = f["λ_res"]; v = f["v"]; D = f["D"]
+    K = size(W, 2)
+    trend = [_load_miso_het_trend_from_file(T, P, f, "tr$d") for d in 1:D]
+    noise = [_load_miso_from_file(T, P, f, "n$k") for k in 1:K]
+    return ResidualPCAImprovedMLHGP{T, P, D}(std, W, λ_pc, λ_res, trend, noise, v)
 end
 
 function _load_pca_mimo(kind, T, P, f)
@@ -282,6 +303,18 @@ function save_gp(path::AbstractString, gp::PCAMLHGP{T, P, D}) where {T, P, D}
     JLD2.jldopen(path, "w") do f
         _write_mimo_header(f, :pca_mlhgp, T, P, D);  _write_pca_fields(f, gp)
         for (r, m) in enumerate(gp.models);  _save_mlhgp_to_file(f, m, "r$r");  end
+    end
+    return path
+end
+
+function save_gp(path::AbstractString, gp::ResidualPCAImprovedMLHGP{T, P, D}) where {T, P, D}
+    K = length(gp.noise)
+    JLD2.jldopen(path, "w") do f
+        _write_mimo_header(f, :residual_pca_improved_mlhgp, T, P, D)
+        f["std"] = gp.std;  f["W"] = gp.W;  f["λ_pc"] = gp.λ_pc
+        f["λ_res"] = gp.λ_res;  f["v"] = gp.v;  f["K"] = K
+        for (d, m) in enumerate(gp.trend);  _save_miso_to_file(f, m, "tr$d");  end
+        for (k, m) in enumerate(gp.noise);  _save_miso_to_file(f, m, "n$k");  end
     end
     return path
 end

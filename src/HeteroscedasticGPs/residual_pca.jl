@@ -131,7 +131,7 @@ function _rpca_predict(fgp::FiniteMIMOGP{T, P, D, <:ResidualPCAImprovedMLHGP}) w
 
     # Noise moment GPs → per-PC variance at X (K×N, standardized units)
     σ²_z = stack(
-        (max.(0, mean(gp.noise[k].ρ(X))) .* s_v) .^ (2 / gp.v)
+        moment_to_noise_var(mean(gp.noise[k].ρ(X)), gp.v, s_v)
         for k in 1:K; dims = 1
     )  # K×N
 
@@ -209,7 +209,7 @@ function Random.rand(
 
     # Predicted noise per PC at X (K×N)
     σ²_z = stack(
-        (max.(0, mean(gp.noise[k].ρ(X))) .* s_v) .^ (2 / gp.v)
+        moment_to_noise_var(mean(gp.noise[k].ρ(X)), gp.v, s_v)
         for k in 1:K; dims = 1
     )
 

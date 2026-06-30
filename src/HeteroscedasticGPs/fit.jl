@@ -177,7 +177,7 @@ function _fit_residual_pca_mimo(
         X::_GPInput,
         Y::AbstractMatrix{<:Real};
         pratio::Real = 1.0,
-        v::Int = 2,
+        v::Int = 1,
         kwargs...,
     )
     D, N = size(Y)
@@ -221,7 +221,7 @@ function _fit_residual_pca_mimo(
 
     # Step 5: per-point per-output aleatoric noise at training points.
     σ²_z_train = stack(
-        (max.(0, mean(noise_gps[k].ρ(X_in))) .* s_v) .^ (2 / v)
+        moment_to_noise_var(mean(noise_gps[k].ρ(X_in)), v, s_v)
         for k in 1:K; dims = 1
     )                                                        # K×N
     ε²_train = V .^ 2 * σ²_z_train .+ λ_res                 # D×N aleatoric per-point

@@ -40,8 +40,8 @@ Two homoscedastic GPs are trained:
 # Fields
 - `trend::MISOHomoscedasticGP{T, P}`
 - `noise::MISOHomoscedasticGP{T, P}`
-- `v::Int`: absolute-moment order (`v=2` matches conditional variance; `v=1` is
-  more outlier-robust)
+- `v::Int`: absolute-moment order (`v=1` absolute residual, default, most robust;
+  `v=2` squared residual)
 
 See also [`MISOMLHGP`](@ref) for the original iterative algorithm.
 """
@@ -75,7 +75,7 @@ The het noise `ϵ²` at each query point is predicted by the noise GP using the
 """
 function (gp::MISOImprovedMLHGP)(X::AbstractVector{<:AbstractVector})
     s_v = correction_factor(gp.v)
-    ϵ² = max.(0, mean(gp.noise.ρ(X)) .* s_v) .^ (2 / gp.v)
+    ϵ² = moment_to_noise_var(mean(gp.noise.ρ(X)), gp.v, s_v)
     return gp.trend.ρ(X, Diagonal(ϵ²))
 end
 
@@ -83,7 +83,7 @@ end
 ## Training ##
 
 """
-    fit(::Type{ImprovedMLHGP}, X, y; v=2, θ_init=NamedTuple(), kernel=SEKernel(),
+    fit(::Type{ImprovedMLHGP}, X, y; v=1, θ_init=NamedTuple(), kernel=SEKernel(),
         δ=1e-12, δ_max=1e-3, kwargs...)
 
 Train an improved-MLHGP heteroscedastic GP (Zhang & Ni 2020) on inputs `X` and
@@ -105,7 +105,7 @@ function fit(
         y::AbstractVector{<:Real};
         pca::Bool = false,
         pratio::Real = 1.0,
-        v::Int = 2,
+        v::Int = 1,
         θ_init::NamedTuple = NamedTuple(),
         kernel::Kernel = SEKernel(),
         δ::Real = 1.0e-12,
@@ -129,7 +129,7 @@ function fit(
 
     # ── Step 4: heteroscedastic noise at training points ──────────────────────
     μ_z = mean(gp_2.ρ(X))
-    ϵ = max.(0, μ_z .* s_v) .^ (1 / v)
+    ϵ = sqrt.(moment_to_noise_var(μ_z, v, s_v))
 
     # ── Step 5: refit trend with diagonal het noise ──────────────────────────
     θ_f = (gp_1.θ..., ϵ = ϵ)

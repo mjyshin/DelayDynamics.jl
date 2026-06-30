@@ -58,6 +58,7 @@ export HeteroscedasticGP, MLHGP, ImprovedMLHGP
 export MIMOGaussianProcess, FiniteMIMOGP
 export IndepHomoscedasticGP, IndepMLHGP, IndepImprovedMLHGP
 export PCAHomoscedasticGP, PCAMLHGP, PCAImprovedMLHGP
+export CholeskyHetGP
 export variance_explained
 export save_gp, load_gp
 

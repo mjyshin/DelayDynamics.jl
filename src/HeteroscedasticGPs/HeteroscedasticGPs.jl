@@ -25,6 +25,7 @@ include("improved_mlhgp.jl")   # ImprovedMLHGP (abstract), MISOImprovedMLHGP, MI
 include("statistics.jl")       # MISO callable interface (uses MISOGaussianProcess Union)
 include("indep.jl")            # FiniteMIMOGP, Indep* concrete types, shared stats helpers
 include("pca.jl")              # PCA* concrete types, variance_explained; MIMOGaussianProcess Union
+include("cholesky.jl")         # CholeskyHetGP — correlated heteroscedastic noise (Method A); cov() API
 include("io.jl")
 include("fit.jl")              # must be last — depends on all concrete types
 
@@ -47,6 +48,7 @@ export MIMOGaussianProcess
 export FiniteMIMOGP
 export IndepHomoscedasticGP, IndepMLHGP, IndepImprovedMLHGP
 export PCAHomoscedasticGP, PCAMLHGP, PCAImprovedMLHGP
+export CholeskyHetGP
 export variance_explained
 
 ## I/O ##

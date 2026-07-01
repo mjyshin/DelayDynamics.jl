@@ -1,26 +1,18 @@
 ## Gaussian aggregators ##
+#
+# Combine the K per-lag predictive Normals into one distribution, dispatched
+# on the aggregator strategy type (see propagation/aggregator.jl).
 
-"""
-    mean(𝒩::AbstractVector{<:Normal{<:Real}})
-
-Moment-matched single-Gaussian aggregator: returns a `Normal` whose mean is the
-average of component means and whose variance is the total (within-component
-aleatoric + between-component epistemic).
-"""
-function Statistics.mean(𝒩::AbstractVector{<:Normal{<:Real}})
+_moment_matched_gaussian(𝒩::AbstractVector{<:Normal{<:Real}}) = begin
     μs = mean.(𝒩)
     μ = mean(μs)
     σ = sqrt(mean(var.(𝒩)) + mean((μs .- μ) .^ 2))
-    return Normal(μ, σ)
+    Normal(μ, σ)
 end
+_gaussian_mixture_model(𝒩::AbstractVector{<:Normal{<:Real}}) = MixtureModel(𝒩[:])
 
-"""
-    mixture(𝒩::AbstractVector{<:Normal{<:Real}}) -> MixtureModel
-
-Equal-weight Gaussian-mixture aggregator. Preserves the multimodal structure
-across time-lag components, in contrast to [`mean`](@ref) above.
-"""
-mixture(𝒩::AbstractVector{<:Normal{<:Real}}) = MixtureModel(𝒩[:])
+_aggregate_normal(::GaussianMixtureModel, 𝒩row) = _gaussian_mixture_model(𝒩row)
+_aggregate_normal(::MomentMatchedGaussian, 𝒩row) = _moment_matched_gaussian(𝒩row)
 
 
 ## PropMode helpers ##
@@ -90,10 +82,10 @@ _collect_normals(prop::Union{ExtendedDataDeltaPropagator, ExtendedDataValuePropa
     _collect_normals(prop.prop, zs)
 
 
-## Joint GP sampler (for rand with mixture aggregator) ##
+## Joint GP sampler (for rand with GaussianMixtureModel aggregator) ##
 #
 # Sampling via marginal Normals loses cross-dimension correlation for PCA GPs.
-# For rand+mixture, sample jointly from each GP using its native rand.
+# For GaussianMixtureModel, sample jointly from each GP using its native rand.
 
 _gp_sample(rng, gp::SOGaussianProcess, z) = [rand(rng, gp(z))]
 _gp_sample(rng, gp::MOGaussianProcess, z)  = vec(rand(rng, gp(z)))
@@ -159,12 +151,32 @@ const _DataProp{T, P, D, K} = Union{
     ExtendedDataValuePropagator{T, P, D, K},
 }
 
+function _rand_single(rng, prop, zs, M, y, D, ::GaussianMixtureModel)
+    K = size(zs, 2)
+    k = rand(rng, 1:K)
+    samp = _sample_at_lag(rng, prop, zs, k)
+    if M === DeltaMode
+        Y = _to_colmajor(y)
+        y_k = size(Y, 2) == 1 ? 1 : k
+        samp .+= Y[prop.vars, y_k]
+    end
+    return samp
+end
+function _rand_single(rng, prop, zs, M, y, D, agg::MomentMatchedGaussian)
+    𝒩 = _collect_normals(prop, zs)
+    if M === DeltaMode
+        Y = _to_colmajor(y)
+        𝒩 = 𝒩 .+ Y[prop.vars, :]
+    end
+    return [rand(rng, _aggregate_normal(agg, view(𝒩, i, :))) for i in 1:D]
+end
+
 function Base.rand(
         rng::Random.AbstractRNG,
         fp::FiniteDataPropagator{T, P, D, K, <:_DataProp{T, P, D, K}},
         y::Union{Nothing, _Input} = nothing;
         vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
-        aggregator::Function = mixture,
+        aggregator::AbstractAggregator = GaussianMixtureModel(),
     ) where {T, P, D, K}
     M = _propmode(fp.prop)
     M === DeltaMode && isnothing(y) && throw(
@@ -173,25 +185,7 @@ function Base.rand(
     prop = fp.prop isa Union{ExtendedDataDeltaPropagator, ExtendedDataValuePropagator} ?
            fp.prop.prop : fp.prop
 
-    y_out = if aggregator === mixture
-        # Mixture: pick one lag and sample jointly from each GP to preserve correlations.
-        k = rand(rng, 1:K)
-        samp = _sample_at_lag(rng, prop, fp.zs, k)
-        if M === DeltaMode
-            Y = _to_colmajor(y)
-            y_k = size(Y, 2) == 1 ? 1 : k
-            samp .+= Y[prop.vars, y_k]
-        end
-        samp
-    else
-        # Non-mixture: build Normal matrix, apply aggregator per dimension, then sample.
-        𝒩 = _collect_normals(fp.prop, fp.zs)
-        if M === DeltaMode
-            Y = _to_colmajor(y)
-            𝒩 = 𝒩 .+ Y[prop.vars, :]
-        end
-        [rand(rng, aggregator(view(𝒩, i, :))) for i in 1:D]
-    end
+    y_out = _rand_single(rng, prop, fp.zs, M, y, D, aggregator)
     sel, sel_idx = _resolve_sel(prop.vars, vars)
     out = y_out[sel_idx]
     return StateSpaceSet(reshape(T.(out), 1, length(sel)); warn = false)
@@ -219,7 +213,7 @@ function Statistics.mean(
         𝒩 = _collect_normals(fp.prop, fp.zs)
     end
     sel, sel_idx = _resolve_sel(prop.vars, vars)
-    out = [mean(mean(view(𝒩, ii, :))) for ii in sel_idx]
+    out = [mean(_moment_matched_gaussian(view(𝒩, ii, :))) for ii in sel_idx]
     return StateSpaceSet(reshape(T.(out), 1, length(sel)); warn = false)
 end
 
@@ -282,12 +276,48 @@ end
 
 ## FiniteDataPropagator — JointDataPropagator ##
 
+# Shared by JointDataPropagator and JointExtendedDataPropagator rand (identical
+# logic on both: prop.delta/prop.value/prop.vars have the same field names).
+function _rand_joint(rng, prop, zs, Δt_delta, Δt_value, Ym, sel, T, ::GaussianMixtureModel)
+    Kd = sum(Δt_delta); Kv = sum(Δt_value)
+    idx = rand(rng, 1:(Kd + Kv))
+    if idx ≤ Kv
+        samp = _sample_at_lag(rng, prop.value, zs[:, Δt_value], idx)
+    else
+        k = idx - Kv
+        samp = _sample_at_lag(rng, prop.delta, zs[:, Δt_delta], k)
+        y_k = size(Ym, 2) == 1 ? 1 : k
+        samp .+= Ym[prop.delta.vars, y_k]
+    end
+    out = Vector{T}(undef, length(sel))
+    @inbounds for (i, v) in enumerate(sel)
+        ii = findfirst(==(v), prop.vars)
+        out[i] = isnothing(ii) ? zero(T) : samp[ii]
+    end
+    return out
+end
+function _rand_joint(rng, prop, zs, Δt_delta, Δt_value, Ym, sel, T, agg::MomentMatchedGaussian)
+    𝒩_delta = _collect_normals(prop.delta, zs[:, Δt_delta]) .+ Ym[prop.delta.vars, Δt_delta]
+    𝒩_value = _collect_normals(prop.value, zs[:, Δt_value])
+    out = Vector{T}(undef, length(sel))
+    @inbounds for (k, v) in enumerate(sel)
+        d_idx = findfirst(==(v), prop.delta.vars)
+        v_idx = findfirst(==(v), prop.value.vars)
+        𝒩 = vcat(
+            isnothing(d_idx) ? Normal{T}[] : vec(𝒩_delta[d_idx, :]),
+            isnothing(v_idx) ? Normal{T}[] : vec(𝒩_value[v_idx, :]),
+        )
+        out[k] = rand(rng, _aggregate_normal(agg, 𝒩))
+    end
+    return out
+end
+
 function Base.rand(
         rng::Random.AbstractRNG,
         fp::FiniteDataPropagator{T, P, D, K, <:JointDataPropagator{T, P, D, K}},
         Y::Union{Nothing, _Input} = nothing;
         vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
-        aggregator::Function = mixture,
+        aggregator::AbstractAggregator = GaussianMixtureModel(),
     ) where {T, P, D, K}
     isnothing(Y) && throw(ArgumentError("JointDataPropagator rand requires Y"))
     prop = fp.prop
@@ -295,40 +325,7 @@ function Base.rand(
     Ym   = _to_colmajor(Y)
     Δt_delta = prop.Δt .∈ Ref(prop.delta.Δt)
     Δt_value = prop.Δt .∈ Ref(prop.value.Δt)
-    Kd = sum(Δt_delta); Kv = sum(Δt_value)
-    out = Vector{T}(undef, length(sel))
-
-    if aggregator === mixture
-        # Mixture: pick random component across delta+value lags, sample jointly.
-        idx = rand(rng, 1:(Kd + Kv))
-        if idx ≤ Kv
-            # Value lag
-            samp = _sample_at_lag(rng, prop.value, fp.zs[:, Δt_value], idx)
-        else
-            # Delta lag
-            k = idx - Kv
-            samp = _sample_at_lag(rng, prop.delta, fp.zs[:, Δt_delta], k)
-            y_k = size(Ym, 2) == 1 ? 1 : k
-            samp .+= Ym[prop.delta.vars, y_k]
-        end
-        @inbounds for (i, v) in enumerate(sel)
-            ii = findfirst(==(v), prop.vars)
-            out[i] = isnothing(ii) ? zero(T) : samp[ii]
-        end
-    else
-        𝒩_delta = _collect_normals(prop.delta, fp.zs[:, Δt_delta]) .+
-                  Ym[prop.delta.vars, Δt_delta]
-        𝒩_value = _collect_normals(prop.value, fp.zs[:, Δt_value])
-        @inbounds for (k, v) in enumerate(sel)
-            d_idx = findfirst(==(v), prop.delta.vars)
-            v_idx = findfirst(==(v), prop.value.vars)
-            𝒩 = vcat(
-                isnothing(d_idx) ? Normal{T}[] : vec(𝒩_delta[d_idx, :]),
-                isnothing(v_idx) ? Normal{T}[] : vec(𝒩_value[v_idx, :]),
-            )
-            out[k] = rand(rng, aggregator(𝒩))
-        end
-    end
+    out = _rand_joint(rng, prop, fp.zs, Δt_delta, Δt_value, Ym, sel, T, aggregator)
     return StateSpaceSet(reshape(out, 1, length(sel)); warn = false)
 end
 
@@ -358,7 +355,7 @@ function Statistics.mean(
             isnothing(d_idx) ? Normal{T}[] : vec(𝒩_delta[d_idx, :]),
             isnothing(v_idx) ? Normal{T}[] : vec(𝒩_value[v_idx, :]),
         )
-        out[k] = mean(mean(𝒩))
+        out[k] = mean(_moment_matched_gaussian(𝒩))
     end
     return StateSpaceSet(reshape(out, 1, length(sel)); warn = false)
 end
@@ -399,7 +396,7 @@ function Base.rand(
         fp::FiniteDataPropagator{T, P, D, K, <:JointExtendedDataPropagator{T, P, D, K}},
         Y::Union{Nothing, _Input} = nothing;
         vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
-        aggregator::Function = mixture,
+        aggregator::AbstractAggregator = GaussianMixtureModel(),
     ) where {T, P, D, K}
     isnothing(Y) && throw(ArgumentError("JointExtendedDataPropagator rand requires Y"))
     prop = fp.prop
@@ -407,37 +404,7 @@ function Base.rand(
     Ym   = _to_colmajor(Y)
     Δt_delta = prop.Δt .∈ Ref(prop.delta.Δt)
     Δt_value = prop.Δt .∈ Ref(prop.value.Δt)
-    Kd = sum(Δt_delta); Kv = sum(Δt_value)
-    out = Vector{T}(undef, length(sel))
-
-    if aggregator === mixture
-        idx = rand(rng, 1:(Kd + Kv))
-        if idx ≤ Kv
-            samp = _sample_at_lag(rng, prop.value, fp.zs[:, Δt_value], idx)
-        else
-            k = idx - Kv
-            samp = _sample_at_lag(rng, prop.delta, fp.zs[:, Δt_delta], k)
-            y_k = size(Ym, 2) == 1 ? 1 : k
-            samp .+= Ym[prop.delta.vars, y_k]
-        end
-        @inbounds for (i, v) in enumerate(sel)
-            ii = findfirst(==(v), prop.vars)
-            out[i] = isnothing(ii) ? zero(T) : samp[ii]
-        end
-    else
-        𝒩_delta = _collect_normals(prop.delta, fp.zs[:, Δt_delta]) .+
-                  Ym[prop.delta.vars, Δt_delta]
-        𝒩_value = _collect_normals(prop.value, fp.zs[:, Δt_value])
-        @inbounds for (k, v) in enumerate(sel)
-            d_idx = findfirst(==(v), prop.delta.vars)
-            v_idx = findfirst(==(v), prop.value.vars)
-            𝒩 = vcat(
-                isnothing(d_idx) ? Normal{T}[] : vec(𝒩_delta[d_idx, :]),
-                isnothing(v_idx) ? Normal{T}[] : vec(𝒩_value[v_idx, :]),
-            )
-            out[k] = rand(rng, aggregator(𝒩))
-        end
-    end
+    out = _rand_joint(rng, prop, fp.zs, Δt_delta, Δt_value, Ym, sel, T, aggregator)
     return StateSpaceSet(reshape(out, 1, length(sel)); warn = false)
 end
 
@@ -467,7 +434,7 @@ function Statistics.mean(
             isnothing(d_idx) ? Normal{T}[] : vec(𝒩_delta[d_idx, :]),
             isnothing(v_idx) ? Normal{T}[] : vec(𝒩_value[v_idx, :]),
         )
-        out[k] = mean(mean(𝒩))
+        out[k] = mean(_moment_matched_gaussian(𝒩))
     end
     return StateSpaceSet(reshape(out, 1, length(sel)); warn = false)
 end
@@ -501,29 +468,34 @@ end
 
 const _PhaseProp{T, P, K} = Union{PhaseDeltaPropagator{T, P, K}, PhaseValuePropagator{T, P, K}}
 
+function _rand_phase_single(rng, prop, zs, all_vars, M, ::GaussianMixtureModel)
+    K = size(zs, 2)
+    k = rand(rng, 1:K)
+    samp = _phase_sample_at_lag(rng, prop, zs, k)
+    if M === DeltaMode
+        samp .+= zs[all_vars, k]
+    end
+    return samp
+end
+function _rand_phase_single(rng, prop, zs, all_vars, M, agg::MomentMatchedGaussian)
+    𝒩 = _collect_normals(prop, zs)
+    if M === DeltaMode
+        𝒩 = 𝒩 .+ zs[all_vars, :]
+    end
+    P = length(all_vars)
+    return [rand(rng, _aggregate_normal(agg, view(𝒩, i, :))) for i in 1:P]
+end
+
 function Base.rand(
         rng::Random.AbstractRNG,
         fp::FinitePhasePropagator{T, P, K, <:_PhaseProp{T, P, K}};
         vars::Union{Int, AbstractVector{Int}} = 1:P,
-        aggregator::Function = mixture,
+        aggregator::AbstractAggregator = GaussianMixtureModel(),
     ) where {T, P, K}
     M = _propmode(fp.prop)
     all_vars = sort(union(fp.prop.vars_indep, fp.prop.vars_corr))
 
-    z_out = if aggregator === mixture
-        k = rand(rng, 1:K)
-        samp = _phase_sample_at_lag(rng, fp.prop, fp.zs, k)
-        if M === DeltaMode
-            samp .+= fp.zs[all_vars, k]
-        end
-        samp
-    else
-        𝒩 = _collect_normals(fp.prop, fp.zs)
-        if M === DeltaMode
-            𝒩 = 𝒩 .+ fp.zs[all_vars, :]
-        end
-        [rand(rng, aggregator(view(𝒩, i, :))) for i in 1:P]
-    end
+    z_out = _rand_phase_single(rng, fp.prop, fp.zs, all_vars, M, aggregator)
     sel = vars isa Int ? (vars:vars) : vars
     sel_idx = [findfirst(==(v), all_vars) for v in sel]
     out = z_out[sel_idx]
@@ -547,7 +519,7 @@ function Statistics.mean(
     end
     sel = vars isa Int ? (vars:vars) : vars
     sel_idx = [findfirst(==(v), all_vars) for v in sel]
-    out = [mean(mean(view(𝒩, ii, :))) for ii in sel_idx]
+    out = [mean(_moment_matched_gaussian(view(𝒩, ii, :))) for ii in sel_idx]
     return StateSpaceSet(reshape(T.(out), 1, length(sel)); warn = false)
 end
 
@@ -606,46 +578,48 @@ end
 
 ## FinitePhasePropagator — JointPhasePropagator ##
 
+function _rand_joint_phase(rng, prop, zs, Δt_delta, Δt_value, all_vars_d, all_vars_v, T, P, ::GaussianMixtureModel)
+    Kd = sum(Δt_delta); Kv = sum(Δt_value)
+    idx = rand(rng, 1:(Kd + Kv))
+    if idx ≤ Kv
+        return _phase_sample_at_lag(rng, prop.value, zs[:, Δt_value], idx)
+    else
+        k = idx - Kv
+        samp = _phase_sample_at_lag(rng, prop.delta, zs[:, Δt_delta], k)
+        samp .+= zs[all_vars_d, Δt_delta][:, k]
+        return samp
+    end
+end
+function _rand_joint_phase(rng, prop, zs, Δt_delta, Δt_value, all_vars_d, all_vars_v, T, P, agg::MomentMatchedGaussian)
+    𝒩_delta = _collect_normals(prop.delta, zs[:, Δt_delta]) .+ zs[all_vars_d, Δt_delta]
+    𝒩_value = _collect_normals(prop.value, zs[:, Δt_value])
+    out = Vector{T}(undef, P)
+    @inbounds for (k, v) in enumerate(1:P)
+        d_idx = findfirst(==(v), all_vars_d)
+        v_idx = findfirst(==(v), all_vars_v)
+        𝒩 = vcat(
+            isnothing(d_idx) ? Normal{T}[] : vec(𝒩_delta[d_idx, :]),
+            isnothing(v_idx) ? Normal{T}[] : vec(𝒩_value[v_idx, :]),
+        )
+        out[k] = rand(rng, _aggregate_normal(agg, 𝒩))
+    end
+    return out
+end
+
 function Base.rand(
         rng::Random.AbstractRNG,
         fp::FinitePhasePropagator{T, P, K, <:JointPhasePropagator{T, P, K}};
         vars::Union{Int, AbstractVector{Int}} = 1:P,
-        aggregator::Function = mixture,
+        aggregator::AbstractAggregator = GaussianMixtureModel(),
     ) where {T, P, K}
     prop = fp.prop
     all_vars_d = sort(union(prop.delta.vars_indep, prop.delta.vars_corr))
     all_vars_v = sort(union(prop.value.vars_indep, prop.value.vars_corr))
     Δt_delta = prop.Δt .∈ Ref(prop.delta.Δt)
     Δt_value = prop.Δt .∈ Ref(prop.value.Δt)
-    Kd = sum(Δt_delta); Kv = sum(Δt_value)
     sel = vars isa Int ? (vars:vars) : vars
 
-    z_out = if aggregator === mixture
-        idx = rand(rng, 1:(Kd + Kv))
-        if idx ≤ Kv
-            samp = _phase_sample_at_lag(rng, prop.value, fp.zs[:, Δt_value], idx)
-        else
-            k = idx - Kv
-            samp = _phase_sample_at_lag(rng, prop.delta, fp.zs[:, Δt_delta], k)
-            samp .+= fp.zs[all_vars_d, Δt_delta][:, k]
-        end
-        samp
-    else
-        𝒩_delta = _collect_normals(prop.delta, fp.zs[:, Δt_delta]) .+
-                  fp.zs[all_vars_d, Δt_delta]
-        𝒩_value = _collect_normals(prop.value, fp.zs[:, Δt_value])
-        out = Vector{T}(undef, P)
-        @inbounds for (k, v) in enumerate(1:P)
-            d_idx = findfirst(==(v), all_vars_d)
-            v_idx = findfirst(==(v), all_vars_v)
-            𝒩 = vcat(
-                isnothing(d_idx) ? Normal{T}[] : vec(𝒩_delta[d_idx, :]),
-                isnothing(v_idx) ? Normal{T}[] : vec(𝒩_value[v_idx, :]),
-            )
-            out[k] = rand(rng, aggregator(𝒩))
-        end
-        out
-    end
+    z_out = _rand_joint_phase(rng, prop, fp.zs, Δt_delta, Δt_value, all_vars_d, all_vars_v, T, P, aggregator)
     return StateSpaceSet(reshape(T.(z_out[sel]), 1, length(sel)); warn = false)
 end
 
@@ -675,7 +649,7 @@ function Statistics.mean(
             isnothing(d_idx) ? Normal{T}[] : vec(𝒩_delta[d_idx, :]),
             isnothing(v_idx) ? Normal{T}[] : vec(𝒩_value[v_idx, :]),
         )
-        out[k] = mean(mean(𝒩))
+        out[k] = mean(_moment_matched_gaussian(𝒩))
     end
     return StateSpaceSet(reshape(T.(out), 1, length(sel)); warn = false)
 end

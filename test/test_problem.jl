@@ -62,4 +62,24 @@ using Test
         sol = trajectory(sys, 3; trajectories = 2)
         @test sol isa EnsembleDelaySolution && sol isa DelaySolution
     end
+
+    @testset "aggregator is a solve-time choice, not a DiscreteProblem kwarg" begin
+        prob_disc = DiscreteProblem(dyn, y, 4)
+        @test_throws MethodError DiscreteProblem(dyn, y, 4; aggregator = MomentMatchedGaussian())
+
+        sol_default = solve(prob_disc)
+        sol_mm = solve(prob_disc, MomentMatchedGaussian())
+        @test sol_mm isa DiscreteDelaySolution && sol_mm isa DelaySolution
+        @test length(sol_mm.t) == length(sol_default.t)
+
+        prob_ens = EnsembleProblem(DiscreteProblem(dyn, y, 4))
+        sol_ens_mm = solve(prob_ens, MomentMatchedGaussian(); trajectories = 3)
+        @test sol_ens_mm isa EnsembleDelaySolution
+        @test length(sol_ens_mm) == 3
+
+        sys_mm = DynamicalSystem(DiscreteProblem(dyn, y, 3); aggregator = MomentMatchedGaussian())
+        @test sys_mm isa DelayDynamicalSystem
+        sol_sys_mm = trajectory(sys_mm, 3; trajectories = 2)
+        @test sol_sys_mm isa EnsembleDelaySolution
+    end
 end

@@ -209,4 +209,39 @@ using Test
         @test size(Matrix(σ²)) == (1, D)
         @test all(Matrix(σ²) .> 0)
     end
+
+    @testset "Aggregator dispatch" begin
+        Δt2 = [1, 2]
+
+        pd = DataDeltaPropagator(z_sss, y_sss; Δt = Δt2, noise = :homoscedastic)
+        fp = pd(ColVecs(randn(P, length(Δt2))))
+        Y_past = ColVecs(randn(D, length(Δt2)))
+        out_mix = rand(fp, Y_past; aggregator = GaussianMixtureModel())
+        out_mm  = rand(fp, Y_past; aggregator = MomentMatchedGaussian())
+        @test all(isfinite, out_mix[1])
+        @test all(isfinite, out_mm[1])
+        @test_throws TypeError rand(fp, Y_past; aggregator = :mixture)
+        @test_throws TypeError rand(fp, Y_past; aggregator = mean)
+
+        jp = JointDataPropagator(z_sss, y_sss; Δt = Δt2, noise = :homoscedastic)
+        fp_j = jp(ColVecs(randn(P, length(Δt2))))
+        out_j_mix = rand(fp_j, Y_past; aggregator = GaussianMixtureModel())
+        out_j_mm  = rand(fp_j, Y_past; aggregator = MomentMatchedGaussian())
+        @test all(isfinite, out_j_mix[1])
+        @test all(isfinite, out_j_mm[1])
+
+        pp = PhaseDeltaPropagator(z_sss; Δt = Δt2, noise = :homoscedastic)
+        fp_p = pp(ColVecs(randn(P, length(Δt2))))
+        z_mix = rand(fp_p; aggregator = GaussianMixtureModel())
+        z_mm  = rand(fp_p; aggregator = MomentMatchedGaussian())
+        @test all(isfinite, z_mix[1])
+        @test all(isfinite, z_mm[1])
+
+        jpp = JointPhasePropagator(z_sss; Δt = Δt2, noise = :homoscedastic)
+        fp_jp = jpp(ColVecs(randn(P, length(Δt2))))
+        zj_mix = rand(fp_jp; aggregator = GaussianMixtureModel())
+        zj_mm  = rand(fp_jp; aggregator = MomentMatchedGaussian())
+        @test all(isfinite, zj_mix[1])
+        @test all(isfinite, zj_mm[1])
+    end
 end

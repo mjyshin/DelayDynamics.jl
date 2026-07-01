@@ -76,6 +76,9 @@ include("encoding/embedding.jl")
 
 ## Stage 2: propagation ##
 
+include("propagation/aggregator.jl")
+export AbstractAggregator, GaussianMixtureModel, MomentMatchedGaussian
+
 include("propagation/propagator.jl")
 export Propagator
 export PropMode, DeltaMode, ValueMode
@@ -89,7 +92,6 @@ export PhaseDeltaPropagator, PhaseValuePropagator, JointPhasePropagator
 export FiniteDataPropagator, FinitePhasePropagator
 
 include("propagation/sample.jl")
-export mixture
 
 include("propagation/train.jl")
 

@@ -1,17 +1,22 @@
 ## SciML interop ##
 #
-# Standard SciML convention:
+# Standard SciML convention: aggregator is chosen at solve-time, as an optional
+# second positional argument (mirroring `solve(prob, Tsit5())`):
 #
-#     prob_disc = DiscreteProblem(dyn, y0, (0, 30))   # → SciMLBase.DiscreteProblem
-#     prob_ens  = EnsembleProblem(prob_disc)          # → SciMLBase.EnsembleProblem
-#     sol       = solve(prob_ens; trajectories=100)   # → SciMLBase.EnsembleSolution
+#     prob_disc = DiscreteProblem(dyn, y0, (0, 30))                     # → SciMLBase.DiscreteProblem
+#     prob_ens  = EnsembleProblem(prob_disc)                            # → SciMLBase.EnsembleProblem
+#     sol       = solve(prob_ens, GaussianMixtureModel(); trajectories=100)  # → SciMLBase.EnsembleSolution
 #
-#     sys       = DynamicalSystem(prob_disc)          # → DelayDynamicalSystem
+#     sys       = DynamicalSystem(prob_disc; aggregator=GaussianMixtureModel())  # → DelayDynamicalSystem
 #     sol       = trajectory(sys, 50; trajectories=200)
 #
 # `prob_disc.p` carries a `DelayStepParams` with the model, runtime options, and
-# per-trajectory scratch buffers. `EnsembleProblem(...)` injects a `prob_func`
-# that regenerates the cache per trajectory (thread-safety).
+# per-trajectory scratch buffers — its `aggregator` at `DiscreteProblem`
+# construction time is just a structural placeholder (a `DelayStepParams` must
+# have some concrete aggregator to exist); `solve`/`DynamicalSystem(prob)` always
+# rebuild it fresh with the caller's real choice before any `step!` runs.
+# `EnsembleProblem(...)` injects a `prob_func` that regenerates the cache per
+# trajectory (thread-safety).
 
 
 ## Step params ##
@@ -42,9 +47,9 @@ struct DelayStepParams{D <: Dynamics, F, M <: Union{Nothing, AbstractMatrix}, C 
 end
 
 """
-    make_step_params(dyn; aggregator=mixture, yt=nothing) -> DelayStepParams
+    make_step_params(dyn; aggregator=GaussianMixtureModel(), yt=nothing) -> DelayStepParams
 """
-function make_step_params(dyn::Dynamics; aggregator::Function = mixture, yt = nothing)
+function make_step_params(dyn::Dynamics; aggregator::AbstractAggregator = GaussianMixtureModel(), yt = nothing)
     return DelayStepParams(dyn, aggregator, _normalize_yt(yt, eltype(dyn)), _make_cache(dyn))
 end
 
@@ -83,12 +88,15 @@ end
 ## DiscreteProblem ##
 
 """
-    DiscreteProblem(dyn::Dynamics, y0, tspan; aggregator=mixture, yt=nothing) -> DiscreteProblem
+    DiscreteProblem(dyn::Dynamics, y0, tspan; yt=nothing) -> DiscreteProblem
 
 Build a standard `SciMLBase.DiscreteProblem` for one trajectory of the delay
 dynamics. `y0` is the IC: data history `(I × n)` for `DataDynamics` (or a
 `StateSpaceSet` in samples × dims), phase history `(P × n)` for
 `PhaseDynamics`.
+
+The aggregator strategy is not chosen here — it's a solve-time choice, made via
+`solve(prob, aggregator)` or `DynamicalSystem(prob; aggregator=...)`.
 
 Returned object is a plain `SciMLBase.DiscreteProblem`; wrap with
 `EnsembleProblem(prob_disc)` to run ensembles, or promote to
@@ -99,14 +107,15 @@ function SciMLBase.DiscreteProblem(
         y0::_Input,
         tspan::Tuple{<:Integer, <:Integer};
         z0 = fill(eltype(dyn)(NaN), size(dyn, 2)),
-        aggregator::Function = mixture,
         yt = nothing,
     )
     F = eltype(dyn)
     Y0 = Matrix{F}(_to_colmajor(y0))
     u0 = build_initial_state(dyn, Y0)
     _apply_z0!(dyn, u0, _normalize_z0(dyn, z0))
-    p = make_step_params(dyn; aggregator = aggregator, yt = yt)
+    # aggregator here is a structural placeholder — solve()/DynamicalSystem(prob)
+    # always rebuild `p` fresh with the caller's real choice before stepping.
+    p = make_step_params(dyn; yt = yt)
     step_fn = dyn isa ExtendedDataDynamics ? extended_data_step! : simple_data_step!
     return DiscreteProblem(step_fn, u0, tspan, p)
 end
@@ -116,13 +125,13 @@ function SciMLBase.DiscreteProblem(
         z0::_Input,
         tspan::Tuple{<:Integer, <:Integer};
         y0::AbstractVector = fill(eltype(dyn)(NaN), size(dyn, 2)),
-        aggregator::Function = mixture,
     )
     F = eltype(dyn)
     Z0 = Matrix{F}(_to_colmajor(z0))
     y0_init = _resolve_phase_y0(dyn, Z0, y0)
     u0 = build_initial_state(dyn, Z0, y0_init)
-    p = make_step_params(dyn; aggregator = aggregator)
+    # aggregator here is a structural placeholder — see comment above.
+    p = make_step_params(dyn)
     return DiscreteProblem(phase_step!, u0, tspan, p)
 end
 
@@ -167,20 +176,24 @@ end
 ## DynamicalSystem(prob) ##
 
 """
-    DynamicalSystem(prob::DiscreteProblem) -> DelayDynamicalSystem
+    DynamicalSystem(prob::DiscreteProblem; aggregator=GaussianMixtureModel(), rng=Random.default_rng()) -> DelayDynamicalSystem
 
 Promote a delay-dynamics `DiscreteProblem` (one whose `p` is a
 [`DelayStepParams`](@ref)) into a [`DelayDynamicalSystem`](@ref) for the
 DynamicalSystems-style API (`step!`, `trajectory`, `reinit!`, `current_state`).
+The aggregator strategy is chosen here, at system-construction time, matching
+the DynamicalSystems.jl convention.
 """
 function DynamicalSystemsBase.DynamicalSystem(
         prob::_DelayDiscreteProblem;
+        aggregator::AbstractAggregator = GaussianMixtureModel(),
         rng::Random.AbstractRNG = Random.default_rng()
     )
     dyn = prob.p.dynamics
+    p = make_step_params(dyn; aggregator = aggregator, yt = prob.p.yt)
     return DelayDynamicalSystem(
         dyn, prob.u0, [copy(prob.u0)],
-        [make_step_params_like(prob.p)],
+        [p],
         rng, 0, NoICSpec()
     )
 end
@@ -189,15 +202,17 @@ end
 ## solve overrides ##
 
 """
-    solve(prob::DiscreteProblem, ...; saveat=nothing) -> DiscreteDelaySolution
+    solve(prob::DiscreteProblem, aggregator=GaussianMixtureModel(), ...; saveat=nothing) -> DiscreteDelaySolution
 
-Single-trajectory solve. Returns a [`DiscreteDelaySolution`](@ref).
+Single-trajectory solve. `aggregator` is an optional second positional
+argument (mirroring `solve(prob, Tsit5())`), choosing the lag-combination
+strategy. Returns a [`DiscreteDelaySolution`](@ref).
 """
 function SciMLBase.solve(
-        prob::_DelayDiscreteProblem, args...;
+        prob::_DelayDiscreteProblem, aggregator::AbstractAggregator = GaussianMixtureModel(), args...;
         saveat = nothing, kwargs...
     )
-    sys = DynamicalSystem(prob)
+    sys = DynamicalSystem(prob; aggregator = aggregator)
     horizon = prob.tspan[2] - prob.tspan[1]
     ens = trajectory(
         sys, horizon;
@@ -208,24 +223,26 @@ function SciMLBase.solve(
 end
 
 """
-    solve(prob::EnsembleProblem, ...; trajectories=1, saveat=nothing) -> EnsembleDelaySolution
+    solve(prob::EnsembleProblem, aggregator=GaussianMixtureModel(), ...; trajectories=1, saveat=nothing) -> EnsembleDelaySolution
 
 Ensemble solve returning an [`EnsembleDelaySolution`](@ref). Delegates to
 `DynamicalSystem` + `trajectory` internally — bypasses the SciML ODE loop
-for zero solver overhead.
+for zero solver overhead. `aggregator` is an optional second positional
+argument (mirroring `solve(prob, Tsit5())`), choosing the lag-combination
+strategy.
 
 `sol.y`, `sol.z`, `sol.t` give clean access to the rollout. `sol[k]` is a
 zero-copy [`DelaySolution`](@ref) view of trajectory `k`. `sol.elapsedTime`
 reports total wall-clock seconds.
 """
 function SciMLBase.solve(
-        prob::EnsembleProblem{<:_DelayDiscreteProblem}, args...;
+        prob::EnsembleProblem{<:_DelayDiscreteProblem}, aggregator::AbstractAggregator = GaussianMixtureModel(), args...;
         trajectories::Int = 1,
         saveat = nothing,
         kwargs...,
     )
     t0 = time()
-    sys = DynamicalSystem(prob.prob)
+    sys = DynamicalSystem(prob.prob; aggregator = aggregator)
     horizon = prob.prob.tspan[2] - prob.prob.tspan[1]
     ens = trajectory(
         sys, horizon;

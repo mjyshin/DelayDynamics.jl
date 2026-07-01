@@ -36,14 +36,14 @@ _propmode(::PhaseValuePropagator)         = ValueMode
 ## Normal matrix builder (for mean/var moment-matching) ##
 #
 # _gp_marginals: uniform single-point Normal extractor.
-#   MISO: gp(z) → Normal; wrap in [Normal] for uniform downstream handling.
-#   MIMO: gp(z) → FiniteMIMOGP (P×1); marginals(…) → Vector{Normal}.
+#   SO: gp(z) → Normal; wrap in [Normal] for uniform downstream handling.
+#   MO: gp(z) → FiniteMOGP (P×1); marginals(…) → Vector{Normal}.
 #
 # _fill_normals!: places D_gp Normals into the right rows of a D×K out matrix.
 # _collect_normals: builds the full D×K Normal matrix from a propagator.
 
-_gp_marginals(gp::MISOGaussianProcess, z::AbstractVector) = [gp(z)]
-_gp_marginals(gp::MIMOGaussianProcess, z::AbstractVector) = marginals(gp(z))
+_gp_marginals(gp::SOGaussianProcess, z::AbstractVector) = [gp(z)]
+_gp_marginals(gp::MOGaussianProcess, z::AbstractVector) = marginals(gp(z))
 
 function _fill_normals!(
         out::Matrix, k::Int, gp, z::AbstractVector,
@@ -66,7 +66,7 @@ function _collect_normals(
     @inbounds for k in 1:K
         z = view(zs, :, k)
         if !isnothing(prop.gps_indep); _fill_normals!(out, k, prop.gps_indep[k], z, prop.vars_indep, prop.vars); end
-        if !isnothing(prop.gps_pca);   _fill_normals!(out, k, prop.gps_pca[k],   z, prop.vars_pca,   prop.vars); end
+        if !isnothing(prop.gps_corr);   _fill_normals!(out, k, prop.gps_corr[k],   z, prop.vars_corr,   prop.vars); end
     end
     return out
 end
@@ -75,13 +75,13 @@ function _collect_normals(
         prop::Union{PhaseDeltaPropagator, PhaseValuePropagator},
         zs::AbstractMatrix{T},
     ) where {T}
-    all_vars = sort(union(prop.vars_indep, prop.vars_pca))
+    all_vars = sort(union(prop.vars_indep, prop.vars_corr))
     K = length(prop.Δt); D = length(all_vars)
     out = Matrix{Normal{T}}(undef, D, K)
     @inbounds for k in 1:K
         z = view(zs, :, k)
         if !isnothing(prop.gps_indep); _fill_normals!(out, k, prop.gps_indep[k], z, prop.vars_indep, all_vars); end
-        if !isnothing(prop.gps_pca);   _fill_normals!(out, k, prop.gps_pca[k],   z, prop.vars_pca,   all_vars); end
+        if !isnothing(prop.gps_corr);   _fill_normals!(out, k, prop.gps_corr[k],   z, prop.vars_corr,   all_vars); end
     end
     return out
 end
@@ -95,8 +95,8 @@ _collect_normals(prop::Union{ExtendedDataDeltaPropagator, ExtendedDataValuePropa
 # Sampling via marginal Normals loses cross-dimension correlation for PCA GPs.
 # For rand+mixture, sample jointly from each GP using its native rand.
 
-_gp_sample(rng, gp::MISOGaussianProcess, z) = [rand(rng, gp(z))]
-_gp_sample(rng, gp::MIMOGaussianProcess, z)  = vec(rand(rng, gp(z)))
+_gp_sample(rng, gp::SOGaussianProcess, z) = [rand(rng, gp(z))]
+_gp_sample(rng, gp::MOGaussianProcess, z)  = vec(rand(rng, gp(z)))
 
 function _sample_at_lag(rng, prop, zs::AbstractMatrix, k::Int)
     D = length(prop.vars)
@@ -109,9 +109,9 @@ function _sample_at_lag(rng, prop, zs::AbstractMatrix, k::Int)
             y_out[searchsortedfirst(prop.vars, v)] = samp[j]
         end
     end
-    if !isnothing(prop.gps_pca)
-        samp = _gp_sample(rng, prop.gps_pca[k], z)
-        @inbounds for (j, v) in enumerate(prop.vars_pca)
+    if !isnothing(prop.gps_corr)
+        samp = _gp_sample(rng, prop.gps_corr[k], z)
+        @inbounds for (j, v) in enumerate(prop.vars_corr)
             y_out[searchsortedfirst(prop.vars, v)] = samp[j]
         end
     end
@@ -119,7 +119,7 @@ function _sample_at_lag(rng, prop, zs::AbstractMatrix, k::Int)
 end
 
 function _phase_sample_at_lag(rng, prop, zs::AbstractMatrix, k::Int)
-    all_vars = sort(union(prop.vars_indep, prop.vars_pca))
+    all_vars = sort(union(prop.vars_indep, prop.vars_corr))
     P = length(all_vars)
     z = view(zs, :, k)
     T = eltype(zs)
@@ -130,9 +130,9 @@ function _phase_sample_at_lag(rng, prop, zs::AbstractMatrix, k::Int)
             z_out[searchsortedfirst(all_vars, v)] = samp[j]
         end
     end
-    if !isnothing(prop.gps_pca)
-        samp = _gp_sample(rng, prop.gps_pca[k], z)
-        @inbounds for (j, v) in enumerate(prop.vars_pca)
+    if !isnothing(prop.gps_corr)
+        samp = _gp_sample(rng, prop.gps_corr[k], z)
+        @inbounds for (j, v) in enumerate(prop.vars_corr)
             z_out[searchsortedfirst(all_vars, v)] = samp[j]
         end
     end
@@ -390,7 +390,7 @@ end
 
 ## FiniteDataPropagator — JointExtendedDataPropagator ##
 #
-# ExtendedData* wrappers delegate gps_indep/gps_pca/vars_* via getproperty to their
+# ExtendedData* wrappers delegate gps_indep/gps_corr/vars_* via getproperty to their
 # inner DataDelta/ValuePropagator, so _sample_at_lag and _collect_normals work
 # on the ExtendedData sub-propagators without special-casing.
 
@@ -508,7 +508,7 @@ function Base.rand(
         aggregator::Function = mixture,
     ) where {T, P, K}
     M = _propmode(fp.prop)
-    all_vars = sort(union(fp.prop.vars_indep, fp.prop.vars_pca))
+    all_vars = sort(union(fp.prop.vars_indep, fp.prop.vars_corr))
 
     z_out = if aggregator === mixture
         k = rand(rng, 1:K)
@@ -540,7 +540,7 @@ function Statistics.mean(
         vars::Union{Int, AbstractVector{Int}} = 1:P,
     ) where {T, P, K}
     M = _propmode(fp.prop)
-    all_vars = sort(union(fp.prop.vars_indep, fp.prop.vars_pca))
+    all_vars = sort(union(fp.prop.vars_indep, fp.prop.vars_corr))
     𝒩 = _collect_normals(fp.prop, fp.zs)
     if M === DeltaMode
         𝒩 = 𝒩 .+ fp.zs[all_vars, :]
@@ -555,7 +555,7 @@ function Statistics.var(
         fp::FinitePhasePropagator{T, P, K, <:_PhaseProp{T, P, K}};
         vars::Union{Int, AbstractVector{Int}} = 1:P,
     ) where {T, P, K}
-    all_vars = sort(union(fp.prop.vars_indep, fp.prop.vars_pca))
+    all_vars = sort(union(fp.prop.vars_indep, fp.prop.vars_corr))
     𝒩 = _collect_normals(fp.prop, fp.zs)
     sel = vars isa Int ? (vars:vars) : vars
     sel_idx = [findfirst(==(v), all_vars) for v in sel]
@@ -577,7 +577,7 @@ function StatsBase.mean_and_var(
         vars::Union{Int, AbstractVector{Int}} = 1:P,
     ) where {T, P, K}
     M = _propmode(fp.prop)
-    all_vars = sort(union(fp.prop.vars_indep, fp.prop.vars_pca))
+    all_vars = sort(union(fp.prop.vars_indep, fp.prop.vars_corr))
     𝒩 = _collect_normals(fp.prop, fp.zs)
     if M === DeltaMode
         𝒩 = 𝒩 .+ fp.zs[all_vars, :]
@@ -613,8 +613,8 @@ function Base.rand(
         aggregator::Function = mixture,
     ) where {T, P, K}
     prop = fp.prop
-    all_vars_d = sort(union(prop.delta.vars_indep, prop.delta.vars_pca))
-    all_vars_v = sort(union(prop.value.vars_indep, prop.value.vars_pca))
+    all_vars_d = sort(union(prop.delta.vars_indep, prop.delta.vars_corr))
+    all_vars_v = sort(union(prop.value.vars_indep, prop.value.vars_corr))
     Δt_delta = prop.Δt .∈ Ref(prop.delta.Δt)
     Δt_value = prop.Δt .∈ Ref(prop.value.Δt)
     Kd = sum(Δt_delta); Kv = sum(Δt_value)
@@ -659,8 +659,8 @@ function Statistics.mean(
         vars::Union{Int, AbstractVector{Int}} = 1:P,
     ) where {T, P, K}
     prop = fp.prop
-    all_vars_d = sort(union(prop.delta.vars_indep, prop.delta.vars_pca))
-    all_vars_v = sort(union(prop.value.vars_indep, prop.value.vars_pca))
+    all_vars_d = sort(union(prop.delta.vars_indep, prop.delta.vars_corr))
+    all_vars_v = sort(union(prop.value.vars_indep, prop.value.vars_corr))
     Δt_delta = prop.Δt .∈ Ref(prop.delta.Δt)
     Δt_value = prop.Δt .∈ Ref(prop.value.Δt)
     𝒩_delta = _collect_normals(prop.delta, fp.zs[:, Δt_delta]) .+
@@ -685,8 +685,8 @@ function Statistics.var(
         vars::Union{Int, AbstractVector{Int}} = 1:P,
     ) where {T, P, K}
     prop = fp.prop
-    all_vars_d = sort(union(prop.delta.vars_indep, prop.delta.vars_pca))
-    all_vars_v = sort(union(prop.value.vars_indep, prop.value.vars_pca))
+    all_vars_d = sort(union(prop.delta.vars_indep, prop.delta.vars_corr))
+    all_vars_v = sort(union(prop.value.vars_indep, prop.value.vars_corr))
     Δt_delta = prop.Δt .∈ Ref(prop.delta.Δt)
     Δt_value = prop.Δt .∈ Ref(prop.value.Δt)
     𝒩_delta = _collect_normals(prop.delta, fp.zs[:, Δt_delta])

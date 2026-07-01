@@ -6,7 +6,7 @@
 Abstract family type for all heteroscedastic GPs — those with input-dependent noise.
 Concrete subtypes correspond to different noise-inference algorithms:
 [`MLHGP`](@ref) (Kersting et al. 2007) and [`ImprovedMLHGP`](@ref) (Zhang & Ni 2020).
-Each of these is itself abstract with `MISO*` (concrete) and `MIMO*` (abstract) children.
+Each of these is itself abstract with `SO*` (concrete) and `MO*` (abstract) children.
 
 The default algorithm via `fit(HeteroscedasticGP, ...)` is [`ImprovedMLHGP`](@ref).
 """

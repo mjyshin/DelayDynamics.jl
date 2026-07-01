@@ -1,9 +1,10 @@
-## Correlated heteroscedastic MIMO GP — Residual-PCA Improved MLHGP ##
+## Correlated heteroscedastic MO GP — Residual-PCA Improved MLHGP ##
 #
 # Direct multivariate generalization of IMLHGP (Zhang & Ni 2020).
 # PCA is applied ONLY to the trend residuals R = Ỹ − μ̂(X), not to the raw data.
 # This gives a loading V ≈ eigenvectors of 𝔼[Σ̃(x)] (the noise covariance field),
-# directly addressing the "wrong W from signal+noise PCA" failure of PCAImprovedMLHGP.
+# directly addressing the "wrong W from signal+noise PCA" failure of PCA applied
+# naively to the raw outputs Y.
 #
 # Algorithm (see docs/src/correlated_heteroscedastic_derivation.md §3):
 #   1. Standardize Y → Ỹ; fit D independent HomoscedasticGPs → residuals R
@@ -22,7 +23,7 @@
 """
     ResidualPCAImprovedMLHGP{T, P, D}
 
-Correlated heteroscedastic MIMO GP. Applies the Improved MLHGP noise-estimation
+Correlated heteroscedastic MO GP. Applies the Improved MLHGP noise-estimation
 algorithm (Zhang & Ni 2020) to multivariate data by performing PCA on the **residuals**
 (not on the raw data), decoupling the noise structure from signal variance.
 
@@ -38,14 +39,14 @@ variance. PSD by construction; no eigenvalue flooring needed.
 - `W`     : D×K retained noise PCA loadings (`W'W = I_K`)
 - `λ_pc`  : K retained noise eigenvalues
 - `λ_res` : D per-output residual noise variances (from discarded PCs)
-- `trend` : D refitted `MISOHomoscedasticGP`s (heteroscedastic posterior via `build_het_post`)
-- `noise` : K noise moment `MISOHomoscedasticGP`s (fit on `|z_k|^v`)
+- `trend` : D refitted `SOHomoscedasticGP`s (heteroscedastic posterior via `build_het_post`)
+- `noise` : K noise moment `SOHomoscedasticGP`s (fit on `|z_k|^v`)
 - `v`     : absolute moment order (`v=2` matches conditional variance; `v=1` more robust)
 
 # Fit via
 ```julia
-fit(GaussianProcess, X, Y; corr=true)               # default noise=:imlhgp
-fit(GaussianProcess, X, Y; corr=true, pratio=0.95)  # retain 95% noise variance
+fit(GaussianProcess, X, Y; corr=:residual)                       # default noise=:imlhgp
+fit(GaussianProcess, X, Y; corr=:residual, pratio_noise=0.95)    # retain 95% noise variance
 ```
 
 # Limitations
@@ -59,8 +60,8 @@ struct ResidualPCAImprovedMLHGP{T <: AbstractFloat, P, D} <: HeteroscedasticGP{T
     W::Matrix{T}                                # D×K noise PCA loadings
     λ_pc::Vector{T}                             # K retained noise eigenvalues
     λ_res::Vector{T}                            # D per-output residual noise variances
-    trend::Vector{MISOHomoscedasticGP{T, P}}    # D refitted trend GPs (het noise)
-    noise::Vector{MISOHomoscedasticGP{T, P}}    # K noise moment GPs
+    trend::Vector{SOHomoscedasticGP{T, P}}    # D refitted trend GPs (het noise)
+    noise::Vector{SOHomoscedasticGP{T, P}}    # K noise moment GPs
     v::Int                                       # absolute moment order
 
     function ResidualPCAImprovedMLHGP{T, P, D}(
@@ -68,8 +69,8 @@ struct ResidualPCAImprovedMLHGP{T <: AbstractFloat, P, D} <: HeteroscedasticGP{T
             W::Matrix{T},
             λ_pc::Vector{T},
             λ_res::Vector{T},
-            trend::Vector{MISOHomoscedasticGP{T, P}},
-            noise::Vector{MISOHomoscedasticGP{T, P}},
+            trend::Vector{SOHomoscedasticGP{T, P}},
+            noise::Vector{SOHomoscedasticGP{T, P}},
             v::Int,
         ) where {T, P, D}
         K = length(noise)
@@ -87,8 +88,8 @@ function ResidualPCAImprovedMLHGP(
         W::Matrix{T},
         λ_pc::Vector{T},
         λ_res::Vector{T},
-        trend::Vector{MISOHomoscedasticGP{T, P}},
-        noise::Vector{MISOHomoscedasticGP{T, P}},
+        trend::Vector{SOHomoscedasticGP{T, P}},
+        noise::Vector{SOHomoscedasticGP{T, P}},
         v::Int,
     ) where {T, P}
     D = size(W, 1)
@@ -99,17 +100,17 @@ indim(::ResidualPCAImprovedMLHGP{T, P}) where {T, P} = P
 outdim(::ResidualPCAImprovedMLHGP{T, P, D}) where {T, P, D} = D
 
 
-## FiniteMIMOGP constructors and callables ##
+## FiniteMOGP constructors and callables ##
 
-FiniteMIMOGP(gp::G, X::AbstractMatrix) where {T, P, D, G <: ResidualPCAImprovedMLHGP{T, P, D}} =
-    FiniteMIMOGP{T, P, D, G}(gp, Matrix{T}(X))
+FiniteMOGP(gp::G, X::AbstractMatrix) where {T, P, D, G <: ResidualPCAImprovedMLHGP{T, P, D}} =
+    FiniteMOGP{T, P, D, G}(gp, Matrix{T}(X))
 
-(gp::ResidualPCAImprovedMLHGP)(X::AbstractMatrix{<:Real}) = FiniteMIMOGP(gp, X)
-(gp::ResidualPCAImprovedMLHGP)(x::AbstractVector{<:Real}) = FiniteMIMOGP(gp, reshape(x, :, 1))
+(gp::ResidualPCAImprovedMLHGP)(X::AbstractMatrix{<:Real}) = FiniteMOGP(gp, X)
+(gp::ResidualPCAImprovedMLHGP)(x::AbstractVector{<:Real}) = FiniteMOGP(gp, reshape(x, :, 1))
 (gp::ResidualPCAImprovedMLHGP{T, 1})(x::Real) where {T} =
-    FiniteMIMOGP(gp, reshape([float(x)], 1, 1))
+    FiniteMOGP(gp, reshape([float(x)], 1, 1))
 (gp::ResidualPCAImprovedMLHGP{T, 1})(X::AbstractVector{<:Real}) where {T} =
-    FiniteMIMOGP(gp, reshape(float.(X), 1, :))
+    FiniteMOGP(gp, reshape(float.(X), 1, :))
 
 
 ## Core prediction helper ##
@@ -121,7 +122,7 @@ FiniteMIMOGP(gp::G, X::AbstractMatrix) where {T, P, D, G <: ResidualPCAImprovedM
 #   μ       : D×N mean
 #   Σ_total : D×D×N covariance (aleatoric V D Vᵀ + diag(λ_res) + epistemic diagonal)
 
-function _rpca_predict(fgp::FiniteMIMOGP{T, P, D, <:ResidualPCAImprovedMLHGP}) where {T, P, D}
+function _rpca_predict(fgp::FiniteMOGP{T, P, D, <:ResidualPCAImprovedMLHGP}) where {T, P, D}
     gp = fgp.gp
     X = ColVecs(fgp.X)
     K = length(gp.noise)
@@ -174,31 +175,31 @@ end
 
 ## Statistics ##
 
-Statistics.mean(fgp::FiniteMIMOGP{T, P, D, <:ResidualPCAImprovedMLHGP}) where {T, P, D} =
+Statistics.mean(fgp::FiniteMOGP{T, P, D, <:ResidualPCAImprovedMLHGP}) where {T, P, D} =
     _rpca_predict(fgp)[1]
 
-function Statistics.var(fgp::FiniteMIMOGP{T, P, D, <:ResidualPCAImprovedMLHGP}) where {T, P, D}
+function Statistics.var(fgp::FiniteMOGP{T, P, D, <:ResidualPCAImprovedMLHGP}) where {T, P, D}
     Σ = _rpca_predict(fgp)[2]
     N = size(Σ, 3)
     return stack((diag(@view Σ[:, :, n]) for n in 1:N); dims = 2)  # D×N
 end
 
 """
-    cov(fgp::FiniteMIMOGP{<:ResidualPCAImprovedMLHGP}) -> D×D×N
+    cov(fgp::FiniteMOGP{<:ResidualPCAImprovedMLHGP}) -> D×D×N
 
 Per-query full predictive output covariance `Σ(x)` in original units.
 Off-diagonal entries carry cross-output noise coupling via the shared V factor.
 Diagonal equals `var(fgp)`.
 """
-Statistics.cov(fgp::FiniteMIMOGP{T, P, D, <:ResidualPCAImprovedMLHGP}) where {T, P, D} =
+Statistics.cov(fgp::FiniteMOGP{T, P, D, <:ResidualPCAImprovedMLHGP}) where {T, P, D} =
     _rpca_predict(fgp)[2]
 
-StatsBase.mean_and_cov(fgp::FiniteMIMOGP{T, P, D, <:ResidualPCAImprovedMLHGP}) where {T, P, D} =
+StatsBase.mean_and_cov(fgp::FiniteMOGP{T, P, D, <:ResidualPCAImprovedMLHGP}) where {T, P, D} =
     _rpca_predict(fgp)
 
 function Random.rand(
         rng::Random.AbstractRNG,
-        fgp::FiniteMIMOGP{T, P, D, <:ResidualPCAImprovedMLHGP},
+        fgp::FiniteMOGP{T, P, D, <:ResidualPCAImprovedMLHGP},
     ) where {T, P, D}
     gp = fgp.gp
     X = ColVecs(fgp.X)
@@ -255,7 +256,7 @@ end
 """
     ResidualPCAMLHGP{T, P, D}
 
-Correlated heteroscedastic MIMO GP using the iterative MLHGP (Kersting et al. 2007)
+Correlated heteroscedastic MO GP using the iterative MLHGP (Kersting et al. 2007)
 for per-PC noise estimation, within the same Residual-PCA architecture as
 [`ResidualPCAImprovedMLHGP`](@ref).
 
@@ -270,14 +271,14 @@ here via the MLHGP EM loop applied to each PC residual series.
 - `W`     : D×K retained noise PCA loadings
 - `λ_pc`  : K retained noise eigenvalues
 - `λ_res` : D per-output residual noise variances
-- `trend` : D refitted `MISOHomoscedasticGP`s (het noise via `build_het_post`)
-- `noise` : K `MISOMLHGP`s — MLHGP fit on each PC residual series
+- `trend` : D refitted `SOHomoscedasticGP`s (het noise via `build_het_post`)
+- `noise` : K `SOMLHGP`s — MLHGP fit on each PC residual series
   (`.noise[k].noise` = HomoscedasticGP on log(g²_k), used for test-time prediction)
 
 # Fit via
 ```julia
-fit(GaussianProcess, X, Y; corr=true, noise=:mlhgp)
-fit(GaussianProcess, X, Y; corr=true, noise=:mlhgp, max_iter=30, tol=1e-5)
+fit(GaussianProcess, X, Y; corr=:residual, noise=:mlhgp)
+fit(GaussianProcess, X, Y; corr=:residual, noise=:mlhgp, max_iter=30, tol=1e-5)
 ```
 """
 struct ResidualPCAMLHGP{T <: AbstractFloat, P, D} <: HeteroscedasticGP{T}
@@ -285,16 +286,16 @@ struct ResidualPCAMLHGP{T <: AbstractFloat, P, D} <: HeteroscedasticGP{T}
     W::Matrix{T}                                # D×K noise PCA loadings
     λ_pc::Vector{T}                             # K retained noise eigenvalues
     λ_res::Vector{T}                            # D per-output residual noise variances
-    trend::Vector{MISOHomoscedasticGP{T, P}}    # D refitted output trend GPs
-    noise::Vector{MISOMLHGP{T, P}}              # K MLHGP objects (G1_k + G2_k per PC)
+    trend::Vector{SOHomoscedasticGP{T, P}}    # D refitted output trend GPs
+    noise::Vector{SOMLHGP{T, P}}              # K MLHGP objects (G1_k + G2_k per PC)
 
     function ResidualPCAMLHGP{T, P, D}(
             std::ZScoreTransform{T, Vector{T}},
             W::Matrix{T},
             λ_pc::Vector{T},
             λ_res::Vector{T},
-            trend::Vector{MISOHomoscedasticGP{T, P}},
-            noise::Vector{MISOMLHGP{T, P}},
+            trend::Vector{SOHomoscedasticGP{T, P}},
+            noise::Vector{SOMLHGP{T, P}},
         ) where {T, P, D}
         K = length(noise)
         size(W) == (D, K) || throw(DimensionMismatch("W must be $(D)×$(K), got $(size(W))"))
@@ -310,8 +311,8 @@ function ResidualPCAMLHGP(
         W::Matrix{T},
         λ_pc::Vector{T},
         λ_res::Vector{T},
-        trend::Vector{MISOHomoscedasticGP{T, P}},
-        noise::Vector{MISOMLHGP{T, P}},
+        trend::Vector{SOHomoscedasticGP{T, P}},
+        noise::Vector{SOMLHGP{T, P}},
     ) where {T, P}
     D = size(W, 1)
     ResidualPCAMLHGP{T, P, D}(std, W, λ_pc, λ_res, trend, noise)
@@ -321,16 +322,16 @@ indim(::ResidualPCAMLHGP{T, P}) where {T, P} = P
 outdim(::ResidualPCAMLHGP{T, P, D}) where {T, P, D} = D
 
 
-## FiniteMIMOGP constructors and callables ##
+## FiniteMOGP constructors and callables ##
 
-FiniteMIMOGP(gp::G, X::AbstractMatrix) where {T, P, D, G <: ResidualPCAMLHGP{T, P, D}} =
-    FiniteMIMOGP{T, P, D, G}(gp, Matrix{T}(X))
+FiniteMOGP(gp::G, X::AbstractMatrix) where {T, P, D, G <: ResidualPCAMLHGP{T, P, D}} =
+    FiniteMOGP{T, P, D, G}(gp, Matrix{T}(X))
 
-(gp::ResidualPCAMLHGP)(X::AbstractMatrix{<:Real}) = FiniteMIMOGP(gp, X)
-(gp::ResidualPCAMLHGP)(x::AbstractVector{<:Real}) = FiniteMIMOGP(gp, reshape(x, :, 1))
-(gp::ResidualPCAMLHGP{T, 1})(x::Real) where {T} = FiniteMIMOGP(gp, reshape([float(x)], 1, 1))
+(gp::ResidualPCAMLHGP)(X::AbstractMatrix{<:Real}) = FiniteMOGP(gp, X)
+(gp::ResidualPCAMLHGP)(x::AbstractVector{<:Real}) = FiniteMOGP(gp, reshape(x, :, 1))
+(gp::ResidualPCAMLHGP{T, 1})(x::Real) where {T} = FiniteMOGP(gp, reshape([float(x)], 1, 1))
 (gp::ResidualPCAMLHGP{T, 1})(X::AbstractVector{<:Real}) where {T} =
-    FiniteMIMOGP(gp, reshape(float.(X), 1, :))
+    FiniteMOGP(gp, reshape(float.(X), 1, :))
 
 
 ## Core prediction helper ##
@@ -339,7 +340,7 @@ FiniteMIMOGP(gp::G, X::AbstractMatrix) where {T, P, D, G <: ResidualPCAMLHGP{T, 
 #   IMLHGP: moment_to_noise_var(mean(gp.noise[k].ρ(X)), v, s_v)
 #   MLHGP:  max.(0, exp.(mean(gp.noise[k].noise.ρ(X))))   ← log-variance GP
 
-function _rpca_mlhgp_predict(fgp::FiniteMIMOGP{T, P, D, <:ResidualPCAMLHGP}) where {T, P, D}
+function _rpca_mlhgp_predict(fgp::FiniteMOGP{T, P, D, <:ResidualPCAMLHGP}) where {T, P, D}
     gp = fgp.gp
     X = ColVecs(fgp.X)
     K = length(gp.noise)
@@ -384,24 +385,24 @@ end
 
 ## Statistics ##
 
-Statistics.mean(fgp::FiniteMIMOGP{T, P, D, <:ResidualPCAMLHGP}) where {T, P, D} =
+Statistics.mean(fgp::FiniteMOGP{T, P, D, <:ResidualPCAMLHGP}) where {T, P, D} =
     _rpca_mlhgp_predict(fgp)[1]
 
-function Statistics.var(fgp::FiniteMIMOGP{T, P, D, <:ResidualPCAMLHGP}) where {T, P, D}
+function Statistics.var(fgp::FiniteMOGP{T, P, D, <:ResidualPCAMLHGP}) where {T, P, D}
     Σ = _rpca_mlhgp_predict(fgp)[2]
     N = size(Σ, 3)
     return stack((diag(@view Σ[:, :, n]) for n in 1:N); dims = 2)
 end
 
-Statistics.cov(fgp::FiniteMIMOGP{T, P, D, <:ResidualPCAMLHGP}) where {T, P, D} =
+Statistics.cov(fgp::FiniteMOGP{T, P, D, <:ResidualPCAMLHGP}) where {T, P, D} =
     _rpca_mlhgp_predict(fgp)[2]
 
-StatsBase.mean_and_cov(fgp::FiniteMIMOGP{T, P, D, <:ResidualPCAMLHGP}) where {T, P, D} =
+StatsBase.mean_and_cov(fgp::FiniteMOGP{T, P, D, <:ResidualPCAMLHGP}) where {T, P, D} =
     _rpca_mlhgp_predict(fgp)
 
 function Random.rand(
         rng::Random.AbstractRNG,
-        fgp::FiniteMIMOGP{T, P, D, <:ResidualPCAMLHGP},
+        fgp::FiniteMOGP{T, P, D, <:ResidualPCAMLHGP},
     ) where {T, P, D}
     gp = fgp.gp
     X = ColVecs(fgp.X)
@@ -426,7 +427,7 @@ function Random.rand(
 end
 
 
-## DualPCAImprovedMLHGP — correlated trend + correlated noise MIMO GP ##
+## DualPCAImprovedMLHGP — correlated trend + correlated noise MO GP ##
 #
 # Extends the Residual-PCA architecture by learning correlations in the TREND separately
 # from noise. Uses two PCA decompositions:
@@ -457,7 +458,7 @@ end
 """
     DualPCAImprovedMLHGP{T, P, D}
 
-Correlated heteroscedastic MIMO GP with separate signal and noise basis decompositions.
+Correlated heteroscedastic MO GP with separate signal and noise basis decompositions.
 Extends [`ResidualPCAImprovedMLHGP`](@ref) by learning trend correlations via a second PCA
 on the smoothed posterior means F̄, separating signal directions from noise directions.
 
@@ -478,8 +479,8 @@ PSD by construction; σ²_epist clamped to ≥ 0.
 - `λ_f`   : K_f retained signal eigenvalues
 - `λ_ε`   : K_ε retained noise eigenvalues
 - `λ_res` : D per-output residual noise variances (from truncated noise PCs)
-- `trend` : K_f refitted latent trend `MISOHomoscedasticGP`s (het noise via `build_het_post`)
-- `noise` : K_ε noise moment `MISOHomoscedasticGP`s (fit on `|Z[k,:]|^v`)
+- `trend` : K_f refitted latent trend `SOHomoscedasticGP`s (het noise via `build_het_post`)
+- `noise` : K_ε noise moment `SOHomoscedasticGP`s (fit on `|Z[k,:]|^v`)
 - `v`     : absolute moment order
 
 # Fit via
@@ -501,8 +502,8 @@ struct DualPCAImprovedMLHGP{T <: AbstractFloat, P, D} <: HeteroscedasticGP{T}
     λ_f::Vector{T}    # K_f retained signal eigenvalues
     λ_ε::Vector{T}    # K_ε retained noise eigenvalues
     λ_res::Vector{T}  # D per-output residual noise variances
-    trend::Vector{MISOHomoscedasticGP{T, P}}  # K_f refitted latent trend GPs
-    noise::Vector{MISOHomoscedasticGP{T, P}}  # K_ε noise moment GPs
+    trend::Vector{SOHomoscedasticGP{T, P}}  # K_f refitted latent trend GPs
+    noise::Vector{SOHomoscedasticGP{T, P}}  # K_ε noise moment GPs
 
     v::Int            # absolute moment order
 
@@ -513,8 +514,8 @@ struct DualPCAImprovedMLHGP{T <: AbstractFloat, P, D} <: HeteroscedasticGP{T}
             λ_f::Vector{T},
             λ_ε::Vector{T},
             λ_res::Vector{T},
-            trend::Vector{MISOHomoscedasticGP{T, P}},
-            noise::Vector{MISOHomoscedasticGP{T, P}},
+            trend::Vector{SOHomoscedasticGP{T, P}},
+            noise::Vector{SOHomoscedasticGP{T, P}},
             v::Int,
         ) where {T, P, D}
         K_f = length(trend)
@@ -536,8 +537,8 @@ function DualPCAImprovedMLHGP(
         λ_f::Vector{T},
         λ_ε::Vector{T},
         λ_res::Vector{T},
-        trend::Vector{MISOHomoscedasticGP{T, P}},
-        noise::Vector{MISOHomoscedasticGP{T, P}},
+        trend::Vector{SOHomoscedasticGP{T, P}},
+        noise::Vector{SOHomoscedasticGP{T, P}},
         v::Int,
     ) where {T, P}
     D = size(W, 1)
@@ -548,17 +549,17 @@ indim(::DualPCAImprovedMLHGP{T, P}) where {T, P} = P
 outdim(::DualPCAImprovedMLHGP{T, P, D}) where {T, P, D} = D
 
 
-## FiniteMIMOGP constructors and callables ##
+## FiniteMOGP constructors and callables ##
 
-FiniteMIMOGP(gp::G, X::AbstractMatrix) where {T, P, D, G <: DualPCAImprovedMLHGP{T, P, D}} =
-    FiniteMIMOGP{T, P, D, G}(gp, Matrix{T}(X))
+FiniteMOGP(gp::G, X::AbstractMatrix) where {T, P, D, G <: DualPCAImprovedMLHGP{T, P, D}} =
+    FiniteMOGP{T, P, D, G}(gp, Matrix{T}(X))
 
-(gp::DualPCAImprovedMLHGP)(X::AbstractMatrix{<:Real}) = FiniteMIMOGP(gp, X)
-(gp::DualPCAImprovedMLHGP)(x::AbstractVector{<:Real}) = FiniteMIMOGP(gp, reshape(x, :, 1))
+(gp::DualPCAImprovedMLHGP)(X::AbstractMatrix{<:Real}) = FiniteMOGP(gp, X)
+(gp::DualPCAImprovedMLHGP)(x::AbstractVector{<:Real}) = FiniteMOGP(gp, reshape(x, :, 1))
 (gp::DualPCAImprovedMLHGP{T, 1})(x::Real) where {T} =
-    FiniteMIMOGP(gp, reshape([float(x)], 1, 1))
+    FiniteMOGP(gp, reshape([float(x)], 1, 1))
 (gp::DualPCAImprovedMLHGP{T, 1})(X::AbstractVector{<:Real}) where {T} =
-    FiniteMIMOGP(gp, reshape(float.(X), 1, :))
+    FiniteMOGP(gp, reshape(float.(X), 1, :))
 
 
 ## Core prediction helper ##
@@ -572,7 +573,7 @@ FiniteMIMOGP(gp::G, X::AbstractMatrix) where {T, P, D, G <: DualPCAImprovedMLHGP
 # σ²_epist_T[k,n] = max(0, var(trend[k](X)) − ε²_T[k,n])   [pure epistemic]
 # ε²_T[k,n] = (C² σ²_z)[k,n] + (W²)' λ_res[k]  where C = W'V   [latent aleatoric]
 
-function _dual_pca_predict(fgp::FiniteMIMOGP{T, P, D, <:DualPCAImprovedMLHGP}) where {T, P, D}
+function _dual_pca_predict(fgp::FiniteMOGP{T, P, D, <:DualPCAImprovedMLHGP}) where {T, P, D}
     gp = fgp.gp
     X = ColVecs(fgp.X)
     K_f = length(gp.trend)
@@ -624,30 +625,30 @@ end
 
 ## Statistics ##
 
-Statistics.mean(fgp::FiniteMIMOGP{T, P, D, <:DualPCAImprovedMLHGP}) where {T, P, D} =
+Statistics.mean(fgp::FiniteMOGP{T, P, D, <:DualPCAImprovedMLHGP}) where {T, P, D} =
     _dual_pca_predict(fgp)[1]
 
-function Statistics.var(fgp::FiniteMIMOGP{T, P, D, <:DualPCAImprovedMLHGP}) where {T, P, D}
+function Statistics.var(fgp::FiniteMOGP{T, P, D, <:DualPCAImprovedMLHGP}) where {T, P, D}
     Σ = _dual_pca_predict(fgp)[2]
     N = size(Σ, 3)
     return stack((diag(@view Σ[:, :, n]) for n in 1:N); dims = 2)  # D×N
 end
 
 """
-    cov(fgp::FiniteMIMOGP{<:DualPCAImprovedMLHGP}) -> D×D×N
+    cov(fgp::FiniteMOGP{<:DualPCAImprovedMLHGP}) -> D×D×N
 
 Per-query full predictive covariance. Epistemic term `W diag(σ²_epist) Wᵀ` is rank-K_f;
 noise term `V diag(σ²_z) Vᵀ + diag(λ_res)` matches the ResidualPCA structure.
 """
-Statistics.cov(fgp::FiniteMIMOGP{T, P, D, <:DualPCAImprovedMLHGP}) where {T, P, D} =
+Statistics.cov(fgp::FiniteMOGP{T, P, D, <:DualPCAImprovedMLHGP}) where {T, P, D} =
     _dual_pca_predict(fgp)[2]
 
-StatsBase.mean_and_cov(fgp::FiniteMIMOGP{T, P, D, <:DualPCAImprovedMLHGP}) where {T, P, D} =
+StatsBase.mean_and_cov(fgp::FiniteMOGP{T, P, D, <:DualPCAImprovedMLHGP}) where {T, P, D} =
     _dual_pca_predict(fgp)
 
 function Random.rand(
         rng::Random.AbstractRNG,
-        fgp::FiniteMIMOGP{T, P, D, <:DualPCAImprovedMLHGP},
+        fgp::FiniteMOGP{T, P, D, <:DualPCAImprovedMLHGP},
     ) where {T, P, D}
     gp = fgp.gp
     X = ColVecs(fgp.X)
@@ -680,27 +681,27 @@ function Random.rand(
 end
 
 
-## MIMO union alias ##
+## MO union alias ##
 #
 # Defined here (after all ResidualPCA*/DualPCA* types) so it can include them alongside
 # the three abstract family types.
 
 """
-    MIMOGaussianProcess
+    MOGaussianProcess
 
-Union of all multi-output (MIMO) GP types, both the abstract family types
-([`MIMOHomoscedasticGP`](@ref), [`MIMOMLHGP`](@ref), [`MIMOImprovedMLHGP`](@ref))
+Union of all multi-output (MO) GP types, both the abstract family types
+([`MOHomoscedasticGP`](@ref), [`MOMLHGP`](@ref), [`MOImprovedMLHGP`](@ref))
 and the concrete correlated types
 ([`ResidualPCAImprovedMLHGP`](@ref), [`ResidualPCAMLHGP`](@ref),
 [`DualPCAImprovedMLHGP`](@ref)).
 
-Useful for dispatch and `isa` checks across all MIMO GPs:
+Useful for dispatch and `isa` checks across all MO GPs:
 
 ```julia
-gp isa MIMOGaussianProcess   # true for any MIMO GP
+gp isa MOGaussianProcess   # true for any MO GP
 ```
 """
-const MIMOGaussianProcess = Union{
-    MIMOHomoscedasticGP, MIMOMLHGP, MIMOImprovedMLHGP,
+const MOGaussianProcess = Union{
+    MOHomoscedasticGP, MOMLHGP, MOImprovedMLHGP,
     ResidualPCAImprovedMLHGP, ResidualPCAMLHGP, DualPCAImprovedMLHGP,
 }

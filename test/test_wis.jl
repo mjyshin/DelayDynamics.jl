@@ -13,7 +13,7 @@ using Test
     prop = Propagator(
         emb.z, y_sss; prop_mode = :delta,
         vars = 1:2, Δt = 1,
-        method = :homoscedastic
+        noise = :homoscedastic
     )
     dyn = Dynamics(prop, emb.encoder)
     sys = DynamicalSystem(dyn, y_sss)

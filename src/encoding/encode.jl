@@ -54,7 +54,7 @@ function make_cache(enc::Encoder{T}, N::Int = 0) where {T}
     )
 end
 
-# Backward-compatible alias for the common "step-only" cache
+# Named shorthand for the common "step-only" cache size
 make_step_cache(enc::Encoder) = make_cache(enc, 0)
 
 # Compute the number of rows after `reducer_delay` (used by cache sizing)

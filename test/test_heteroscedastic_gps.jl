@@ -102,17 +102,17 @@ using Distributions: Normal
     end
 
     @testset "fit(GaussianProcess) dispatcher" begin
-        gp_het = fit(GaussianProcess, ColVecs(X), y; method = :heteroscedastic)
-        gp_iml = fit(GaussianProcess, ColVecs(X), y; method = :imlhgp)
-        gp_ml = fit(GaussianProcess, ColVecs(X), y; method = :mlhgp, max_iter = 3)
-        gp_hom = fit(GaussianProcess, ColVecs(X), y; method = :homoscedastic)
+        gp_het = fit(GaussianProcess, ColVecs(X), y; noise = :heteroscedastic)
+        gp_iml = fit(GaussianProcess, ColVecs(X), y; noise = :imlhgp)
+        gp_ml = fit(GaussianProcess, ColVecs(X), y; noise = :mlhgp, max_iter = 3)
+        gp_hom = fit(GaussianProcess, ColVecs(X), y; noise = :homoscedastic)
 
         @test gp_het isa ImprovedMLHGP
         @test gp_iml isa ImprovedMLHGP
         @test gp_ml isa MLHGP
         @test gp_hom isa HomoscedasticGP
 
-        @test_throws ArgumentError fit(GaussianProcess, ColVecs(X), y; method = :unknown)
+        @test_throws ArgumentError fit(GaussianProcess, ColVecs(X), y; noise = :unknown)
     end
 
     @testset "Raw-matrix warning" begin

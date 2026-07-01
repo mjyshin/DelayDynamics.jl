@@ -18,12 +18,12 @@ using Zygote
 import MultivariateStats
 import MultivariateStats: fit, indim, outdim
 
-include("homoscedastic.jl")    # GaussianProcess, HomoscedasticGP (abstract), MISOHomoscedasticGP, MIMOHomoscedasticGP
+include("homoscedastic.jl")    # GaussianProcess, HomoscedasticGP (abstract), SOHomoscedasticGP, MOHomoscedasticGP
 include("heteroscedastic.jl")  # HeteroscedasticGP (abstract)
-include("mlhgp.jl")            # MLHGP (abstract), MISOMLHGP, MIMOMLHGP
-include("improved_mlhgp.jl")   # ImprovedMLHGP (abstract), MISOImprovedMLHGP, MIMOImprovedMLHGP; MISOGaussianProcess Union
-include("statistics.jl")       # MISO callable interface (uses MISOGaussianProcess Union)
-include("indep.jl")            # FiniteMIMOGP, Independent* concrete types, backward-compat Indep* aliases
+include("mlhgp.jl")            # MLHGP (abstract), SOMLHGP, MOMLHGP
+include("improved_mlhgp.jl")   # ImprovedMLHGP (abstract), SOImprovedMLHGP, MOImprovedMLHGP; SOGaussianProcess Union
+include("statistics.jl")       # SO callable interface (uses SOGaussianProcess Union)
+include("indep.jl")            # FiniteMOGP, Independent* concrete types
 include("residual_pca.jl")     # ResidualPCAImprovedMLHGP, ResidualPCAMLHGP, DualPCAImprovedMLHGP
 include("io.jl")
 include("fit.jl")              # must be last — depends on all concrete types
@@ -33,23 +33,20 @@ export GaussianProcess
 # Family abstract types (dispatch targets for fit and isa checks)
 export HomoscedasticGP, HeteroscedasticGP, MLHGP, ImprovedMLHGP
 
-## MISO concrete types ##
-export MISOHomoscedasticGP, MISOMLHGP, MISOImprovedMLHGP
-# Union alias: covers all MISO concrete types
-export MISOGaussianProcess
+## SO concrete types ##
+export SOHomoscedasticGP, SOMLHGP, SOImprovedMLHGP
+# Union alias: covers all SO concrete types
+export SOGaussianProcess
 
-## MIMO abstract family types ##
-export MIMOHomoscedasticGP, MIMOMLHGP, MIMOImprovedMLHGP
-# Union alias: covers all MIMO types
-export MIMOGaussianProcess
+## MO abstract family types ##
+export MOHomoscedasticGP, MOMLHGP, MOImprovedMLHGP
+# Union alias: covers all MO types
+export MOGaussianProcess
 
-## MIMO concrete types ##
-export FiniteMIMOGP
+## MO concrete types ##
+export FiniteMOGP
 export IndependentHomoscedasticGP, IndependentMLHGP, IndependentImprovedMLHGP
 export ResidualPCAImprovedMLHGP, ResidualPCAMLHGP, DualPCAImprovedMLHGP
-
-## Backward-compat aliases for Independent* (to be removed in a future cleanup PR) ##
-export IndepHomoscedasticGP, IndepMLHGP, IndepImprovedMLHGP
 
 ## I/O ##
 export save_gp, load_gp

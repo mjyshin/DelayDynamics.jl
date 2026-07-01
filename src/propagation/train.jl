@@ -3,18 +3,19 @@
 
 ## Shared GP fitting helpers ##
 
-_normalize_method(m::Symbol) = m
+_normalize_noise(n::Symbol) = n
 
-# Fit K MIMO GPs (one per lag) for data propagators.
+# Fit K MO GPs (one per lag) for data propagators.
 function _fit_data_gps(
         mode::Symbol,
         Z::AbstractMatrix,
         Y::AbstractMatrix,
         vars::Vector{Int},
         Δt::Vector{Int};
-        method::Symbol,
-        pca::Bool,
-        pratio::Real,
+        noise::Symbol,
+        corr::Union{Bool, Symbol},
+        pratio_trend::Real,
+        pratio_noise::Real,
         θ_init::NamedTuple,
         kernel::Kernel,
         δ::Real,
@@ -27,9 +28,9 @@ function _fit_data_gps(
         show_trace::Bool,
     )
     n = size(Y, 2)
-    # Build kwargs for fit(); v is only valid for ImprovedMLHGP-family methods.
+    # Build kwargs for fit(); v is only valid for ImprovedMLHGP-family noise models.
     fit_kw = (; θ_init, kernel, δ, δ_max, iterations, g_tol, show_trace)
-    method ∈ (:heteroscedastic, :imlhgp) && (fit_kw = merge(fit_kw, (; v)))
+    noise ∈ (:heteroscedastic, :imlhgp) && (fit_kw = merge(fit_kw, (; v)))
     isnothing(optimizer) || (fit_kw = merge(fit_kw, (; optimizer)))
     isnothing(backend)   || (fit_kw = merge(fit_kw, (; backend)))
     return [
@@ -40,21 +41,22 @@ function _fit_data_gps(
             else
                 Y[vars, (1 + l):n]
             end)
-            fit(GaussianProcess, X_l, Y_l; method, pca, pratio, fit_kw...)
+            fit(GaussianProcess, X_l, Y_l; noise, corr, pratio_trend, pratio_noise, fit_kw...)
         end
         for l in Δt
     ]
 end
 
-# Fit K MIMO GPs for phase propagators.
+# Fit K MO GPs for phase propagators.
 function _fit_phase_gps(
         mode::Symbol,
         Z::AbstractMatrix,
         vars::Vector{Int},
         Δt::Vector{Int};
-        method::Symbol,
-        pca::Bool,
-        pratio::Real,
+        noise::Symbol,
+        corr::Union{Bool, Symbol},
+        pratio_trend::Real,
+        pratio_noise::Real,
         θ_init::NamedTuple,
         kernel::Kernel,
         δ::Real,
@@ -68,7 +70,7 @@ function _fit_phase_gps(
     )
     n = size(Z, 2)
     fit_kw = (; θ_init, kernel, δ, δ_max, iterations, g_tol, show_trace)
-    method ∈ (:heteroscedastic, :imlhgp) && (fit_kw = merge(fit_kw, (; v)))
+    noise ∈ (:heteroscedastic, :imlhgp) && (fit_kw = merge(fit_kw, (; v)))
     isnothing(optimizer) || (fit_kw = merge(fit_kw, (; optimizer)))
     isnothing(backend)   || (fit_kw = merge(fit_kw, (; backend)))
     return [
@@ -79,7 +81,7 @@ function _fit_phase_gps(
             else
                 Z[vars, (1 + l):n]
             end)
-            fit(GaussianProcess, X_l, Z_l; method, pca, pratio, fit_kw...)
+            fit(GaussianProcess, X_l, Z_l; noise, corr, pratio_trend, pratio_noise, fit_kw...)
         end
         for l in Δt
     ]
@@ -89,28 +91,28 @@ end
 function _build_gp_vectors(
         mode::Symbol,
         Z::AbstractMatrix, Y::AbstractMatrix,
-        vars_indep::Vector{Int}, vars_pca::Vector{Int},
+        vars_indep::Vector{Int}, vars_corr::Vector{Int}, corr_strategy::Union{Bool, Symbol},
         Δt::Vector{Int};
-        method::Symbol, pratio::Real,
+        noise::Symbol, pratio_trend::Real, pratio_noise::Real,
         θ_init, kernel, δ, δ_max, v, optimizer, backend, iterations, g_tol, show_trace,
     )
-    gp_kw = (; method, pratio, θ_init, kernel, δ, δ_max, v, optimizer, backend, iterations, g_tol, show_trace)
-    gps_i = isempty(vars_indep) ? nothing : _fit_data_gps(mode, Z, Y, vars_indep, Δt; pca=false, gp_kw...)
-    gps_p = isempty(vars_pca)   ? nothing : _fit_data_gps(mode, Z, Y, vars_pca,   Δt; pca=true,  gp_kw...)
-    return gps_i, gps_p
+    gp_kw = (; noise, pratio_trend, pratio_noise, θ_init, kernel, δ, δ_max, v, optimizer, backend, iterations, g_tol, show_trace)
+    gps_i = isempty(vars_indep) ? nothing : _fit_data_gps(mode, Z, Y, vars_indep, Δt; corr = false, gp_kw...)
+    gps_c = isempty(vars_corr)  ? nothing : _fit_data_gps(mode, Z, Y, vars_corr,  Δt; corr = corr_strategy, gp_kw...)
+    return gps_i, gps_c
 end
 
 function _build_phase_gp_vectors(
         mode::Symbol, Z::AbstractMatrix,
-        vars_indep::Vector{Int}, vars_pca::Vector{Int},
+        vars_indep::Vector{Int}, vars_corr::Vector{Int}, corr_strategy::Union{Bool, Symbol},
         Δt::Vector{Int};
-        method::Symbol, pratio::Real,
+        noise::Symbol, pratio_trend::Real, pratio_noise::Real,
         θ_init, kernel, δ, δ_max, v, optimizer, backend, iterations, g_tol, show_trace,
     )
-    gp_kw = (; method, pratio, θ_init, kernel, δ, δ_max, v, optimizer, backend, iterations, g_tol, show_trace)
-    gps_i = isempty(vars_indep) ? nothing : _fit_phase_gps(mode, Z, vars_indep, Δt; pca=false, gp_kw...)
-    gps_p = isempty(vars_pca)   ? nothing : _fit_phase_gps(mode, Z, vars_pca,   Δt; pca=true,  gp_kw...)
-    return gps_i, gps_p
+    gp_kw = (; noise, pratio_trend, pratio_noise, θ_init, kernel, δ, δ_max, v, optimizer, backend, iterations, g_tol, show_trace)
+    gps_i = isempty(vars_indep) ? nothing : _fit_phase_gps(mode, Z, vars_indep, Δt; corr = false, gp_kw...)
+    gps_c = isempty(vars_corr)  ? nothing : _fit_phase_gps(mode, Z, vars_corr,  Δt; corr = corr_strategy, gp_kw...)
+    return gps_i, gps_c
 end
 
 
@@ -124,10 +126,11 @@ for (TypeName, mode) in (
             z::_Input,
             y::_Target;
             vars::Union{Int, AbstractVector{Int}, Nothing} = nothing,
-            pca::Union{Bool, Int, AbstractVector{Int}} = false,
+            corr::Union{Bool, Symbol, AbstractVector{Int}} = false,
             Δt::Union{Int, AbstractVector{Int}} = 1,
-            method::Symbol = :heteroscedastic,
-            pratio::Real = 1.0,
+            noise::Symbol = :heteroscedastic,
+            pratio_trend::Real = 1.0,
+            pratio_noise::Real = 1.0,
             θ_init::NamedTuple = NamedTuple(),
             kernel::Kernel = SEKernel(),
             δ::Real = 1.0e-12,
@@ -143,14 +146,14 @@ for (TypeName, mode) in (
         Y = _align_yz(Z, _targets_to_colmajor(y))
         all_vars = isnothing(vars) ? collect(1:size(Y, 1)) : sort(unique(collect(Int, vars)))
         Δt_vec = Δt isa Int ? [Δt] : sort(unique(collect(Int, Δt)))
-        m = _normalize_method(method)
-        vars_indep, vars_pca_v = _resolve_pca(all_vars, pca)
-        gps_i, gps_p = _build_gp_vectors(
-            $(QuoteNode(mode)), Z, Y, vars_indep, vars_pca_v, Δt_vec;
-            method=m, pratio, θ_init, kernel, δ, δ_max, v, optimizer, backend,
+        n = _normalize_noise(noise)
+        vars_indep, vars_corr_v, corr_strategy = _resolve_corr(all_vars, corr)
+        gps_i, gps_c = _build_gp_vectors(
+            $(QuoteNode(mode)), Z, Y, vars_indep, vars_corr_v, corr_strategy, Δt_vec;
+            noise = n, pratio_trend, pratio_noise, θ_init, kernel, δ, δ_max, v, optimizer, backend,
             iterations, g_tol, show_trace,
         )
-        return $(TypeName)(gps_i, gps_p, vars_indep, vars_pca_v, Δt_vec)
+        return $(TypeName)(gps_i, gps_c, vars_indep, vars_corr_v, Δt_vec)
     end
 end
 
@@ -169,10 +172,11 @@ for (TypeName, mode) in (
     )
     @eval function $(TypeName)(
             z::_Input;
-            pca::Union{Bool, Int, AbstractVector{Int}} = false,
+            corr::Union{Bool, Symbol, AbstractVector{Int}} = false,
             Δt::Union{Int, AbstractVector{Int}} = 1,
-            method::Symbol = :heteroscedastic,
-            pratio::Real = 1.0,
+            noise::Symbol = :heteroscedastic,
+            pratio_trend::Real = 1.0,
+            pratio_noise::Real = 1.0,
             θ_init::NamedTuple = NamedTuple(),
             kernel::Kernel = SEKernel(),
             δ::Real = 1.0e-12,
@@ -188,14 +192,14 @@ for (TypeName, mode) in (
         P = size(Z, 1)
         all_vars = collect(1:P)
         Δt_vec = Δt isa Int ? [Δt] : sort(unique(collect(Int, Δt)))
-        m = _normalize_method(method)
-        vars_indep, vars_pca_v = _resolve_pca(all_vars, pca)
-        gps_i, gps_p = _build_phase_gp_vectors(
-            $(QuoteNode(mode)), Z, vars_indep, vars_pca_v, Δt_vec;
-            method=m, pratio, θ_init, kernel, δ, δ_max, v, optimizer, backend,
+        n = _normalize_noise(noise)
+        vars_indep, vars_corr_v, corr_strategy = _resolve_corr(all_vars, corr)
+        gps_i, gps_c = _build_phase_gp_vectors(
+            $(QuoteNode(mode)), Z, vars_indep, vars_corr_v, corr_strategy, Δt_vec;
+            noise = n, pratio_trend, pratio_noise, θ_init, kernel, δ, δ_max, v, optimizer, backend,
             iterations, g_tol, show_trace,
         )
-        return $(TypeName)(gps_i, gps_p, vars_indep, vars_pca_v, Δt_vec)
+        return $(TypeName)(gps_i, gps_c, vars_indep, vars_corr_v, Δt_vec)
     end
 end
 
@@ -216,16 +220,18 @@ end
 
 
 """
-    Propagator(z, y; prop_mode=:joint, pca=false, pratio=1.0, …)
-    Propagator(z;    prop_mode=:joint, pca=false, pratio=1.0, …)
+    Propagator(z, y; prop_mode=:joint, corr=false, pratio_trend=1.0, pratio_noise=1.0, …)
+    Propagator(z;    prop_mode=:joint, corr=false, pratio_trend=1.0, pratio_noise=1.0, …)
     Propagator(emb;  prop_mode=:joint, extend_phase=false, …)
 
-Fit a propagator. `pca=false` (default) trains independent GPs for all variables.
-`pca=true` uses PCA GPs for all variables. `pca=[i,j,…]` mixes: the listed variables
-use PCA GPs; the rest use independent GPs. `pratio` controls PCA variance retention
-(only used for PCA variables).
+Fit a propagator. `corr=false` (default) trains independent GPs for all variables.
+`corr=true`/`:dual` couples all variables via `DualPCAImprovedMLHGP`; `corr=:residual`
+couples them via `ResidualPCA*`. `corr=[i,j,…]` mixes: the listed variables are
+coupled (via `:dual`); the rest use independent GPs. `pratio_trend`/`pratio_noise`
+control PCA variance retention for the coupled variables (signal/noise basis
+respectively; only used when `corr≠false`).
 
-GP training: `method`, `θ_init`, `kernel`, `δ`, `δ_max`, `v` (ImprovedMLHGP),
+GP training: `noise`, `θ_init`, `kernel`, `δ`, `δ_max`, `v` (ImprovedMLHGP),
 `optimizer`, `backend`, `iterations`, `g_tol`, `show_trace`.
 """
 function Propagator(
@@ -233,10 +239,11 @@ function Propagator(
         y::_Target;
         prop_mode::Symbol = :joint,
         vars::Union{Int, AbstractVector{Int}, Nothing} = nothing,
-        pca::Union{Bool, Int, AbstractVector{Int}} = false,
+        corr::Union{Bool, Symbol, AbstractVector{Int}} = false,
         Δt::Union{Int, AbstractVector{Int}} = 1,
-        method::Symbol = :heteroscedastic,
-        pratio::Real = 1.0,
+        noise::Symbol = :heteroscedastic,
+        pratio_trend::Real = 1.0,
+        pratio_noise::Real = 1.0,
         θ_init::NamedTuple = NamedTuple(),
         kernel::Kernel = SEKernel(),
         δ::Real = 1.0e-12,
@@ -248,7 +255,7 @@ function Propagator(
         g_tol::Real = 1.0e-6,
         show_trace::Bool = false,
     )
-    kw = (; vars, pca, Δt, method, pratio, _gp_kw(; θ_init, kernel, δ, δ_max, v, optimizer, backend, iterations, g_tol, show_trace)...)
+    kw = (; vars, corr, Δt, noise, pratio_trend, pratio_noise, _gp_kw(; θ_init, kernel, δ, δ_max, v, optimizer, backend, iterations, g_tol, show_trace)...)
     if prop_mode === :delta
         return DataDeltaPropagator(z, y; kw...)
     elseif prop_mode === :value
@@ -263,10 +270,11 @@ end
 function Propagator(
         z::_Input;
         prop_mode::Symbol = :joint,
-        pca::Union{Bool, Int, AbstractVector{Int}} = false,
+        corr::Union{Bool, Symbol, AbstractVector{Int}} = false,
         Δt::Union{Int, AbstractVector{Int}} = 1,
-        method::Symbol = :heteroscedastic,
-        pratio::Real = 1.0,
+        noise::Symbol = :heteroscedastic,
+        pratio_trend::Real = 1.0,
+        pratio_noise::Real = 1.0,
         θ_init::NamedTuple = NamedTuple(),
         kernel::Kernel = SEKernel(),
         δ::Real = 1.0e-12,
@@ -278,7 +286,7 @@ function Propagator(
         g_tol::Real = 1.0e-6,
         show_trace::Bool = false,
     )
-    kw = (; pca, Δt, method, pratio, _gp_kw(; θ_init, kernel, δ, δ_max, v, optimizer, backend, iterations, g_tol, show_trace)...)
+    kw = (; corr, Δt, noise, pratio_trend, pratio_noise, _gp_kw(; θ_init, kernel, δ, δ_max, v, optimizer, backend, iterations, g_tol, show_trace)...)
     if prop_mode === :delta
         return PhaseDeltaPropagator(z; kw...)
     elseif prop_mode === :value
@@ -291,12 +299,12 @@ function Propagator(
 end
 
 """
-    Propagator(emb::Embedding, y; prop_mode=:joint, extend_phase=false, pca=false, …)
+    Propagator(emb::Embedding, y; prop_mode=:joint, extend_phase=false, corr=false, …)
 
 Fit a data propagator using the phase coordinates from `emb` and training data `y`.
 
 With `extend_phase=true`, returns an [`ExtendedData*Propagator`](@ref) trained on
-`vcat(Y_std, Z)`. GP training kwargs: `method`, `θ_init`, `kernel`, `δ`, `δ_max`,
+`vcat(Y_std, Z)`. GP training kwargs: `noise`, `θ_init`, `kernel`, `δ`, `δ_max`,
 `v` (ImprovedMLHGP only), `optimizer`, `backend`, `iterations`, `g_tol`, `show_trace`.
 """
 function Propagator(
@@ -305,10 +313,11 @@ function Propagator(
         prop_mode::Symbol = :joint,
         extend_phase::Bool = false,
         vars::Union{Int, AbstractVector{Int}, Nothing} = nothing,
-        pca::Union{Bool, Int, AbstractVector{Int}} = false,
+        corr::Union{Bool, Symbol, AbstractVector{Int}} = false,
         Δt::Union{Int, AbstractVector{Int}} = 1,
-        method::Symbol = :heteroscedastic,
-        pratio::Real = 1.0,
+        noise::Symbol = :heteroscedastic,
+        pratio_trend::Real = 1.0,
+        pratio_noise::Real = 1.0,
         θ_init::NamedTuple = NamedTuple(),
         kernel::Kernel = SEKernel(),
         δ::Real = 1.0e-12,
@@ -322,7 +331,7 @@ function Propagator(
     )
     gp_kw = _gp_kw(; θ_init, kernel, δ, δ_max, v, optimizer, backend, iterations, g_tol, show_trace)
     extend_phase || return Propagator(emb.z, y;
-        prop_mode, vars, pca, Δt, method, pratio, gp_kw...)
+        prop_mode, vars, corr, Δt, noise, pratio_trend, pratio_noise, gp_kw...)
 
     Z = _to_colmajor(emb.z)
     Y_al = _align_yz(Z, _targets_to_colmajor(y))
@@ -330,7 +339,7 @@ function Propagator(
         apply!(out, emb.encoder.std_data, out); out
     end
     Z_ext = vcat(Y_std, Z)
-    inner_kw = (; vars, pca, pratio, gp_kw...)
+    inner_kw = (; vars, corr, pratio_trend, pratio_noise, gp_kw...)
 
     if prop_mode === :joint
         delta = ExtendedDataDeltaPropagator(DataDeltaPropagator(ColVecs(Z_ext), ColVecs(Y_al); inner_kw...))
@@ -343,9 +352,9 @@ function Propagator(
     return WrapType(PropType(ColVecs(Z_ext), ColVecs(Y_al); inner_kw...))
 end
 
-Propagator(emb::Embedding; pca::Union{Bool, Int, AbstractVector{Int}} = false,
-           pratio::Real = 1.0, kwargs...) =
-    Propagator(emb.z; pca, pratio, kwargs...)
+Propagator(emb::Embedding; corr::Union{Bool, Symbol, AbstractVector{Int}} = false,
+           pratio_trend::Real = 1.0, pratio_noise::Real = 1.0, kwargs...) =
+    Propagator(emb.z; corr, pratio_trend, pratio_noise, kwargs...)
 
 function JointExtendedDataPropagator(emb::Embedding, y::_Target; kwargs...)
     return Propagator(emb, y; prop_mode = :joint, extend_phase = true, kwargs...)

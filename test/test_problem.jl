@@ -12,7 +12,7 @@ using Test
     emb = Embedding(y, 3; reducer_phase = :pca, pratio = 0.99)
     prop = Propagator(
         emb.z, y; prop_mode = :delta, vars = 1:2, Δt = 1,
-        method = :homoscedastic
+        noise = :homoscedastic
     )
     dyn = Dynamics(prop, emb.encoder)
 

@@ -113,7 +113,7 @@ plus IC data. For `DataDynamics`, `Y` is the data history `(I × n_hist)` (or a
 
 The optional `z0` kwarg pins the phase-space initial condition. It accepts:
 - a `StateSpaceSet` or matrix (`P × n`) — the last `Δt_max` time points are used
-- a vector of length `P` — broadcast across all `Δt_max` buffer columns (backward compat)
+- a vector of length `P` — broadcast across all `Δt_max` buffer columns (broadcast shorthand)
 
 Non-NaN entries override the encoder output; NaN entries (the default) use a fresh
 encoder call per trajectory — each trajectory gets an independent IC draw, which matters

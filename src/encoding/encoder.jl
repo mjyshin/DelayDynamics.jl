@@ -208,7 +208,7 @@ _stage_uses_umap(::DelayReducer{T, <:ConsensusUMAP}) where {T} = true
 _stage_uses_umap(::PhaseReducer{T, <:ConsensusUMAP}) where {T} = true
 
 
-## Backward-compat: predict on raw UMAP ##
+## Support predict() on a raw (non-Consensus) UMAP result ##
 #
 # Extends MultivariateStats.predict for UMAP.UMAPResult so encoder stages that
 # wrap a raw UMAP result work alongside ConsensusUMAP.

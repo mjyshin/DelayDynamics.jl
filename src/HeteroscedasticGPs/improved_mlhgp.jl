@@ -4,29 +4,31 @@
     ImprovedMLHGP{T<:AbstractFloat}
 
 Abstract family type for improved most-likely-heteroscedastic-GP predictors
-(Zhang & Ni 2020). Concrete subtypes: [`MISOImprovedMLHGP`](@ref) (single-output)
-and [`MIMOImprovedMLHGP`](@ref) (multi-output, abstract parent of `IndepImprovedMLHGP`
-and `PCAImprovedMLHGP`).
+(Zhang & Ni 2020). Concrete subtypes: [`SOImprovedMLHGP`](@ref) (single-output)
+and [`MOImprovedMLHGP`](@ref) (multi-output, abstract parent of
+`IndependentImprovedMLHGP`, [`ResidualPCAImprovedMLHGP`](@ref), and
+[`DualPCAImprovedMLHGP`](@ref)).
 
-Use `fit(ImprovedMLHGP, X, y)` for MISO or `fit(ImprovedMLHGP, X, Y)` for MIMO.
+Use `fit(ImprovedMLHGP, X, y)` for SO or `fit(ImprovedMLHGP, X, Y)` for MO.
 """
 abstract type ImprovedMLHGP{T <: AbstractFloat} <: HeteroscedasticGP{T} end
 
 """
-    MIMOImprovedMLHGP{T, P, D}
+    MOImprovedMLHGP{T, P, D}
 
 Abstract supertype for multi-output ImprovedMLHGP predictors. `T` = float type,
 `P` = input dimension, `D` = number of outputs.
 
-Concrete subtypes: [`IndepImprovedMLHGP`](@ref), [`PCAImprovedMLHGP`](@ref).
+Concrete subtypes: [`IndependentImprovedMLHGP`](@ref), [`ResidualPCAImprovedMLHGP`](@ref),
+[`DualPCAImprovedMLHGP`](@ref).
 """
-abstract type MIMOImprovedMLHGP{T <: AbstractFloat, P, D} <: ImprovedMLHGP{T} end
+abstract type MOImprovedMLHGP{T <: AbstractFloat, P, D} <: ImprovedMLHGP{T} end
 
-indim(::MIMOImprovedMLHGP{T, P}) where {T, P} = P
-outdim(::MIMOImprovedMLHGP{T, P, D}) where {T, P, D} = D
+indim(::MOImprovedMLHGP{T, P}) where {T, P} = P
+outdim(::MOImprovedMLHGP{T, P, D}) where {T, P, D} = D
 
 """
-    MISOImprovedMLHGP{T, P}
+    SOImprovedMLHGP{T, P}
 
 Heteroscedastic GP fit via the improved most-likely-heteroscedastic-GP method
 (Zhang & Ni 2020), a refinement of the original MLHGP (Kersting et al. 2007).
@@ -38,21 +40,21 @@ Two homoscedastic GPs are trained:
   [`correction_factor`](@ref) of the absolute moment of a Gaussian.
 
 # Fields
-- `trend::MISOHomoscedasticGP{T, P}`
-- `noise::MISOHomoscedasticGP{T, P}`
+- `trend::SOHomoscedasticGP{T, P}`
+- `noise::SOHomoscedasticGP{T, P}`
 - `v::Int`: absolute-moment order (`v=1` absolute residual, default, most robust;
   `v=2` squared residual)
 
-See also [`MISOMLHGP`](@ref) for the original iterative algorithm.
+See also [`SOMLHGP`](@ref) for the original iterative algorithm.
 """
-struct MISOImprovedMLHGP{T <: AbstractFloat, P} <: ImprovedMLHGP{T}
-    trend::MISOHomoscedasticGP{T, P}
-    noise::MISOHomoscedasticGP{T, P}
+struct SOImprovedMLHGP{T <: AbstractFloat, P} <: ImprovedMLHGP{T}
+    trend::SOHomoscedasticGP{T, P}
+    noise::SOHomoscedasticGP{T, P}
     v::Int
 
-    function MISOImprovedMLHGP(
-            trend::MISOHomoscedasticGP{T, P},
-            noise::MISOHomoscedasticGP{T, P},
+    function SOImprovedMLHGP(
+            trend::SOHomoscedasticGP{T, P},
+            noise::SOHomoscedasticGP{T, P},
             v::Int,
         ) where {T, P}
         v > 0 || throw(ArgumentError("absolute-moment order v must be positive, got $v"))
@@ -60,20 +62,20 @@ struct MISOImprovedMLHGP{T <: AbstractFloat, P} <: ImprovedMLHGP{T}
     end
 end
 
-indim(::MISOImprovedMLHGP{T, P}) where {T, P} = P
-outdim(::MISOImprovedMLHGP) = 1
+indim(::SOImprovedMLHGP{T, P}) where {T, P} = P
+outdim(::SOImprovedMLHGP) = 1
 
 
 ## Callable (JuliaGPs style) ##
 
 """
-    (gp::MISOImprovedMLHGP)(X::AbstractVector{<:AbstractVector}) -> FiniteGP
+    (gp::SOImprovedMLHGP)(X::AbstractVector{<:AbstractVector}) -> FiniteGP
 
 Evaluate the predictive distribution at `X` (e.g. `ColVecs(X_mat)` or `RowVecs(X_mat)`).
 The het noise `ϵ²` at each query point is predicted by the noise GP using the
 [`correction_factor`](@ref), then used as diagonal noise for the trend posterior.
 """
-function (gp::MISOImprovedMLHGP)(X::AbstractVector{<:AbstractVector})
+function (gp::SOImprovedMLHGP)(X::AbstractVector{<:AbstractVector})
     s_v = correction_factor(gp.v)
     ϵ² = moment_to_noise_var(mean(gp.noise.ρ(X)), gp.v, s_v)
     return gp.trend.ρ(X, Diagonal(ϵ²))
@@ -87,7 +89,7 @@ end
         δ=1e-12, δ_max=1e-3, kwargs...)
 
 Train an improved-MLHGP heteroscedastic GP (Zhang & Ni 2020) on inputs `X` and
-targets `y` (`n`). Returns a [`MISOImprovedMLHGP`](@ref).
+targets `y` (`n`). Returns a [`SOImprovedMLHGP`](@ref).
 
 `X` can be `ColVecs(M)`, `RowVecs(M)`, or a plain `AbstractMatrix` (column-major
 assumed, with an ambiguity warning).
@@ -146,24 +148,24 @@ function fit(
     P = size(X_mat, 1)
     Xt = Matrix{T}(X_mat)
     yt = Vector{T}(y)
-    trend = MISOHomoscedasticGP{T, P}(ρ_f, θ_f, T(lml_f), kernel, Xt, yt)
+    trend = SOHomoscedasticGP{T, P}(ρ_f, θ_f, T(lml_f), kernel, Xt, yt)
 
-    return MISOImprovedMLHGP(trend, gp_2, v)
+    return SOImprovedMLHGP(trend, gp_2, v)
 end
 
 
-## MISO union alias ##
+## SO union alias ##
 
 """
-    MISOGaussianProcess
+    SOGaussianProcess
 
-Union of all single-output (MISO) GP concrete types: [`MISOHomoscedasticGP`](@ref),
-[`MISOMLHGP`](@ref), and [`MISOImprovedMLHGP`](@ref).
+Union of all single-output (SO) GP concrete types: [`SOHomoscedasticGP`](@ref),
+[`SOMLHGP`](@ref), and [`SOImprovedMLHGP`](@ref).
 
-Useful for dispatch and `isa` checks across all MISO GPs:
+Useful for dispatch and `isa` checks across all SO GPs:
 
 ```julia
-gp isa MISOGaussianProcess   # true for any MISO GP
+gp isa SOGaussianProcess   # true for any SO GP
 ```
 """
-const MISOGaussianProcess = Union{MISOHomoscedasticGP, MISOMLHGP, MISOImprovedMLHGP}
+const SOGaussianProcess = Union{SOHomoscedasticGP, SOMLHGP, SOImprovedMLHGP}

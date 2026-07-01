@@ -8,14 +8,9 @@
 #                               :residual   → ResidualPCA* (old corr=true behavior)
 #   pratio_trend::Real       — PCA variance-threshold for signal basis (corr=:dual only)
 #   pratio_noise::Real       — PCA variance-threshold for noise basis (any corr≠false)
-#   pratio::Real             — deprecated alias for pratio_noise
-#
-# Deprecated shims (still accepted):
-#   method::Symbol (MISO-only router) → noise = method
-#   pca::Bool → corr = :dual (was corr=true before)
 #
 # The inner helpers receive ONLY kwargs that flow to optimize_loss.
-# They NEVER receive noise/corr/pratio*/method.
+# They NEVER receive noise/corr/pratio*.
 
 ## noise-symbol → concrete abstract type map ##
 
@@ -32,21 +27,7 @@ function _noise_to_type(noise::Symbol)
     end
 end
 
-function _noise_to_method_sym(noise::Symbol)
-    if noise === :heteroscedastic || noise === :imlhgp
-        return :imlhgp
-    elseif noise === :mlhgp
-        return :mlhgp
-    elseif noise === :homoscedastic
-        return :homoscedastic
-    else
-        throw(ArgumentError(
-            "Unknown noise :$noise. Valid: :heteroscedastic (=:imlhgp), :mlhgp, :homoscedastic."))
-    end
-end
-
-
-## MISO dispatches ##
+## SO dispatches ##
 
 """
     fit(::Type{HeteroscedasticGP}, X, y; kwargs...)
@@ -54,14 +35,14 @@ end
 Train a heteroscedastic GP using the default algorithm (currently [`ImprovedMLHGP`](@ref)).
 """
 fit(::Type{HeteroscedasticGP}, X::_GPInput, y::AbstractVector{<:Real};
-    noise::Symbol = :heteroscedastic, multiple::Symbol = :independent,
-    corr::Bool = false, pca::Bool = false, pratio::Real = 1.0, kwargs...) =
+    noise::Symbol = :heteroscedastic, corr::Union{Bool, Symbol} = false,
+    pratio_trend::Real = 1.0, pratio_noise::Real = 1.0, kwargs...) =
     fit(ImprovedMLHGP, X, y; kwargs...)
 
 """
     fit(::Type{GaussianProcess}, X, y; noise=:heteroscedastic, kwargs...)
 
-Unified entry point for all MISO GP algorithms.
+Unified entry point for all SO GP algorithms.
 
 | `noise`            | Dispatches to                                  |
 |--------------------|------------------------------------------------|
@@ -69,66 +50,60 @@ Unified entry point for all MISO GP algorithms.
 | `:imlhgp`          | `fit(ImprovedMLHGP, ...)`                      |
 | `:mlhgp`           | `fit(MLHGP, ...)`                              |
 | `:homoscedastic`   | `fit(HomoscedasticGP, ...)`                    |
-
-The legacy `method=` keyword is accepted as an alias for `noise=`.
 """
 function fit(
         ::Type{GaussianProcess},
         X::_GPInput,
         y::AbstractVector{<:Real};
         noise::Symbol = :heteroscedastic,
-        method::Symbol = noise,          # deprecated alias; noise= takes precedence
-        multiple::Symbol = :independent, # MISO ignores this
-        corr::Bool = false,              # MISO ignores this
-        pca::Bool = false,               # MISO ignores this
-        pratio::Real = 1.0,              # MISO ignores this
+        corr::Union{Bool, Symbol} = false, # SO ignores this
+        pratio_trend::Real = 1.0,          # SO ignores this
+        pratio_noise::Real = 1.0,          # SO ignores this
         kwargs...,
     )
-    # Resolve: if user passed method= but not noise=, treat as noise=
-    eff_noise = (noise === :heteroscedastic && method !== :heteroscedastic) ? method : noise
-    if eff_noise === :heteroscedastic
+    if noise === :heteroscedastic
         return fit(HeteroscedasticGP, X, y; kwargs...)
-    elseif eff_noise === :imlhgp
+    elseif noise === :imlhgp
         return fit(ImprovedMLHGP, X, y; kwargs...)
-    elseif eff_noise === :mlhgp
+    elseif noise === :mlhgp
         return fit(MLHGP, X, y; kwargs...)
-    elseif eff_noise === :homoscedastic
+    elseif noise === :homoscedastic
         return fit(HomoscedasticGP, X, y; kwargs...)
     else
         throw(ArgumentError(
-            "Unknown noise/method :$eff_noise. Valid: :heteroscedastic, :imlhgp, :mlhgp, :homoscedastic."))
+            "Unknown noise :$noise. Valid: :heteroscedastic, :imlhgp, :mlhgp, :homoscedastic."))
     end
 end
 
 
-## MIMO private helpers (defined first to avoid forward references) ##
+## MO private helpers (defined first to avoid forward references) ##
 #
-# Insertion order matters: _fit_dual_pca_imlhgp_mimo defined here alongside ResidualPCA helpers.
+# Insertion order matters: _fit_dual_pca_imlhgp_mo defined here alongside ResidualPCA helpers.
 
-function _fit_independent_mimo(
-        method::Symbol,
+function _fit_independent_mo(
+        noise_sym::Symbol,
         X::_GPInput,
         Y::AbstractMatrix{<:Real};
         kwargs...,
     )
     D = size(Y, 1)
-    if method === :heteroscedastic || method === :imlhgp
+    if noise_sym === :heteroscedastic || noise_sym === :imlhgp
         return IndependentImprovedMLHGP(
             [fit(ImprovedMLHGP, X, Y[d, :]; kwargs...) for d in 1:D]
         )
-    elseif method === :mlhgp
+    elseif noise_sym === :mlhgp
         return IndependentMLHGP([fit(MLHGP, X, Y[d, :]; kwargs...) for d in 1:D])
-    elseif method === :homoscedastic
+    elseif noise_sym === :homoscedastic
         return IndependentHomoscedasticGP(
             [fit(HomoscedasticGP, X, Y[d, :]; kwargs...) for d in 1:D]
         )
     else
         throw(ArgumentError(
-            "Unknown noise method :$method. Valid: :heteroscedastic, :imlhgp, :mlhgp, :homoscedastic."))
+            "Unknown noise :$noise_sym. Valid: :heteroscedastic, :imlhgp, :mlhgp, :homoscedastic."))
     end
 end
 
-function _fit_residual_pca_mimo(
+function _fit_residual_pca_mo(
         X::_GPInput,
         Y::AbstractMatrix{<:Real};
         pratio::Real = 1.0,
@@ -184,7 +159,7 @@ function _fit_residual_pca_mimo(
     # Step 5 (cont.): refit trend GPs with estimated per-point het noise.
     # Use the kernel from each trend GP (so the refit uses the same optimized kernel).
     δ_max_val = T(get(Dict(kwargs), :δ_max, 1e-3))
-    trend_refit = Vector{MISOHomoscedasticGP{T, P}}(undef, D)
+    trend_refit = Vector{SOHomoscedasticGP{T, P}}(undef, D)
     for d in 1:D
         k_d = trend_init[d].kernel
         ϵ_d = sqrt.(max.(ε²_train[d, :], zero(T)))
@@ -196,13 +171,13 @@ function _fit_residual_pca_mimo(
             θ_f = (θ_f..., ϵ = sqrt.(θ_f.ϵ .^ 2 .+ δ_used))
         end
         lml = -het_loss(k_d, θ_f, X_in, Ỹ[d, :], 0)
-        trend_refit[d] = MISOHomoscedasticGP{T, P}(ρ_f, θ_f, T(lml), k_d, X_mat, Vector{T}(Ỹ[d, :]))
+        trend_refit[d] = SOHomoscedasticGP{T, P}(ρ_f, θ_f, T(lml), k_d, X_mat, Vector{T}(Ỹ[d, :]))
     end
 
     return ResidualPCAImprovedMLHGP{T, P, D}(std_t, V, λ_pc, λ_res, trend_refit, noise_gps, v)
 end
 
-function _fit_residual_pca_mlhgp_mimo(
+function _fit_residual_pca_mlhgp_mo(
         X::_GPInput,
         Y::AbstractMatrix{<:Real};
         pratio::Real = 1.0,
@@ -255,7 +230,7 @@ function _fit_residual_pca_mlhgp_mimo(
 
     # Step 5: refit D trend GPs with estimated per-point het noise
     δ_max_val = T(get(Dict(kwargs), :δ_max, 1e-3))
-    trend_refit = Vector{MISOHomoscedasticGP{T, P}}(undef, D)
+    trend_refit = Vector{SOHomoscedasticGP{T, P}}(undef, D)
     for d in 1:D
         k_d = trend_init[d].kernel
         ϵ_d = sqrt.(max.(ε²_train[d, :], zero(T)))
@@ -267,14 +242,14 @@ function _fit_residual_pca_mlhgp_mimo(
             θ_f = (θ_f..., ϵ = sqrt.(θ_f.ϵ .^ 2 .+ δ_used))
         end
         lml = -het_loss(k_d, θ_f, X_in, Ỹ[d, :], 0)
-        trend_refit[d] = MISOHomoscedasticGP{T, P}(ρ_f, θ_f, T(lml), k_d, X_mat, Vector{T}(Ỹ[d, :]))
+        trend_refit[d] = SOHomoscedasticGP{T, P}(ρ_f, θ_f, T(lml), k_d, X_mat, Vector{T}(Ỹ[d, :]))
     end
 
     return ResidualPCAMLHGP{T, P, D}(std_t, V, λ_pc, λ_res, trend_refit, noise_gps)
 end
 
 
-function _fit_dual_pca_imlhgp_mimo(
+function _fit_dual_pca_imlhgp_mo(
         X::_GPInput,
         Y::AbstractMatrix{<:Real};
         pratio_trend::Real = 1.0,
@@ -320,7 +295,7 @@ function _fit_dual_pca_imlhgp_mimo(
     R = Ỹ .- Ŷ
     R .-= mean(R; dims = 2)
 
-    # Step 6: noise PCA on R (same as _fit_residual_pca_mimo)
+    # Step 6: noise PCA on R (same as _fit_residual_pca_mo)
     pca_r = MultivariateStats.fit(MultivariateStats.PCA, R; mean = 0, maxoutdim = D)
     λ_ε_all = MultivariateStats.principalvars(pca_r)
     V_full = MultivariateStats.projection(pca_r)   # D×D
@@ -354,7 +329,7 @@ function _fit_dual_pca_imlhgp_mimo(
 
     # Step 10: refit K_f latent trend GPs with heteroscedastic noise ε²_T
     δ_max_val = T(get(Dict(kwargs), :δ_max, 1e-3))
-    trend_refit = Vector{MISOHomoscedasticGP{T, P}}(undef, K_f)
+    trend_refit = Vector{SOHomoscedasticGP{T, P}}(undef, K_f)
     for k in 1:K_f
         k_k = latent_init[k].kernel
         ϵ_k = sqrt.(max.(ε²_T_train[k, :], zero(T)))
@@ -366,7 +341,7 @@ function _fit_dual_pca_imlhgp_mimo(
             θ_k = (θ_k..., ϵ = sqrt.(θ_k.ϵ .^ 2 .+ δ_used))
         end
         lml = -het_loss(k_k, θ_k, X_in, T_lat[k, :], 0)
-        trend_refit[k] = MISOHomoscedasticGP{T, P}(
+        trend_refit[k] = SOHomoscedasticGP{T, P}(
             ρ_k, θ_k, T(lml), k_k, X_mat, Vector{T}(T_lat[k, :])
         )
     end
@@ -375,9 +350,9 @@ function _fit_dual_pca_imlhgp_mimo(
 end
 
 
-## Shared MIMO input normalisation + coupling dispatch ##
+## Shared MO input normalisation + coupling dispatch ##
 
-function _fit_mimo_dispatch(
+function _fit_mo_dispatch(
         noise_sym::Symbol,
         corr::Union{Bool, Symbol},
         X_col::ColVecs,
@@ -391,23 +366,23 @@ function _fit_mimo_dispatch(
 
     corr_eff = corr === true ? :dual : corr
     if corr_eff === :dual
-        return _fit_dual_pca_imlhgp_mimo(X_col, Y_mat; pratio_trend, pratio_noise, kwargs...)
+        return _fit_dual_pca_imlhgp_mo(X_col, Y_mat; pratio_trend, pratio_noise, kwargs...)
     elseif corr_eff === :residual
         if noise_sym === :mlhgp
-            return _fit_residual_pca_mlhgp_mimo(X_col, Y_mat; pratio = pratio_noise, kwargs...)
+            return _fit_residual_pca_mlhgp_mo(X_col, Y_mat; pratio = pratio_noise, kwargs...)
         else
-            return _fit_residual_pca_mimo(X_col, Y_mat; pratio = pratio_noise, kwargs...)
+            return _fit_residual_pca_mo(X_col, Y_mat; pratio = pratio_noise, kwargs...)
         end
     else
-        return _fit_independent_mimo(noise_sym, X_col, Y_mat; kwargs...)
+        return _fit_independent_mo(noise_sym, X_col, Y_mat; kwargs...)
     end
 end
 
 
-## Concrete-type MIMO dispatches ##
+## Concrete-type MO dispatches ##
 #
-# All of pca/noise/multiple/pratio/corr/method are consumed HERE — never passed into
-# the inner MISO fits — so they never bleed to optimize_loss.
+# All of noise/pratio_noise/corr are consumed HERE — never passed into
+# the inner SO fits — so they never bleed to optimize_loss.
 
 function fit(
         ::Type{HomoscedasticGP},
@@ -415,12 +390,12 @@ function fit(
         Y::_GPInput;
         noise::Symbol = :homoscedastic,
         corr::Union{Bool, Symbol} = false,
-        pratio::Real = 1.0,
+        pratio_noise::Real = 1.0,
         kwargs...,
     )
     X_col = ColVecs(_to_colmajor(X))
     Y_mat = _to_colmajor_y(Y)
-    return _fit_mimo_dispatch(:homoscedastic, corr, X_col, Y_mat; pratio_noise = pratio, kwargs...)
+    return _fit_mo_dispatch(:homoscedastic, corr, X_col, Y_mat; pratio_noise, kwargs...)
 end
 
 function fit(
@@ -429,12 +404,12 @@ function fit(
         Y::_GPInput;
         noise::Symbol = :mlhgp,
         corr::Union{Bool, Symbol} = false,
-        pratio::Real = 1.0,
+        pratio_noise::Real = 1.0,
         kwargs...,
     )
     X_col = ColVecs(_to_colmajor(X))
     Y_mat = _to_colmajor_y(Y)
-    return _fit_mimo_dispatch(:mlhgp, corr, X_col, Y_mat; pratio_noise = pratio, kwargs...)
+    return _fit_mo_dispatch(:mlhgp, corr, X_col, Y_mat; pratio_noise, kwargs...)
 end
 
 function fit(
@@ -443,12 +418,12 @@ function fit(
         Y::_GPInput;
         noise::Symbol = :imlhgp,
         corr::Union{Bool, Symbol} = false,
-        pratio::Real = 1.0,
+        pratio_noise::Real = 1.0,
         kwargs...,
     )
     X_col = ColVecs(_to_colmajor(X))
     Y_mat = _to_colmajor_y(Y)
-    return _fit_mimo_dispatch(:imlhgp, corr, X_col, Y_mat; pratio_noise = pratio, kwargs...)
+    return _fit_mo_dispatch(:imlhgp, corr, X_col, Y_mat; pratio_noise, kwargs...)
 end
 
 function fit(
@@ -457,27 +432,27 @@ function fit(
         Y::_GPInput;
         noise::Symbol = :heteroscedastic,
         corr::Union{Bool, Symbol} = false,
-        pratio::Real = 1.0,
+        pratio_noise::Real = 1.0,
         kwargs...,
     )
     X_col = ColVecs(_to_colmajor(X))
     Y_mat = _to_colmajor_y(Y)
-    return _fit_mimo_dispatch(:imlhgp, corr, X_col, Y_mat; pratio_noise = pratio, kwargs...)
+    return _fit_mo_dispatch(:imlhgp, corr, X_col, Y_mat; pratio_noise, kwargs...)
 end
 
 
-## Unified MIMO router ##
+## Unified MO router ##
 
 """
     fit(::Type{GaussianProcess}, X, Y; noise=:heteroscedastic, corr=false,
         pratio_trend=1.0, pratio_noise=1.0, kwargs...)
 
-Unified entry point for both MISO (vector `y`) and MIMO (matrix / ColVecs / RowVecs `Y`).
+Unified entry point for both SO (vector `y`) and MO (matrix / ColVecs / RowVecs `Y`).
 
-**MISO** (`y::AbstractVector{<:Real}`): `noise=` selects the model; `corr=`, `pratio_*=`
+**SO** (`y::AbstractVector{<:Real}`): `noise=` selects the model; `corr=`, `pratio_*=`
 are ignored.
 
-**MIMO** (`Y` multi-row):
+**MO** (`Y` multi-row):
 
 | `noise`            | Noise model per output / PC          |
 |--------------------|--------------------------------------|
@@ -495,34 +470,23 @@ are ignored.
 
 `pratio_trend` controls the signal PCA variance threshold (DualPCA only).
 `pratio_noise` controls the noise PCA variance threshold (any `corr≠false`).
-`pratio` is a deprecated alias for `pratio_noise`.
-
-**Deprecated shims (still accepted):**
-- `method=:mlhgp` → `noise=:mlhgp` (MISO only)
-- `pca=true` → `corr=:dual`
-- `pratio=x` → `pratio_noise=x`
 """
 function fit(
         ::Type{GaussianProcess},
         X::_GPInput,
         Y::_GPInput;
         noise::Symbol = :heteroscedastic,
-        method::Symbol = noise,                  # deprecated alias; noise= takes precedence
         corr::Union{Bool, Symbol} = false,
-        pca::Bool = false,                       # deprecated: maps to corr=:dual
-        pratio::Real = 1.0,                      # deprecated alias for pratio_noise
         pratio_trend::Real = 1.0,
-        pratio_noise::Real = pratio,
+        pratio_noise::Real = 1.0,
         kwargs...,
     )
     X_col = ColVecs(_to_colmajor(X))
     Y_mat = _to_colmajor_y(Y)
-    eff_noise = (noise === :heteroscedastic && method !== :heteroscedastic) ? method : noise
-    # pca=true maps to :dual (was corr=true, which now also means :dual)
-    eff_corr = pca ? :dual : corr === true ? :dual : corr
-    # Scalar-output shortcut → MISO
+    eff_corr = corr === true ? :dual : corr
+    # Scalar-output shortcut → SO
     if size(Y_mat, 1) == 1
-        return fit(GaussianProcess, X_col, vec(Y_mat); noise = eff_noise, kwargs...)
+        return fit(GaussianProcess, X_col, vec(Y_mat); noise, kwargs...)
     end
-    return _fit_mimo_dispatch(eff_noise, eff_corr, X_col, Y_mat; pratio_trend, pratio_noise, kwargs...)
+    return _fit_mo_dispatch(noise, eff_corr, X_col, Y_mat; pratio_trend, pratio_noise, kwargs...)
 end

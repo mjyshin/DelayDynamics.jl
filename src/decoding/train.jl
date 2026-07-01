@@ -1,26 +1,29 @@
 ## Decoder constructor ##
 
 """
-    Decoder(z, y; vars=nothing, method=:heteroscedastic, pca=false, pratio=1.0, …) -> Decoder
+    Decoder(z, y; vars=nothing, noise=:heteroscedastic, corr=false, pratio_trend=1.0, pratio_noise=1.0, …) -> Decoder
 
 Train a [`Decoder`](@ref) from phase coordinates `z` to data `y`.
 
 `vars` selects which ambient data indices this decoder maps to (default: `1:D`
 inferred from `y`). `z` and `y` are auto-aligned.
 
-`pca` mirrors the propagator convention: `false` (default) trains independent
-per-output GPs for all variables; `true` trains a PCA MIMO GP for all variables;
-`pca=[i,j,…]` trains a PCA MIMO GP for the listed variables and independent GPs
-for the rest (falls back to all-independent when ≤1 variable would use PCA).
-`pratio` sets the PCA variance-retention threshold (only used when PCA is active).
+`corr` mirrors the propagator convention: `false` (default) trains independent
+per-output GPs for all variables; `true`/`:dual` trains a `DualPCAImprovedMLHGP`
+for all variables; `:residual` trains a `ResidualPCA*` GP for all variables;
+`corr=[i,j,…]` trains a coupled (`:dual`) GP for the listed variables and
+independent GPs for the rest (falls back to all-independent when ≤1 variable
+would be coupled). `pratio_trend`/`pratio_noise` set the PCA variance-retention
+thresholds (only used when `corr≠false`).
 """
 function Decoder(
         z::_Input,
         y::_Target;
         vars::Union{AbstractVector{Int}, Nothing} = nothing,
-        method::Symbol = :heteroscedastic,
-        pca::Union{Bool, Int, AbstractVector{Int}} = false,
-        pratio::Real = 1.0,
+        noise::Symbol = :heteroscedastic,
+        corr::Union{Bool, Symbol, AbstractVector{Int}} = false,
+        pratio_trend::Real = 1.0,
+        pratio_noise::Real = 1.0,
         θ_init::NamedTuple = NamedTuple(),
         kernel::Kernel = SEKernel(),
         δ::Real = 1.0e-12,
@@ -35,16 +38,16 @@ function Decoder(
     Z = _to_colmajor(z)
     Y = _align_yz(Z, _targets_to_colmajor(y))
     resolved_vars = isnothing(vars) ? collect(1:size(Y, 1)) : collect(vars)
-    vars_indep, vars_pca_v = _resolve_pca(resolved_vars, pca)
+    vars_indep, vars_corr_v, corr_strategy = _resolve_corr(resolved_vars, corr)
     fit_kw = (; θ_init, kernel, δ, δ_max, iterations, g_tol, show_trace)
-    method ∈ (:heteroscedastic, :imlhgp) && (fit_kw = merge(fit_kw, (; v)))
+    noise ∈ (:heteroscedastic, :imlhgp) && (fit_kw = merge(fit_kw, (; v)))
     isnothing(optimizer) || (fit_kw = merge(fit_kw, (; optimizer)))
     isnothing(backend)   || (fit_kw = merge(fit_kw, (; backend)))
     gp_indep = isempty(vars_indep) ? nothing :
-               fit(GaussianProcess, ColVecs(Z), ColVecs(Y[vars_indep, :]); method, pca=false, pratio, fit_kw...)
-    gp_pca   = isempty(vars_pca_v) ? nothing :
-               fit(GaussianProcess, ColVecs(Z), ColVecs(Y[vars_pca_v, :]); method, pca=true, pratio, fit_kw...)
-    return Decoder(gp_indep, gp_pca, vars_indep, vars_pca_v)
+               fit(GaussianProcess, ColVecs(Z), ColVecs(Y[vars_indep, :]); noise, corr = false, pratio_trend, pratio_noise, fit_kw...)
+    gp_corr  = isempty(vars_corr_v) ? nothing :
+               fit(GaussianProcess, ColVecs(Z), ColVecs(Y[vars_corr_v, :]); noise, corr = corr_strategy, pratio_trend, pratio_noise, fit_kw...)
+    return Decoder(gp_indep, gp_corr, vars_indep, vars_corr_v)
 end
 
 """

@@ -50,14 +50,13 @@ export spatial_median
 include("HeteroscedasticGPs/HeteroscedasticGPs.jl")
 using .HeteroscedasticGPs
 # GP type hierarchy
-export GaussianProcess, MISOGaussianProcess
-# MISO concrete types
+export GaussianProcess, SOGaussianProcess
+# SO concrete types
 export HomoscedasticGP
 export HeteroscedasticGP, MLHGP, ImprovedMLHGP
-# MIMO GP types
-export MIMOGaussianProcess, FiniteMIMOGP
+# MO GP types
+export MOGaussianProcess, FiniteMOGP
 export IndependentHomoscedasticGP, IndependentMLHGP, IndependentImprovedMLHGP
-export IndepHomoscedasticGP, IndepMLHGP, IndepImprovedMLHGP  # backward-compat aliases
 export ResidualPCAImprovedMLHGP, ResidualPCAMLHGP, DualPCAImprovedMLHGP
 export save_gp, load_gp
 

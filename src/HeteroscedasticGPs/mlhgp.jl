@@ -4,28 +4,28 @@
     MLHGP{T<:AbstractFloat}
 
 Abstract family type for most-likely-heteroscedastic-GP predictors (Kersting et al.
-2007). Concrete subtypes: [`MISOMLHGP`](@ref) (single-output) and [`MIMOMLHGP`](@ref)
-(multi-output, abstract parent of `IndepMLHGP` and `PCAMLHGP`).
+2007). Concrete subtypes: [`SOMLHGP`](@ref) (single-output) and [`MOMLHGP`](@ref)
+(multi-output, abstract parent of `IndependentMLHGP` and `ResidualPCAMLHGP`).
 
-Use `fit(MLHGP, X, y)` for MISO or `fit(MLHGP, X, Y)` for MIMO.
+Use `fit(MLHGP, X, y)` for SO or `fit(MLHGP, X, Y)` for MO.
 """
 abstract type MLHGP{T <: AbstractFloat} <: HeteroscedasticGP{T} end
 
 """
-    MIMOMLHGP{T, P, D}
+    MOMLHGP{T, P, D}
 
 Abstract supertype for multi-output MLHGP predictors. `T` = float type,
 `P` = input dimension, `D` = number of outputs.
 
-Concrete subtypes: [`IndepMLHGP`](@ref), [`PCAMLHGP`](@ref).
+Concrete subtypes: [`IndependentMLHGP`](@ref), [`ResidualPCAMLHGP`](@ref).
 """
-abstract type MIMOMLHGP{T <: AbstractFloat, P, D} <: MLHGP{T} end
+abstract type MOMLHGP{T <: AbstractFloat, P, D} <: MLHGP{T} end
 
-indim(::MIMOMLHGP{T, P}) where {T, P} = P
-outdim(::MIMOMLHGP{T, P, D}) where {T, P, D} = D
+indim(::MOMLHGP{T, P}) where {T, P} = P
+outdim(::MOMLHGP{T, P, D}) where {T, P, D} = D
 
 """
-    MISOMLHGP{T, P}
+    SOMLHGP{T, P}
 
 Heteroscedastic GP fit via the most-likely-heteroscedastic-GP algorithm
 (Kersting et al. 2007, Algorithm 1). Uses an EM-like loop that iteratively
@@ -38,31 +38,31 @@ Two homoscedastic GPs are trained:
   log noise variances at new inputs
 
 # Fields
-- `trend::MISOHomoscedasticGP{T, P}`
-- `noise::MISOHomoscedasticGP{T, P}`
+- `trend::SOHomoscedasticGP{T, P}`
+- `noise::SOHomoscedasticGP{T, P}`
 
-See also [`MISOImprovedMLHGP`](@ref) for a non-iterative, approximately unbiased
+See also [`SOImprovedMLHGP`](@ref) for a non-iterative, approximately unbiased
 alternative (Zhang & Ni 2020).
 """
-struct MISOMLHGP{T <: AbstractFloat, P} <: MLHGP{T}
-    trend::MISOHomoscedasticGP{T, P}
-    noise::MISOHomoscedasticGP{T, P}
+struct SOMLHGP{T <: AbstractFloat, P} <: MLHGP{T}
+    trend::SOHomoscedasticGP{T, P}
+    noise::SOHomoscedasticGP{T, P}
 end
 
-indim(::MISOMLHGP{T, P}) where {T, P} = P
-outdim(::MISOMLHGP) = 1
+indim(::SOMLHGP{T, P}) where {T, P} = P
+outdim(::SOMLHGP) = 1
 
 
 ## Callable (JuliaGPs style) ##
 
 """
-    (gp::MISOMLHGP)(X::AbstractVector{<:AbstractVector}) -> FiniteGP
+    (gp::SOMLHGP)(X::AbstractVector{<:AbstractVector}) -> FiniteGP
 
 Evaluate the predictive distribution at `X` (e.g. `ColVecs(X_mat)` or `RowVecs(X_mat)`).
 The het noise `ϵ²` at each query point is `exp(μ_log_noise(x))` predicted by the
 noise GP, used as diagonal noise for the trend posterior.
 """
-function (gp::MISOMLHGP)(X::AbstractVector{<:AbstractVector})
+function (gp::SOMLHGP)(X::AbstractVector{<:AbstractVector})
     ϵ² = max.(0, exp.(mean(gp.noise.ρ(X))))
     return gp.trend.ρ(X, Diagonal(ϵ²))
 end
@@ -75,7 +75,7 @@ end
         kernel=SEKernel(), δ=1e-12, δ_max=1e-3, kwargs...)
 
 Train a MLHGP (Kersting et al. 2007) via the EM-like loop in Algorithm 1.
-Returns a [`MISOMLHGP`](@ref).
+Returns a [`SOMLHGP`](@ref).
 
 `X` can be `ColVecs(M)`, `RowVecs(M)`, or a plain `AbstractMatrix` (column-major
 assumed, with an ambiguity warning).
@@ -150,7 +150,7 @@ function fit(
 
         T = typeof(float(lml_f))
         P = size(X_mat, 1)
-        gp_1 = MISOHomoscedasticGP{T, P}(ρ_f, θ_f, T(lml_f), kernel, Matrix{T}(X_mat), Vector{T}(y))
+        gp_1 = SOHomoscedasticGP{T, P}(ρ_f, θ_f, T(lml_f), kernel, Matrix{T}(X_mat), Vector{T}(y))
         ϵ² = g̃²
 
         # ── Step 6: convergence check in log-space ───────────────────────────
@@ -160,5 +160,5 @@ function fit(
         rel_change < tol && break
     end
 
-    return MISOMLHGP(gp_1, gp_2)
+    return SOMLHGP(gp_1, gp_2)
 end

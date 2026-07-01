@@ -4,50 +4,50 @@
     Decoder{T, P, D, GI, GP}
 
 Maps phase-space coordinates back to the original data variables.
-`gp_indep` is an independent MIMO/MISO GP for `vars_indep` (or `nothing`);
-`gp_pca` is a PCA MIMO GP for `vars_pca` (or `nothing`). Exactly one or both
-may be present; `vars = sort(union(vars_indep, vars_pca))` is the full set of
+`gp_indep` is an independent MO/SO GP for `vars_indep` (or `nothing`);
+`gp_corr` is a correlated MO GP for `vars_corr` (or `nothing`). Exactly one or both
+may be present; `vars = sort(union(vars_indep, vars_corr))` is the full set of
 ambient data indices.
 """
 struct Decoder{T <: AbstractFloat, P, D, GI, GP}
     gp_indep::GI   # GaussianProcess{T} subtype, or Nothing
-    gp_pca::GP     # GaussianProcess{T} subtype, or Nothing
+    gp_corr::GP     # GaussianProcess{T} subtype, or Nothing
     vars_indep::Vector{Int}
-    vars_pca::Vector{Int}
+    vars_corr::Vector{Int}
     vars::Vector{Int}
 end
 
 function Decoder(
         gp_indep,
-        gp_pca,
+        gp_corr,
         vars_indep::AbstractVector{Int},
-        vars_pca::AbstractVector{Int},
+        vars_corr::AbstractVector{Int},
     )
-    (isnothing(gp_indep) && isnothing(gp_pca)) &&
-        throw(ArgumentError("At least one of gp_indep, gp_pca must be non-nothing"))
-    isempty(intersect(vars_indep, vars_pca)) ||
-        throw(ArgumentError("vars_indep and vars_pca must be disjoint"))
+    (isnothing(gp_indep) && isnothing(gp_corr)) &&
+        throw(ArgumentError("At least one of gp_indep, gp_corr must be non-nothing"))
+    isempty(intersect(vars_indep, vars_corr)) ||
+        throw(ArgumentError("vars_indep and vars_corr must be disjoint"))
     all(v -> v > 0, vars_indep) || throw(ArgumentError("Invalid vars_indep."))
-    all(v -> v > 0, vars_pca)   || throw(ArgumentError("Invalid vars_pca."))
+    all(v -> v > 0, vars_corr)   || throw(ArgumentError("Invalid vars_corr."))
     issorted(vars_indep) || throw(ArgumentError("Unordered vars_indep."))
-    issorted(vars_pca)   || throw(ArgumentError("Unordered vars_pca."))
+    issorted(vars_corr)   || throw(ArgumentError("Unordered vars_corr."))
     if !isnothing(gp_indep)
         D_i = outdim(gp_indep)
         length(vars_indep) == D_i ||
             throw(DimensionMismatch("vars_indep has length $(length(vars_indep)) but GP predicts $D_i outputs"))
     end
-    if !isnothing(gp_pca)
-        D_p = outdim(gp_pca)
-        length(vars_pca) == D_p ||
-            throw(DimensionMismatch("vars_pca has length $(length(vars_pca)) but GP predicts $D_p outputs"))
+    if !isnothing(gp_corr)
+        D_p = outdim(gp_corr)
+        length(vars_corr) == D_p ||
+            throw(DimensionMismatch("vars_corr has length $(length(vars_corr)) but GP predicts $D_p outputs"))
     end
-    ref = isnothing(gp_indep) ? gp_pca : gp_indep
+    ref = isnothing(gp_indep) ? gp_corr : gp_indep
     T = eltype(ref); P = indim(ref)
-    vars = sort(union(vars_indep, vars_pca))
+    vars = sort(union(vars_indep, vars_corr))
     D = length(vars)
-    return Decoder{T, P, D, typeof(gp_indep), typeof(gp_pca)}(
-        gp_indep, gp_pca,
-        Vector{Int}(vars_indep), Vector{Int}(vars_pca), Vector{Int}(vars),
+    return Decoder{T, P, D, typeof(gp_indep), typeof(gp_corr)}(
+        gp_indep, gp_corr,
+        Vector{Int}(vars_indep), Vector{Int}(vars_corr), Vector{Int}(vars),
     )
 end
 
@@ -71,18 +71,18 @@ Statistics return `N`-point `StateSpaceSet`s:
 """
 struct FiniteDecoder{T <: AbstractFloat, P, D, GI, GP}
     gp_indep::GI   # GaussianProcess{T} subtype, or Nothing
-    gp_pca::GP     # GaussianProcess{T} subtype, or Nothing
+    gp_corr::GP     # GaussianProcess{T} subtype, or Nothing
     vars_indep::Vector{Int}
-    vars_pca::Vector{Int}
+    vars_corr::Vector{Int}
     vars::Vector{Int}  # global ambient data indices for the D outputs
     X::Matrix{T}       # P×N query points
 end
 
 function FiniteDecoder(dec::Decoder, X::AbstractMatrix)
     T = eltype(dec)
-    return FiniteDecoder{T, indim(dec), outdim(dec), typeof(dec.gp_indep), typeof(dec.gp_pca)}(
-        dec.gp_indep, dec.gp_pca,
-        dec.vars_indep, dec.vars_pca, dec.vars,
+    return FiniteDecoder{T, indim(dec), outdim(dec), typeof(dec.gp_indep), typeof(dec.gp_corr)}(
+        dec.gp_indep, dec.gp_corr,
+        dec.vars_indep, dec.vars_corr, dec.vars,
         Matrix{T}(X),
     )
 end

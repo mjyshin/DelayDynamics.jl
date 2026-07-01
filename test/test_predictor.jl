@@ -1,4 +1,4 @@
-## Tests for MIMO Gaussian Process types (replaces the old Predictor tests)
+## Tests for MO Gaussian Process types (replaces the old Predictor tests)
 
 using DelayDynamics
 using Random
@@ -6,21 +6,21 @@ using Statistics
 using StatsBase
 using Test
 
-@testset "MIMO GaussianProcess" begin
+@testset "MO GaussianProcess" begin
     Random.seed!(7)
     P, D, N = 3, 2, 60
     X = randn(P, N)           # P×N inputs
     Y = randn(D, N)           # D×N outputs
 
-    @testset "IndepImprovedMLHGP via fit(GaussianProcess, X, Y)" begin
-        gp = fit(GaussianProcess, X, Y; method = :homoscedastic)
-        @test gp isa IndepHomoscedasticGP
+    @testset "IndependentImprovedMLHGP via fit(GaussianProcess, X, Y)" begin
+        gp = fit(GaussianProcess, X, Y; noise = :homoscedastic)
+        @test gp isa IndependentHomoscedasticGP
         @test indim(gp) == P
         @test outdim(gp) == D
 
         Xq = randn(P, 5)
         fgp = gp(Xq)
-        @test fgp isa FiniteMIMOGP
+        @test fgp isa FiniteMOGP
         @test indim(fgp) == P
         @test outdim(fgp) == D
 
@@ -41,29 +41,29 @@ using Test
         @test mean_and_std(fgp)[1] ≈ μ
     end
 
-    @testset "1-row Y reduces to MISO GP" begin
-        gp = fit(GaussianProcess, X, Y[1:1, :]; method = :homoscedastic)
+    @testset "1-row Y reduces to SO GP" begin
+        gp = fit(GaussianProcess, X, Y[1:1, :]; noise = :homoscedastic)
         @test gp isa HomoscedasticGP
     end
 
-    @testset "IndepMLHGP" begin
-        gp = fit(GaussianProcess, X, Y; method = :mlhgp)
-        @test gp isa IndepMLHGP
+    @testset "IndependentMLHGP" begin
+        gp = fit(GaussianProcess, X, Y; noise = :mlhgp)
+        @test gp isa IndependentMLHGP
         @test size(mean(gp(randn(P, 3)))) == (D, 3)
     end
 
-    @testset "IndepImprovedMLHGP (default)" begin
+    @testset "IndependentImprovedMLHGP (default)" begin
         gp = fit(GaussianProcess, X, Y)
-        @test gp isa IndepImprovedMLHGP
+        @test gp isa IndependentImprovedMLHGP
         @test outdim(gp) == D
     end
 
-    @testset "save_gp / load_gp roundtrip — IndepHomoscedasticGP" begin
-        gp = fit(GaussianProcess, X, Y; method = :homoscedastic)
+    @testset "save_gp / load_gp roundtrip — IndependentHomoscedasticGP" begin
+        gp = fit(GaussianProcess, X, Y; noise = :homoscedastic)
         path = tempname() * ".jld2"
         save_gp(path, gp)
         gp2 = load_gp(path)
-        @test gp2 isa IndepHomoscedasticGP
+        @test gp2 isa IndependentHomoscedasticGP
         @test outdim(gp2) == D
         Xq = randn(P, 3)
         @test mean(gp(Xq)) ≈ mean(gp2(Xq))

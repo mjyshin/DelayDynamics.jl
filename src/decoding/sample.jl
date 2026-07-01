@@ -1,10 +1,10 @@
 ## Decoder sampling ##
 #
 # _dec_finite_gp: evaluate one GP at P×N matrix X → pinned finite GP.
-#   MIMO: gp(X) → FiniteMIMOGP; MISO: gp(ColVecs(X)) → AbstractGPs FiniteGP.
+#   MO: gp(X) → FiniteMOGP; SO: gp(ColVecs(X)) → AbstractGPs FiniteGP.
 # _dec_fgp_*: extract a D_gp×N Float matrix from the pinned finite GP.
 # _dec_fill!: scatter D_gp rows into the right rows of the full D×N matrix.
-# _dec_assemble_*: build D×N output matrix(ces) from gp_indep + gp_pca.
+# _dec_assemble_*: build D×N output matrix(ces) from gp_indep + gp_corr.
 
 function _dec_idx(fd::FiniteDecoder, vars::Union{Int, AbstractVector{<:Int}})
     vars_v = vars isa Int ? [vars] : collect(Int, vars)
@@ -16,16 +16,16 @@ function _dec_sss(M::AbstractMatrix{T}, idx) where {T}
     StateSpaceSet(Matrix{T}(M[idx, :]'); warn = false)    # N×D_sel
 end
 
-_dec_finite_gp(gp::MIMOGaussianProcess, X::AbstractMatrix) = gp(X)
-_dec_finite_gp(gp::MISOGaussianProcess, X::AbstractMatrix) = gp(ColVecs(X))
+_dec_finite_gp(gp::MOGaussianProcess, X::AbstractMatrix) = gp(X)
+_dec_finite_gp(gp::SOGaussianProcess, X::AbstractMatrix) = gp(ColVecs(X))
 
-_dec_fgp_mean(fgp::FiniteMIMOGP) = mean(fgp)
+_dec_fgp_mean(fgp::FiniteMOGP) = mean(fgp)
 _dec_fgp_mean(fgp)                = reshape(mean(fgp), 1, :)
-_dec_fgp_var(fgp::FiniteMIMOGP)  = var(fgp)
+_dec_fgp_var(fgp::FiniteMOGP)  = var(fgp)
 _dec_fgp_var(fgp)                 = reshape(var(fgp), 1, :)
-_dec_fgp_std(fgp::FiniteMIMOGP)  = std(fgp)
+_dec_fgp_std(fgp::FiniteMOGP)  = std(fgp)
 _dec_fgp_std(fgp)                 = reshape(sqrt.(var(fgp)), 1, :)
-_dec_fgp_rand(rng, fgp::FiniteMIMOGP) = rand(rng, fgp)
+_dec_fgp_rand(rng, fgp::FiniteMOGP) = rand(rng, fgp)
 _dec_fgp_rand(rng, fgp)               = reshape(rand(rng, fgp), 1, :)
 
 _dec_gp_mean(gp, X)       = _dec_fgp_mean(_dec_finite_gp(gp, X))
@@ -33,7 +33,7 @@ _dec_gp_var(gp,  X)       = _dec_fgp_var(_dec_finite_gp(gp, X))
 _dec_gp_std(gp,  X)       = _dec_fgp_std(_dec_finite_gp(gp, X))
 _dec_gp_rand(rng, gp, X)  = _dec_fgp_rand(rng, _dec_finite_gp(gp, X))
 
-# m is untyped: its concrete type depends on MIMO/MISO dispatch resolved at runtime.
+# m is untyped: its concrete type depends on MO/SO dispatch resolved at runtime.
 function _dec_fill!(M::AbstractMatrix, gp_vars::Vector{Int}, all_vars::Vector{Int}, m)
     @inbounds for (j, v) in enumerate(gp_vars)
         M[searchsortedfirst(all_vars, v), :] .= view(m, j, :)
@@ -43,28 +43,28 @@ end
 function _dec_assemble_mean(fd::FiniteDecoder{T}) where {T}
     M = Matrix{T}(undef, outdim(fd), size(fd.X, 2))
     if !isnothing(fd.gp_indep); _dec_fill!(M, fd.vars_indep, fd.vars, _dec_gp_mean(fd.gp_indep, fd.X)); end
-    if !isnothing(fd.gp_pca);   _dec_fill!(M, fd.vars_pca,   fd.vars, _dec_gp_mean(fd.gp_pca,   fd.X)); end
+    if !isnothing(fd.gp_corr);   _dec_fill!(M, fd.vars_corr,   fd.vars, _dec_gp_mean(fd.gp_corr,   fd.X)); end
     return M
 end
 
 function _dec_assemble_var(fd::FiniteDecoder{T}) where {T}
     M = Matrix{T}(undef, outdim(fd), size(fd.X, 2))
     if !isnothing(fd.gp_indep); _dec_fill!(M, fd.vars_indep, fd.vars, _dec_gp_var(fd.gp_indep, fd.X)); end
-    if !isnothing(fd.gp_pca);   _dec_fill!(M, fd.vars_pca,   fd.vars, _dec_gp_var(fd.gp_pca,   fd.X)); end
+    if !isnothing(fd.gp_corr);   _dec_fill!(M, fd.vars_corr,   fd.vars, _dec_gp_var(fd.gp_corr,   fd.X)); end
     return M
 end
 
 function _dec_assemble_std(fd::FiniteDecoder{T}) where {T}
     M = Matrix{T}(undef, outdim(fd), size(fd.X, 2))
     if !isnothing(fd.gp_indep); _dec_fill!(M, fd.vars_indep, fd.vars, _dec_gp_std(fd.gp_indep, fd.X)); end
-    if !isnothing(fd.gp_pca);   _dec_fill!(M, fd.vars_pca,   fd.vars, _dec_gp_std(fd.gp_pca,   fd.X)); end
+    if !isnothing(fd.gp_corr);   _dec_fill!(M, fd.vars_corr,   fd.vars, _dec_gp_std(fd.gp_corr,   fd.X)); end
     return M
 end
 
 function _dec_assemble_rand(rng, fd::FiniteDecoder{T}) where {T}
     M = Matrix{T}(undef, outdim(fd), size(fd.X, 2))
     if !isnothing(fd.gp_indep); _dec_fill!(M, fd.vars_indep, fd.vars, _dec_gp_rand(rng, fd.gp_indep, fd.X)); end
-    if !isnothing(fd.gp_pca);   _dec_fill!(M, fd.vars_pca,   fd.vars, _dec_gp_rand(rng, fd.gp_pca,   fd.X)); end
+    if !isnothing(fd.gp_corr);   _dec_fill!(M, fd.vars_corr,   fd.vars, _dec_gp_rand(rng, fd.gp_corr,   fd.X)); end
     return M
 end
 
@@ -76,10 +76,10 @@ function _dec_assemble_mv(fd::FiniteDecoder{T}) where {T}
         _dec_fill!(M, fd.vars_indep, fd.vars, _dec_fgp_mean(fgp))
         _dec_fill!(V, fd.vars_indep, fd.vars, _dec_fgp_var(fgp))
     end
-    if !isnothing(fd.gp_pca)
-        fgp = _dec_finite_gp(fd.gp_pca, fd.X)
-        _dec_fill!(M, fd.vars_pca, fd.vars, _dec_fgp_mean(fgp))
-        _dec_fill!(V, fd.vars_pca, fd.vars, _dec_fgp_var(fgp))
+    if !isnothing(fd.gp_corr)
+        fgp = _dec_finite_gp(fd.gp_corr, fd.X)
+        _dec_fill!(M, fd.vars_corr, fd.vars, _dec_fgp_mean(fgp))
+        _dec_fill!(V, fd.vars_corr, fd.vars, _dec_fgp_var(fgp))
     end
     return M, V
 end
@@ -92,10 +92,10 @@ function _dec_assemble_ms(fd::FiniteDecoder{T}) where {T}
         _dec_fill!(M, fd.vars_indep, fd.vars, _dec_fgp_mean(fgp))
         _dec_fill!(S, fd.vars_indep, fd.vars, _dec_fgp_std(fgp))
     end
-    if !isnothing(fd.gp_pca)
-        fgp = _dec_finite_gp(fd.gp_pca, fd.X)
-        _dec_fill!(M, fd.vars_pca, fd.vars, _dec_fgp_mean(fgp))
-        _dec_fill!(S, fd.vars_pca, fd.vars, _dec_fgp_std(fgp))
+    if !isnothing(fd.gp_corr)
+        fgp = _dec_finite_gp(fd.gp_corr, fd.X)
+        _dec_fill!(M, fd.vars_corr, fd.vars, _dec_fgp_mean(fgp))
+        _dec_fill!(S, fd.vars_corr, fd.vars, _dec_fgp_std(fgp))
     end
     return M, S
 end

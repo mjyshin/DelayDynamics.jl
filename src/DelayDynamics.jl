@@ -58,10 +58,7 @@ export HeteroscedasticGP, MLHGP, ImprovedMLHGP
 export MIMOGaussianProcess, FiniteMIMOGP
 export IndependentHomoscedasticGP, IndependentMLHGP, IndependentImprovedMLHGP
 export IndepHomoscedasticGP, IndepMLHGP, IndepImprovedMLHGP  # backward-compat aliases
-export PCAHomoscedasticGP, PCAMLHGP, PCAImprovedMLHGP
-export ResidualPCAImprovedMLHGP
-export CholeskyHetGP
-export variance_explained
+export ResidualPCAImprovedMLHGP, ResidualPCAMLHGP
 export save_gp, load_gp
 
 

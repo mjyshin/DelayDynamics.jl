@@ -24,9 +24,7 @@ include("mlhgp.jl")            # MLHGP (abstract), MISOMLHGP, MIMOMLHGP
 include("improved_mlhgp.jl")   # ImprovedMLHGP (abstract), MISOImprovedMLHGP, MIMOImprovedMLHGP; MISOGaussianProcess Union
 include("statistics.jl")       # MISO callable interface (uses MISOGaussianProcess Union)
 include("indep.jl")            # FiniteMIMOGP, Independent* concrete types, backward-compat Indep* aliases
-include("pca.jl")              # PCA* concrete types, variance_explained; MIMOGaussianProcess Union
-include("residual_pca.jl")     # ResidualPCAImprovedMLHGP — multivariate IMLHGP via noise-PCA
-include("cholesky.jl")         # CholeskyHetGP — correlated heteroscedastic noise (Method A); cov() API
+include("residual_pca.jl")     # ResidualPCAImprovedMLHGP, ResidualPCAMLHGP — correlated het MIMO GPs
 include("io.jl")
 include("fit.jl")              # must be last — depends on all concrete types
 
@@ -45,13 +43,10 @@ export MIMOHomoscedasticGP, MIMOMLHGP, MIMOImprovedMLHGP
 # Union alias: covers all MIMO types
 export MIMOGaussianProcess
 
-## MIMO concrete types (new canonical names) ##
+## MIMO concrete types ##
 export FiniteMIMOGP
 export IndependentHomoscedasticGP, IndependentMLHGP, IndependentImprovedMLHGP
-export PCAHomoscedasticGP, PCAMLHGP, PCAImprovedMLHGP
-export ResidualPCAImprovedMLHGP
-export CholeskyHetGP
-export variance_explained
+export ResidualPCAImprovedMLHGP, ResidualPCAMLHGP
 
 ## Backward-compat aliases for Independent* (to be removed in a future cleanup PR) ##
 export IndepHomoscedasticGP, IndepMLHGP, IndepImprovedMLHGP

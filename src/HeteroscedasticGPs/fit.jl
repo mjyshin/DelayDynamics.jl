@@ -1,19 +1,17 @@
 ## Unified fit entry points ##
 #
 # Public API selectors (consumed here, never passed to inner fits):
-#   noise::Symbol    — which noise model to use for each scalar component
-#   corr::Bool       — true → ResidualPCA coupled noise; false → independent per output
-#   multiple::Symbol — legacy coupling selector (pca/cholesky backward compat)
-#   pratio::Real     — PCA variance-threshold (only used by PCA paths)
+#   noise::Symbol  — which noise model to use for each scalar component / PC
+#   corr::Bool     — true → ResidualPCA coupled noise; false → independent per output
+#   pratio::Real   — PCA variance-threshold (only used when corr=true)
 #
-# Deprecated shims (still accepted):
-#   pca::Bool   → multiple = pca ? :pca : :independent
+# Deprecated shim (still accepted):
 #   method::Symbol (MISO-only router) → noise = method  (already the same symbol set)
 #
-# The inner helpers (_fit_independent_mimo, _fit_pca_mimo, fit(CholeskyHetGP,...),
-# _fit_residual_pca_mimo) and the MISO fits receive ONLY kwargs that flow to
+# The inner helpers (_fit_independent_mimo, _fit_residual_pca_mimo,
+# _fit_residual_pca_mlhgp_mimo) and the MISO fits receive ONLY kwargs that flow to
 # optimize_loss: (kernel, θ_init, δ, δ_max, v, optimizer, backend, ...)
-# They NEVER receive noise/corr/multiple/pca/pratio/method.
+# They NEVER receive noise/corr/pratio/method.
 
 ## noise-symbol → concrete abstract type map ##
 
@@ -124,55 +122,6 @@ function _fit_independent_mimo(
     end
 end
 
-function _fit_pca_mimo(
-        method::Symbol,
-        X::_GPInput,
-        Y::AbstractMatrix{<:Real};
-        pratio::Real = 1.0,
-        kwargs...,
-    )
-    D = size(Y, 1)
-
-    std_t = StatsBase.fit(ZScoreTransform, Y; dims = 2)
-    Ỹ     = StatsBase.transform(std_t, Y)
-    T     = eltype(Ỹ)
-
-    pca    = MultivariateStats.fit(MultivariateStats.PCA, Ỹ; mean = 0, maxoutdim = D)
-    λ      = MultivariateStats.principalvars(pca)
-    W_full = MultivariateStats.projection(pca)
-
-    cum = cumsum(λ) ./ sum(λ)
-    R   = something(findfirst(≥(T(pratio)), T.(cum)), length(λ))
-
-    W       = W_full[:, 1:R]
-    λ_pc    = λ[1:R]
-    λ_trunc = λ[R + 1:end]
-    W_trunc = W_full[:, R + 1:end]
-    λ_res   = isempty(λ_trunc) ? zeros(T, D) : W_trunc .^ 2 * λ_trunc
-
-    C = W' * Ỹ
-
-    if method === :heteroscedastic || method === :imlhgp
-        return PCAImprovedMLHGP(
-            std_t, W, λ_pc, λ_res,
-            [fit(ImprovedMLHGP, X, C[r, :]; kwargs...) for r in 1:R],
-        )
-    elseif method === :mlhgp
-        return PCAMLHGP(
-            std_t, W, λ_pc, λ_res,
-            [fit(MLHGP, X, C[r, :]; kwargs...) for r in 1:R],
-        )
-    elseif method === :homoscedastic
-        return PCAHomoscedasticGP(
-            std_t, W, λ_pc, λ_res,
-            [fit(HomoscedasticGP, X, C[r, :]; kwargs...) for r in 1:R],
-        )
-    else
-        throw(ArgumentError(
-            "Unknown noise method :$method. Valid: :heteroscedastic, :imlhgp, :mlhgp, :homoscedastic."))
-    end
-end
-
 function _fit_residual_pca_mimo(
         X::_GPInput,
         Y::AbstractMatrix{<:Real};
@@ -247,12 +196,82 @@ function _fit_residual_pca_mimo(
     return ResidualPCAImprovedMLHGP{T, P, D}(std_t, V, λ_pc, λ_res, trend_refit, noise_gps, v)
 end
 
+function _fit_residual_pca_mlhgp_mimo(
+        X::_GPInput,
+        Y::AbstractMatrix{<:Real};
+        pratio::Real = 1.0,
+        max_iter::Int = 20,
+        tol::Real = 1.0e-4,
+        kwargs...,
+    )
+    D = size(Y, 1)
+
+    # Step 0: standardize row-wise
+    std_t = StatsBase.fit(ZScoreTransform, Y; dims = 2)
+    Ỹ = StatsBase.transform(std_t, Y)
+    T = eltype(Ỹ)
+    X_in = ColVecs(_to_colmajor(X))
+    P = length(X_in[1])
+    X_mat = Matrix{T}(reduce(hcat, X_in))
+
+    # Step 1: D independent trend GPs (homoscedastic)
+    trend_init = [fit(HomoscedasticGP, X_in, Ỹ[d, :]; kwargs...) for d in 1:D]
+    μ̂ = stack(mean(gp.ρ(X_in)) for gp in trend_init; dims = 1)  # D×N
+
+    # Step 2: residuals, centering, PCA on noise residuals
+    R = Ỹ .- μ̂
+    R .-= mean(R; dims = 2)
+    pca_r = MultivariateStats.fit(MultivariateStats.PCA, R; mean = 0, maxoutdim = D)
+    λ = MultivariateStats.principalvars(pca_r)
+    V_full = MultivariateStats.projection(pca_r)
+
+    cum = cumsum(λ) ./ sum(λ)
+    K = something(findfirst(≥(T(pratio)), T.(cum)), length(λ))
+
+    V = V_full[:, 1:K]
+    λ_pc = λ[1:K]
+    λ_trunc = λ[K + 1:end]
+    V_trunc = V_full[:, K + 1:end]
+    λ_res = isempty(λ_trunc) ? zeros(T, D) : V_trunc .^ 2 * λ_trunc
+
+    # Step 3: PC scores + MLHGP EM loop per PC (Kersting 2007, Algorithm 1 in Zhang & Ni 2020)
+    # Each fit(MLHGP, ...) call runs the full iterative EM loop internally.
+    # All GPs inside fit(MLHGP,...) are HomoscedasticGPs; heteroscedasticity emerges from the loop.
+    Z = V' * R  # K×N
+    noise_gps = [fit(MLHGP, X_in, Z[k, :]; max_iter, tol, kwargs...) for k in 1:K]
+
+    # Step 4: per-output aleatoric noise at training points from G2_k (log-variance GP)
+    σ²_z_train = stack(
+        max.(0, exp.(mean(noise_gps[k].noise.ρ(X_in))))
+        for k in 1:K; dims = 1
+    )  # K×N
+    ε²_train = V .^ 2 * σ²_z_train .+ λ_res  # D×N
+
+    # Step 5: refit D trend GPs with estimated per-point het noise
+    δ_max_val = T(get(Dict(kwargs), :δ_max, 1e-3))
+    trend_refit = Vector{MISOHomoscedasticGP{T, P}}(undef, D)
+    for d in 1:D
+        k_d = trend_init[d].kernel
+        ϵ_d = sqrt.(max.(ε²_train[d, :], zero(T)))
+        θ_f = (trend_init[d].θ..., ϵ = ϵ_d)
+        ρ_f, δ_used = _fit_with_jitter(0, δ_max_val) do δ_curr
+            build_het_post(k_d, θ_f, X_in, Ỹ[d, :], δ_curr)
+        end
+        if δ_used > 0
+            θ_f = (θ_f..., ϵ = sqrt.(θ_f.ϵ .^ 2 .+ δ_used))
+        end
+        lml = -het_loss(k_d, θ_f, X_in, Ỹ[d, :], 0)
+        trend_refit[d] = MISOHomoscedasticGP{T, P}(ρ_f, θ_f, T(lml), k_d, X_mat, Vector{T}(Ỹ[d, :]))
+    end
+
+    return ResidualPCAMLHGP{T, P, D}(std_t, V, λ_pc, λ_res, trend_refit, noise_gps)
+end
+
 
 ## Shared MIMO input normalisation + coupling dispatch ##
 
 function _fit_mimo_dispatch(
-        noise_sym::Symbol,      # after resolving pca/method/noise
-        multiple::Symbol,
+        noise_sym::Symbol,
         corr::Bool,
         X_col::ColVecs,
         Y_mat::AbstractMatrix{<:Real};
@@ -262,18 +281,15 @@ function _fit_mimo_dispatch(
     D = size(Y_mat, 1)
     D == 1 && return fit(_noise_to_type(noise_sym), X_col, vec(Y_mat); kwargs...)
 
-    # corr=true takes priority over multiple=
+    # corr=true → ResidualPCA family; noise_sym selects MLHGP vs IMLHGP variant
     if corr
-        return _fit_residual_pca_mimo(X_col, Y_mat; pratio, kwargs...)
-    elseif multiple === :independent
-        return _fit_independent_mimo(noise_sym, X_col, Y_mat; kwargs...)
-    elseif multiple === :pca
-        return _fit_pca_mimo(noise_sym, X_col, Y_mat; pratio, kwargs...)
-    elseif multiple === :cholesky
-        return fit(CholeskyHetGP, X_col, Y_mat; kwargs...)
+        if noise_sym === :mlhgp
+            return _fit_residual_pca_mlhgp_mimo(X_col, Y_mat; pratio, kwargs...)
+        else
+            return _fit_residual_pca_mimo(X_col, Y_mat; pratio, kwargs...)
+        end
     else
-        throw(ArgumentError(
-            "Unknown multiple :$multiple. Valid: :independent, :pca, :cholesky."))
+        return _fit_independent_mimo(noise_sym, X_col, Y_mat; kwargs...)
     end
 end
 
@@ -288,17 +304,13 @@ function fit(
         X::_GPInput,
         Y::_GPInput;
         noise::Symbol = :homoscedastic,   # accepted for API uniformity; concrete type wins
-        multiple::Symbol = :independent,
         corr::Bool = false,
-        pca::Bool = false,
         pratio::Real = 1.0,
         kwargs...,
     )
     X_col = ColVecs(_to_colmajor(X))
     Y_mat = _to_colmajor_y(Y)
-    eff_corr = corr
-    eff_multiple = pca ? :pca : multiple
-    return _fit_mimo_dispatch(:homoscedastic, eff_multiple, eff_corr, X_col, Y_mat; pratio, kwargs...)
+    return _fit_mimo_dispatch(:homoscedastic, corr, X_col, Y_mat; pratio, kwargs...)
 end
 
 function fit(
@@ -306,16 +318,13 @@ function fit(
         X::_GPInput,
         Y::_GPInput;
         noise::Symbol = :mlhgp,           # accepted for API uniformity; concrete type wins
-        multiple::Symbol = :independent,
         corr::Bool = false,
-        pca::Bool = false,
         pratio::Real = 1.0,
         kwargs...,
     )
     X_col = ColVecs(_to_colmajor(X))
     Y_mat = _to_colmajor_y(Y)
-    eff_multiple = pca ? :pca : multiple
-    return _fit_mimo_dispatch(:mlhgp, eff_multiple, corr, X_col, Y_mat; pratio, kwargs...)
+    return _fit_mimo_dispatch(:mlhgp, corr, X_col, Y_mat; pratio, kwargs...)
 end
 
 function fit(
@@ -323,16 +332,13 @@ function fit(
         X::_GPInput,
         Y::_GPInput;
         noise::Symbol = :imlhgp,          # accepted for API uniformity; concrete type wins
-        multiple::Symbol = :independent,
         corr::Bool = false,
-        pca::Bool = false,
         pratio::Real = 1.0,
         kwargs...,
     )
     X_col = ColVecs(_to_colmajor(X))
     Y_mat = _to_colmajor_y(Y)
-    eff_multiple = pca ? :pca : multiple
-    return _fit_mimo_dispatch(:imlhgp, eff_multiple, corr, X_col, Y_mat; pratio, kwargs...)
+    return _fit_mimo_dispatch(:imlhgp, corr, X_col, Y_mat; pratio, kwargs...)
 end
 
 function fit(
@@ -340,16 +346,13 @@ function fit(
         X::_GPInput,
         Y::_GPInput;
         noise::Symbol = :heteroscedastic, # accepted for API uniformity; concrete type wins
-        multiple::Symbol = :independent,
         corr::Bool = false,
-        pca::Bool = false,
         pratio::Real = 1.0,
         kwargs...,
     )
     X_col = ColVecs(_to_colmajor(X))
     Y_mat = _to_colmajor_y(Y)
-    eff_multiple = pca ? :pca : multiple
-    return _fit_mimo_dispatch(:imlhgp, eff_multiple, corr, X_col, Y_mat; pratio, kwargs...)
+    return _fit_mimo_dispatch(:imlhgp, corr, X_col, Y_mat; pratio, kwargs...)
 end
 
 
@@ -357,12 +360,12 @@ end
 
 """
     fit(::Type{GaussianProcess}, X, Y; noise=:heteroscedastic, corr=false,
-        multiple=:independent, pratio=1.0, kwargs...)
+        pratio=1.0, kwargs...)
 
 Unified entry point for both MISO (vector `y`) and MIMO (matrix / ColVecs / RowVecs `Y`).
 
-**MISO** (`y::AbstractVector{<:Real}`): `noise=` selects the model; `corr=`,
-`multiple=`, and `pratio=` are ignored.
+**MISO** (`y::AbstractVector{<:Real}`): `noise=` selects the model; `corr=` and
+`pratio=` are ignored.
 
 **MIMO** (`Y` multi-row):
 
@@ -373,40 +376,34 @@ Unified entry point for both MISO (vector `y`) and MIMO (matrix / ColVecs / RowV
 | `:mlhgp`           | Original MLHGP                       |
 | `:homoscedastic`   | Homoscedastic GP                     |
 
-| `corr` | `multiple`     | Output coupling                          |
+| `corr` | `noise`        | Output coupling                          |
 |--------|----------------|------------------------------------------|
-| `false` | `:independent` | `Independent*GP` (default)              |
-| `false` | `:pca`         | `PCA*GP` (deprecated; signal+noise PCA) |
-| `false` | `:cholesky`    | `CholeskyHetGP` (Cholesky cov field)    |
-| `true`  | (ignored)      | `ResidualPCAImprovedMLHGP`              |
+| `false` | any           | `Independent*GP` (default)              |
+| `true`  | `:imlhgp`     | `ResidualPCAImprovedMLHGP` (default)    |
+| `true`  | `:mlhgp`      | `ResidualPCAMLHGP`                      |
 
-`pratio` controls the PCA variance threshold (for `:pca` and `corr=true`).
+`pratio` controls the PCA variance threshold for `corr=true`.
 
-**Deprecated shims (still accepted):**
-- `pca=true` → `multiple=:pca`
-- `method=:mlhgp` → `noise=:mlhgp`  (MISO only)
+**Deprecated shim (still accepted):** `method=:mlhgp` → `noise=:mlhgp` (MISO only).
 """
 function fit(
         ::Type{GaussianProcess},
         X::_GPInput,
         Y::_GPInput;
         noise::Symbol = :heteroscedastic,
-        method::Symbol = noise,          # deprecated alias
-        multiple::Symbol = :independent,
+        method::Symbol = noise,          # deprecated alias; noise= takes precedence
         corr::Bool = false,
-        pca::Bool = false,
+        pca::Bool = false,               # deprecated: maps to corr=true
         pratio::Real = 1.0,
         kwargs...,
     )
     X_col = ColVecs(_to_colmajor(X))
     Y_mat = _to_colmajor_y(Y)
+    eff_noise = (noise === :heteroscedastic && method !== :heteroscedastic) ? method : noise
+    eff_corr = corr || pca
     # Scalar-output shortcut → MISO
     if size(Y_mat, 1) == 1
-        eff_noise = (noise === :heteroscedastic && method !== :heteroscedastic) ? method : noise
         return fit(GaussianProcess, X_col, vec(Y_mat); noise = eff_noise, kwargs...)
     end
-    # Resolve deprecated shims
-    eff_multiple = pca ? :pca : multiple
-    eff_noise = (noise === :heteroscedastic && method !== :heteroscedastic) ? method : noise
-    return _fit_mimo_dispatch(eff_noise, eff_multiple, corr, X_col, Y_mat; pratio, kwargs...)
+    return _fit_mimo_dispatch(eff_noise, eff_corr, X_col, Y_mat; pratio, kwargs...)
 end

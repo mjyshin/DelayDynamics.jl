@@ -150,6 +150,20 @@ Statistics.var(fgp::FiniteMIMOGP{T, P, D, <:IndependentHomoscedasticGP}) where {
 Statistics.var(fgp::FiniteMIMOGP{T, P, D, <:IndependentMLHGP}) where {T, P, D} = _indep_var(fgp)
 Statistics.var(fgp::FiniteMIMOGP{T, P, D, <:IndependentImprovedMLHGP}) where {T, P, D} = _indep_var(fgp)
 
+# cov for Independent types: diagonal D×D×N tensor (outputs are uncorrelated).
+function _indep_cov(fgp::FiniteMIMOGP{T, P, D}) where {T, P, D}
+    σ² = Statistics.var(fgp)   # D×N
+    N = size(σ², 2)
+    Σ = zeros(T, D, D, N)
+    @inbounds for n in 1:N, d in 1:D
+        Σ[d, d, n] = σ²[d, n]
+    end
+    return Σ
+end
+Statistics.cov(fgp::FiniteMIMOGP{T, P, D, <:IndependentHomoscedasticGP}) where {T, P, D} = _indep_cov(fgp)
+Statistics.cov(fgp::FiniteMIMOGP{T, P, D, <:IndependentMLHGP}) where {T, P, D} = _indep_cov(fgp)
+Statistics.cov(fgp::FiniteMIMOGP{T, P, D, <:IndependentImprovedMLHGP}) where {T, P, D} = _indep_cov(fgp)
+
 Random.rand(rng::Random.AbstractRNG, fgp::FiniteMIMOGP{T, P, D, <:IndependentHomoscedasticGP}) where {T, P, D} = _indep_rand(rng, fgp)
 Random.rand(rng::Random.AbstractRNG, fgp::FiniteMIMOGP{T, P, D, <:IndependentMLHGP}) where {T, P, D} = _indep_rand(rng, fgp)
 Random.rand(rng::Random.AbstractRNG, fgp::FiniteMIMOGP{T, P, D, <:IndependentImprovedMLHGP}) where {T, P, D} = _indep_rand(rng, fgp)
@@ -166,3 +180,7 @@ AbstractGPs.marginals(fgp::FiniteMIMOGP{T, P, D}) where {T, P, D} =
     let (μ, σ) = mean_and_std(fgp)
         [Normal(μ[d, 1], σ[d, 1]) for d in 1:D]
     end
+
+
+# MIMOGaussianProcess Union is defined at the bottom of residual_pca.jl so it can
+# include the ResidualPCA* concrete types that are defined there.

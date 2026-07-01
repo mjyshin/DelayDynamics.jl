@@ -24,9 +24,8 @@ using Test
         @test prop.vars_pca == [1, 2, 3]
         @test size(prop) == (2, 3, 1)
 
-        # With pratio=1 all eigenvalues retained → λ_res ≈ zeros
+        # With pratio=1 all noise PCs retained → λ_res ≈ zeros
         @test all(iszero, prop.gps_pca[1].λ_res)
-        @test variance_explained(prop.gps_pca[1]) ≈ 1.0
 
         fp = prop(z_raw[:, end])
         @test size(fp) == (2, 3, 1)
@@ -94,8 +93,7 @@ using Test
                                    Δt = 1, pca = true, pratio = 0.8, method = :homoscedastic)
         gp = prop.gps_pca[1]
         @test !all(iszero, gp.λ_res)
-        @test variance_explained(gp) < 1.0
-        @test length(gp.models) < 3   # R < D retained PCs
+        @test size(gp.W, 2) < 3   # K < D retained noise PCs
 
         fp = prop(z_raw[:, end])
         y_next = rand(fp)

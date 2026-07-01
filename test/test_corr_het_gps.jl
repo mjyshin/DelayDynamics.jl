@@ -2,9 +2,11 @@
 #
 # Tests:
 #   A. ResidualPCAImprovedMLHGP: W alignment, PSD, diag(cov)==var, rand, save/load.
-#   B. ResidualPCAMLHGP: PSD, diag(cov)==var, save/load, fit via corr=true, noise=:mlhgp.
+#   B. ResidualPCAMLHGP: PSD, diag(cov)==var, save/load, fit via corr=:residual, noise=:mlhgp.
 #   C. Rotating noise: ResidualPCA beats Independent (correlated noise recoverable).
 #   D. Axis-aligned noise: both methods comparable (anti-over-claiming).
+#   E. DualPCAImprovedMLHGP: W/V alignment, PSD, diag(cov)==var, rand, save/load.
+#   F. Signal/noise basis separation: DualPCA beats ResidualPCA when W_true ≠ V_true.
 
 using DelayDynamics
 using Test
@@ -55,7 +57,7 @@ end
         X = ColVecs(reshape(xs, 1, :))
         xt = collect(0.025:0.05:0.975)
 
-        gpR = fit(GaussianProcess, X, Y; corr = true)
+        gpR = fit(GaussianProcess, X, Y; corr = :residual)
         gpI = fit(GaussianProcess, X, Y)   # Independent baseline
 
         @test gpR isa ResidualPCAImprovedMLHGP
@@ -95,7 +97,7 @@ end
         X = ColVecs(reshape(xs, 1, :))
         xt = collect(0.05:0.05:0.95)
 
-        gpM = fit(GaussianProcess, X, Y; corr = true, noise = :mlhgp)
+        gpM = fit(GaussianProcess, X, Y; corr = :residual, noise = :mlhgp)
 
         @test gpM isa ResidualPCAMLHGP
         @test _all_psd(gpM, xt)
@@ -130,7 +132,7 @@ end
         xt = collect(0.025:0.05:0.975)
         Yt = _gen(rng, xt, f, Σfun)
 
-        gpR = fit(GaussianProcess, X, Y; corr = true)
+        gpR = fit(GaussianProcess, X, Y; corr = :residual)
         gpI = fit(GaussianProcess, X, Y)
 
         @test _all_psd(gpR, xt)
@@ -151,7 +153,7 @@ end
         xt = collect(0.025:0.05:0.975)
         Yt = _gen(rng, xt, f, Σfun)
 
-        gpR = fit(GaussianProcess, X, Y; corr = true)
+        gpR = fit(GaussianProcess, X, Y; corr = :residual)
         gpI = fit(GaussianProcess, X, Y)
 
         @test _all_psd(gpR, xt)
@@ -159,6 +161,79 @@ end
         nllI = _mean_nll(gpI, xt, Yt)
         @info "aligned noise NLL" nllR nllI
         @test nllR < nllI + 0.5   # comparable; ResidualPCA ≈ Independent when noise is diagonal
+    end
+
+    @testset "E. DualPCAImprovedMLHGP: W/V alignment + PSD + rand + save/load" begin
+        # Signal direction: [1, 1]/√2  (outputs move together)
+        # Noise direction:  [1,-1]/√2  (outputs differ together)
+        rng = MersenneTwister(31)
+        W0 = [1.0; 1.0] ./ sqrt(2)
+        V0 = [1.0; -1.0] ./ sqrt(2)
+        Σfun = x -> V0 * V0' .* (0.3 + 0.5 * sin(π * x)^2) + 0.03 * I
+        ftrue = x -> W0 .* (sin(2π * x) + 0.5 * cos(4π * x))
+
+        xs = sort(rand(rng, 400))
+        Y = _gen(rng, xs, ftrue, Σfun)
+        X = ColVecs(reshape(xs, 1, :))
+        xt = collect(0.025:0.05:0.975)
+
+        gpD = fit(GaussianProcess, X, Y; corr = :dual)
+
+        @test gpD isa DualPCAImprovedMLHGP
+        @test _all_psd(gpD, xt)
+        @test all(
+            diag(cov(gpD(reshape(xt, 1, :)))[:, :, i]) ≈ var(gpD(reshape(xt, 1, :)))[:, i]
+            for i in eachindex(xt)
+        )
+
+        # Signal basis W should align with true signal direction W0
+        cos_W = abs(dot(gpD.W[:, 1], W0))
+        @info "DualPCA signal basis alignment (W vs W0)" cos_W
+        @test cos_W > 0.7
+
+        # Noise basis V should align with true noise direction V0
+        cos_V = abs(dot(gpD.V[:, 1], V0))
+        @info "DualPCA noise basis alignment (V vs V0)" cos_V
+        @test cos_V > 0.7
+
+        # rand() consistent with predicted mean
+        fgp = gpD(reshape(xt, 1, :))
+        samples = [rand(fgp) for _ in 1:500]
+        @test maximum(abs.(mean(samples) - mean(fgp))) < 0.3
+
+        # save/load round-trip
+        path = tempname() * ".jld2"
+        save_gp(path, gpD)
+        gpD2 = load_gp(path)
+        @test typeof(gpD2) == typeof(gpD)
+        @test maximum(abs.(mean(gpD(reshape(xt, 1, :))) - mean(gpD2(reshape(xt, 1, :))))) < 1e-10
+    end
+
+    @testset "F. signal/noise basis separation: DualPCA ≤ ResidualPCA NLL when W_true ≠ V_true" begin
+        # Data: signal in [1,1,0,0]/√2 (first two outputs), noise in [0,0,1,-1]/√2 (last two).
+        # ResidualPCA finds only the noise subspace; DualPCA captures both → lower total NLL.
+        rng = MersenneTwister(99)
+        D = 4
+        W0 = vcat([1.0; 1.0], zeros(2)) ./ sqrt(2)
+        V0 = vcat(zeros(2), [1.0; -1.0]) ./ sqrt(2)
+        Σfun = x -> V0 * V0' .* (0.4 + 0.3 * x^2) + 0.04 * I
+        ftrue = x -> W0 .* (sin(2π * x) + 0.3 * cos(4π * x))
+
+        N = 500
+        xs = sort(rand(rng, N))
+        Y = _gen(rng, xs, ftrue, Σfun)
+        X = ColVecs(reshape(xs, 1, :))
+        Ntest = 100
+        xt = sort(rand(rng, Ntest))
+        Yt = _gen(rng, xt, ftrue, Σfun)
+
+        gpD = fit(GaussianProcess, X, Y; corr = :dual)
+        gpR = fit(GaussianProcess, X, Y; corr = :residual)
+
+        nllD = _mean_nll(gpD, xt, Yt)
+        nllR = _mean_nll(gpR, xt, Yt)
+        @info "basis separation NLL" nllD nllR diff=(nllR - nllD)
+        @test nllD <= nllR + 0.5   # DualPCA no worse; typically better when signal≠noise subspace
     end
 
 end

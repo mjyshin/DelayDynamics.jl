@@ -24,7 +24,7 @@ include("mlhgp.jl")            # MLHGP (abstract), MISOMLHGP, MIMOMLHGP
 include("improved_mlhgp.jl")   # ImprovedMLHGP (abstract), MISOImprovedMLHGP, MIMOImprovedMLHGP; MISOGaussianProcess Union
 include("statistics.jl")       # MISO callable interface (uses MISOGaussianProcess Union)
 include("indep.jl")            # FiniteMIMOGP, Independent* concrete types, backward-compat Indep* aliases
-include("residual_pca.jl")     # ResidualPCAImprovedMLHGP, ResidualPCAMLHGP — correlated het MIMO GPs
+include("residual_pca.jl")     # ResidualPCAImprovedMLHGP, ResidualPCAMLHGP, DualPCAImprovedMLHGP
 include("io.jl")
 include("fit.jl")              # must be last — depends on all concrete types
 
@@ -46,7 +46,7 @@ export MIMOGaussianProcess
 ## MIMO concrete types ##
 export FiniteMIMOGP
 export IndependentHomoscedasticGP, IndependentMLHGP, IndependentImprovedMLHGP
-export ResidualPCAImprovedMLHGP, ResidualPCAMLHGP
+export ResidualPCAImprovedMLHGP, ResidualPCAMLHGP, DualPCAImprovedMLHGP
 
 ## Backward-compat aliases for Independent* (to be removed in a future cleanup PR) ##
 export IndepHomoscedasticGP, IndepMLHGP, IndepImprovedMLHGP

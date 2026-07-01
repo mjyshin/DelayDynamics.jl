@@ -136,6 +136,9 @@ function load_gp(path::AbstractString)
         elseif kind === :residual_pca_mlhgp
             return _load_residual_pca_mlhgp_mimo(T, P, f)
 
+        elseif kind === :dual_pca_improved_mlhgp
+            return _load_dual_pca_imlhgp_mimo(T, P, f)
+
         else
             throw(ArgumentError("Unknown GP kind: $kind"))
         end
@@ -293,4 +296,30 @@ function save_gp(path::AbstractString, gp::ResidualPCAImprovedMLHGP{T, P, D}) wh
         for (k, m) in enumerate(gp.noise);  _save_miso_to_file(f, m, "n$k");  end
     end
     return path
+end
+
+function save_gp(path::AbstractString, gp::DualPCAImprovedMLHGP{T, P, D}) where {T, P, D}
+    JLD2.jldopen(path, "w") do f
+        _write_mimo_header(f, :dual_pca_improved_mlhgp, T, P, D)
+        f["std"] = gp.std
+        f["W"] = gp.W;   f["λ_f"] = gp.λ_f       # signal basis (D×K_f)
+        f["V"] = gp.V;   f["λ_ε"] = gp.λ_ε       # noise basis  (D×K_ε)
+        f["λ_res"] = gp.λ_res;  f["v"] = gp.v
+        for (k, m) in enumerate(gp.trend);  _save_miso_to_file(f, m, "tf$k");  end
+        for (k, m) in enumerate(gp.noise);  _save_miso_to_file(f, m, "n$k");   end
+    end
+    return path
+end
+
+function _load_dual_pca_imlhgp_mimo(T, P, f)
+    std = f["std"]
+    W = f["W"];  λ_f = f["λ_f"];  V = f["V"];  λ_ε = f["λ_ε"]
+    λ_res = f["λ_res"];  v = f["v"];  D = f["D"]
+    K_f = size(W, 2)
+    K_ε = size(V, 2)
+    # Trend GPs were refit with build_het_post (vector θ.ϵ); use het-trend loader
+    trend = [_load_miso_het_trend_from_file(T, P, f, "tf$k") for k in 1:K_f]
+    # Noise GPs were fit as HomoscedasticGPs on |Z|^v; use standard loader
+    noise = [_load_miso_from_file(T, P, f, "n$k") for k in 1:K_ε]
+    return DualPCAImprovedMLHGP{T, P, D}(std, W, V, λ_f, λ_ε, λ_res, trend, noise, v)
 end

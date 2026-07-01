@@ -93,7 +93,7 @@ using Test
                                    Δt = 1, pca = true, pratio = 0.8, method = :homoscedastic)
         gp = prop.gps_pca[1]
         @test !all(iszero, gp.λ_res)
-        @test size(gp.W, 2) < 3   # K < D retained noise PCs
+        @test size(gp.V, 2) < 3   # K < D retained noise PCs (V is noise basis in DualPCA)
 
         fp = prop(z_raw[:, end])
         y_next = rand(fp)

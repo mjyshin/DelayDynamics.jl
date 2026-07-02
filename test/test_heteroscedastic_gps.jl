@@ -68,7 +68,7 @@ using Distributions: Normal
         σ² = var(fx)
         @test length(μ) == n
         @test length(σ²) == n
-        @test all(>=(-1e-8), σ²)   # AbstractGPs posterior can return machine-ε negatives
+        @test all(>=(-1e-8), σ²)   # AbstractGPs posterior can return machine-ϵ negatives
         @test all(isfinite, μ)
 
         # Heteroscedastic noise should vary across queries with very different |x[1]|.
@@ -135,7 +135,7 @@ using Distributions: Normal
         μi_before = mean(gp_i(ColVecs(Xq)))
         μm_before = mean(gp_m(ColVecs(Xq)))
         σ_before = sqrt.(var(gp(ColVecs(Xq))))
-        σi_before = sqrt.(max.(0, var(gp_i(ColVecs(Xq)))))   # clamp machine-ε negatives
+        σi_before = sqrt.(max.(0, var(gp_i(ColVecs(Xq)))))   # clamp machine-ϵ negatives
         σm_before = sqrt.(max.(0, var(gp_m(ColVecs(Xq)))))
 
         path1 = tempname() * ".jld2"

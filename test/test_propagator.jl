@@ -1,4 +1,5 @@
 using DelayDynamics
+using Distributions
 using Random
 using Statistics
 using Test
@@ -216,32 +217,76 @@ using Test
         pd = DataDeltaPropagator(z_sss, y_sss; Δt = Δt2, noise = :homoscedastic)
         fp = pd(ColVecs(randn(P, length(Δt2))))
         Y_past = ColVecs(randn(D, length(Δt2)))
-        out_mix = rand(fp, Y_past; aggregator = GaussianMixtureModel())
-        out_mm  = rand(fp, Y_past; aggregator = MomentMatchedGaussian())
+        out_mix = rand(fp, Y_past; aggregator = Mixture())
+        out_mm  = rand(fp, Y_past; aggregator = MomentMatching())
+        out_wb  = rand(fp, Y_past; aggregator = Wasserstein())
         @test all(isfinite, out_mix[1])
         @test all(isfinite, out_mm[1])
+        @test all(isfinite, out_wb[1])
         @test_throws TypeError rand(fp, Y_past; aggregator = :mixture)
         @test_throws TypeError rand(fp, Y_past; aggregator = mean)
 
         jp = JointDataPropagator(z_sss, y_sss; Δt = Δt2, noise = :homoscedastic)
         fp_j = jp(ColVecs(randn(P, length(Δt2))))
-        out_j_mix = rand(fp_j, Y_past; aggregator = GaussianMixtureModel())
-        out_j_mm  = rand(fp_j, Y_past; aggregator = MomentMatchedGaussian())
+        out_j_mix = rand(fp_j, Y_past; aggregator = Mixture())
+        out_j_mm  = rand(fp_j, Y_past; aggregator = MomentMatching())
+        out_j_wb  = rand(fp_j, Y_past; aggregator = Wasserstein())
         @test all(isfinite, out_j_mix[1])
         @test all(isfinite, out_j_mm[1])
+        @test all(isfinite, out_j_wb[1])
 
         pp = PhaseDeltaPropagator(z_sss; Δt = Δt2, noise = :homoscedastic)
         fp_p = pp(ColVecs(randn(P, length(Δt2))))
-        z_mix = rand(fp_p; aggregator = GaussianMixtureModel())
-        z_mm  = rand(fp_p; aggregator = MomentMatchedGaussian())
+        z_mix = rand(fp_p; aggregator = Mixture())
+        z_mm  = rand(fp_p; aggregator = MomentMatching())
+        z_wb  = rand(fp_p; aggregator = Wasserstein())
         @test all(isfinite, z_mix[1])
         @test all(isfinite, z_mm[1])
+        @test all(isfinite, z_wb[1])
 
         jpp = JointPhasePropagator(z_sss; Δt = Δt2, noise = :homoscedastic)
         fp_jp = jpp(ColVecs(randn(P, length(Δt2))))
-        zj_mix = rand(fp_jp; aggregator = GaussianMixtureModel())
-        zj_mm  = rand(fp_jp; aggregator = MomentMatchedGaussian())
+        zj_mix = rand(fp_jp; aggregator = Mixture())
+        zj_mm  = rand(fp_jp; aggregator = MomentMatching())
+        zj_wb  = rand(fp_jp; aggregator = Wasserstein())
         @test all(isfinite, zj_mix[1])
         @test all(isfinite, zj_mm[1])
+        @test all(isfinite, zj_wb[1])
+    end
+
+    @testset "Wasserstein barycenter closed-form" begin
+        𝒩 = [Normal(0.0, 1.0), Normal(2.0, 3.0), Normal(-1.0, 2.0)]
+        wb = DelayDynamics._wasserstein_barycenter_gaussian(𝒩)
+        mm = DelayDynamics._moment_matched_gaussian(𝒩)
+
+        @test mean(wb) ≈ mean(mean.(𝒩))
+        @test mean(wb) ≈ mean(mm)  # means coincide across aggregators
+        @test std(wb) ≈ mean(std.(𝒩))
+        @test !isapprox(std(wb), std(mm))  # variances differ when component σᵢ differ
+
+        # when components are literally identical, WB and MM both reduce to that Normal
+        # (MM's variance formula only matches WB's when both μᵢ and σᵢ have zero spread —
+        # equal σᵢ alone isn't enough, since MM also picks up var(μᵢ))
+        𝒩_identical = [Normal(3.0, 2.0), Normal(3.0, 2.0)]
+        wb_identical = DelayDynamics._wasserstein_barycenter_gaussian(𝒩_identical)
+        mm_identical = DelayDynamics._moment_matched_gaussian(𝒩_identical)
+        @test std(wb_identical) ≈ std(mm_identical) ≈ 2.0
+    end
+
+    @testset "var()/mean_and_var() aggregator consistency" begin
+        Δt2 = [1, 2]
+        pd = DataDeltaPropagator(z_sss, y_sss; Δt = Δt2, noise = :homoscedastic)
+        fp = pd(ColVecs(randn(P, length(Δt2))))
+        Y_past = ColVecs(randn(D, length(Δt2)))
+
+        σ²_gm = var(fp; aggregator = Mixture())
+        σ²_mm = var(fp; aggregator = MomentMatching())
+        σ²_wb = var(fp; aggregator = Wasserstein())
+        @test Matrix(σ²_gm) ≈ Matrix(σ²_mm)  # Mixture ≡ MomentMatching (exact identity)
+        @test !isapprox(Matrix(σ²_wb), Matrix(σ²_mm))
+
+        μ_wb, σ²_wb_2 = mean_and_var(fp, Y_past; aggregator = Wasserstein())
+        @test Matrix(μ_wb) ≈ Matrix(mean(fp, Y_past))  # mean is aggregator-invariant
+        @test Matrix(σ²_wb_2) ≈ Matrix(σ²_wb)
     end
 end

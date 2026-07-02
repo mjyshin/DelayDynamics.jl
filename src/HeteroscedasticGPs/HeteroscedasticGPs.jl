@@ -47,6 +47,7 @@ export MOGaussianProcess
 export FiniteMOGP
 export IndependentHomoscedasticGP, IndependentMLHGP, IndependentImprovedMLHGP
 export ResidualPCAImprovedMLHGP, ResidualPCAMLHGP, DualPCAImprovedMLHGP
+export DualPCAMLHGP, ResidualPCAHomoscedasticGP, DualPCAHomoscedasticGP
 
 ## I/O ##
 export save_gp, load_gp

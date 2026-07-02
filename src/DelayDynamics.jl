@@ -58,6 +58,7 @@ export HeteroscedasticGP, MLHGP, ImprovedMLHGP
 export MOGaussianProcess, FiniteMOGP
 export IndependentHomoscedasticGP, IndependentMLHGP, IndependentImprovedMLHGP
 export ResidualPCAImprovedMLHGP, ResidualPCAMLHGP, DualPCAImprovedMLHGP
+export DualPCAMLHGP, ResidualPCAHomoscedasticGP, DualPCAHomoscedasticGP
 export save_gp, load_gp
 
 
@@ -77,7 +78,7 @@ include("encoding/embedding.jl")
 ## Stage 2: propagation ##
 
 include("propagation/aggregator.jl")
-export AbstractAggregator, GaussianMixtureModel, MomentMatchedGaussian
+export AbstractAggregator, AbstractGaussianAggregator, Mixture, MomentMatching, Wasserstein
 
 include("propagation/propagator.jl")
 export Propagator

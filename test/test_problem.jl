@@ -65,19 +65,22 @@ using Test
 
     @testset "aggregator is a solve-time choice, not a DiscreteProblem kwarg" begin
         prob_disc = DiscreteProblem(dyn, y, 4)
-        @test_throws MethodError DiscreteProblem(dyn, y, 4; aggregator = MomentMatchedGaussian())
+        @test_throws MethodError DiscreteProblem(dyn, y, 4; aggregator = MomentMatching())
 
         sol_default = solve(prob_disc)
-        sol_mm = solve(prob_disc, MomentMatchedGaussian())
+        sol_mm = solve(prob_disc, MomentMatching())
         @test sol_mm isa DiscreteDelaySolution && sol_mm isa DelaySolution
         @test length(sol_mm.t) == length(sol_default.t)
 
+        sol_wb = solve(prob_disc, Wasserstein())
+        @test sol_wb isa DiscreteDelaySolution && sol_wb isa DelaySolution
+
         prob_ens = EnsembleProblem(DiscreteProblem(dyn, y, 4))
-        sol_ens_mm = solve(prob_ens, MomentMatchedGaussian(); trajectories = 3)
+        sol_ens_mm = solve(prob_ens, MomentMatching(); trajectories = 3)
         @test sol_ens_mm isa EnsembleDelaySolution
         @test length(sol_ens_mm) == 3
 
-        sys_mm = DynamicalSystem(DiscreteProblem(dyn, y, 3); aggregator = MomentMatchedGaussian())
+        sys_mm = DynamicalSystem(DiscreteProblem(dyn, y, 3); aggregator = MomentMatching())
         @test sys_mm isa DelayDynamicalSystem
         sol_sys_mm = trajectory(sys_mm, 3; trajectories = 2)
         @test sol_sys_mm isa EnsembleDelaySolution

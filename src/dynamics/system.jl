@@ -104,7 +104,7 @@ end
 ## Constructor (direct) ##
 
 """
-    DynamicalSystem(dynamics::Dynamics, Y; trajectories=1, aggregator=GaussianMixtureModel(),
+    DynamicalSystem(dynamics::Dynamics, Y; trajectories=1, aggregator=Mixture(),
                     yt=nothing, rng=Random.default_rng())
 
 Build a stateful [`DelayDynamicalSystem`](@ref) from an immutable model spec
@@ -127,7 +127,7 @@ function DynamicalSystemsBase.DynamicalSystem(
         y0::_Input;
         z0 = fill(eltype(dyn)(NaN), size(dyn, 2)),
         trajectories::Int = 1,
-        aggregator::AbstractAggregator = GaussianMixtureModel(),
+        aggregator::AbstractAggregator = Mixture(),
         yt = nothing,
         rng::Random.AbstractRNG = Random.default_rng(),
     )
@@ -156,7 +156,7 @@ function DynamicalSystemsBase.DynamicalSystem(
         z0::_Input;
         y0::Union{_Input, AbstractVector{<:Real}, Real} = fill(eltype(dyn)(NaN), size(dyn, 2)),
         trajectories::Int = 1,
-        aggregator::AbstractAggregator = GaussianMixtureModel(),
+        aggregator::AbstractAggregator = Mixture(),
         rng::Random.AbstractRNG = Random.default_rng(),
     )
     F = eltype(dyn)

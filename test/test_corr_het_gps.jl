@@ -7,6 +7,9 @@
 #   D. Axis-aligned noise: both methods comparable (anti-over-claiming).
 #   E. DualPCAImprovedMLHGP: W/V alignment, PSD, diag(cov)==var, rand, save/load.
 #   F. Signal/noise basis separation: DualPCA beats ResidualPCA when W_true ≠ V_true.
+#   G. DualPCAMLHGP (corr=:dual, noise=:mlhgp): W/V alignment, PSD, diag(cov)==var, save/load.
+#   H. ResidualPCAHomoscedasticGP (corr=:residual, noise=:homoscedastic): constant correlated noise.
+#   I. DualPCAHomoscedasticGP (corr=:dual, noise=:homoscedastic): constant noise, W_true ≠ V_true.
 
 using DelayDynamics
 using Test
@@ -234,6 +237,137 @@ end
         nllR = _mean_nll(gpR, xt, Yt)
         @info "basis separation NLL" nllD nllR diff=(nllR - nllD)
         @test nllD <= nllR + 0.5   # DualPCA no worse; typically better when signal≠noise subspace
+    end
+
+    @testset "G. DualPCAMLHGP: corr=:dual, noise=:mlhgp — W/V alignment + PSD + save/load" begin
+        rng = MersenneTwister(23)
+        W0 = [1.0; 1.0] ./ sqrt(2)
+        V0 = [1.0; -1.0] ./ sqrt(2)
+        Σfun = x -> V0 * V0' .* (0.3 + 0.5 * x^2) + 0.03 * I
+        ftrue = x -> W0 .* (sin(2π * x) + 0.5 * cos(4π * x))
+
+        xs = sort(rand(rng, 300))
+        Y = _gen(rng, xs, ftrue, Σfun)
+        X = ColVecs(reshape(xs, 1, :))
+        xt = collect(0.05:0.05:0.95)
+
+        gpD = fit(GaussianProcess, X, Y; corr = :dual, noise = :mlhgp)
+
+        @test gpD isa DualPCAMLHGP
+        @test _all_psd(gpD, xt)
+        @test all(
+            diag(cov(gpD(reshape(xt, 1, :)))[:, :, i]) ≈ var(gpD(reshape(xt, 1, :)))[:, i]
+            for i in eachindex(xt)
+        )
+
+        @test abs(dot(gpD.W[:, 1], W0)) > 0.7    # signal basis
+        @test abs(dot(gpD.V[:, 1], V0)) > 0.7    # noise basis
+
+        # rand() consistent with predicted mean
+        fgp = gpD(reshape(xt, 1, :))
+        samples = [rand(fgp) for _ in 1:500]
+        @test maximum(abs.(mean(samples) - mean(fgp))) < 0.3
+
+        # save/load round-trip
+        path = tempname() * ".jld2"
+        save_gp(path, gpD)
+        gpD2 = load_gp(path)
+        @test typeof(gpD2) == typeof(gpD)
+        @test maximum(abs.(mean(gpD(reshape(xt, 1, :))) - mean(gpD2(reshape(xt, 1, :))))) < 1e-10
+    end
+
+    @testset "H. ResidualPCAHomoscedasticGP: constant correlated noise" begin
+        # Input-INDEPENDENT correlated noise: Σ is the same at every x.
+        rng = MersenneTwister(64)
+        V0 = [1.0; -1.0] ./ sqrt(2)
+        Σconst = V0 * V0' .* 0.5 + 0.05 * I
+        Σfun = x -> Σconst
+        ftrue = x -> [sin(2π * x) + 2 * cos(2π * x), 2 * sin(2π * x)]
+
+        xs = sort(rand(rng, 400))
+        Y = _gen(rng, xs, ftrue, Σfun)
+        X = ColVecs(reshape(xs, 1, :))
+        xt = collect(0.025:0.05:0.975)
+        Yt = _gen(rng, xt, ftrue, Σfun)
+
+        gpH = fit(GaussianProcess, X, Y; corr = :residual, noise = :homoscedastic)
+        gpI = fit(GaussianProcess, X, Y)
+
+        @test gpH isa ResidualPCAHomoscedasticGP
+        @test _all_psd(gpH, xt)
+        @test all(
+            diag(cov(gpH(reshape(xt, 1, :)))[:, :, i]) ≈ var(gpH(reshape(xt, 1, :)))[:, i]
+            for i in eachindex(xt)
+        )
+
+        # Noise basis recovers the true correlation direction
+        @test abs(dot(gpH.W[:, 1], V0)) > 0.8
+
+        # Noise is input-independent: off-diagonal of cov (epistemic is diagonal-only) is
+        # constant across query points.
+        Σall = cov(gpH(reshape(xt, 1, :)))
+        offs = [Σall[1, 2, i] for i in eachindex(xt)]
+        @test maximum(abs.(offs .- offs[1])) < 1e-10
+
+        # Captures cross-output correlation → beats independent on held-out NLL
+        nllH = _mean_nll(gpH, xt, Yt)
+        nllI = _mean_nll(gpI, xt, Yt)
+        @info "constant correlated noise NLL" nllH nllI
+        @test nllH < nllI + 0.5
+
+        # rand() consistent with predicted mean
+        fgp = gpH(reshape(xt, 1, :))
+        samples = [rand(fgp) for _ in 1:500]
+        @test maximum(abs.(mean(samples) - mean(fgp))) < 0.3
+
+        # save/load round-trip
+        path = tempname() * ".jld2"
+        save_gp(path, gpH)
+        gpH2 = load_gp(path)
+        @test typeof(gpH2) == typeof(gpH)
+        @test maximum(abs.(mean(gpH(reshape(xt, 1, :))) - mean(gpH2(reshape(xt, 1, :))))) < 1e-10
+    end
+
+    @testset "I. DualPCAHomoscedasticGP: constant noise, W_true ≠ V_true" begin
+        # Signal in [1,1,0,0]/√2, constant noise in [0,0,1,-1]/√2.
+        rng = MersenneTwister(88)
+        D = 4
+        W0 = vcat([1.0; 1.0], zeros(2)) ./ sqrt(2)
+        V0 = vcat(zeros(2), [1.0; -1.0]) ./ sqrt(2)
+        Σconst = V0 * V0' .* 0.5 + 0.04 * I
+        Σfun = x -> Σconst
+        ftrue = x -> W0 .* (sin(2π * x) + 0.3 * cos(4π * x))
+
+        xs = sort(rand(rng, 400))
+        Y = _gen(rng, xs, ftrue, Σfun)
+        X = ColVecs(reshape(xs, 1, :))
+        xt = collect(0.025:0.05:0.975)
+        Yt = _gen(rng, xt, ftrue, Σfun)
+
+        gpD = fit(GaussianProcess, X, Y; corr = :dual, noise = :homoscedastic)
+        gpI = fit(GaussianProcess, X, Y)
+
+        @test gpD isa DualPCAHomoscedasticGP
+        @test _all_psd(gpD, xt)
+        @test all(
+            diag(cov(gpD(reshape(xt, 1, :)))[:, :, i]) ≈ var(gpD(reshape(xt, 1, :)))[:, i]
+            for i in eachindex(xt)
+        )
+
+        @test abs(dot(gpD.W[:, 1], W0)) > 0.7    # signal basis
+        @test abs(dot(gpD.V[:, 1], V0)) > 0.7    # noise basis
+
+        nllD = _mean_nll(gpD, xt, Yt)
+        nllI = _mean_nll(gpI, xt, Yt)
+        @info "dual homoscedastic NLL" nllD nllI
+        @test nllD < nllI + 0.5
+
+        # save/load round-trip
+        path = tempname() * ".jld2"
+        save_gp(path, gpD)
+        gpD2 = load_gp(path)
+        @test typeof(gpD2) == typeof(gpD)
+        @test maximum(abs.(mean(gpD(reshape(xt, 1, :))) - mean(gpD2(reshape(xt, 1, :))))) < 1e-10
     end
 
 end

@@ -12,16 +12,16 @@ using Distributions: Normal
     noise_sd(x) = 0.1 + 0.4 * abs(x[1])
     y = [f(X[:, i]) + noise_sd(X[:, i]) * randn() for i in 1:n]
 
-    @testset "HomoscedasticGP: type, eltype, indim" begin
-        gp = fit(HomoscedasticGP, ColVecs(X), y)
-        @test gp isa HomoscedasticGP
+    @testset "AbstractHomoscedasticGP: type, eltype, indim" begin
+        gp = fit(AbstractHomoscedasticGP, ColVecs(X), y)
+        @test gp isa AbstractHomoscedasticGP
         @test gp isa GaussianProcess{Float64}
         @test eltype(gp) == Float64
         @test DelayDynamics.HeteroscedasticGPs.indim(gp) == P
     end
 
     @testset "Callable interface: batch (ColVecs → FiniteGP)" begin
-        gp = fit(HomoscedasticGP, ColVecs(X), y)
+        gp = fit(AbstractHomoscedasticGP, ColVecs(X), y)
         Xq = randn(P, 15)
 
         # Batch via ColVecs → FiniteGP
@@ -56,10 +56,10 @@ using Distributions: Normal
         @test rand(MersenneTwister(2), d) isa Real
     end
 
-    @testset "ImprovedMLHGP (Zhang & Ni 2020)" begin
-        gp = fit(ImprovedMLHGP, ColVecs(X), y; v = 2)
-        @test gp isa ImprovedMLHGP
-        @test gp isa HeteroscedasticGP
+    @testset "AbstractImprovedMLHGP (Zhang & Ni 2020)" begin
+        gp = fit(AbstractImprovedMLHGP, ColVecs(X), y; v = 2)
+        @test gp isa AbstractImprovedMLHGP
+        @test gp isa AbstractHeteroscedasticGP
         @test gp isa GaussianProcess{Float64}
 
         Xq = randn(P, n)
@@ -79,10 +79,10 @@ using Distributions: Normal
         end
     end
 
-    @testset "MLHGP (Kersting et al. 2007)" begin
-        gp = fit(MLHGP, ColVecs(X), y; max_iter = 5)
-        @test gp isa MLHGP
-        @test gp isa HeteroscedasticGP
+    @testset "AbstractMLHGP (Kersting et al. 2007)" begin
+        gp = fit(AbstractMLHGP, ColVecs(X), y; max_iter = 5)
+        @test gp isa AbstractMLHGP
+        @test gp isa AbstractHeteroscedasticGP
         @test gp isa GaussianProcess{Float64}
 
         Xq = randn(P, n)
@@ -102,33 +102,33 @@ using Distributions: Normal
     end
 
     @testset "fit(GaussianProcess) dispatcher" begin
-        gp_het = fit(GaussianProcess, ColVecs(X), y; noise = :heteroscedastic)
-        gp_iml = fit(GaussianProcess, ColVecs(X), y; noise = :imlhgp)
-        gp_ml = fit(GaussianProcess, ColVecs(X), y; noise = :mlhgp, max_iter = 3)
-        gp_hom = fit(GaussianProcess, ColVecs(X), y; noise = :homoscedastic)
+        gp_het = fit(GaussianProcess, ColVecs(X), y; noise = Heteroscedastic())
+        gp_iml = fit(GaussianProcess, ColVecs(X), y; noise = ImprovedMLHGP())
+        gp_ml = fit(GaussianProcess, ColVecs(X), y; noise = MLHGP(max_iter = 3))
+        gp_hom = fit(GaussianProcess, ColVecs(X), y; noise = Homoscedastic())
 
-        @test gp_het isa ImprovedMLHGP
-        @test gp_iml isa ImprovedMLHGP
-        @test gp_ml isa MLHGP
-        @test gp_hom isa HomoscedasticGP
+        @test gp_het isa AbstractImprovedMLHGP
+        @test gp_iml isa AbstractImprovedMLHGP
+        @test gp_ml isa AbstractMLHGP
+        @test gp_hom isa AbstractHomoscedasticGP
 
-        @test_throws ArgumentError fit(GaussianProcess, ColVecs(X), y; noise = :unknown)
+        @test_throws TypeError fit(GaussianProcess, ColVecs(X), y; noise = :unknown)
     end
 
     @testset "Raw-matrix warning" begin
         # fit with raw matrix emits a warning
-        gp = @test_warn "AbstractMatrix" fit(HomoscedasticGP, X, y)
-        @test gp isa HomoscedasticGP
+        gp = @test_warn "AbstractMatrix" fit(AbstractHomoscedasticGP, X, y)
+        @test gp isa AbstractHomoscedasticGP
 
         # callable with raw matrix emits a warning
-        gp2 = fit(HomoscedasticGP, ColVecs(X), y)
+        gp2 = fit(AbstractHomoscedasticGP, ColVecs(X), y)
         @test_warn "AbstractMatrix" gp2(randn(P, 5))
     end
 
     @testset "save_gp / load_gp round-trip" begin
-        gp = fit(HomoscedasticGP, ColVecs(X), y)
-        gp_i = fit(ImprovedMLHGP, ColVecs(X), y; v = 2)
-        gp_m = fit(MLHGP, ColVecs(X), y; max_iter = 3)
+        gp = fit(AbstractHomoscedasticGP, ColVecs(X), y)
+        gp_i = fit(AbstractImprovedMLHGP, ColVecs(X), y; v = 2)
+        gp_m = fit(AbstractMLHGP, ColVecs(X), y; max_iter = 3)
 
         Xq = randn(P, 8)
         μ_before = mean(gp(ColVecs(Xq)))
@@ -148,9 +148,9 @@ using Distributions: Normal
         gp2 = load_gp(path1)
         gp_i2 = load_gp(path2)
         gp_m2 = load_gp(path3)
-        @test gp2 isa HomoscedasticGP
-        @test gp_i2 isa ImprovedMLHGP
-        @test gp_m2 isa MLHGP
+        @test gp2 isa AbstractHomoscedasticGP
+        @test gp_i2 isa AbstractImprovedMLHGP
+        @test gp_m2 isa AbstractMLHGP
 
         @test mean(gp2(ColVecs(Xq))) ≈ μ_before  atol = 1.0e-10
         @test mean(gp_i2(ColVecs(Xq))) ≈ μi_before atol = 1.0e-10

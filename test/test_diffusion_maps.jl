@@ -123,12 +123,12 @@ using Test
     end
 
     @testset "DiffusionMap dispatcher — kernel=:fixed" begin
-        m = fit(DiffusionMap, X, 2; kernel = :fixed, n_neighbors = 15)
+        m = fit(DiffusionMap, X, 2; kernel = FixedBandwidth(), n_neighbors = 15)
         @test m isa FixedBwDiffusionMap
     end
 
     @testset "DiffusionMap dispatcher — invalid kernel" begin
-        @test_throws ArgumentError fit(DiffusionMap, X, 2; kernel = :unknown)
+        @test_throws TypeError fit(DiffusionMap, X, 2; kernel = :unknown)
     end
 
     # ── Argument validation ──────────────────────────────────────────────────────

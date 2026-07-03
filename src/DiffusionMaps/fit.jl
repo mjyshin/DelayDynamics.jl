@@ -472,26 +472,18 @@ end
 ## DiffusionMap convenience dispatch ##
 
 """
-    fit(DiffusionMap, X, r=2; kernel=:variable, kwargs...) -> DiffusionMap
+    fit(DiffusionMap, X, r=2; kernel=VariableBandwidth(), kwargs...) -> DiffusionMap
 
-Convenience dispatcher. `kernel=:variable` (default) → `fit(VariableBwDiffusionMap, ...)`;
-`kernel=:fixed` → `fit(FixedBwDiffusionMap, ...)`. All other kwargs forwarded unchanged.
+Convenience dispatcher. `kernel=VariableBandwidth()` (default) →
+`fit(VariableBwDiffusionMap, ...)`; `kernel=FixedBandwidth()` →
+`fit(FixedBwDiffusionMap, ...)`. All other kwargs forwarded unchanged.
 """
-function fit(
-        ::Type{DiffusionMap},
-        X::AbstractMatrix{<:AbstractFloat},
-        r::Int = 2;
-        kernel::Symbol = :variable,
-        kwargs...,
-    )
-    if kernel === :fixed
-        return fit(FixedBwDiffusionMap, X, r; kwargs...)
-    elseif kernel === :variable
-        return fit(VariableBwDiffusionMap, X, r; kwargs...)
-    else
-        throw(ArgumentError("kernel must be :fixed or :variable, got $kernel"))
-    end
-end
+fit(::Type{DiffusionMap}, X::AbstractMatrix{<:AbstractFloat}, r::Int = 2;
+    kernel::DiffusionKernel = VariableBandwidth(), kwargs...) =
+    _fit_dmap(kernel, X, r; kwargs...)
+
+_fit_dmap(::FixedBandwidth, X, r; kwargs...) = fit(FixedBwDiffusionMap, X, r; kwargs...)
+_fit_dmap(::VariableBandwidth, X, r; kwargs...) = fit(VariableBwDiffusionMap, X, r; kwargs...)
 
 ## predict ##
 

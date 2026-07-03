@@ -60,7 +60,7 @@ end
         X = ColVecs(reshape(xs, 1, :))
         xt = collect(0.025:0.05:0.975)
 
-        gpR = fit(GaussianProcess, X, Y; corr = :residual)
+        gpR = fit(GaussianProcess, X, Y; corr = ResidualPCA())
         gpI = fit(GaussianProcess, X, Y)   # Independent baseline
 
         @test gpR isa ResidualPCAImprovedMLHGP
@@ -100,7 +100,7 @@ end
         X = ColVecs(reshape(xs, 1, :))
         xt = collect(0.05:0.05:0.95)
 
-        gpM = fit(GaussianProcess, X, Y; corr = :residual, noise = :mlhgp)
+        gpM = fit(GaussianProcess, X, Y; corr = ResidualPCA(), noise = MLHGP())
 
         @test gpM isa ResidualPCAMLHGP
         @test _all_psd(gpM, xt)
@@ -135,7 +135,7 @@ end
         xt = collect(0.025:0.05:0.975)
         Yt = _gen(rng, xt, f, Σfun)
 
-        gpR = fit(GaussianProcess, X, Y; corr = :residual)
+        gpR = fit(GaussianProcess, X, Y; corr = ResidualPCA())
         gpI = fit(GaussianProcess, X, Y)
 
         @test _all_psd(gpR, xt)
@@ -156,7 +156,7 @@ end
         xt = collect(0.025:0.05:0.975)
         Yt = _gen(rng, xt, f, Σfun)
 
-        gpR = fit(GaussianProcess, X, Y; corr = :residual)
+        gpR = fit(GaussianProcess, X, Y; corr = ResidualPCA())
         gpI = fit(GaussianProcess, X, Y)
 
         @test _all_psd(gpR, xt)
@@ -180,7 +180,7 @@ end
         X = ColVecs(reshape(xs, 1, :))
         xt = collect(0.025:0.05:0.975)
 
-        gpD = fit(GaussianProcess, X, Y; corr = :dual)
+        gpD = fit(GaussianProcess, X, Y; corr = DualPCA())
 
         @test gpD isa DualPCAImprovedMLHGP
         @test _all_psd(gpD, xt)
@@ -190,12 +190,12 @@ end
         )
 
         # Signal basis W should align with true signal direction W0
-        cos_W = abs(dot(gpD.W[:, 1], W0))
+        cos_W = abs(dot(gpD.V[:, 1], W0))
         @info "DualPCA signal basis alignment (W vs W0)" cos_W
         @test cos_W > 0.7
 
         # Noise basis V should align with true noise direction V0
-        cos_V = abs(dot(gpD.V[:, 1], V0))
+        cos_V = abs(dot(gpD.W[:, 1], V0))
         @info "DualPCA noise basis alignment (V vs V0)" cos_V
         @test cos_V > 0.7
 
@@ -230,8 +230,8 @@ end
         xt = sort(rand(rng, Ntest))
         Yt = _gen(rng, xt, ftrue, Σfun)
 
-        gpD = fit(GaussianProcess, X, Y; corr = :dual)
-        gpR = fit(GaussianProcess, X, Y; corr = :residual)
+        gpD = fit(GaussianProcess, X, Y; corr = DualPCA())
+        gpR = fit(GaussianProcess, X, Y; corr = ResidualPCA())
 
         nllD = _mean_nll(gpD, xt, Yt)
         nllR = _mean_nll(gpR, xt, Yt)
@@ -251,7 +251,7 @@ end
         X = ColVecs(reshape(xs, 1, :))
         xt = collect(0.05:0.05:0.95)
 
-        gpD = fit(GaussianProcess, X, Y; corr = :dual, noise = :mlhgp)
+        gpD = fit(GaussianProcess, X, Y; corr = DualPCA(), noise = MLHGP())
 
         @test gpD isa DualPCAMLHGP
         @test _all_psd(gpD, xt)
@@ -260,8 +260,8 @@ end
             for i in eachindex(xt)
         )
 
-        @test abs(dot(gpD.W[:, 1], W0)) > 0.7    # signal basis
-        @test abs(dot(gpD.V[:, 1], V0)) > 0.7    # noise basis
+        @test abs(dot(gpD.V[:, 1], W0)) > 0.7    # signal basis
+        @test abs(dot(gpD.W[:, 1], V0)) > 0.7    # noise basis
 
         # rand() consistent with predicted mean
         fgp = gpD(reshape(xt, 1, :))
@@ -290,7 +290,7 @@ end
         xt = collect(0.025:0.05:0.975)
         Yt = _gen(rng, xt, ftrue, Σfun)
 
-        gpH = fit(GaussianProcess, X, Y; corr = :residual, noise = :homoscedastic)
+        gpH = fit(GaussianProcess, X, Y; corr = ResidualPCA(), noise = Homoscedastic())
         gpI = fit(GaussianProcess, X, Y)
 
         @test gpH isa ResidualPCAHomoscedasticGP
@@ -344,7 +344,7 @@ end
         xt = collect(0.025:0.05:0.975)
         Yt = _gen(rng, xt, ftrue, Σfun)
 
-        gpD = fit(GaussianProcess, X, Y; corr = :dual, noise = :homoscedastic)
+        gpD = fit(GaussianProcess, X, Y; corr = DualPCA(), noise = Homoscedastic())
         gpI = fit(GaussianProcess, X, Y)
 
         @test gpD isa DualPCAHomoscedasticGP
@@ -354,8 +354,8 @@ end
             for i in eachindex(xt)
         )
 
-        @test abs(dot(gpD.W[:, 1], W0)) > 0.7    # signal basis
-        @test abs(dot(gpD.V[:, 1], V0)) > 0.7    # noise basis
+        @test abs(dot(gpD.V[:, 1], W0)) > 0.7    # signal basis
+        @test abs(dot(gpD.W[:, 1], V0)) > 0.7    # noise basis
 
         nllD = _mean_nll(gpD, xt, Yt)
         nllI = _mean_nll(gpI, xt, Yt)

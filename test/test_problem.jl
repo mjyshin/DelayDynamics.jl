@@ -9,10 +9,10 @@ using Test
     t = range(0, 4π, length = N)
     y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N)))   # N×M → SSS
 
-    emb = Embedding(y, 3; reducer_phase = :pca, pratio = 0.99)
+    emb = Embedding(y, 3; reducer_phase = PCAReducer(pratio = 0.99))
     prop = Propagator(
-        emb.z, y; prop_mode = :delta, vars = 1:2, Δt = 1,
-        noise = :homoscedastic
+        emb.z, y; prop_mode = DeltaMode(), vars = 1:2, Δt = 1,
+        noise = Homoscedastic()
     )
     dyn = Dynamics(prop, emb.encoder)
 

@@ -29,6 +29,14 @@ function apply_step!(out::AbstractVector{T}, std::ZScoreTransform, src::Abstract
     return out
 end
 
+# NoStage in a standardization slot (e.g. `std_delay` when not applicable) — no-op.
+# The generic reducer slots have their own `apply_delay_reducer!`/`apply_phase_reducer!`
+# NoStage methods; these cover the plain `apply!`/`apply_step!` std slot.
+apply!(out::AbstractMatrix, ::NoStage, src::AbstractMatrix) =
+    (out === src || copyto!(out, src); out)
+apply_step!(out::AbstractVector, ::NoStage, src::AbstractVector) =
+    (out === src || copyto!(out, src); out)
+
 
 ## Delay embedding (in-place) ##
 

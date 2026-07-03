@@ -41,11 +41,11 @@ function save_gp(path::AbstractString, gp::SOImprovedMLHGP{T, P}) where {T, P}
         kind = :improved_mlhgp,
         T = T,
         P = P,
-        θ_trend = gp.trend.θ,
-        X_trend = gp.trend.X,
-        y_trend = gp.trend.y,
-        lml_trend = gp.trend.lml,
-        kernel_trend = gp.trend.kernel,
+        θ_signal = gp.signal.θ,
+        X_signal = gp.signal.X,
+        y_signal = gp.signal.y,
+        lml_signal = gp.signal.lml,
+        kernel_signal = gp.signal.kernel,
         θ_noise = gp.noise.θ,
         X_noise = gp.noise.X,
         y_noise = gp.noise.y,
@@ -63,11 +63,11 @@ function save_gp(path::AbstractString, gp::SOMLHGP{T, P}) where {T, P}
         kind = :mlhgp,
         T = T,
         P = P,
-        θ_trend = gp.trend.θ,
-        X_trend = gp.trend.X,
-        y_trend = gp.trend.y,
-        lml_trend = gp.trend.lml,
-        kernel_trend = gp.trend.kernel,
+        θ_signal = gp.signal.θ,
+        X_signal = gp.signal.X,
+        y_signal = gp.signal.y,
+        lml_signal = gp.signal.lml,
+        kernel_signal = gp.signal.kernel,
         θ_noise = gp.noise.θ,
         X_noise = gp.noise.X,
         y_noise = gp.noise.y,
@@ -104,27 +104,27 @@ function load_gp(path::AbstractString)
             return SOHomoscedasticGP{T, P}(ρ, θ, T(lml), k, X, y)
 
         elseif kind === :improved_mlhgp
-            θ_t = f["θ_trend"];   X_t = f["X_trend"];   y_t = f["y_trend"]
-            lml_t = f["lml_trend"]; k_t = f["kernel_trend"]
+            θ_t = f["θ_signal"];   X_t = f["X_signal"];   y_t = f["y_signal"]
+            lml_t = f["lml_signal"]; k_t = f["kernel_signal"]
             θ_n = f["θ_noise"];   X_n = f["X_noise"];   y_n = f["y_noise"]
             lml_n = f["lml_noise"]; k_n = f["kernel_noise"]
             v = f["v"]
             ρ_t = build_het_post(k_t, θ_t, ColVecs(X_t), y_t, 0)
-            trend = SOHomoscedasticGP{T, P}(ρ_t, θ_t, T(lml_t), k_t, X_t, y_t)
+            signal = SOHomoscedasticGP{T, P}(ρ_t, θ_t, T(lml_t), k_t, X_t, y_t)
             ρ_n = build_post(k_n, θ_n, ColVecs(X_n), y_n, 0)
             noise = SOHomoscedasticGP{T, P}(ρ_n, θ_n, T(lml_n), k_n, X_n, y_n)
-            return SOImprovedMLHGP(trend, noise, v)
+            return SOImprovedMLHGP(signal, noise, v)
 
         elseif kind === :mlhgp
-            θ_t = f["θ_trend"];   X_t = f["X_trend"];   y_t = f["y_trend"]
-            lml_t = f["lml_trend"]; k_t = f["kernel_trend"]
+            θ_t = f["θ_signal"];   X_t = f["X_signal"];   y_t = f["y_signal"]
+            lml_t = f["lml_signal"]; k_t = f["kernel_signal"]
             θ_n = f["θ_noise"];   X_n = f["X_noise"];   y_n = f["y_noise"]
             lml_n = f["lml_noise"]; k_n = f["kernel_noise"]
             ρ_t = build_het_post(k_t, θ_t, ColVecs(X_t), y_t, 0)
-            trend = SOHomoscedasticGP{T, P}(ρ_t, θ_t, T(lml_t), k_t, X_t, y_t)
+            signal = SOHomoscedasticGP{T, P}(ρ_t, θ_t, T(lml_t), k_t, X_t, y_t)
             ρ_n = build_post(k_n, θ_n, ColVecs(X_n), y_n, 0)
             noise = SOHomoscedasticGP{T, P}(ρ_n, θ_n, T(lml_n), k_n, X_n, y_n)
-            return SOMLHGP(trend, noise)
+            return SOMLHGP(signal, noise)
 
         elseif kind === :indep_homoscedastic || kind === :indep_improved_mlhgp ||
                kind === :indep_mlhgp
@@ -163,9 +163,9 @@ function _save_so_to_file(f, gp::SOHomoscedasticGP, prefix)
 end
 
 function _save_imlhgp_to_file(f, gp::SOImprovedMLHGP, prefix)
-    f["$(prefix)_θ_trend"] = gp.trend.θ;  f["$(prefix)_X_trend"] = gp.trend.X
-    f["$(prefix)_y_trend"] = gp.trend.y;  f["$(prefix)_lml_trend"] = gp.trend.lml
-    f["$(prefix)_kernel_trend"] = gp.trend.kernel
+    f["$(prefix)_θ_signal"] = gp.signal.θ;  f["$(prefix)_X_signal"] = gp.signal.X
+    f["$(prefix)_y_signal"] = gp.signal.y;  f["$(prefix)_lml_signal"] = gp.signal.lml
+    f["$(prefix)_kernel_signal"] = gp.signal.kernel
     f["$(prefix)_θ_noise"] = gp.noise.θ;  f["$(prefix)_X_noise"] = gp.noise.X
     f["$(prefix)_y_noise"] = gp.noise.y;  f["$(prefix)_lml_noise"] = gp.noise.lml
     f["$(prefix)_kernel_noise"] = gp.noise.kernel
@@ -173,9 +173,9 @@ function _save_imlhgp_to_file(f, gp::SOImprovedMLHGP, prefix)
 end
 
 function _save_mlhgp_to_file(f, gp::SOMLHGP, prefix)
-    f["$(prefix)_θ_trend"] = gp.trend.θ;  f["$(prefix)_X_trend"] = gp.trend.X
-    f["$(prefix)_y_trend"] = gp.trend.y;  f["$(prefix)_lml_trend"] = gp.trend.lml
-    f["$(prefix)_kernel_trend"] = gp.trend.kernel
+    f["$(prefix)_θ_signal"] = gp.signal.θ;  f["$(prefix)_X_signal"] = gp.signal.X
+    f["$(prefix)_y_signal"] = gp.signal.y;  f["$(prefix)_lml_signal"] = gp.signal.lml
+    f["$(prefix)_kernel_signal"] = gp.signal.kernel
     f["$(prefix)_θ_noise"] = gp.noise.θ;  f["$(prefix)_X_noise"] = gp.noise.X
     f["$(prefix)_y_noise"] = gp.noise.y;  f["$(prefix)_lml_noise"] = gp.noise.lml
     f["$(prefix)_kernel_noise"] = gp.noise.kernel
@@ -189,39 +189,39 @@ end
 
 # Like _load_so_from_file but uses build_het_post — for SOHomoscedasticGPs that were
 # refit with a vector θ.ϵ (heteroscedastic per-point noise), e.g. ResidualPCAImprovedMLHGP
-# trend GPs. build_post uses θ.ϵ^2 (scalar assumption) which fails on a vector.
-function _load_so_het_trend_from_file(T, P, f, prefix)
+# signal GPs. build_post uses θ.ϵ^2 (scalar assumption) which fails on a vector.
+function _load_so_het_signal_from_file(T, P, f, prefix)
     θ = f["$(prefix)_θ"];  X = f["$(prefix)_X"];  y = f["$(prefix)_y"]
     lml = f["$(prefix)_lml"];  k = f["$(prefix)_kernel"]
     SOHomoscedasticGP{T, P}(build_het_post(k, θ, ColVecs(X), y, 0), θ, T(lml), k, X, y)
 end
 
 function _load_imlhgp_from_file(T, P, f, prefix)
-    θ_t = f["$(prefix)_θ_trend"];  X_t = f["$(prefix)_X_trend"]
-    y_t = f["$(prefix)_y_trend"];  lml_t = f["$(prefix)_lml_trend"]
-    k_t = f["$(prefix)_kernel_trend"]
+    θ_t = f["$(prefix)_θ_signal"];  X_t = f["$(prefix)_X_signal"]
+    y_t = f["$(prefix)_y_signal"];  lml_t = f["$(prefix)_lml_signal"]
+    k_t = f["$(prefix)_kernel_signal"]
     θ_n = f["$(prefix)_θ_noise"];  X_n = f["$(prefix)_X_noise"]
     y_n = f["$(prefix)_y_noise"];  lml_n = f["$(prefix)_lml_noise"]
     k_n = f["$(prefix)_kernel_noise"];  v = f["$(prefix)_v"]
-    trend = SOHomoscedasticGP{T, P}(build_het_post(k_t, θ_t, ColVecs(X_t), y_t, 0),
+    signal = SOHomoscedasticGP{T, P}(build_het_post(k_t, θ_t, ColVecs(X_t), y_t, 0),
                                        θ_t, T(lml_t), k_t, X_t, y_t)
     noise = SOHomoscedasticGP{T, P}(build_post(k_n, θ_n, ColVecs(X_n), y_n, 0),
                                        θ_n, T(lml_n), k_n, X_n, y_n)
-    SOImprovedMLHGP(trend, noise, v)
+    SOImprovedMLHGP(signal, noise, v)
 end
 
 function _load_mlhgp_from_file(T, P, f, prefix)
-    θ_t = f["$(prefix)_θ_trend"];  X_t = f["$(prefix)_X_trend"]
-    y_t = f["$(prefix)_y_trend"];  lml_t = f["$(prefix)_lml_trend"]
-    k_t = f["$(prefix)_kernel_trend"]
+    θ_t = f["$(prefix)_θ_signal"];  X_t = f["$(prefix)_X_signal"]
+    y_t = f["$(prefix)_y_signal"];  lml_t = f["$(prefix)_lml_signal"]
+    k_t = f["$(prefix)_kernel_signal"]
     θ_n = f["$(prefix)_θ_noise"];  X_n = f["$(prefix)_X_noise"]
     y_n = f["$(prefix)_y_noise"];  lml_n = f["$(prefix)_lml_noise"]
     k_n = f["$(prefix)_kernel_noise"]
-    trend = SOHomoscedasticGP{T, P}(build_het_post(k_t, θ_t, ColVecs(X_t), y_t, 0),
+    signal = SOHomoscedasticGP{T, P}(build_het_post(k_t, θ_t, ColVecs(X_t), y_t, 0),
                                        θ_t, T(lml_t), k_t, X_t, y_t)
     noise = SOHomoscedasticGP{T, P}(build_post(k_n, θ_n, ColVecs(X_n), y_n, 0),
                                        θ_n, T(lml_n), k_n, X_n, y_n)
-    SOMLHGP(trend, noise)
+    SOMLHGP(signal, noise)
 end
 
 function _load_independent_mo(kind, T, P, D, f)
@@ -238,18 +238,18 @@ function _load_residual_pca_mo(T, P, f)
     std = f["std"]
     W = f["W"]; λ_pc = f["λ_pc"]; λ_res = f["λ_res"]; v = f["v"]; D = f["D"]
     K = size(W, 2)
-    trend = [_load_so_het_trend_from_file(T, P, f, "tr$d") for d in 1:D]
+    signal = [_load_so_het_signal_from_file(T, P, f, "tr$d") for d in 1:D]
     noise = [_load_so_from_file(T, P, f, "n$k") for k in 1:K]
-    return ResidualPCAImprovedMLHGP{T, P, D}(std, W, λ_pc, λ_res, trend, noise, v)
+    return ResidualPCAImprovedMLHGP{T, P, D}(std, W, λ_pc, λ_res, signal, noise, v)
 end
 
 function _load_residual_pca_mlhgp_mo(T, P, f)
     std = f["std"]
     W = f["W"]; λ_pc = f["λ_pc"]; λ_res = f["λ_res"]; D = f["D"]
     K = size(W, 2)
-    trend = [_load_so_het_trend_from_file(T, P, f, "tr$d") for d in 1:D]
+    signal = [_load_so_het_signal_from_file(T, P, f, "tr$d") for d in 1:D]
     noise = [_load_mlhgp_from_file(T, P, f, "n$k") for k in 1:K]
-    return ResidualPCAMLHGP{T, P, D}(std, W, λ_pc, λ_res, trend, noise)
+    return ResidualPCAMLHGP{T, P, D}(std, W, λ_pc, λ_res, signal, noise)
 end
 
 ## MO save_gp methods ##
@@ -289,7 +289,7 @@ function save_gp(path::AbstractString, gp::ResidualPCAMLHGP{T, P, D}) where {T, 
         _write_mo_header(f, :residual_pca_mlhgp, T, P, D)
         f["std"] = gp.std;  f["W"] = gp.W;  f["λ_pc"] = gp.λ_pc
         f["λ_res"] = gp.λ_res;  f["K"] = K
-        for (d, m) in enumerate(gp.trend);  _save_so_to_file(f, m, "tr$d");  end
+        for (d, m) in enumerate(gp.signal);  _save_so_to_file(f, m, "tr$d");  end
         for (k, m) in enumerate(gp.noise);  _save_mlhgp_to_file(f, m, "n$k");  end
     end
     return path
@@ -301,7 +301,7 @@ function save_gp(path::AbstractString, gp::ResidualPCAImprovedMLHGP{T, P, D}) wh
         _write_mo_header(f, :residual_pca_improved_mlhgp, T, P, D)
         f["std"] = gp.std;  f["W"] = gp.W;  f["λ_pc"] = gp.λ_pc
         f["λ_res"] = gp.λ_res;  f["v"] = gp.v;  f["K"] = K
-        for (d, m) in enumerate(gp.trend);  _save_so_to_file(f, m, "tr$d");  end
+        for (d, m) in enumerate(gp.signal);  _save_so_to_file(f, m, "tr$d");  end
         for (k, m) in enumerate(gp.noise);  _save_so_to_file(f, m, "n$k");  end
     end
     return path
@@ -311,10 +311,10 @@ function save_gp(path::AbstractString, gp::DualPCAImprovedMLHGP{T, P, D}) where 
     JLD2.jldopen(path, "w") do f
         _write_mo_header(f, :dual_pca_improved_mlhgp, T, P, D)
         f["std"] = gp.std
-        f["W"] = gp.W;   f["λ_f"] = gp.λ_f       # signal basis (D×K_f)
-        f["V"] = gp.V;   f["λ_ϵ"] = gp.λ_ϵ       # noise basis  (D×K_ϵ)
+        f["V"] = gp.V;   f["λ_f"] = gp.λ_f       # signal basis (D×K_f)
+        f["W"] = gp.W;   f["λ_ϵ"] = gp.λ_ϵ       # noise basis  (D×K_ϵ)
         f["λ_res"] = gp.λ_res;  f["v"] = gp.v
-        for (k, m) in enumerate(gp.trend);  _save_so_to_file(f, m, "tf$k");  end
+        for (k, m) in enumerate(gp.signal);  _save_so_to_file(f, m, "tf$k");  end
         for (k, m) in enumerate(gp.noise);  _save_so_to_file(f, m, "n$k");   end
     end
     return path
@@ -322,25 +322,25 @@ end
 
 function _load_dual_pca_imlhgp_mo(T, P, f)
     std = f["std"]
-    W = f["W"];  λ_f = f["λ_f"];  V = f["V"];  λ_ϵ = f["λ_ϵ"]
+    V = f["V"];  λ_f = f["λ_f"];  W = f["W"];  λ_ϵ = f["λ_ϵ"]
     λ_res = f["λ_res"];  v = f["v"];  D = f["D"]
-    K_f = size(W, 2)
-    K_ϵ = size(V, 2)
-    # Trend GPs were refit with build_het_post (vector θ.ϵ); use het-trend loader
-    trend = [_load_so_het_trend_from_file(T, P, f, "tf$k") for k in 1:K_f]
+    K_f = size(V, 2)
+    K_ϵ = size(W, 2)
+    # Signal GPs were refit with build_het_post (vector θ.ϵ); use het-signal loader
+    signal = [_load_so_het_signal_from_file(T, P, f, "tf$k") for k in 1:K_f]
     # Noise GPs were fit as HomoscedasticGPs on |Z|^v; use standard loader
     noise = [_load_so_from_file(T, P, f, "n$k") for k in 1:K_ϵ]
-    return DualPCAImprovedMLHGP{T, P, D}(std, W, V, λ_f, λ_ϵ, λ_res, trend, noise, v)
+    return DualPCAImprovedMLHGP{T, P, D}(std, V, W, λ_f, λ_ϵ, λ_res, signal, noise, v)
 end
 
 function save_gp(path::AbstractString, gp::DualPCAMLHGP{T, P, D}) where {T, P, D}
     JLD2.jldopen(path, "w") do f
         _write_mo_header(f, :dual_pca_mlhgp, T, P, D)
         f["std"] = gp.std
-        f["W"] = gp.W;   f["λ_f"] = gp.λ_f       # signal basis (D×K_f)
-        f["V"] = gp.V;   f["λ_ϵ"] = gp.λ_ϵ       # noise basis  (D×K_ϵ)
+        f["V"] = gp.V;   f["λ_f"] = gp.λ_f       # signal basis (D×K_f)
+        f["W"] = gp.W;   f["λ_ϵ"] = gp.λ_ϵ       # noise basis  (D×K_ϵ)
         f["λ_res"] = gp.λ_res
-        for (k, m) in enumerate(gp.trend);  _save_so_to_file(f, m, "tf$k");     end
+        for (k, m) in enumerate(gp.signal);  _save_so_to_file(f, m, "tf$k");     end
         for (k, m) in enumerate(gp.noise);  _save_mlhgp_to_file(f, m, "n$k");   end
     end
     return path
@@ -348,22 +348,22 @@ end
 
 function _load_dual_pca_mlhgp_mo(T, P, f)
     std = f["std"]
-    W = f["W"];  λ_f = f["λ_f"];  V = f["V"];  λ_ϵ = f["λ_ϵ"]
+    V = f["V"];  λ_f = f["λ_f"];  W = f["W"];  λ_ϵ = f["λ_ϵ"]
     λ_res = f["λ_res"];  D = f["D"]
-    K_f = size(W, 2)
-    K_ϵ = size(V, 2)
-    # Trend GPs were refit with build_het_post (vector θ.ϵ); use het-trend loader
-    trend = [_load_so_het_trend_from_file(T, P, f, "tf$k") for k in 1:K_f]
+    K_f = size(V, 2)
+    K_ϵ = size(W, 2)
+    # Signal GPs were refit with build_het_post (vector θ.ϵ); use het-signal loader
+    signal = [_load_so_het_signal_from_file(T, P, f, "tf$k") for k in 1:K_f]
     # Noise GPs are SOMLHGPs
     noise = [_load_mlhgp_from_file(T, P, f, "n$k") for k in 1:K_ϵ]
-    return DualPCAMLHGP{T, P, D}(std, W, V, λ_f, λ_ϵ, λ_res, trend, noise)
+    return DualPCAMLHGP{T, P, D}(std, V, W, λ_f, λ_ϵ, λ_res, signal, noise)
 end
 
 function save_gp(path::AbstractString, gp::ResidualPCAHomoscedasticGP{T, P, D}) where {T, P, D}
     JLD2.jldopen(path, "w") do f
         _write_mo_header(f, :residual_pca_homoscedastic, T, P, D)
         f["std"] = gp.std;  f["W"] = gp.W;  f["λ_pc"] = gp.λ_pc;  f["λ_res"] = gp.λ_res
-        for (d, m) in enumerate(gp.trend);  _save_so_to_file(f, m, "tr$d");  end
+        for (d, m) in enumerate(gp.signal);  _save_so_to_file(f, m, "tr$d");  end
     end
     return path
 end
@@ -371,29 +371,29 @@ end
 function _load_residual_pca_hom_mo(T, P, f)
     std = f["std"]
     W = f["W"];  λ_pc = f["λ_pc"];  λ_res = f["λ_res"];  D = f["D"]
-    # Trend GPs are genuine homoscedastic (scalar θ.ϵ); use standard build_post loader
-    trend = [_load_so_from_file(T, P, f, "tr$d") for d in 1:D]
-    return ResidualPCAHomoscedasticGP{T, P, D}(std, W, λ_pc, λ_res, trend)
+    # Signal GPs are genuine homoscedastic (scalar θ.ϵ); use standard build_post loader
+    signal = [_load_so_from_file(T, P, f, "tr$d") for d in 1:D]
+    return ResidualPCAHomoscedasticGP{T, P, D}(std, W, λ_pc, λ_res, signal)
 end
 
 function save_gp(path::AbstractString, gp::DualPCAHomoscedasticGP{T, P, D}) where {T, P, D}
     JLD2.jldopen(path, "w") do f
         _write_mo_header(f, :dual_pca_homoscedastic, T, P, D)
         f["std"] = gp.std
-        f["W"] = gp.W;   f["λ_f"] = gp.λ_f       # signal basis (D×K_f)
-        f["V"] = gp.V;   f["λ_ϵ"] = gp.λ_ϵ       # noise basis  (D×K_ϵ)
+        f["V"] = gp.V;   f["λ_f"] = gp.λ_f       # signal basis (D×K_f)
+        f["W"] = gp.W;   f["λ_ϵ"] = gp.λ_ϵ       # noise basis  (D×K_ϵ)
         f["λ_res"] = gp.λ_res
-        for (k, m) in enumerate(gp.trend);  _save_so_to_file(f, m, "tf$k");  end
+        for (k, m) in enumerate(gp.signal);  _save_so_to_file(f, m, "tf$k");  end
     end
     return path
 end
 
 function _load_dual_pca_hom_mo(T, P, f)
     std = f["std"]
-    W = f["W"];  λ_f = f["λ_f"];  V = f["V"];  λ_ϵ = f["λ_ϵ"]
+    V = f["V"];  λ_f = f["λ_f"];  W = f["W"];  λ_ϵ = f["λ_ϵ"]
     λ_res = f["λ_res"];  D = f["D"]
-    K_f = size(W, 2)
-    # Trend GPs are genuine homoscedastic (scalar θ.ϵ); use standard build_post loader
-    trend = [_load_so_from_file(T, P, f, "tf$k") for k in 1:K_f]
-    return DualPCAHomoscedasticGP{T, P, D}(std, W, V, λ_f, λ_ϵ, λ_res, trend)
+    K_f = size(V, 2)
+    # Signal GPs are genuine homoscedastic (scalar θ.ϵ); use standard build_post loader
+    signal = [_load_so_from_file(T, P, f, "tf$k") for k in 1:K_f]
+    return DualPCAHomoscedasticGP{T, P, D}(std, V, W, λ_f, λ_ϵ, λ_res, signal)
 end

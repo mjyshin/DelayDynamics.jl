@@ -15,11 +15,11 @@ struct FiniteMOGP{T <: AbstractFloat, P, D, G <: GaussianProcess{T}}
     X::Matrix{T}    # P×N
 end
 
-FiniteMOGP(gp::G, X::AbstractMatrix) where {T, P, D, G <: MOHomoscedasticGP{T, P, D}} =
+FiniteMOGP(gp::G, X::AbstractMatrix) where {T, P, D, G <: AbstractMOHomoscedasticGP{T, P, D}} =
     FiniteMOGP{T, P, D, G}(gp, Matrix{T}(X))
-FiniteMOGP(gp::G, X::AbstractMatrix) where {T, P, D, G <: MOMLHGP{T, P, D}} =
+FiniteMOGP(gp::G, X::AbstractMatrix) where {T, P, D, G <: AbstractMOMLHGP{T, P, D}} =
     FiniteMOGP{T, P, D, G}(gp, Matrix{T}(X))
-FiniteMOGP(gp::G, X::AbstractMatrix) where {T, P, D, G <: MOImprovedMLHGP{T, P, D}} =
+FiniteMOGP(gp::G, X::AbstractMatrix) where {T, P, D, G <: AbstractMOImprovedMLHGP{T, P, D}} =
     FiniteMOGP{T, P, D, G}(gp, Matrix{T}(X))
 
 Base.eltype(::FiniteMOGP{T}) where {T} = T
@@ -37,25 +37,25 @@ Random.rand(fgp::FiniteMOGP) = rand(Random.default_rng(), fgp)
 # Defined here after FiniteMOGP exists; the abstract types themselves are defined
 # in homoscedastic.jl, mlhgp.jl, and improved_mlhgp.jl.
 
-(gp::MOHomoscedasticGP)(X::AbstractMatrix{<:Real}) = FiniteMOGP(gp, X)
-(gp::MOMLHGP)(X::AbstractMatrix{<:Real}) = FiniteMOGP(gp, X)
-(gp::MOImprovedMLHGP)(X::AbstractMatrix{<:Real}) = FiniteMOGP(gp, X)
+(gp::AbstractMOHomoscedasticGP)(X::AbstractMatrix{<:Real}) = FiniteMOGP(gp, X)
+(gp::AbstractMOMLHGP)(X::AbstractMatrix{<:Real}) = FiniteMOGP(gp, X)
+(gp::AbstractMOImprovedMLHGP)(X::AbstractMatrix{<:Real}) = FiniteMOGP(gp, X)
 
 # Single-point vector → reshape to P×1 for propagator sampling compatibility.
-(gp::MOHomoscedasticGP)(x::AbstractVector{<:Real}) = FiniteMOGP(gp, reshape(x, :, 1))
-(gp::MOMLHGP)(x::AbstractVector{<:Real}) = FiniteMOGP(gp, reshape(x, :, 1))
-(gp::MOImprovedMLHGP)(x::AbstractVector{<:Real}) = FiniteMOGP(gp, reshape(x, :, 1))
+(gp::AbstractMOHomoscedasticGP)(x::AbstractVector{<:Real}) = FiniteMOGP(gp, reshape(x, :, 1))
+(gp::AbstractMOMLHGP)(x::AbstractVector{<:Real}) = FiniteMOGP(gp, reshape(x, :, 1))
+(gp::AbstractMOImprovedMLHGP)(x::AbstractVector{<:Real}) = FiniteMOGP(gp, reshape(x, :, 1))
 
 # P=1 convenience: scalar → N=1 FiniteMOGP; plain Vector → N-point FiniteMOGP.
 # These shadow the generic AbstractVector method above for P=1 types, since
-# MOHomoscedasticGP{T,1} etc. are more specific dispatch targets.
-(gp::MOHomoscedasticGP{T, 1})(x::Real) where {T} = FiniteMOGP(gp, reshape([float(x)], 1, 1))
-(gp::MOMLHGP{T, 1})(x::Real) where {T} = FiniteMOGP(gp, reshape([float(x)], 1, 1))
-(gp::MOImprovedMLHGP{T, 1})(x::Real) where {T} = FiniteMOGP(gp, reshape([float(x)], 1, 1))
+# AbstractMOHomoscedasticGP{T,1} etc. are more specific dispatch targets.
+(gp::AbstractMOHomoscedasticGP{T, 1})(x::Real) where {T} = FiniteMOGP(gp, reshape([float(x)], 1, 1))
+(gp::AbstractMOMLHGP{T, 1})(x::Real) where {T} = FiniteMOGP(gp, reshape([float(x)], 1, 1))
+(gp::AbstractMOImprovedMLHGP{T, 1})(x::Real) where {T} = FiniteMOGP(gp, reshape([float(x)], 1, 1))
 
-(gp::MOHomoscedasticGP{T, 1})(X::AbstractVector{<:Real}) where {T} = FiniteMOGP(gp, reshape(float.(X), 1, :))
-(gp::MOMLHGP{T, 1})(X::AbstractVector{<:Real}) where {T} = FiniteMOGP(gp, reshape(float.(X), 1, :))
-(gp::MOImprovedMLHGP{T, 1})(X::AbstractVector{<:Real}) where {T} = FiniteMOGP(gp, reshape(float.(X), 1, :))
+(gp::AbstractMOHomoscedasticGP{T, 1})(X::AbstractVector{<:Real}) where {T} = FiniteMOGP(gp, reshape(float.(X), 1, :))
+(gp::AbstractMOMLHGP{T, 1})(X::AbstractVector{<:Real}) where {T} = FiniteMOGP(gp, reshape(float.(X), 1, :))
+(gp::AbstractMOImprovedMLHGP{T, 1})(X::AbstractVector{<:Real}) where {T} = FiniteMOGP(gp, reshape(float.(X), 1, :))
 
 
 ## Concrete Independent MO types ##
@@ -65,7 +65,7 @@ Random.rand(fgp::FiniteMOGP) = rand(Random.default_rng(), fgp)
 
 MO GP with `D` independent [`SOHomoscedasticGP`](@ref) outputs.
 """
-struct IndependentHomoscedasticGP{T <: AbstractFloat, P, D} <: MOHomoscedasticGP{T, P, D}
+struct IndependentHomoscedasticGP{T <: AbstractFloat, P, D} <: AbstractMOHomoscedasticGP{T, P, D}
     models::Vector{SOHomoscedasticGP{T, P}}
 
     function IndependentHomoscedasticGP{T, P, D}(
@@ -85,7 +85,7 @@ IndependentHomoscedasticGP(models::Vector{SOHomoscedasticGP{T, P}}) where {T, P}
 
 MO GP with `D` independent [`SOMLHGP`](@ref) outputs.
 """
-struct IndependentMLHGP{T <: AbstractFloat, P, D} <: MOMLHGP{T, P, D}
+struct IndependentMLHGP{T <: AbstractFloat, P, D} <: AbstractMOMLHGP{T, P, D}
     models::Vector{SOMLHGP{T, P}}
 
     function IndependentMLHGP{T, P, D}(models::Vector{SOMLHGP{T, P}}) where {T, P, D}
@@ -103,7 +103,7 @@ IndependentMLHGP(models::Vector{SOMLHGP{T, P}}) where {T, P} =
 
 MO GP with `D` independent [`SOImprovedMLHGP`](@ref) outputs.
 """
-struct IndependentImprovedMLHGP{T <: AbstractFloat, P, D} <: MOImprovedMLHGP{T, P, D}
+struct IndependentImprovedMLHGP{T <: AbstractFloat, P, D} <: AbstractMOImprovedMLHGP{T, P, D}
     models::Vector{SOImprovedMLHGP{T, P}}
 
     function IndependentImprovedMLHGP{T, P, D}(

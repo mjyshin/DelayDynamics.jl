@@ -12,15 +12,15 @@ using Test
 
     @testset "user-stated flow with StateSpaceSet input" begin
         y_sss = StateSpaceSet(y)
-        emb = Embedding(y_sss, 3; reducer_phase = :pca, pratio = 0.99)
+        emb = Embedding(y_sss, 3; reducer_phase = PCAReducer(pratio = 0.99))
         @test emb isa Embedding
         @test emb.z isa StateSpaceSet
         @test length(emb.z) > 0
 
         prop = Propagator(
             emb.z, y_sss;
-            prop_mode = :joint, vars = 1:2, Δt = 1,
-            noise = :homoscedastic
+            prop_mode = JointMode(), vars = 1:2, Δt = 1,
+            noise = Homoscedastic()
         )
         @test prop isa JointDataPropagator
 
@@ -85,12 +85,12 @@ using Test
         y_sss = StateSpaceSet(y)   # y is N×M; SSS treats rows as samples
         @test y_sss isa StateSpaceSet
 
-        emb = Embedding(y_sss, 3; reducer_phase = :pca, pratio = 0.99)
+        emb = Embedding(y_sss, 3; reducer_phase = PCAReducer(pratio = 0.99))
 
         prop = Propagator(
             emb.z, y_sss;
-            prop_mode = :delta, vars = 1:2, Δt = 1,
-            noise = :homoscedastic
+            prop_mode = DeltaMode(), vars = 1:2, Δt = 1,
+            noise = Homoscedastic()
         )
         @test prop isa DataDeltaPropagator
 
@@ -103,11 +103,11 @@ using Test
 
     @testset "step! advances all trajectories" begin
         y_sss2 = StateSpaceSet(y)
-        emb = Embedding(y_sss2, 3; reducer_phase = :pca, pratio = 0.99)
+        emb = Embedding(y_sss2, 3; reducer_phase = PCAReducer(pratio = 0.99))
         prop = Propagator(
             emb.z, y_sss2;
-            prop_mode = :delta, vars = 1:2, Δt = 1,
-            noise = :homoscedastic
+            prop_mode = DeltaMode(), vars = 1:2, Δt = 1,
+            noise = Homoscedastic()
         )
         sys = DynamicalSystem(Dynamics(prop, emb.encoder), y_sss2; trajectories = 3)
         @test length(sys) == 3

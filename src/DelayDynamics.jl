@@ -5,6 +5,7 @@ module DelayDynamics
 using Reexport    # must come before any @reexport
 using ComponentArrays
 using Distributions
+using PrecompileTools: PrecompileTools
 import DynamicalSystemsBase: StateSpaceSet    # import before @reexport to allow constructor extension in utils.jl
 @reexport using DynamicalSystemsBase          # brings StateSpaceSet, trajectory, step!,
 # reinit!, current_state, current_time,
@@ -36,30 +37,39 @@ using UMAP
 
 ## Internal submodules ##
 
-include("utils.jl")
-
 include("DiffusionMaps/DiffusionMaps.jl")
 using .DiffusionMaps
 export DiffusionMap
+export DiffusionKernel, FixedBandwidth, VariableBandwidth
 
 include("ConsensusUMAPs/ConsensusUMAPs.jl")
 using .ConsensusUMAPs
 export ConsensusUMAP
 export spatial_median
+export ConsensusMetric, GeometricMedian, ArithmeticMean
 
 include("HeteroscedasticGPs/HeteroscedasticGPs.jl")
 using .HeteroscedasticGPs
 # GP type hierarchy
 export GaussianProcess, SOGaussianProcess
+# Abstract family types (fit dispatch targets / isa checks)
+export AbstractHomoscedasticGP
+export AbstractHeteroscedasticGP, AbstractMLHGP, AbstractImprovedMLHGP
 # SO concrete types
-export HomoscedasticGP
-export HeteroscedasticGP, MLHGP, ImprovedMLHGP
+export SOHomoscedasticGP, SOMLHGP, SOImprovedMLHGP
 # MO GP types
 export MOGaussianProcess, FiniteMOGP
 export IndependentHomoscedasticGP, IndependentMLHGP, IndependentImprovedMLHGP
 export ResidualPCAImprovedMLHGP, ResidualPCAMLHGP, DualPCAImprovedMLHGP
 export DualPCAMLHGP, ResidualPCAHomoscedasticGP, DualPCAHomoscedasticGP
+# Algorithm specs (noise + output coupling)
+export NoiseModel, Homoscedastic, MLHGP, ImprovedMLHGP, Heteroscedastic
+export MultiOutput, Independent, DualPCA, ResidualPCA
 export save_gp, load_gp
+
+# utils.jl needs the MultiOutput specs above in scope (for `_resolve_corr`); the
+# HeteroscedasticGPs submodule above is self-contained and doesn't need utils.jl.
+include("utils.jl")
 
 
 ## Stage 1: encoding ##
@@ -73,6 +83,7 @@ include("encoding/apply.jl")
 include("encoding/encode.jl")
 export predict_step, predict_step!, make_step_cache
 include("encoding/embedding.jl")
+export Reducer, PCAReducer, UMAPReducer, DMapReducer
 
 
 ## Stage 2: propagation ##
@@ -82,7 +93,7 @@ export AbstractAggregator, AbstractGaussianAggregator, Mixture, MomentMatching, 
 
 include("propagation/propagator.jl")
 export Propagator
-export PropMode, DeltaMode, ValueMode
+export PropMode, DeltaMode, ValueMode, JointMode
 export AbstractDataPropagator, AbstractPhasePropagator
 # Concrete data propagators
 export DataDeltaPropagator, DataValuePropagator, JointDataPropagator
@@ -112,6 +123,7 @@ include("decoding/train.jl")
 
 include("dynamics/dynamics.jl")
 export Dynamics
+export PropSpace, DataSpace, PhaseSpace
 export DataDynamics
 export ExtendedDataDynamics
 export PhaseDynamics
@@ -143,5 +155,10 @@ export DelayDynamicalSystem
 
 include("evaluation/wis.jl")
 export wis
+
+
+## Precompile workload ##
+
+include("precompile.jl")
 
 end  # module

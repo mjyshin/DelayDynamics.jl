@@ -93,9 +93,11 @@ Julia specialize `predict!` to the exact pipeline at compile time. `std_data` an
 - `dim_data`: number of input rows (ambient data dimension)
 - `delay`: indices of rows that get delay-embedded; non-`delay` rows pass through as 1×n′
 - `dim_phase`: cached phase-space dimension (output rows of `predict`)
-- `std_data`, `reducer_delay`, `reducer_phase`, `std_phase`: the stages
+- `std_data`, `reducer_delay`, `std_delay`, `reducer_phase`, `std_phase`: the stages.
+  `std_delay` z-scores the per-variable-reduced representation; it is only fit (else
+  `NoStage`) when a `reducer_delay` was applied *and* a `reducer_phase` follows.
 """
-struct Encoder{T <: AbstractFloat, R0, R1}
+struct Encoder{T <: AbstractFloat, R0, S1, R1}
     d::Int
     τ::Int
     dim_data::Int
@@ -104,6 +106,7 @@ struct Encoder{T <: AbstractFloat, R0, R1}
 
     std_data::ZScoreTransform{T, Vector{T}}
     reducer_delay::R0
+    std_delay::S1
     reducer_phase::R1
     std_phase::ZScoreTransform{T, Vector{T}}
 
@@ -115,9 +118,10 @@ struct Encoder{T <: AbstractFloat, R0, R1}
             dim_phase::Int,
             std_data::ZScoreTransform{T, Vector{T}},
             reducer_delay::R0,
+            std_delay::S1,
             reducer_phase::R1,
             std_phase::ZScoreTransform{T, Vector{T}},
-        ) where {T <: AbstractFloat, R0, R1}
+        ) where {T <: AbstractFloat, R0, S1, R1}
         d > 0 || throw(ArgumentError("d must be a positive integer, got $d"))
         τ > 0 || throw(ArgumentError("τ must be a positive integer, got $τ"))
         dim_data > 0 || throw(ArgumentError("dim_data must be positive, got $dim_data"))
@@ -127,9 +131,9 @@ struct Encoder{T <: AbstractFloat, R0, R1}
         issorted(delay) && allunique(delay) ||
             throw(ArgumentError("delay must be sorted and unique"))
 
-        return new{T, R0, R1}(
+        return new{T, R0, S1, R1}(
             d, τ, dim_data, delay, dim_phase,
-            std_data, reducer_delay, reducer_phase, std_phase,
+            std_data, reducer_delay, std_delay, reducer_phase, std_phase,
         )
     end
 end

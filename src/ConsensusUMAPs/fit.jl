@@ -1,7 +1,7 @@
 ## Fit / predict ##
 
 """
-    fit(ConsensusUMAP, X, n_components=2; n_consensus=1, n_median=1, op=:median, kwargs...)
+    fit(ConsensusUMAP, X, n_components=2; n_consensus=1, n_median=1, metric=GeometricMedian(), kwargs...)
 
 Fit a [`ConsensusUMAP`](@ref) on data `X` (`D × n`). MultivariateStats-style entry
 point — analogous to `fit(PCA, X)` and `fit(DiffusionMap, X)`.
@@ -14,9 +14,9 @@ point — analogous to `fit(PCA, X)` and `fit(DiffusionMap, X)`.
   consensus averages out basin-to-basin variance.
 - `n_median::Int=1`: number of `UMAP.transform` calls medianed per `predict`
   invocation. Smooths the per-call SGD (negative-sampling) noise.
-- `op::Symbol=:median`: consensus operator across the `n_consensus` fits. `:median`
-  uses the Frobenius geometric median (50% breakdown — recommended); `:mean` uses
-  the arithmetic mean.
+- `metric::`[`ConsensusMetric`](@ref)`=GeometricMedian()`: consensus metric across the
+  `n_consensus` fits. `GeometricMedian()` uses the Frobenius geometric median (50%
+  breakdown — recommended); `ArithmeticMean()` uses the arithmetic mean.
 
 Remaining kwargs are forwarded to `UMAP.fit`.
 
@@ -32,7 +32,7 @@ function fit(
         n_components::Int = 2;
         n_consensus::Int = 1,
         n_median::Int = 1,
-        op::Symbol = :median,
+        metric::ConsensusMetric = GeometricMedian(),
         kwargs...,
     )
     n_consensus ≥ 1 || throw(ArgumentError("n_consensus must be ≥ 1"))
@@ -61,7 +61,7 @@ function fit(
     embeddings = [reduce(hcat, u.embedding) for u in umaps]
 
     # (3) GPA consensus across fits.
-    consensus, stability = procrustes(embeddings; op = op)
+    consensus, stability = procrustes(embeddings; metric = metric)
 
     # (4) Swap the consensus embedding into a UMAPResult (using umaps[1] as the
     #     carrier — its `data`, `config`, `knns_dists` are read by `UMAP.transform`

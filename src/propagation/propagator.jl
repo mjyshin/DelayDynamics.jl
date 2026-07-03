@@ -3,15 +3,17 @@
 """
     PropMode
 
-Singleton-trait supertype for the *rollout rule* of a [`Propagator`](@ref).
-Concrete subtypes:
+Singleton-trait supertype selecting the *rollout rule* of a [`Propagator`](@ref),
+passed as `prop_mode=…` to the [`Propagator`](@ref) constructors. Concrete subtypes:
 
 - [`DeltaMode`](@ref): `x' = x + f(x)` — the propagator GPs model increments.
 - [`ValueMode`](@ref): `x' = f(x)`     — the propagator GPs model raw values.
+- [`JointMode`](@ref): fit both a delta and a value propagator (the default).
 """
 abstract type PropMode end
 struct DeltaMode <: PropMode end
 struct ValueMode <: PropMode end
+struct JointMode <: PropMode end
 
 
 ## Propagator ##

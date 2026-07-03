@@ -7,9 +7,23 @@ Abstract supertype for diffusion map models. Concrete subtypes:
 - [`FixedBwDiffusionMap`](@ref) — Coifman & Lafon (2006), fixed-bandwidth Gaussian kernel.
 - [`VariableBwDiffusionMap`](@ref) — Berry & Harlim (2016), variable-bandwidth kernel.
 
-Use `fit(DiffusionMap, X; kernel=:fixed)` (default) or `kernel=:variable` for dispatch.
+Use `fit(DiffusionMap, X; kernel=VariableBandwidth())` (default) or
+`kernel=FixedBandwidth()` for dispatch.
 """
 abstract type DiffusionMap{T <: AbstractFloat} end
+
+
+## Kernel spec ##
+
+"""
+    DiffusionKernel
+
+Spec selecting the diffusion-map kernel, passed as `kernel=…` to
+`fit(DiffusionMap, …)`: [`VariableBandwidth`](@ref) (default) or [`FixedBandwidth`](@ref).
+"""
+abstract type DiffusionKernel end
+struct FixedBandwidth <: DiffusionKernel end
+struct VariableBandwidth <: DiffusionKernel end
 
 ## FixedBwDiffusionMap ##
 

@@ -17,7 +17,7 @@ using Test
     y_sss = StateSpaceSet(y_raw')
 
     @testset "DataValuePropagator corr=true — types and shapes" begin
-        prop = DataValuePropagator(z_sss, y_sss; Δt = 1, corr = true, noise = :homoscedastic)
+        prop = DataValuePropagator(z_sss, y_sss; Δt = 1, corr = true, noise = Homoscedastic())
         @test prop isa DataValuePropagator
         @test prop isa AbstractDataPropagator
         @test isempty(prop.vars_indep)
@@ -45,7 +45,7 @@ using Test
     end
 
     @testset "DataDeltaPropagator corr=true — types and shapes" begin
-        prop = DataDeltaPropagator(z_sss, y_sss; Δt = 1, corr = true, noise = :homoscedastic)
+        prop = DataDeltaPropagator(z_sss, y_sss; Δt = 1, corr = true, noise = Homoscedastic())
         @test prop isa DataDeltaPropagator
         @test isempty(prop.vars_indep)
         @test size(prop) == (2, 3, 1)
@@ -60,7 +60,7 @@ using Test
     end
 
     @testset "JointDataPropagator corr=true — types and shapes" begin
-        prop = JointDataPropagator(z_sss, y_sss; Δt = 1, corr = true, noise = :homoscedastic)
+        prop = JointDataPropagator(z_sss, y_sss; Δt = 1, corr = true, noise = Homoscedastic())
         @test prop isa JointDataPropagator
         @test size(prop) == (2, 3, 1)
 
@@ -72,8 +72,8 @@ using Test
 
     @testset "corr=true routes to PCA via Propagator dispatcher" begin
         prop = Propagator(z_sss, y_sss;
-                          corr = true, prop_mode = :value,
-                          Δt = 1, noise = :homoscedastic)
+                          corr = true, prop_mode = ValueMode(),
+                          Δt = 1, noise = Homoscedastic())
         @test prop isa DataValuePropagator
         @test isempty(prop.vars_indep)
         @test size(prop) == (2, 3, 1)
@@ -81,8 +81,8 @@ using Test
 
     @testset "corr=false routes to indep via Propagator dispatcher" begin
         prop = Propagator(z_sss, y_sss;
-                          corr = false, prop_mode = :value,
-                          Δt = 1, noise = :homoscedastic)
+                          corr = false, prop_mode = ValueMode(),
+                          Δt = 1, noise = Homoscedastic())
         @test prop isa DataValuePropagator
         @test isempty(prop.vars_corr)
         @test !isempty(prop.vars_indep)
@@ -90,10 +90,10 @@ using Test
 
     @testset "pratio_noise < 1 — residual dims non-zero" begin
         prop = DataValuePropagator(z_sss, y_sss;
-                                   Δt = 1, corr = true, pratio_noise = 0.8, noise = :homoscedastic)
+                                   Δt = 1, corr = DualPCA(pratio_noise = 0.8), noise = Homoscedastic())
         gp = prop.gps_corr[1]
         @test !all(iszero, gp.λ_res)
-        @test size(gp.V, 2) < 3   # K < D retained noise PCs (V is noise basis in DualPCA)
+        @test size(gp.W, 2) < 3   # K < D retained noise PCs (W is noise basis in DualPCA)
 
         fp = prop(z_raw[:, end])
         y_next = rand(fp)
@@ -102,7 +102,7 @@ using Test
 
     @testset "Correlated sampling — PCA should recover training correlation" begin
         Random.seed!(123)
-        prop = DataValuePropagator(z_sss, y_sss; Δt = 1, corr = true, noise = :homoscedastic)
+        prop = DataValuePropagator(z_sss, y_sss; Δt = 1, corr = true, noise = Homoscedastic())
         fp = prop(z_raw[:, end])
         n_samples = 2000
         samples = [rand(fp)[1] for _ in 1:n_samples]
@@ -113,7 +113,7 @@ using Test
     end
 
     @testset "mean_and_var and mean_and_std" begin
-        prop = DataValuePropagator(z_sss, y_sss; Δt = 1, corr = true, noise = :homoscedastic)
+        prop = DataValuePropagator(z_sss, y_sss; Δt = 1, corr = true, noise = Homoscedastic())
         fp = prop(z_raw[:, end])
         μ, σ2 = mean_and_var(fp)
         @test dimension(μ) == 3
@@ -124,7 +124,7 @@ using Test
     end
 
     @testset "PhaseValuePropagator corr=true" begin
-        prop = PhaseValuePropagator(z_sss; Δt = 1, corr = true, noise = :homoscedastic)
+        prop = PhaseValuePropagator(z_sss; Δt = 1, corr = true, noise = Homoscedastic())
         @test prop isa PhaseValuePropagator
         @test prop isa AbstractPhasePropagator
         @test isempty(prop.vars_indep)
@@ -143,7 +143,7 @@ using Test
     end
 
     @testset "PhaseDeltaPropagator corr=true" begin
-        prop = PhaseDeltaPropagator(z_sss; Δt = 1, corr = true, noise = :homoscedastic)
+        prop = PhaseDeltaPropagator(z_sss; Δt = 1, corr = true, noise = Homoscedastic())
         @test prop isa PhaseDeltaPropagator
         @test isempty(prop.vars_indep)
         fp = prop(z_raw[:, end])
@@ -152,7 +152,7 @@ using Test
     end
 
     @testset "JointPhasePropagator corr=true" begin
-        prop = JointPhasePropagator(z_sss; Δt = 1, corr = true, noise = :homoscedastic)
+        prop = JointPhasePropagator(z_sss; Δt = 1, corr = true, noise = Homoscedastic())
         @test prop isa JointPhasePropagator
         @test size(prop) == (2, 2, 1)
         fp = prop(z_raw[:, end])
@@ -161,7 +161,7 @@ using Test
     end
 
     @testset "PCA round-trip — W is orthonormal at pratio_noise=1" begin
-        prop = DataValuePropagator(z_sss, y_sss; Δt = 1, corr = true, pratio_noise = 1.0, noise = :homoscedastic)
+        prop = DataValuePropagator(z_sss, y_sss; Δt = 1, corr = DualPCA(pratio_noise = 1.0), noise = Homoscedastic())
         gp = prop.gps_corr[1]
         W = gp.W   # D×R where R=D when pratio=1
         @test W' * W ≈ I atol=1e-10

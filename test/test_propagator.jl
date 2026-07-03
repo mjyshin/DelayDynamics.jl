@@ -12,7 +12,7 @@ using Test
     Δt = [1]
 
     @testset "DataDeltaPropagator — pure indep (default)" begin
-        pd = DataDeltaPropagator(z_sss, y_sss; Δt, noise = :homoscedastic)
+        pd = DataDeltaPropagator(z_sss, y_sss; Δt, noise = Homoscedastic())
         @test pd isa DataDeltaPropagator
         @test pd isa AbstractDataPropagator
         @test pd.vars == collect(1:D)
@@ -34,7 +34,7 @@ using Test
     end
 
     @testset "DataValuePropagator — pure indep" begin
-        pv = DataValuePropagator(z_sss, y_sss; Δt, noise = :homoscedastic)
+        pv = DataValuePropagator(z_sss, y_sss; Δt, noise = Homoscedastic())
         @test pv isa DataValuePropagator
         @test pv isa AbstractDataPropagator
         @test isempty(pv.vars_corr)
@@ -51,7 +51,7 @@ using Test
     end
 
     @testset "DataDeltaPropagator — pure PCA" begin
-        pd_corr = DataDeltaPropagator(z_sss, y_sss; Δt, corr = true, noise = :homoscedastic)
+        pd_corr = DataDeltaPropagator(z_sss, y_sss; Δt, corr = true, noise = Homoscedastic())
         @test pd_corr isa DataDeltaPropagator
         @test isempty(pd_corr.vars_indep)
         @test pd_corr.vars_corr == collect(1:D)
@@ -76,7 +76,7 @@ using Test
     @testset "DataDeltaPropagator — mixed indep+PCA" begin
         corr_sel = [1, 2]
         pd_mix = DataDeltaPropagator(
-            z_sss, y_sss; Δt, corr = corr_sel, noise = :homoscedastic,
+            z_sss, y_sss; Δt, corr = DualPCA(), vars_corr = corr_sel, noise = Homoscedastic(),
         )
         @test pd_mix isa DataDeltaPropagator
         @test pd_mix.vars_corr == corr_sel
@@ -92,27 +92,27 @@ using Test
 
     @testset "corr degenerate fallback" begin
         # Single vars_corr entry → PCA on 1 output is trivial; falls back to all-indep
-        pd = DataDeltaPropagator(z_sss, y_sss; Δt, corr = [2], noise = :homoscedastic)
+        pd = DataDeltaPropagator(z_sss, y_sss; Δt, corr = DualPCA(), vars_corr = [2], noise = Homoscedastic())
         @test isempty(pd.vars_corr)
         @test pd.vars_indep == collect(1:D)
 
         # corr=true with only 1 selected var → falls back
-        pd2 = DataDeltaPropagator(z_sss, y_sss; Δt, vars = [3], corr = true, noise = :homoscedastic)
+        pd2 = DataDeltaPropagator(z_sss, y_sss; Δt, vars = [3], corr = true, noise = Homoscedastic())
         @test isempty(pd2.vars_corr)
         @test pd2.vars_indep == [3]
 
         # corr pointing outside the model → treated as empty → falls back
-        pd3 = DataDeltaPropagator(z_sss, y_sss; Δt, corr = [99], noise = :homoscedastic)
+        pd3 = DataDeltaPropagator(z_sss, y_sss; Δt, corr = DualPCA(), vars_corr = [99], noise = Homoscedastic())
         @test isempty(pd3.vars_corr)
 
         # Two corr entries → kept (not degenerate)
-        pd4 = DataDeltaPropagator(z_sss, y_sss; Δt, corr = [1, 2], noise = :homoscedastic)
+        pd4 = DataDeltaPropagator(z_sss, y_sss; Δt, corr = DualPCA(), vars_corr = [1, 2], noise = Homoscedastic())
         @test pd4.vars_corr == [1, 2]
         @test pd4.vars_indep == [3, 4]
     end
 
     @testset "JointDataPropagator" begin
-        jp = JointDataPropagator(z_sss, y_sss; Δt, noise = :homoscedastic)
+        jp = JointDataPropagator(z_sss, y_sss; Δt, noise = Homoscedastic())
         @test jp isa JointDataPropagator
         @test jp isa AbstractDataPropagator
         @test jp.vars == collect(1:D)
@@ -129,22 +129,22 @@ using Test
     end
 
     @testset "Propagator dispatcher" begin
-        p_delta = Propagator(z_sss, y_sss; prop_mode = :delta, noise = :homoscedastic)
+        p_delta = Propagator(z_sss, y_sss; prop_mode = DeltaMode(), noise = Homoscedastic())
         @test p_delta isa DataDeltaPropagator
 
-        p_value = Propagator(z_sss, y_sss; prop_mode = :value, noise = :homoscedastic)
+        p_value = Propagator(z_sss, y_sss; prop_mode = ValueMode(), noise = Homoscedastic())
         @test p_value isa DataValuePropagator
 
-        p_joint = Propagator(z_sss, y_sss; prop_mode = :joint, noise = :homoscedastic)
+        p_joint = Propagator(z_sss, y_sss; prop_mode = JointMode(), noise = Homoscedastic())
         @test p_joint isa JointDataPropagator
 
-        p_corr = Propagator(z_sss, y_sss; corr = true, noise = :homoscedastic)
+        p_corr = Propagator(z_sss, y_sss; corr = true, noise = Homoscedastic())
         @test p_corr isa JointDataPropagator
         @test isempty(p_corr.delta.vars_indep)
     end
 
     @testset "Variable selection" begin
-        pd = DataDeltaPropagator(z_sss, y_sss; Δt, vars = [1, 3], noise = :homoscedastic)
+        pd = DataDeltaPropagator(z_sss, y_sss; Δt, vars = [1, 3], noise = Homoscedastic())
         @test pd.vars == [1, 3]
 
         fp = pd(ColVecs(randn(P, length(Δt))))
@@ -155,7 +155,7 @@ using Test
     end
 
     @testset "PhaseDeltaPropagator — pure indep" begin
-        pp = PhaseDeltaPropagator(z_sss; Δt, noise = :homoscedastic)
+        pp = PhaseDeltaPropagator(z_sss; Δt, noise = Homoscedastic())
         @test pp isa PhaseDeltaPropagator
         @test pp isa AbstractPhasePropagator
         @test isempty(pp.vars_corr)
@@ -169,7 +169,7 @@ using Test
     end
 
     @testset "PhaseValuePropagator — pure PCA" begin
-        pp = PhaseValuePropagator(z_sss; Δt, corr = true, noise = :homoscedastic)
+        pp = PhaseValuePropagator(z_sss; Δt, corr = true, noise = Homoscedastic())
         @test pp isa PhaseValuePropagator
         @test isempty(pp.vars_indep)
         @test pp.vars_corr == collect(1:P)
@@ -182,7 +182,7 @@ using Test
     end
 
     @testset "JointPhasePropagator" begin
-        jp = JointPhasePropagator(z_sss; Δt, noise = :homoscedastic)
+        jp = JointPhasePropagator(z_sss; Δt, noise = Homoscedastic())
         @test jp isa JointPhasePropagator
         @test jp isa AbstractPhasePropagator
 
@@ -194,16 +194,16 @@ using Test
     end
 
     @testset "Propagator phase dispatcher" begin
-        pp = Propagator(z_sss; prop_mode = :delta, noise = :homoscedastic)
+        pp = Propagator(z_sss; prop_mode = DeltaMode(), noise = Homoscedastic())
         @test pp isa PhaseDeltaPropagator
 
-        pp_corr = Propagator(z_sss; corr = true, noise = :homoscedastic)
+        pp_corr = Propagator(z_sss; corr = true, noise = Homoscedastic())
         @test pp_corr isa JointPhasePropagator
         @test isempty(pp_corr.delta.vars_indep)
     end
 
     @testset "mean_and_var — multiple lags" begin
-        pd = DataValuePropagator(z_sss, y_sss; Δt = [1, 2], noise = :homoscedastic)
+        pd = DataValuePropagator(z_sss, y_sss; Δt = [1, 2], noise = Homoscedastic())
         fp = pd(randn(P, 2))
         μ, σ² = mean_and_var(fp)
         @test size(Matrix(μ)) == (1, D)
@@ -214,7 +214,7 @@ using Test
     @testset "Aggregator dispatch" begin
         Δt2 = [1, 2]
 
-        pd = DataDeltaPropagator(z_sss, y_sss; Δt = Δt2, noise = :homoscedastic)
+        pd = DataDeltaPropagator(z_sss, y_sss; Δt = Δt2, noise = Homoscedastic())
         fp = pd(ColVecs(randn(P, length(Δt2))))
         Y_past = ColVecs(randn(D, length(Δt2)))
         out_mix = rand(fp, Y_past; aggregator = Mixture())
@@ -226,7 +226,7 @@ using Test
         @test_throws TypeError rand(fp, Y_past; aggregator = :mixture)
         @test_throws TypeError rand(fp, Y_past; aggregator = mean)
 
-        jp = JointDataPropagator(z_sss, y_sss; Δt = Δt2, noise = :homoscedastic)
+        jp = JointDataPropagator(z_sss, y_sss; Δt = Δt2, noise = Homoscedastic())
         fp_j = jp(ColVecs(randn(P, length(Δt2))))
         out_j_mix = rand(fp_j, Y_past; aggregator = Mixture())
         out_j_mm  = rand(fp_j, Y_past; aggregator = MomentMatching())
@@ -235,7 +235,7 @@ using Test
         @test all(isfinite, out_j_mm[1])
         @test all(isfinite, out_j_wb[1])
 
-        pp = PhaseDeltaPropagator(z_sss; Δt = Δt2, noise = :homoscedastic)
+        pp = PhaseDeltaPropagator(z_sss; Δt = Δt2, noise = Homoscedastic())
         fp_p = pp(ColVecs(randn(P, length(Δt2))))
         z_mix = rand(fp_p; aggregator = Mixture())
         z_mm  = rand(fp_p; aggregator = MomentMatching())
@@ -244,7 +244,7 @@ using Test
         @test all(isfinite, z_mm[1])
         @test all(isfinite, z_wb[1])
 
-        jpp = JointPhasePropagator(z_sss; Δt = Δt2, noise = :homoscedastic)
+        jpp = JointPhasePropagator(z_sss; Δt = Δt2, noise = Homoscedastic())
         fp_jp = jpp(ColVecs(randn(P, length(Δt2))))
         zj_mix = rand(fp_jp; aggregator = Mixture())
         zj_mm  = rand(fp_jp; aggregator = MomentMatching())
@@ -275,7 +275,7 @@ using Test
 
     @testset "var()/mean_and_var() aggregator consistency" begin
         Δt2 = [1, 2]
-        pd = DataDeltaPropagator(z_sss, y_sss; Δt = Δt2, noise = :homoscedastic)
+        pd = DataDeltaPropagator(z_sss, y_sss; Δt = Δt2, noise = Homoscedastic())
         fp = pd(ColVecs(randn(P, length(Δt2))))
         Y_past = ColVecs(randn(D, length(Δt2)))
 

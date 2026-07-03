@@ -1,64 +1,64 @@
-## Improved MLHGP ##
+## Improved AbstractMLHGP ##
 
 """
-    ImprovedMLHGP{T<:AbstractFloat}
+    AbstractImprovedMLHGP{T<:AbstractFloat}
 
 Abstract family type for improved most-likely-heteroscedastic-GP predictors
 (Zhang & Ni 2020). Concrete subtypes: [`SOImprovedMLHGP`](@ref) (single-output)
-and [`MOImprovedMLHGP`](@ref) (multi-output, abstract parent of
+and [`AbstractMOImprovedMLHGP`](@ref) (multi-output, abstract parent of
 `IndependentImprovedMLHGP`, [`ResidualPCAImprovedMLHGP`](@ref), and
 [`DualPCAImprovedMLHGP`](@ref)).
 
-Use `fit(ImprovedMLHGP, X, y)` for SO or `fit(ImprovedMLHGP, X, Y)` for MO.
+Use `fit(AbstractImprovedMLHGP, X, y)` for SO or `fit(AbstractImprovedMLHGP, X, Y)` for MO.
 """
-abstract type ImprovedMLHGP{T <: AbstractFloat} <: HeteroscedasticGP{T} end
+abstract type AbstractImprovedMLHGP{T <: AbstractFloat} <: AbstractHeteroscedasticGP{T} end
 
 """
-    MOImprovedMLHGP{T, P, D}
+    AbstractMOImprovedMLHGP{T, P, D}
 
-Abstract supertype for multi-output ImprovedMLHGP predictors. `T` = float type,
+Abstract supertype for multi-output AbstractImprovedMLHGP predictors. `T` = float type,
 `P` = input dimension, `D` = number of outputs.
 
 Concrete subtypes: [`IndependentImprovedMLHGP`](@ref), [`ResidualPCAImprovedMLHGP`](@ref),
 [`DualPCAImprovedMLHGP`](@ref).
 """
-abstract type MOImprovedMLHGP{T <: AbstractFloat, P, D} <: ImprovedMLHGP{T} end
+abstract type AbstractMOImprovedMLHGP{T <: AbstractFloat, P, D} <: AbstractImprovedMLHGP{T} end
 
-indim(::MOImprovedMLHGP{T, P}) where {T, P} = P
-outdim(::MOImprovedMLHGP{T, P, D}) where {T, P, D} = D
+indim(::AbstractMOImprovedMLHGP{T, P}) where {T, P} = P
+outdim(::AbstractMOImprovedMLHGP{T, P, D}) where {T, P, D} = D
 
 """
     SOImprovedMLHGP{T, P}
 
 Heteroscedastic GP fit via the improved most-likely-heteroscedastic-GP method
-(Zhang & Ni 2020), a refinement of the original MLHGP (Kersting et al. 2007).
+(Zhang & Ni 2020), a refinement of the original AbstractMLHGP (Kersting et al. 2007).
 
 Two homoscedastic GPs are trained:
-- `trend`: GP on `(X, y)` for the conditional mean
+- `signal`: GP on `(X, y)` for the conditional mean
 - `noise`: GP on `(X, |y - μ(X)|ᵛ)` for the conditional `v`-th absolute moment of
   the residuals. The noise std at any new query is recovered via the
   [`correction_factor`](@ref) of the absolute moment of a Gaussian.
 
 # Fields
-- `trend::SOHomoscedasticGP{T, P}`
+- `signal::SOHomoscedasticGP{T, P}`
 - `noise::SOHomoscedasticGP{T, P}`
 - `v::Int`: absolute-moment order (`v=1` absolute residual, default, most robust;
   `v=2` squared residual)
 
 See also [`SOMLHGP`](@ref) for the original iterative algorithm.
 """
-struct SOImprovedMLHGP{T <: AbstractFloat, P} <: ImprovedMLHGP{T}
-    trend::SOHomoscedasticGP{T, P}
+struct SOImprovedMLHGP{T <: AbstractFloat, P} <: AbstractImprovedMLHGP{T}
+    signal::SOHomoscedasticGP{T, P}
     noise::SOHomoscedasticGP{T, P}
     v::Int
 
     function SOImprovedMLHGP(
-            trend::SOHomoscedasticGP{T, P},
+            signal::SOHomoscedasticGP{T, P},
             noise::SOHomoscedasticGP{T, P},
             v::Int,
         ) where {T, P}
         v > 0 || throw(ArgumentError("absolute-moment order v must be positive, got $v"))
-        return new{T, P}(trend, noise, v)
+        return new{T, P}(signal, noise, v)
     end
 end
 
@@ -73,40 +73,38 @@ outdim(::SOImprovedMLHGP) = 1
 
 Evaluate the predictive distribution at `X` (e.g. `ColVecs(X_mat)` or `RowVecs(X_mat)`).
 The het noise `ϵ²` at each query point is predicted by the noise GP using the
-[`correction_factor`](@ref), then used as diagonal noise for the trend posterior.
+[`correction_factor`](@ref), then used as diagonal noise for the signal posterior.
 """
 function (gp::SOImprovedMLHGP)(X::AbstractVector{<:AbstractVector})
     s_v = correction_factor(gp.v)
     ϵ² = moment_to_noise_var(mean(gp.noise.ρ(X)), gp.v, s_v)
-    return gp.trend.ρ(X, Diagonal(ϵ²))
+    return gp.signal.ρ(X, Diagonal(ϵ²))
 end
 
 
 ## Training ##
 
 """
-    fit(::Type{ImprovedMLHGP}, X, y; v=1, θ_init=NamedTuple(), kernel=SEKernel(),
+    fit(::Type{AbstractImprovedMLHGP}, X, y; v=1, θ_init=NamedTuple(), kernel=SEKernel(),
         δ=1e-12, δ_max=1e-3, kwargs...)
 
-Train an improved-MLHGP heteroscedastic GP (Zhang & Ni 2020) on inputs `X` and
+Train an improved-AbstractMLHGP heteroscedastic GP (Zhang & Ni 2020) on inputs `X` and
 targets `y` (`n`). Returns a [`SOImprovedMLHGP`](@ref).
 
 `X` can be `ColVecs(M)`, `RowVecs(M)`, or a plain `AbstractMatrix` (column-major
 assumed, with an ambiguity warning).
 
 Algorithm:
-1. Fit a trend GP `gp_1` on `(X, y)` (homoscedastic).
+1. Fit a signal GP `gp_1` on `(X, y)` (homoscedastic).
 2. Form pseudo-targets `zᵢ = |yᵢ − μ_1(xᵢ)|ᵛ`.
 3. Fit a noise GP `gp_2` on `(X, z)` (homoscedastic, models the absolute `v`-th moment).
 4. Recover per-point noise stds `ϵᵢ = (max(0, μ_2(xᵢ)) · s_v)^(1/v)`.
-5. Refit the trend GP with the recovered diagonal noise to get the final posterior.
+5. Refit the signal GP with the recovered diagonal noise to get the final posterior.
 """
 function fit(
-        ::Type{ImprovedMLHGP},
+        ::Type{AbstractImprovedMLHGP},
         X_raw::_GPInput,
         y::AbstractVector{<:Real};
-        pca::Bool = false,
-        pratio::Real = 1.0,
         v::Int = 1,
         θ_init::NamedTuple = NamedTuple(),
         kernel::Kernel = SEKernel(),
@@ -119,7 +117,7 @@ function fit(
     s_v = correction_factor(v)
 
     # ── Step 1: GP1 — standard homoscedastic fit on signal ────────────────────
-    gp_1 = fit(HomoscedasticGP, X, y; θ_init = θ_init, kernel = kernel, δ = δ, δ_max = δ_max, kwargs...)
+    gp_1 = fit(AbstractHomoscedasticGP, X, y; θ_init = θ_init, kernel = kernel, δ = δ, δ_max = δ_max, kwargs...)
 
     # ── Step 2: pseudo-targets  zᵢ ≔ |rᵢ|ᵛ ────────────────────────────────────
     μ_y = mean(gp_1.ρ(X))
@@ -127,13 +125,13 @@ function fit(
     z = abs.(r) .^ v
 
     # ── Step 3: GP2 — standard homoscedastic fit on pseudo-targets ────────────
-    gp_2 = fit(HomoscedasticGP, X, z; θ_init = θ_init, kernel = kernel, δ = δ, δ_max = δ_max, kwargs...)
+    gp_2 = fit(AbstractHomoscedasticGP, X, z; θ_init = θ_init, kernel = kernel, δ = δ, δ_max = δ_max, kwargs...)
 
     # ── Step 4: heteroscedastic noise at training points ──────────────────────
     μ_z = mean(gp_2.ρ(X))
     ϵ = sqrt.(moment_to_noise_var(μ_z, v, s_v))
 
-    # ── Step 5: refit trend with diagonal het noise ──────────────────────────
+    # ── Step 5: refit signal with diagonal het noise ──────────────────────────
     θ_f = (gp_1.θ..., ϵ = ϵ)
     # Try δ=0 first; only absorb jitter into ϵ if Cholesky required it.
     ρ_f, δ_used = _fit_with_jitter(0, δ_max) do δ_curr
@@ -148,9 +146,9 @@ function fit(
     P = size(X_mat, 1)
     Xt = Matrix{T}(X_mat)
     yt = Vector{T}(y)
-    trend = SOHomoscedasticGP{T, P}(ρ_f, θ_f, T(lml_f), kernel, Xt, yt)
+    signal = SOHomoscedasticGP{T, P}(ρ_f, θ_f, T(lml_f), kernel, Xt, yt)
 
-    return SOImprovedMLHGP(trend, gp_2, v)
+    return SOImprovedMLHGP(signal, gp_2, v)
 end
 
 

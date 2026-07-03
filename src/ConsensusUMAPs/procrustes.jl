@@ -1,3 +1,21 @@
+## Consensus metric spec ##
+
+"""
+    ConsensusMetric
+
+Spec selecting the consensus metric used by [`procrustes`](@ref) /
+`fit(ConsensusUMAP, …)`: [`GeometricMedian`](@ref) (default, robust) or
+[`ArithmeticMean`](@ref).
+"""
+abstract type ConsensusMetric end
+struct GeometricMedian <: ConsensusMetric end
+struct ArithmeticMean <: ConsensusMetric end
+
+# Resolved lazily so `frobenius_median` (defined below) is in scope at call time.
+_consensus_fn(::GeometricMedian) = frobenius_median
+_consensus_fn(::ArithmeticMean) = Statistics.mean
+
+
 ## Spatial (geometric / L1) median ##
 
 """
@@ -67,7 +85,7 @@ function frobenius_median(Xs::AbstractVector{<:AbstractMatrix{T}}; maxiter::Int 
 end
 
 """
-    procrustes(X; iterations=1_000, tol=1e-9, op=:median) -> (consensus, stability)
+    procrustes(X; iterations=1_000, tol=1e-9, metric=GeometricMedian()) -> (consensus, stability)
 
 Generalized Procrustes analysis (Gower 1975, Goodall 1991) of a collection `X` of
 equal-shape embeddings. Each `X[i]` is centered and scale-normalized; the iteration
@@ -81,10 +99,11 @@ embedding inside `UMAP.transform`'s SGD optimizer, whose gradient clip (±4) and
 membership-function `(a, b)` are calibrated to UMAP's natural coordinate spread.
 A unit-norm consensus would be dwarfed by the per-step updates and produce noise.
 
-- `op = :median` (default, recommended): Frobenius geometric median — robust to a
-  single fit landing in a basin-swapped / mirrored solution (Fletcher et al. 2009).
-- `op = :mean`: arithmetic mean — fastest, but breakdown 0; only safe when all fits
-  land in the same basin.
+- `metric = GeometricMedian()` (default, recommended): Frobenius geometric median —
+  robust to a single fit landing in a basin-swapped / mirrored solution (Fletcher
+  et al. 2009).
+- `metric = ArithmeticMean()`: arithmetic mean — fastest, but breakdown 0; only safe
+  when all fits land in the same basin.
 
 Returns:
 - `consensus`: consensus embedding at physical UMAP scale (`geomean(σᵢ) · M_shape
@@ -96,14 +115,13 @@ function procrustes(
         X::AbstractVector{<:AbstractMatrix{T}};
         iterations::Int = 1_000,
         tol::Real = 1.0e-9,
-        op::Symbol = :median,
+        metric::ConsensusMetric = GeometricMedian(),
     ) where {T <: Real}
     all(size.(X) .== Ref(size(X[1]))) || throw(
         DimensionMismatch(
             "All embeddings must have the same shape; got sizes $(unique(size.(X)))"
         )
     )
-    op ∈ (:mean, :median) || throw(ArgumentError("op must be :mean or :median, got $op"))
 
     # (1) Center + scale-normalize each embedding (the standard Procrustes "shape"
     #     preprocessing — Dryden-Mardia §7.2)
@@ -112,7 +130,7 @@ function procrustes(
     σ = norm.(Xc)
     Xn = [x ./ s for (x, s) in zip(Xc, σ)]
 
-    consensus = op === :median ? frobenius_median : Statistics.mean
+    consensus = _consensus_fn(metric)
 
     # (2) GPA iteration to convergence (works in unit-norm "shape space")
     X_ref = copy(Xn[1])

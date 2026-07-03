@@ -13,7 +13,7 @@ using Test
     Y = randn(D, N)           # D×N outputs
 
     @testset "IndependentImprovedMLHGP via fit(GaussianProcess, X, Y)" begin
-        gp = fit(GaussianProcess, X, Y; noise = :homoscedastic)
+        gp = fit(GaussianProcess, X, Y; noise = Homoscedastic())
         @test gp isa IndependentHomoscedasticGP
         @test indim(gp) == P
         @test outdim(gp) == D
@@ -42,12 +42,12 @@ using Test
     end
 
     @testset "1-row Y reduces to SO GP" begin
-        gp = fit(GaussianProcess, X, Y[1:1, :]; noise = :homoscedastic)
-        @test gp isa HomoscedasticGP
+        gp = fit(GaussianProcess, X, Y[1:1, :]; noise = Homoscedastic())
+        @test gp isa AbstractHomoscedasticGP
     end
 
     @testset "IndependentMLHGP" begin
-        gp = fit(GaussianProcess, X, Y; noise = :mlhgp)
+        gp = fit(GaussianProcess, X, Y; noise = MLHGP())
         @test gp isa IndependentMLHGP
         @test size(mean(gp(randn(P, 3)))) == (D, 3)
     end
@@ -59,7 +59,7 @@ using Test
     end
 
     @testset "save_gp / load_gp roundtrip — IndependentHomoscedasticGP" begin
-        gp = fit(GaussianProcess, X, Y; noise = :homoscedastic)
+        gp = fit(GaussianProcess, X, Y; noise = Homoscedastic())
         path = tempname() * ".jld2"
         save_gp(path, gp)
         gp2 = load_gp(path)

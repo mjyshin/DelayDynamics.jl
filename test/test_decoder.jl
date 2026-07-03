@@ -7,12 +7,12 @@ using Test
     n_vars, N = 2, 60
     y = randn(N, n_vars)   # N×M: samples × features
 
-    emb = Embedding(StateSpaceSet(y), 2, 1; reducer_phase = :pca, pratio = 0.99)
+    emb = Embedding(StateSpaceSet(y), 2, 1; reducer_phase = PCAReducer(pratio = 0.99))
     z = emb.z                                          # StateSpaceSet (n × P)
     n = length(emb.z)
     Yt = StateSpaceSet(y[(end - n + 1):end, :])        # aligned N×M slice → SSS
 
-    dec = Decoder(z, Yt; noise = :homoscedastic)
+    dec = Decoder(z, Yt; noise = Homoscedastic())
     @test dec isa Decoder
     @test indim(dec) == outdim(emb.encoder)
     @test outdim(dec) == n_vars

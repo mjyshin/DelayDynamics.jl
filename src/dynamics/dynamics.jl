@@ -1,3 +1,16 @@
+## Propagation-space spec ##
+
+"""
+    PropSpace
+
+Singleton-trait supertype selecting which space the from-data [`Dynamics`](@ref)
+constructor builds in: [`DataSpace`](@ref) (default) or [`PhaseSpace`](@ref).
+"""
+abstract type PropSpace end
+struct DataSpace <: PropSpace end
+struct PhaseSpace <: PropSpace end
+
+
 ## Data dynamics ##
 
 abstract type Dynamics{F <: AbstractFloat, P, K} end
@@ -18,11 +31,11 @@ Accepts either a [`DataPropagator`](@ref) or a [`JointDataPropagator`](@ref).
 """
 struct DataDynamics{F <: AbstractFloat, Di, P, Do, K} <: AbstractDataDynamics{F, Di, P, Do, K}
     propagator::AbstractDataPropagator{F, P, Do, K}
-    encoder::Encoder
+    encoder::Encoder{F}
 
     function DataDynamics(
             propagator::AbstractDataPropagator{F, P, Do, K},
-            encoder::Encoder,
+            encoder::Encoder{F},
         ) where {F, P, Do, K}
         Di = indim(encoder)
         outdim(encoder) == P || throw(
@@ -46,11 +59,11 @@ standardized raw data and the phase coordinates (size `Di + P`). Use
 """
 struct ExtendedDataDynamics{F <: AbstractFloat, Di, P, Do, K} <: AbstractDataDynamics{F, Di, P, Do, K}
     propagator::AbstractDataPropagator{F, Pe, Do, K} where {Pe}
-    encoder::Encoder
+    encoder::Encoder{F}
 
     function ExtendedDataDynamics(
             propagator::AbstractDataPropagator{F, Pe, Do, K},
-            encoder::Encoder,
+            encoder::Encoder{F},
         ) where {F, Pe, Do, K}
         Di = indim(encoder)
         P = outdim(encoder)
@@ -123,7 +136,7 @@ DataDynamics(p::ExtendedDataValuePropagator, enc::Encoder) = ExtendedDataDynamic
 ## From-data convenience constructors ##
 
 """
-    DataDynamics(y, d, τ=1; reducer_phase=true, prop_mode=:joint, extend_phase=false,
+    DataDynamics(y, d, τ=1; reducer_phase=PCAReducer(), prop_mode=JointMode(), extend_phase=false,
                  kwargs_embedding=NamedTuple(), kwargs_propagator=NamedTuple())
 
 One-shot constructor: fits an `Embedding`, trains a data `Propagator`, and
@@ -138,8 +151,8 @@ function DataDynamics(
         y::_Input,
         d::Int,
         τ::Int = 1;
-        reducer_phase::Union{Bool, Symbol} = true,
-        prop_mode::Symbol = :joint,
+        reducer_phase::Union{Nothing, Reducer} = PCAReducer(),
+        prop_mode::PropMode = JointMode(),
         extend_phase::Bool = false,
         kwargs_embedding::NamedTuple = NamedTuple(),
         kwargs_propagator::NamedTuple = NamedTuple(),
@@ -152,7 +165,7 @@ function DataDynamics(
 end
 
 """
-    PhaseDynamics(y, d, τ=1; reducer_phase=true, prop_mode=:joint,
+    PhaseDynamics(y, d, τ=1; reducer_phase=PCAReducer(), prop_mode=JointMode(),
                   kwargs_embedding=NamedTuple(), kwargs_propagator=NamedTuple(),
                   kwargs_decoder=NamedTuple())
 
@@ -166,8 +179,8 @@ function PhaseDynamics(
         y::_Input,
         d::Int,
         τ::Int = 1;
-        reducer_phase::Union{Bool, Symbol} = true,
-        prop_mode::Symbol = :joint,
+        reducer_phase::Union{Nothing, Reducer} = PCAReducer(),
+        prop_mode::PropMode = JointMode(),
         kwargs_embedding::NamedTuple = NamedTuple(),
         kwargs_propagator::NamedTuple = NamedTuple(),
         kwargs_decoder::NamedTuple = NamedTuple(),
@@ -181,31 +194,29 @@ function PhaseDynamics(
 end
 
 """
-    Dynamics(y, d, τ=1; prop_space=:data, reducer_phase=true, prop_mode=:joint,
+    Dynamics(y, d, τ=1; prop_space=DataSpace(), reducer_phase=PCAReducer(), prop_mode=JointMode(),
              extend_phase=false, kwargs_embedding=NamedTuple(),
              kwargs_propagator=NamedTuple(), kwargs_decoder=NamedTuple())
 
-Unified from-data constructor. `prop_space=:data` (default) calls
-[`DataDynamics`](@ref); `prop_space=:phase` calls [`PhaseDynamics`](@ref).
+Unified from-data constructor. `prop_space=DataSpace()` (default) calls
+[`DataDynamics`](@ref); `prop_space=PhaseSpace()` calls [`PhaseDynamics`](@ref).
 `extend_phase` and `kwargs_decoder` are silently unused for the non-applicable space.
 """
 function Dynamics(
         y::_Input,
         d::Int,
         τ::Int = 1;
-        prop_space::Symbol = :data,
-        reducer_phase::Union{Bool, Symbol} = true,
-        prop_mode::Symbol = :joint,
+        prop_space::PropSpace = DataSpace(),
+        reducer_phase::Union{Nothing, Reducer} = PCAReducer(),
+        prop_mode::PropMode = JointMode(),
         extend_phase::Bool = false,
         kwargs_embedding::NamedTuple = NamedTuple(),
         kwargs_propagator::NamedTuple = NamedTuple(),
         kwargs_decoder::NamedTuple = NamedTuple(),
     )
-    if prop_space === :data
+    if prop_space isa DataSpace
         return DataDynamics(y, d, τ; reducer_phase, prop_mode, extend_phase, kwargs_embedding, kwargs_propagator)
-    elseif prop_space === :phase
-        return PhaseDynamics(y, d, τ; reducer_phase, prop_mode, kwargs_embedding, kwargs_propagator, kwargs_decoder)
     else
-        throw(ArgumentError("prop_space must be :data or :phase, got :$prop_space"))
+        return PhaseDynamics(y, d, τ; reducer_phase, prop_mode, kwargs_embedding, kwargs_propagator, kwargs_decoder)
     end
 end

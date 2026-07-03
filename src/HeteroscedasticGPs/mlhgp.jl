@@ -1,28 +1,28 @@
-## MLHGP ##
+## AbstractMLHGP ##
 
 """
-    MLHGP{T<:AbstractFloat}
+    AbstractMLHGP{T<:AbstractFloat}
 
 Abstract family type for most-likely-heteroscedastic-GP predictors (Kersting et al.
-2007). Concrete subtypes: [`SOMLHGP`](@ref) (single-output) and [`MOMLHGP`](@ref)
+2007). Concrete subtypes: [`SOMLHGP`](@ref) (single-output) and [`AbstractMOMLHGP`](@ref)
 (multi-output, abstract parent of `IndependentMLHGP` and `ResidualPCAMLHGP`).
 
-Use `fit(MLHGP, X, y)` for SO or `fit(MLHGP, X, Y)` for MO.
+Use `fit(AbstractMLHGP, X, y)` for SO or `fit(AbstractMLHGP, X, Y)` for MO.
 """
-abstract type MLHGP{T <: AbstractFloat} <: HeteroscedasticGP{T} end
+abstract type AbstractMLHGP{T <: AbstractFloat} <: AbstractHeteroscedasticGP{T} end
 
 """
-    MOMLHGP{T, P, D}
+    AbstractMOMLHGP{T, P, D}
 
-Abstract supertype for multi-output MLHGP predictors. `T` = float type,
+Abstract supertype for multi-output AbstractMLHGP predictors. `T` = float type,
 `P` = input dimension, `D` = number of outputs.
 
 Concrete subtypes: [`IndependentMLHGP`](@ref), [`ResidualPCAMLHGP`](@ref).
 """
-abstract type MOMLHGP{T <: AbstractFloat, P, D} <: MLHGP{T} end
+abstract type AbstractMOMLHGP{T <: AbstractFloat, P, D} <: AbstractMLHGP{T} end
 
-indim(::MOMLHGP{T, P}) where {T, P} = P
-outdim(::MOMLHGP{T, P, D}) where {T, P, D} = D
+indim(::AbstractMOMLHGP{T, P}) where {T, P} = P
+outdim(::AbstractMOMLHGP{T, P, D}) where {T, P, D} = D
 
 """
     SOMLHGP{T, P}
@@ -32,20 +32,20 @@ Heteroscedastic GP fit via the most-likely-heteroscedastic-GP algorithm
 estimates per-point noise variances from Bayesian residuals.
 
 Two homoscedastic GPs are trained:
-- `trend`: final heteroscedastic trend GP (G3 in the paper), with per-point
+- `signal`: final heteroscedastic signal GP (G3 in the paper), with per-point
   diagonal noise `Diagonal(g̃²)`
 - `noise`: GP on `(X, log(g²))` from the last EM iteration, for predicting
   log noise variances at new inputs
 
 # Fields
-- `trend::SOHomoscedasticGP{T, P}`
+- `signal::SOHomoscedasticGP{T, P}`
 - `noise::SOHomoscedasticGP{T, P}`
 
 See also [`SOImprovedMLHGP`](@ref) for a non-iterative, approximately unbiased
 alternative (Zhang & Ni 2020).
 """
-struct SOMLHGP{T <: AbstractFloat, P} <: MLHGP{T}
-    trend::SOHomoscedasticGP{T, P}
+struct SOMLHGP{T <: AbstractFloat, P} <: AbstractMLHGP{T}
+    signal::SOHomoscedasticGP{T, P}
     noise::SOHomoscedasticGP{T, P}
 end
 
@@ -60,43 +60,41 @@ outdim(::SOMLHGP) = 1
 
 Evaluate the predictive distribution at `X` (e.g. `ColVecs(X_mat)` or `RowVecs(X_mat)`).
 The het noise `ϵ²` at each query point is `exp(μ_log_noise(x))` predicted by the
-noise GP, used as diagonal noise for the trend posterior.
+noise GP, used as diagonal noise for the signal posterior.
 """
 function (gp::SOMLHGP)(X::AbstractVector{<:AbstractVector})
     ϵ² = max.(0, exp.(mean(gp.noise.ρ(X))))
-    return gp.trend.ρ(X, Diagonal(ϵ²))
+    return gp.signal.ρ(X, Diagonal(ϵ²))
 end
 
 
 ## Training ##
 
 """
-    fit(::Type{MLHGP}, X, y; max_iter=20, tol=1e-4, θ_init=NamedTuple(),
+    fit(::Type{AbstractMLHGP}, X, y; max_iter=20, tol=1e-4, θ_init=NamedTuple(),
         kernel=SEKernel(), δ=1e-12, δ_max=1e-3, kwargs...)
 
-Train a MLHGP (Kersting et al. 2007) via the EM-like loop in Algorithm 1.
+Train a AbstractMLHGP (Kersting et al. 2007) via the EM-like loop in Algorithm 1.
 Returns a [`SOMLHGP`](@ref).
 
 `X` can be `ColVecs(M)`, `RowVecs(M)`, or a plain `AbstractMatrix` (column-major
 assumed, with an ambiguity warning).
 
 Algorithm per iteration:
-1. Get posterior mean `μ_y` and latent variance `σ²_f` from the current trend GP.
+1. Get posterior mean `μ_y` and latent variance `σ²_f` from the current signal GP.
 2. Form `g²ᵢ = ½[(yᵢ − μ_yᵢ)² + σ²_fi + ϵ²_i]` (predictive variance at
    training points), then `zᵢ = log(max(g²ᵢ, ϵ))`.
 3. Fit a noise GP on `(X, z)`.
 4. Predict `g̃²ᵢ = max(0, exp(μ_z(xᵢ)))` at training points.
-5. Refit the trend GP with diagonal noise `Diagonal(g̃²)`.
+5. Refit the signal GP with diagonal noise `Diagonal(g̃²)`.
 6. Convergence: `‖log.(g̃²_new) − log.(g̃²_prev)‖ / (‖log.(g̃²_prev)‖ + ϵ) < tol`.
 
 Stops after `max_iter` iterations regardless of convergence.
 """
 function fit(
-        ::Type{MLHGP},
+        ::Type{AbstractMLHGP},
         X_raw::_GPInput,
         y::AbstractVector{<:Real};
-        pca::Bool = false,
-        pratio::Real = 1.0,
         max_iter::Int = 20,
         tol::Real = 1.0e-4,
         θ_init::NamedTuple = NamedTuple(),
@@ -105,12 +103,14 @@ function fit(
         δ_max::Real = 1.0e-3,
         kwargs...,
     )
+    max_iter ≥ 1 ||
+        throw(ArgumentError("MLHGP requires max_iter ≥ 1 (got $max_iter); the EM loop must run at least once to fit the noise GP"))
     X_mat = _to_colmajor(X_raw)
     X = ColVecs(X_mat)   # wrap once; never re-wrapped inside primitives
     n = length(y)
 
-    # ── Iteration 0: initial homoscedastic trend GP ──────────────────────────
-    gp_1 = fit(HomoscedasticGP, X, y; θ_init = θ_init, kernel = kernel, δ = δ, δ_max = δ_max, kwargs...)
+    # ── Iteration 0: initial homoscedastic signal GP ──────────────────────────
+    gp_1 = fit(AbstractHomoscedasticGP, X, y; θ_init = θ_init, kernel = kernel, δ = δ, δ_max = δ_max, kwargs...)
     θ_f = gp_1.θ
     # Per-point noise for iteration 0: scalar ϵ broadcast to vector
     ϵ² = fill(θ_f.ϵ^2, n)
@@ -131,12 +131,12 @@ function fit(
         z = log.(max.(g², eps(eltype(g²))))
 
         # ── Step 3: noise GP on log noise variances ──────────────────────────
-        gp_2 = fit(HomoscedasticGP, X, z; θ_init = θ_init, kernel = kernel, δ = δ, δ_max = δ_max, kwargs...)
+        gp_2 = fit(AbstractHomoscedasticGP, X, z; θ_init = θ_init, kernel = kernel, δ = δ, δ_max = δ_max, kwargs...)
 
         # ── Step 4: most likely noise at training points ─────────────────────
         g̃² = max.(0, exp.(mean(gp_2.ρ(X))))
 
-        # ── Step 5: refit trend with diagonal het noise ──────────────────────
+        # ── Step 5: refit signal with diagonal het noise ──────────────────────
         θ_f = (gp_1.θ..., ϵ = g̃²)
         # Try δ=0 first; only absorb jitter into ϵ if Cholesky required it.
         ρ_f, δ_used = _fit_with_jitter(0, δ_max) do δ_curr

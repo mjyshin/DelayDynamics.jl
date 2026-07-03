@@ -11,29 +11,29 @@ abstract type GaussianProcess{T <: AbstractFloat} end
 Base.eltype(::GaussianProcess{T}) where {T} = T
 
 """
-    HomoscedasticGP{T<:AbstractFloat}
+    AbstractHomoscedasticGP{T<:AbstractFloat}
 
 Abstract family type for all homoscedastic GPs — those with constant (non-input-
 dependent) noise. Concrete subtypes are [`SOHomoscedasticGP`](@ref) (single-output)
-and [`MOHomoscedasticGP`](@ref) (multi-output, abstract parent of
+and [`AbstractMOHomoscedasticGP`](@ref) (multi-output, abstract parent of
 `IndependentHomoscedasticGP`).
 
-Use `fit(HomoscedasticGP, X, y)` for SO or `fit(HomoscedasticGP, X, Y)` for MO.
+Use `fit(AbstractHomoscedasticGP, X, y)` for SO or `fit(AbstractHomoscedasticGP, X, Y)` for MO.
 """
-abstract type HomoscedasticGP{T <: AbstractFloat} <: GaussianProcess{T} end
+abstract type AbstractHomoscedasticGP{T <: AbstractFloat} <: GaussianProcess{T} end
 
 """
-    MOHomoscedasticGP{T, P, D}
+    AbstractMOHomoscedasticGP{T, P, D}
 
 Abstract supertype for multi-output homoscedastic GP predictors. `T` = float type,
 `P` = input dimension, `D` = number of outputs.
 
 Concrete subtype: [`IndependentHomoscedasticGP`](@ref).
 """
-abstract type MOHomoscedasticGP{T <: AbstractFloat, P, D} <: HomoscedasticGP{T} end
+abstract type AbstractMOHomoscedasticGP{T <: AbstractFloat, P, D} <: AbstractHomoscedasticGP{T} end
 
-indim(::MOHomoscedasticGP{T, P}) where {T, P} = P
-outdim(::MOHomoscedasticGP{T, P, D}) where {T, P, D} = D
+indim(::AbstractMOHomoscedasticGP{T, P}) where {T, P} = P
+outdim(::AbstractMOHomoscedasticGP{T, P, D}) where {T, P, D} = D
 
 
 ## Input type alias ##
@@ -52,12 +52,12 @@ const _GPInput = Union{AbstractMatrix{<:Real}, AbstractVector}
 """
     SOHomoscedasticGP{T, P}
 
-A single-output, homoscedastic Gaussian process predictor: GP trend with constant
+A single-output, homoscedastic Gaussian process predictor: GP signal with constant
 additive Gaussian noise of standard deviation `θ.ϵ`. Wraps an `AbstractGPs.PosteriorGP`
 plus the fitted hyperparameter `NamedTuple` and the log-marginal-likelihood at the
 optimum.
 """
-struct SOHomoscedasticGP{T <: AbstractFloat, P} <: HomoscedasticGP{T}
+struct SOHomoscedasticGP{T <: AbstractFloat, P} <: AbstractHomoscedasticGP{T}
     ρ::AbstractGPs.PosteriorGP
     θ::NamedTuple
     lml::T
@@ -174,7 +174,12 @@ const default_optimizer = LBFGS(;
 )
 const default_options = (iterations = 1_000, g_tol = 1.0e-6, show_trace = false)
 
-const default_backend = AutoZygote()
+# Forward-mode AD is the default: the marginal-likelihood gradient is over a tiny
+# parameter vector (σ, l::Vector{P}, ϵ — P+2 reals), where ForwardDiff both compiles
+# and runs much faster than reverse-mode through the Cholesky (measured ~7×). This is
+# enabled by the eltype-generic `value_flatten`/`unflatten` shim in paramhandling.jl
+# (ParameterHandling's own unflatten is Float64-locked and rejects `Dual`s).
+const default_backend = AutoForwardDiff()
 
 function optimize_loss(
         loss,
@@ -187,7 +192,7 @@ function optimize_loss(
     )
     options = Optim.Options(; iterations = iterations, g_tol = g_tol, show_trace = show_trace)
 
-    θ_flat_init, unflatten = ParameterHandling.value_flatten(θ_init)
+    θ_flat_init, unflatten = value_flatten(θ_init)
     loss_packed = loss ∘ unflatten
 
     extras = DifferentiationInterface.prepare_gradient(loss_packed, backend, θ_flat_init)
@@ -236,7 +241,7 @@ end
 const θ_default = (σ = 1, l = 1, ϵ = 1.0e-1)
 
 """
-    fit(::Type{HomoscedasticGP}, X, y; θ_init=NamedTuple(), kernel=SEKernel(), δ=1e-12, δ_max=1e-3, kwargs...)
+    fit(::Type{AbstractHomoscedasticGP}, X, y; θ_init=NamedTuple(), kernel=SEKernel(), δ=1e-12, δ_max=1e-3, kwargs...)
 
 Train a single-output homoscedastic GP on inputs `X` and targets `y` (`n`).
 Returns a [`SOHomoscedasticGP`](@ref).
@@ -248,11 +253,9 @@ Returns a [`SOHomoscedasticGP`](@ref).
 factorization fails, the jitter is bumped up by 10× until success or `δ > δ_max`.
 """
 function fit(
-        ::Type{HomoscedasticGP},
+        ::Type{AbstractHomoscedasticGP},
         X_raw::_GPInput,
         y::AbstractVector{<:Real};
-        pca::Bool = false,
-        pratio::Real = 1.0,
         θ_init::NamedTuple = NamedTuple(),
         kernel::Kernel = SEKernel(),
         δ::Real = 1.0e-12,

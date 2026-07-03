@@ -13,5 +13,6 @@ include("fit.jl")
 
 export ConsensusUMAP
 export spatial_median
+export ConsensusMetric, GeometricMedian, ArithmeticMean
 
 end  # module ConsensusUMAPs

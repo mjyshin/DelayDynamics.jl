@@ -100,39 +100,49 @@ Base.:/(X::StateSpaceSet, a::Number) = StateSpaceSet(vec(X) ./ a)
 Base.:\(a::Number, X::StateSpaceSet) = StateSpaceSet(a .\ vec(X))
 
 
-## Lag-difference overloads ##
-# Extend Base.diff with an n-lag variant for plain arrays.
+## Lag-difference helpers ##
+#
+# Package-local n-lag difference for plain arrays (NOT a `Base.diff` extension —
+# that would be type piracy on both `Base.diff` and `AbstractArray{<:Real}`, which
+# risks invalidating unrelated compiled code that calls `Base.diff`).
 
-Base.diff(A::AbstractVector{<:Real}, n::Integer = 1) = A[(1 + n):end] .- A[1:(end - n)]
-Base.diff(A::AbstractArray{<:Real}, n::Integer = 1; dims::Integer) =
+_lagdiff(A::AbstractVector{<:Real}, n::Integer = 1) = A[(1 + n):end] .- A[1:(end - n)]
+_lagdiff(A::AbstractArray{<:Real}, n::Integer = 1; dims::Integer) =
     selectdim(A, dims, (1 + n):size(A, dims)) .- selectdim(A, dims, 1:(size(A, dims) - n))
 
 
-## Corr group resolution ##
+## Output-coupling group resolution ##
+#
+# Splits the two orthogonal notions the old `corr` kwarg conflated:
+#   * `corr::MultiOutput`  — *how* outputs couple (the strategy/spec)
+#   * `vars_corr`          — *which* variables couple (subset, or `nothing` = all)
+# into the `(vars_indep, vars_corr, coupling)` triple used by the Propagator /
+# Decoder constructors. The independent block is always fit with `Independent()`;
+# the coupled block with the returned `coupling` spec.
+#
+# NOTE: this file is included after HeteroscedasticGPs (see DelayDynamics.jl) so
+# the MultiOutput specs referenced below are already in scope.
 
-# Resolve `corr` kwarg → (vars_indep, vars_corr, corr_strategy).
-# `corr` may be false (all indep), true/:dual/:residual (all corr, using that
-# strategy), or a vector of variable indices (that subset is corr, via :dual;
-# the rest indep). If the corr set resolves to ≤1 variable, it is silently
-# moved to indep (a single output can't be "correlated" with itself).
+"""
+    _resolve_corr(all_vars, corr::MultiOutput, vars_corr) -> (vars_indep, vars_corr, coupling)
+
+Resolve which of `all_vars` are coupled. `corr` is the coupling strategy
+([`Independent`](@ref)/[`DualPCA`](@ref)/[`ResidualPCA`](@ref)); `vars_corr` is
+either `nothing` (couple all variables) or an explicit subset of indices. If the
+coupled set resolves to ≤1 variable it is moved to the independent block (a single
+output cannot be coupled with itself), and the coupling degrades to `Independent()`.
+"""
 function _resolve_corr(
         all_vars::Vector{Int},
-        corr::Union{Bool, Symbol, AbstractVector{Int}},
+        corr::MultiOutput,
+        vars_corr::Union{Nothing, AbstractVector{Int}},
     )
-    if corr === false
-        return all_vars, Int[], false
-    elseif corr === true || corr === :dual || corr === :residual
-        strategy = corr === :residual ? :residual : :dual
-        length(all_vars) <= 1 && return all_vars, Int[], false
-        return Int[], all_vars, strategy
-    elseif corr isa AbstractVector{Int}
-        corr_v = sort(unique(corr))
-        corr_v = filter(v -> v ∈ all_vars, corr_v)
-        length(corr_v) <= 1 && return all_vars, Int[], false
-        indep_v = sort(setdiff(all_vars, corr_v))
-        return indep_v, corr_v, :dual
-    else
-        throw(ArgumentError(
-            "Invalid corr: $corr. Valid: false, true, :dual, :residual, or a vector of ≥2 variable indices."))
+    corr isa Independent && return (all_vars, Int[], Independent())
+    if vars_corr === nothing
+        length(all_vars) <= 1 && return (all_vars, Int[], Independent())
+        return (Int[], all_vars, corr)
     end
+    cv = sort(unique(filter(∈(all_vars), collect(Int, vars_corr))))
+    length(cv) <= 1 && return (all_vars, Int[], Independent())
+    return (sort(setdiff(all_vars, cv)), cv, corr)
 end

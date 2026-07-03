@@ -174,12 +174,19 @@ const default_optimizer = LBFGS(;
 )
 const default_options = (iterations = 1_000, g_tol = 1.0e-6, show_trace = false)
 
-# Forward-mode AD is the default: the marginal-likelihood gradient is over a tiny
-# parameter vector (σ, l::Vector{P}, ϵ — P+2 reals), where ForwardDiff both compiles
-# and runs much faster than reverse-mode through the Cholesky (measured ~7×). This is
-# enabled by the eltype-generic `value_flatten`/`unflatten` shim in paramhandling.jl
-# (ParameterHandling's own unflatten is Float64-locked and rejects `Dual`s).
-const default_backend = AutoForwardDiff()
+# Must stay reverse-mode (Zygote), NOT forward-mode (ForwardDiff): `loss` goes
+# through `logpdf` → `cholesky` on the n×n covariance matrix, and LAPACK/BLAS only
+# supports Float64/Float32/Complex, not `ForwardDiff.Dual`. Under `AutoForwardDiff()`,
+# `cholesky` silently falls back to a generic, unvectorized, non-BLAS Julia
+# implementation for *every* gradient evaluation, which is catastrophically slower
+# (measured: single Propagator() calls going from seconds to 100+s and 90+ GiB
+# allocated, sometimes not converging at all within 1000 LBFGS iterations).
+# Zygote instead differentiates `cholesky` via a ChainRules adjoint that factorizes
+# the plain Float64 matrix (LAPACK) and computes the gradient analytically, so it
+# never hits the Dual-typed fallback. Confirmed by catching a hung fit mid-run with
+# a live backtrace sitting inside `_chol!` reached via ForwardDiff's
+# `vector_mode_gradient!` — see git history around 2026-07-03 for the incident.
+const default_backend = AutoZygote()
 
 function optimize_loss(
         loss,
@@ -192,7 +199,7 @@ function optimize_loss(
     )
     options = Optim.Options(; iterations = iterations, g_tol = g_tol, show_trace = show_trace)
 
-    θ_flat_init, unflatten = value_flatten(θ_init)
+    θ_flat_init, unflatten = ParameterHandling.value_flatten(θ_init)
     loss_packed = loss ∘ unflatten
 
     extras = DifferentiationInterface.prepare_gradient(loss_packed, backend, θ_flat_init)

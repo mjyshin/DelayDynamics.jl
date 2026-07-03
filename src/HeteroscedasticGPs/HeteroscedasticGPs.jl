@@ -3,21 +3,21 @@ module HeteroscedasticGPs
 using AbstractGPs
 using DifferentiationInterface
 using Distributions
-using ForwardDiff
 using JLD2
 using LinearAlgebra
 using Optim
+using ParameterHandling
 using Random
 using SpecialFunctions
 using Statistics
 using StatsBase
+using Zygote
 
 # `import` (not `using`) for functions we are *extending* with new methods.
 # Bare `import MultivariateStats` is needed for qualified access (MultivariateStats.PCA etc.) in fit.jl.
 import MultivariateStats
 import MultivariateStats: fit, indim, outdim
 
-include("paramhandling.jl")    # eltype-generic ParameterHandling drop-in (positive/fixed/value_flatten)
 include("homoscedastic.jl")    # GaussianProcess, AbstractHomoscedasticGP (abstract), SOHomoscedasticGP, AbstractMOHomoscedasticGP
 include("heteroscedastic.jl")  # AbstractHeteroscedasticGP (abstract)
 include("mlhgp.jl")            # AbstractMLHGP (abstract), SOMLHGP, AbstractMOMLHGP

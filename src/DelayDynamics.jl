@@ -5,7 +5,6 @@ module DelayDynamics
 using Reexport    # must come before any @reexport
 using ComponentArrays
 using Distributions
-using PrecompileTools: PrecompileTools
 import DynamicalSystemsBase: StateSpaceSet    # import before @reexport to allow constructor extension in utils.jl
 @reexport using DynamicalSystemsBase          # brings StateSpaceSet, trajectory, step!,
 # reinit!, current_state, current_time,
@@ -155,10 +154,5 @@ export DelayDynamicalSystem
 
 include("evaluation/wis.jl")
 export wis
-
-
-## Precompile workload ##
-
-include("precompile.jl")
 
 end  # module

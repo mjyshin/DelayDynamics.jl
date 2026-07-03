@@ -108,6 +108,9 @@ function fit(
     X_mat = _to_colmajor(X_raw)
     X = ColVecs(X_mat)   # wrap once; never re-wrapped inside primitives
     n = length(y)
+    T = promote_type(eltype(X_mat), eltype(y))
+    δ_max = T(δ_max)
+    P = size(X_mat, 1)
 
     # ── Iteration 0: initial homoscedastic signal GP ──────────────────────────
     gp_1 = fit(AbstractHomoscedasticGP, X, y; θ_init = θ_init, kernel = kernel, δ = δ, δ_max = δ_max, kwargs...)
@@ -124,8 +127,10 @@ function fit(
         # ── Step 1–2: predictive variance at training points ────────────────
         # Use AbstractGPs directly for latent-only σ²_f; then add per-point ϵ²
         # explicitly so the formula is correct regardless of θ_f.ϵ being scalar
-        # or vector.
-        μ_y, σ²_f = AbstractGPs.mean_and_var(gp_1.ρ(X))
+        # or vector. Explicit T-typed jitter — AbstractGPs' bare `gp_1.ρ(X)` defaults to
+        # a hardcoded `Float64` `1e-18`, which would silently promote σ²_f (and everything
+        # downstream) to Float64 even when fitting in Float32.
+        μ_y, σ²_f = AbstractGPs.mean_and_var(gp_1.ρ(X, T(1.0e-18)))
         σ²_y = σ²_f .+ ϵ²
         g² = @. (abs2(y - μ_y) + σ²_y) / 2
         z = log.(max.(g², eps(eltype(g²))))
@@ -139,7 +144,7 @@ function fit(
         # ── Step 5: refit signal with diagonal het noise ──────────────────────
         θ_f = (gp_1.θ..., ϵ = g̃²)
         # Try δ=0 first; only absorb jitter into ϵ if Cholesky required it.
-        ρ_f, δ_used = _fit_with_jitter(0, δ_max) do δ_curr
+        ρ_f, δ_used = _fit_with_jitter(zero(T), δ_max) do δ_curr
             build_het_post(kernel, θ_f, X, y, δ_curr)
         end
         if δ_used > 0
@@ -148,8 +153,6 @@ function fit(
         end
         lml_f = -het_loss(kernel, θ_f, X, y, 0)
 
-        T = typeof(float(lml_f))
-        P = size(X_mat, 1)
         gp_1 = SOHomoscedasticGP{T, P}(ρ_f, θ_f, T(lml_f), kernel, Matrix{T}(X_mat), Vector{T}(y))
         ϵ² = g̃²
 

@@ -229,14 +229,17 @@ throw `PosDefException`) or the jitter exceeds `δ_max`. Non-Cholesky exceptions
 are re-thrown immediately.
 """
 function _fit_with_jitter(builder, δ_start::Real, δ_max::Real)
-    δ = float(δ_start)
+    # `oftype(δ_max, ...)` (not `float(...)`/a bare `1.0e-12` literal) so that when the
+    # caller has already narrowed δ_max to the working precision (e.g. Float32), δ stays
+    # in that precision throughout instead of silently promoting to Float64.
+    δ = oftype(δ_max, δ_start)
     while δ ≤ δ_max
         try
             return builder(δ), δ
         catch e
             e isa LinearAlgebra.PosDefException || rethrow(e)
             # Multiply by 10 each retry; treat exact zero as unset → 1e-12.
-            δ = δ > 0 ? δ * 10 : 1.0e-12
+            δ = δ > 0 ? δ * 10 : oftype(δ_max, 1.0e-12)
         end
     end
     error("Cholesky decomposition failed at all jitter levels up to δ_max=$δ_max")
@@ -272,12 +275,18 @@ function fit(
     X_mat = _to_colmajor(X_raw)
     X = ColVecs(X_mat)   # wrap once; passed to all internal GP calls — never re-wrapped
     P = size(X_mat, 1)
+    # Working precision is driven by the DATA, not by the (possibly Float64) literal
+    # defaults on θ_init/δ/δ_max below — every one of those gets narrowed to T here so a
+    # Float32 X/y fits and predicts entirely in Float32 (no silent Float64 promotion).
+    T = promote_type(eltype(X_mat), eltype(y))
+    δ = T(δ)
+    δ_max = T(δ_max)
     θ_init = (; θ_default..., θ_init...)
     θ_init = (
-        σ = positive(float(θ_init.σ)),
-        l = positive(float.(fill(θ_init.l, P))),
-        ϵ = positive(float(θ_init.ϵ)),
-        m = fixed(0.0),
+        σ = positive(T(θ_init.σ)),
+        l = positive(T.(fill(θ_init.l, P))),
+        ϵ = positive(T(θ_init.ϵ)),
+        m = fixed(zero(T)),
     )
 
     # Standardize targets for stable optimization.
@@ -286,7 +295,7 @@ function fit(
     # covariance condition number is unaffected by how small s_y is.
     m_y = mean(y)
     s_y = std(y)
-    s_eff = iszero(s_y) ? one(eltype(y)) : s_y
+    s_eff = iszero(s_y) ? one(T) : s_y
     ỹ = (y .- m_y) ./ s_eff
 
     θ_opt = first(
@@ -302,7 +311,6 @@ function fit(
     ρ_post = build_post(kernel, θ_opt, X, y, 0)
     lml = -loss(kernel, θ_opt, X, y, 0)
 
-    T = typeof(float(lml))
     Xt = Matrix{T}(X_mat)
     yt = Vector{T}(y)
     return SOHomoscedasticGP{T, P}(ρ_post, θ_opt, T(lml), kernel, Xt, yt)

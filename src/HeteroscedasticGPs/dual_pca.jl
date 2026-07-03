@@ -151,7 +151,7 @@ function _dual_pca_predict(fgp::FiniteMOGP{T, P, D, <:DualPCAImprovedMLHGP}) whe
     K_ϵ = length(gp.noise)
     N = length(X)
     scale = gp.std.scale
-    s_v = correction_factor(gp.v)
+    s_v = T(correction_factor(gp.v))
 
     # Noise moment GPs → per-PC aleatoric variance (K_ϵ × N, standardized)
     σ²_z = stack(
@@ -227,7 +227,7 @@ function Random.rand(
     K_ϵ = length(gp.noise)
     N = length(X)
     scale = gp.std.scale
-    s_v = correction_factor(gp.v)
+    s_v = T(correction_factor(gp.v))
 
     σ²_z = stack(
         moment_to_noise_var(mean(gp.noise[k].ρ(X)), gp.v, s_v)

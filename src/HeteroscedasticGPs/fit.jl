@@ -89,7 +89,7 @@ function _fit_residual_pca_mo(
 
     # Step 3: PC scores of residuals, pseudo-targets (IMLHGP-style).
     Z = W' * R                                               # K×N
-    s_v = correction_factor(v)
+    s_v = T(correction_factor(v))
     pseudo = [abs.(Z[k, :]) .^ v for k in 1:K]              # K vectors length N
 
     # Step 4: K noise moment GPs (one per PC, standard homoscedastic GP).
@@ -256,7 +256,7 @@ function _fit_dual_pca_imlhgp_mo(
 
     # Step 7: PC scores of residuals + IMLHGP pseudo-targets
     Z = W' * R   # K_ϵ × N
-    s_v = correction_factor(v)
+    s_v = T(correction_factor(v))
     pseudo = [abs.(Z[k, :]) .^ v for k in 1:K_ϵ]
 
     # Step 8: K_ϵ noise moment GPs

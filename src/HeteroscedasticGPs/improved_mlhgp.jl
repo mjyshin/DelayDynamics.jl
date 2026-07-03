@@ -76,7 +76,7 @@ The het noise `ϵ²` at each query point is predicted by the noise GP using the
 [`correction_factor`](@ref), then used as diagonal noise for the signal posterior.
 """
 function (gp::SOImprovedMLHGP)(X::AbstractVector{<:AbstractVector})
-    s_v = correction_factor(gp.v)
+    s_v = eltype(gp)(correction_factor(gp.v))
     ϵ² = moment_to_noise_var(mean(gp.noise.ρ(X)), gp.v, s_v)
     return gp.signal.ρ(X, Diagonal(ϵ²))
 end
@@ -114,7 +114,9 @@ function fit(
     )
     X_mat = _to_colmajor(X_raw)
     X = ColVecs(X_mat)   # wrap once; never re-wrapped inside primitives
-    s_v = correction_factor(v)
+    T = promote_type(eltype(X_mat), eltype(y))
+    δ_max = T(δ_max)
+    s_v = T(correction_factor(v))
 
     # ── Step 1: GP1 — standard homoscedastic fit on signal ────────────────────
     gp_1 = fit(AbstractHomoscedasticGP, X, y; θ_init = θ_init, kernel = kernel, δ = δ, δ_max = δ_max, kwargs...)
@@ -134,7 +136,7 @@ function fit(
     # ── Step 5: refit signal with diagonal het noise ──────────────────────────
     θ_f = (gp_1.θ..., ϵ = ϵ)
     # Try δ=0 first; only absorb jitter into ϵ if Cholesky required it.
-    ρ_f, δ_used = _fit_with_jitter(0, δ_max) do δ_curr
+    ρ_f, δ_used = _fit_with_jitter(zero(T), δ_max) do δ_curr
         build_het_post(kernel, θ_f, X, y, δ_curr)
     end
     if δ_used > 0
@@ -142,7 +144,6 @@ function fit(
     end
     lml_f = -het_loss(kernel, θ_f, X, y, 0)
 
-    T = typeof(float(lml_f))
     P = size(X_mat, 1)
     Xt = Matrix{T}(X_mat)
     yt = Vector{T}(y)

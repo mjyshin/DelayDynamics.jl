@@ -128,7 +128,7 @@ function _rpca_predict(fgp::FiniteMOGP{T, P, D, <:ResidualPCAImprovedMLHGP}) whe
     K = length(gp.noise)
     N = length(X)
     scale = gp.std.scale   # D-vector
-    s_v = correction_factor(gp.v)
+    s_v = T(correction_factor(gp.v))
 
     # Noise moment GPs → per-PC variance at X (K×N, standardized units)
     σ²_z = stack(
@@ -206,7 +206,7 @@ function Random.rand(
     K = length(gp.noise)
     N = length(X)
     scale = gp.std.scale
-    s_v = correction_factor(gp.v)
+    s_v = T(correction_factor(gp.v))
 
     # Predicted noise per PC at X (K×N)
     σ²_z = stack(

@@ -130,3 +130,73 @@ function StatsBase.mean_and_std(fd::FiniteDecoder{T}; vars = fd.vars) where {T}
     idx  = _dec_idx(fd, vars)
     return _dec_sss(M, idx), _dec_sss(S, idx)
 end
+
+
+## TransformedFiniteDecoder — ζ-space predictions inverted to native y units ##
+#
+# `rand` inverts a single exact sample (deterministic map — exact, O(1), and the only
+# method actually used by the forecast/rollout machinery, see
+# src/dynamics/{system,problem}.jl). A warped Gaussian's mean/variance has no simple
+# closed form, so — consistent with how this package already reports ensemble
+# uncertainty (`EnsembleDelaySolution`'s `mean`/`var`/`std`, which are purely empirical,
+# not analytically propagated) — `mean`/`var`/`std` are computed via Monte Carlo over
+# this same exact `rand` path rather than a bespoke moment formula. This is off the
+# rollout hot path, so the extra draws are cheap relative to what they buy in simplicity.
+
+function _dec_rand_mat(rng::Random.AbstractRNG, tfd::TransformedFiniteDecoder, idx)
+    ζ = _dec_assemble_rand(rng, tfd.fd)[idx, :]
+    return _inverse_sample(tfd.transform, ζ, idx)
+end
+
+"""
+    rand([rng,] tfd::TransformedFiniteDecoder; vars=tfd.vars) -> StateSpaceSet
+
+Sample from the posterior predictive distribution, in native `y` units.
+"""
+function Base.rand(rng::Random.AbstractRNG, tfd::TransformedFiniteDecoder; vars = tfd.vars)
+    idx = _dec_idx(tfd.fd, vars)
+    return StateSpaceSet(Matrix{eltype(tfd)}(_dec_rand_mat(rng, tfd, idx)'); warn = false)
+end
+Base.rand(tfd::TransformedFiniteDecoder; kwargs...) = rand(Random.default_rng(), tfd; kwargs...)
+
+const _TRANSFORMED_MC_SAMPLES = 1_000
+
+function _dec_mc_mean_var(rng::Random.AbstractRNG, tfd::TransformedFiniteDecoder, idx, n_samples::Int)
+    T = eltype(tfd)
+    s1 = zeros(T, length(idx), size(tfd.X, 2))
+    s2 = zeros(T, length(idx), size(tfd.X, 2))
+    for _ in 1:n_samples
+        M = _dec_rand_mat(rng, tfd, idx)
+        s1 .+= M
+        s2 .+= M .^ 2
+    end
+    μ = s1 ./ n_samples
+    return μ, s2 ./ n_samples .- μ .^ 2
+end
+
+"""
+    mean_and_var(tfd::TransformedFiniteDecoder; vars=tfd.vars, n_samples=1_000,
+                 rng=Random.default_rng())
+
+Monte Carlo mean/variance in native `y` units (see the module notes above for why this
+is Monte Carlo rather than closed-form). Increase `n_samples` for a tighter estimate;
+pass `rng` for a reproducible draw.
+"""
+function StatsBase.mean_and_var(
+        tfd::TransformedFiniteDecoder; vars = tfd.vars,
+        n_samples::Int = _TRANSFORMED_MC_SAMPLES, rng::Random.AbstractRNG = Random.default_rng(),
+    )
+    idx = _dec_idx(tfd.fd, vars)
+    μ, σ² = _dec_mc_mean_var(rng, tfd, idx, n_samples)
+    T = eltype(tfd)
+    return StateSpaceSet(Matrix{T}(μ'); warn = false), StateSpaceSet(Matrix{T}(σ²'); warn = false)
+end
+
+function StatsBase.mean_and_std(tfd::TransformedFiniteDecoder; kwargs...)
+    μ, σ² = mean_and_var(tfd; kwargs...)
+    return μ, StateSpaceSet(sqrt.(Matrix(σ²)); warn = false)
+end
+
+Statistics.mean(tfd::TransformedFiniteDecoder; kwargs...) = mean_and_var(tfd; kwargs...)[1]
+Statistics.var(tfd::TransformedFiniteDecoder; kwargs...) = mean_and_var(tfd; kwargs...)[2]
+Statistics.std(tfd::TransformedFiniteDecoder; kwargs...) = mean_and_std(tfd; kwargs...)[2]

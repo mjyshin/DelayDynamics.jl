@@ -259,6 +259,34 @@ JointExtendedDataPropagator(delta::ExtendedDataDeltaPropagator, value::ExtendedD
     )
 
 
+## TransformedDataPropagator ##
+
+"""
+    TransformedDataPropagator{T, P, D, K, Prop} <: AbstractDataPropagator{T, P, D, K}
+
+An [`AbstractDataPropagator`](@ref) fit against an `asinh`-warped target (`Propagator(...;
+asinh=true)`). Generic over the wrapped propagator `Prop` — delta/value/joint, extended or
+not — since it's a pure composition wrapper: `prop` is fit exactly as it would be without
+`asinh`, just against `asinh(zscore(y))` instead of raw `y`. `transform` carries what's
+needed to invert predictions back to native `y` units. All fields other than
+`prop`/`transform` delegate transparently to the wrapped propagator.
+"""
+struct TransformedDataPropagator{
+        T <: AbstractFloat, P, D, K,
+        Prop <: AbstractDataPropagator{T, P, D, K},
+    } <: AbstractDataPropagator{T, P, D, K}
+    prop::Prop
+    transform::TargetTransform{T}
+end
+
+function Base.getproperty(tp::TransformedDataPropagator, s::Symbol)
+    (s === :prop || s === :transform) && return getfield(tp, s)
+    return getproperty(getfield(tp, :prop), s)
+end
+
+Base.size(tp::TransformedDataPropagator) = size(tp.prop)
+
+
 ## Phase propagators ##
 
 """

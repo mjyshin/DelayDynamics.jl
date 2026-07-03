@@ -152,3 +152,60 @@ function _resolve_corr(
     length(cv) <= 1 && return (all_vars, Int[], Independent())
     return (sort(setdiff(all_vars, cv)), cv, corr_mo)
 end
+
+
+## Target-space "warped GP" transform ##
+#
+# Independent of any Embedding: Decoder/Propagator can self-fit this directly from their
+# own regression target `y`, so `Decoder(z, y; asinh=true)` / `Propagator(z, y; asinh=true)`
+# work standalone. `asinh(zscore(y))` stabilizes variance and (unlike log/Box-Cox) is
+# defined for zero/negative targets — necessary since DeltaMode targets are signed
+# increments. See "Warped Gaussian Processes" (Snelson, Ghahramani & Rasmussen 2003) for the
+# general idea of fitting a GP on a monotonically-warped target and inverting the warp on
+# the way back out.
+
+"""
+    TargetTransform{T}
+
+A self-contained, invertible `asinh(zscore(y))` transform for a GP regression target,
+fit once at `Decoder`/`Propagator` training time. Wraps a `ZScoreTransform` fit on the
+target's `vars` rows; `asinh` is applied on top (its mere presence on a
+`TransformedDecoder`/`TransformedDataPropagator` implies the warp was used).
+"""
+struct TargetTransform{T <: AbstractFloat}
+    std::ZScoreTransform{T, Vector{T}}
+end
+
+"""
+    _fit_target_transform(Y, vars) -> TargetTransform
+
+Fit a fresh `ZScoreTransform` on `Y[vars, :]` — the same recipe `_fit_std` uses for the
+embedding's own `std_data`, just applied to a GP's regression target instead.
+"""
+_fit_target_transform(Y::AbstractMatrix, vars::Vector{Int}) =
+    TargetTransform(StatsBase.fit(ZScoreTransform, Y[vars, :]; dims = 2))
+
+"""
+    _apply_target_transform(tr, Y, vars) -> Yt
+
+Return a copy of `Y` with `asinh(zscore(y))` applied to the `vars` rows; other rows are
+passed through unchanged.
+"""
+function _apply_target_transform(tr::TargetTransform, Y::AbstractMatrix, vars::Vector{Int})
+    Yt = copy(Y)
+    Yt[vars, :] .= asinh.(StatsBase.transform(tr.std, Y[vars, :]))
+    return Yt
+end
+
+"""
+    _inverse_sample(tr, ζ, idx = eachindex(tr.std.mean))
+
+Exact inverse of `_apply_target_transform`'s warp for an already-sampled value `ζ`
+(vector or matrix): `sinh` then destandardize. `idx` gives the positions, within the
+`vars` the transform was originally fit on, that the rows/entries of `ζ` correspond to —
+needed because callers may query only a subset of a decoder's/propagator's output
+variables. Deterministic map — sampling commutes with it exactly, so this is applied
+to a single drawn sample, never to a distribution's moments.
+"""
+_inverse_sample(tr::TargetTransform, ζ, idx = eachindex(tr.std.mean)) =
+    sinh.(ζ) .* tr.std.scale[idx] .+ tr.std.mean[idx]

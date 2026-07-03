@@ -1,7 +1,8 @@
 ## Decoder constructor ##
 
 """
-    Decoder(z, y; vars=nothing, noise=ImprovedMLHGP(), corr=nothing, vars_corr=nothing, …) -> Decoder
+    Decoder(z, y; vars=nothing, noise=ImprovedMLHGP(), corr=nothing, vars_corr=nothing,
+            asinh=false, …) -> Decoder or TransformedDecoder
 
 Train a [`Decoder`](@ref) from phase coordinates `z` to data `y`.
 
@@ -17,6 +18,13 @@ would be coupled). Leaving `corr` at its default (`nothing`) resolves to `false`
 unless `vars_corr` is given explicitly, in which case it resolves to `true` —
 naming a coupled subset implies you want it coupled. PCA variance thresholds are
 fields of the coupling spec.
+
+`asinh::Bool=false` fits the GP against `asinh(zscore(y))` instead of raw `y` — a
+variance-stabilizing "warped GP" target transform (see [`Propagator`](@ref)'s `asinh`
+kwarg for the full rationale). Self-contained: works with or without an `Embedding`
+in scope, and is completely independent of any `asinh` used to fit `z`'s `Embedding`.
+When `true`, returns a [`TransformedDecoder`](@ref) instead of a `Decoder`; its
+predictions (`mean`/`var`/`std`/`rand`) are automatically reported in native `y` units.
 """
 function Decoder(
         z::_Input,
@@ -25,6 +33,7 @@ function Decoder(
         noise::NoiseModel = ImprovedMLHGP(),
         corr::Union{Nothing, Bool, MultiOutput} = nothing,
         vars_corr::Union{Nothing, AbstractVector{Int}} = nothing,
+        asinh::Bool = false,
         θ_init::NamedTuple = NamedTuple(),
         kernel::Kernel = SEKernel(),
         δ::Real = 1.0e-12,
@@ -38,15 +47,18 @@ function Decoder(
     Z = _to_colmajor(z)
     Y = _align_yz(Z, _targets_to_colmajor(y))
     resolved_vars = isnothing(vars) ? collect(1:size(Y, 1)) : collect(vars)
+    tr = asinh ? _fit_target_transform(Y, resolved_vars) : nothing
+    Yt = isnothing(tr) ? Y : _apply_target_transform(tr, Y, resolved_vars)
     vars_indep, vars_corr_v, coupling = _resolve_corr(resolved_vars, corr, vars_corr)
     fit_kw = (; θ_init, kernel, δ, δ_max, iterations, g_tol, show_trace)
     isnothing(optimizer) || (fit_kw = merge(fit_kw, (; optimizer)))
     isnothing(backend)   || (fit_kw = merge(fit_kw, (; backend)))
     gp_indep = isempty(vars_indep) ? nothing :
-               fit(GaussianProcess, ColVecs(Z), ColVecs(Y[vars_indep, :]); noise, corr = Independent(), fit_kw...)
+               fit(GaussianProcess, ColVecs(Z), ColVecs(Yt[vars_indep, :]); noise, corr = Independent(), fit_kw...)
     gp_corr  = isempty(vars_corr_v) ? nothing :
-               fit(GaussianProcess, ColVecs(Z), ColVecs(Y[vars_corr_v, :]); noise, corr = coupling, fit_kw...)
-    return Decoder(gp_indep, gp_corr, vars_indep, vars_corr_v)
+               fit(GaussianProcess, ColVecs(Z), ColVecs(Yt[vars_corr_v, :]); noise, corr = coupling, fit_kw...)
+    dec = Decoder(gp_indep, gp_corr, vars_indep, vars_corr_v)
+    return isnothing(tr) ? dec : TransformedDecoder(dec, tr)
 end
 
 """

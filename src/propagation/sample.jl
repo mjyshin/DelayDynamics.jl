@@ -787,3 +787,124 @@ StatsBase.mean_and_std(
     μ, σ² = mean_and_var(fp; vars, aggregator)
     return μ, StateSpaceSet(sqrt.(Matrix(σ²)); warn = false)
 end
+
+
+## TransformedDataPropagator / FiniteDataPropagator — ζ-space predictions inverted to
+## native y units ##
+#
+# Same rationale as decoding/sample.jl's TransformedFiniteDecoder section: `rand` inverts
+# a single exact sample (deterministic map — exact, O(1), and the only method the
+# forecast/rollout machinery actually calls, see src/dynamics/{system,problem}.jl). A
+# warped Gaussian's mean/variance has no simple closed form, so — consistent with how
+# this package already reports ensemble uncertainty (`EnsembleDelaySolution`'s
+# `mean`/`var`/`std`, which are purely empirical) — `mean`/`var`/`std` are Monte Carlo
+# over that same exact `rand` path rather than a bespoke moment formula.
+#
+# `TransformedDataPropagator` is generic over its inner propagator (delta/value/joint,
+# extended or not), so rebuilding a `FiniteDataPropagator` around the *inner*
+# (untransformed) propagator and delegating to it reuses whichever of the three existing
+# dispatch groups above (`_DataProp` / `JointDataPropagator` / `JointExtendedDataPropagator`)
+# actually applies, with zero duplication — including their `y`-required-vs-optional
+# `rand` conventions for `DeltaMode`/`JointMode`, which are inherited for free.
+
+const _TransformedFDP{T, P, D, K} = FiniteDataPropagator{T, P, D, K, <:TransformedDataPropagator{T, P, D, K}}
+
+_inner_fp(fp::_TransformedFDP) = FiniteDataPropagator(fp.prop.prop, fp.zs)
+
+# Forward-transform the `y` history argument once (this is where the "raw AbstractMatrix
+# is ambiguous" warning would fire if `y` isn't already ColVecs/RowVecs/StateSpaceSet) —
+# callers that draw many samples (the Monte Carlo mean/var loop below) must call this
+# exactly once and reuse the result, not re-derive it per draw. Also wrapped in `ColVecs`
+# (not returned as a bare `Matrix`): `yζ` is handed to the *inner*, untransformed `rand`
+# below on every single draw, and that inner call does its own `_to_colmajor` internally —
+# a bare `Matrix` would silently re-trigger the same ambiguity warning on every draw.
+_forward_y(fp::_TransformedFDP, ::Nothing) = nothing
+_forward_y(fp::_TransformedFDP, y::_Input) =
+    ColVecs(_apply_target_transform(fp.prop.transform, _to_colmajor(y), fp.prop.vars))
+
+# One exact ζ-space sample, inverted to native y units, as a plain Vector (the shared
+# primitive `rand`/`mean`/`var` all build on). Takes the *already forward-transformed*
+# `yζ` (see `_forward_y`), not raw `y`.
+function _prop_rand_vec(
+        rng::Random.AbstractRNG, fp::_TransformedFDP,
+        yζ, vars::Union{Int, AbstractVector{Int}},
+        aggregator::AbstractAggregator,
+    )
+    tr = fp.prop.transform
+    ζ = rand(rng, _inner_fp(fp), yζ; vars, aggregator)
+    _, sel_idx = _resolve_sel(fp.prop.vars, vars)
+    return _inverse_sample(tr, vec(_to_colmajor(ζ)), sel_idx)
+end
+
+"""
+    rand([rng,] fp::FiniteDataPropagator{...,<:TransformedDataPropagator}, y=nothing;
+         vars=fp.prop.vars, aggregator=Mixture()) -> StateSpaceSet
+
+Sample from the posterior predictive distribution, in native `y` units. `y` (the current
+data history) is required for `DeltaMode`/`JointMode` propagators, exactly as for the
+untransformed propagator this wraps.
+"""
+function Base.rand(
+        rng::Random.AbstractRNG, fp::_TransformedFDP,
+        y::Union{Nothing, _Input} = nothing;
+        vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
+        aggregator::AbstractAggregator = Mixture(),
+    )
+    out = _prop_rand_vec(rng, fp, _forward_y(fp, y), vars, aggregator)
+    return StateSpaceSet(reshape(out, 1, length(out)); warn = false)
+end
+Base.rand(fp::_TransformedFDP, y::Union{Nothing, _Input} = nothing; kwargs...) =
+    rand(Random.default_rng(), fp, y; kwargs...)
+
+const _TRANSFORMED_PROP_MC_SAMPLES = 1_000
+
+function _prop_mc_mean_var(
+        rng::Random.AbstractRNG, fp::_TransformedFDP,
+        y::Union{Nothing, _Input}, vars::Union{Int, AbstractVector{Int}},
+        aggregator::AbstractAggregator, n_samples::Int,
+    )
+    yζ = _forward_y(fp, y)   # once — not per draw, else this warns/reallocates n_samples times
+    v1 = _prop_rand_vec(rng, fp, yζ, vars, aggregator)
+    s1 = copy(v1)
+    s2 = v1 .^ 2
+    for _ in 2:n_samples
+        v = _prop_rand_vec(rng, fp, yζ, vars, aggregator)
+        s1 .+= v
+        s2 .+= v .^ 2
+    end
+    μ = s1 ./ n_samples
+    return μ, s2 ./ n_samples .- μ .^ 2
+end
+
+"""
+    mean_and_var(fp::FiniteDataPropagator{...,<:TransformedDataPropagator}, y=nothing;
+                 vars=fp.prop.vars, aggregator=Mixture(), n_samples=1_000,
+                 rng=Random.default_rng())
+
+Monte Carlo mean/variance in native `y` units (see the module notes above for why this
+is Monte Carlo rather than closed-form). Increase `n_samples` for a tighter estimate;
+pass `rng` for a reproducible draw.
+"""
+function StatsBase.mean_and_var(
+        fp::_TransformedFDP, y::Union{Nothing, _Input} = nothing;
+        vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
+        aggregator::AbstractAggregator = Mixture(),
+        n_samples::Int = _TRANSFORMED_PROP_MC_SAMPLES,
+        rng::Random.AbstractRNG = Random.default_rng(),
+    )
+    μ, σ² = _prop_mc_mean_var(rng, fp, y, vars, aggregator, n_samples)
+    return StateSpaceSet(reshape(μ, 1, length(μ)); warn = false),
+           StateSpaceSet(reshape(σ², 1, length(σ²)); warn = false)
+end
+
+function StatsBase.mean_and_std(fp::_TransformedFDP, y::Union{Nothing, _Input} = nothing; kwargs...)
+    μ, σ² = mean_and_var(fp, y; kwargs...)
+    return μ, StateSpaceSet(sqrt.(Matrix(σ²)); warn = false)
+end
+
+Statistics.mean(fp::_TransformedFDP, y::Union{Nothing, _Input} = nothing; kwargs...) =
+    mean_and_var(fp, y; kwargs...)[1]
+Statistics.var(fp::_TransformedFDP, y::Union{Nothing, _Input} = nothing; kwargs...) =
+    mean_and_var(fp, y; kwargs...)[2]
+Statistics.std(fp::_TransformedFDP, y::Union{Nothing, _Input} = nothing; kwargs...) =
+    mean_and_std(fp, y; kwargs...)[2]

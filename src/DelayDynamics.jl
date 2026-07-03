@@ -76,7 +76,7 @@ include("utils.jl")
 include("encoding/encoder.jl")
 export Encoder
 export Embedding
-export delay_window, uses_umap
+export delay_window, uses_umap, has_asinh
 
 include("encoding/apply.jl")
 include("encoding/encode.jl")
@@ -97,6 +97,7 @@ export AbstractDataPropagator, AbstractPhasePropagator
 # Concrete data propagators
 export DataDeltaPropagator, DataValuePropagator, JointDataPropagator
 export ExtendedDataDeltaPropagator, ExtendedDataValuePropagator, JointExtendedDataPropagator
+export TransformedDataPropagator
 # Concrete phase propagators
 export PhaseDeltaPropagator, PhaseValuePropagator, JointPhasePropagator
 # Finite (evaluated) propagators
@@ -110,8 +111,11 @@ include("propagation/train.jl")
 ## Stage 4: decoding ##
 
 include("decoding/decoder.jl")
+export AbstractDecoder
 export Decoder
+export TransformedDecoder
 export FiniteDecoder
+export TransformedFiniteDecoder
 
 include("decoding/sample.jl")
 

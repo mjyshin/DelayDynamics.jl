@@ -1,3 +1,15 @@
+## AbstractDecoder ##
+
+"""
+    AbstractDecoder{T, P, D}
+
+Common supertype for [`Decoder`](@ref) and [`TransformedDecoder`](@ref) (a `Decoder`
+fit against an `asinh`-warped target — see [`Propagator`](@ref)'s `asinh` kwarg for the
+analogous propagator-side concept). Lets `PhaseDynamics` hold either.
+"""
+abstract type AbstractDecoder{T <: AbstractFloat, P, D} end
+
+
 ## Decoder ##
 
 """
@@ -9,7 +21,7 @@ Maps phase-space coordinates back to the original data variables.
 may be present; `vars = sort(union(vars_indep, vars_corr))` is the full set of
 ambient data indices.
 """
-struct Decoder{T <: AbstractFloat, P, D, GI, GP}
+struct Decoder{T <: AbstractFloat, P, D, GI, GP} <: AbstractDecoder{T, P, D}
     gp_indep::GI   # GaussianProcess{T} subtype, or Nothing
     gp_corr::GP     # GaussianProcess{T} subtype, or Nothing
     vars_indep::Vector{Int}
@@ -51,11 +63,11 @@ function Decoder(
     )
 end
 
-Base.size(::Decoder{T, P, D}) where {T, P, D} = (P, D)
-Base.size(dec::Decoder, i::Int) = size(dec)[i]
-Base.eltype(::Decoder{T}) where {T} = T
-indim(::Decoder{T, P}) where {T, P} = P
-outdim(::Decoder{T, P, D}) where {T, P, D} = D
+Base.size(::AbstractDecoder{T, P, D}) where {T, P, D} = (P, D)
+Base.size(dec::AbstractDecoder, i::Int) = size(dec)[i]
+Base.eltype(::AbstractDecoder{T}) where {T} = T
+indim(::AbstractDecoder{T, P}) where {T, P} = P
+outdim(::AbstractDecoder{T, P, D}) where {T, P, D} = D
 
 
 ## FiniteDecoder ##
@@ -122,3 +134,53 @@ function (dec::Decoder{T, P, D})(Z::_Input) where {T, P, D}
     )
     return FiniteDecoder(dec, Matrix{T}(Z_mat))
 end
+
+
+## TransformedDecoder ##
+
+"""
+    TransformedDecoder{T, P, D, GI, GP} <: AbstractDecoder{T, P, D}
+
+A [`Decoder`](@ref) fit against an `asinh`-warped target (`Decoder(z, y; asinh=true)` or
+`Propagator`'s analogous `asinh` kwarg — see that docstring for the "why"). Wraps the
+underlying `Decoder` (fit in transformed space) plus the [`TargetTransform`](@ref) needed
+to invert its predictions back to native `y` units. All fields other than `dec`/`transform`
+delegate transparently to the wrapped `Decoder`.
+"""
+struct TransformedDecoder{T <: AbstractFloat, P, D, GI, GP} <: AbstractDecoder{T, P, D}
+    dec::Decoder{T, P, D, GI, GP}
+    transform::TargetTransform{T}
+end
+
+function Base.getproperty(tdec::TransformedDecoder, s::Symbol)
+    (s === :dec || s === :transform) && return getfield(tdec, s)
+    return getproperty(getfield(tdec, :dec), s)
+end
+
+"""
+    TransformedFiniteDecoder{T, P, D, GI, GP}
+
+A [`TransformedDecoder`](@ref) pinned at `N` phase points. Created by calling a
+`TransformedDecoder`: `tdec(z)` or `tdec(Z)`. Statistics (`mean`, `var`, `std`, `rand`) are
+reported in native `y` units — see `src/decoding/sample.jl`.
+"""
+struct TransformedFiniteDecoder{T <: AbstractFloat, P, D, GI, GP}
+    fd::FiniteDecoder{T, P, D, GI, GP}
+    transform::TargetTransform{T}
+end
+
+function Base.getproperty(tfd::TransformedFiniteDecoder, s::Symbol)
+    (s === :fd || s === :transform) && return getfield(tfd, s)
+    return getproperty(getfield(tfd, :fd), s)
+end
+
+Base.eltype(::TransformedFiniteDecoder{T}) where {T} = T
+Base.size(tfd::TransformedFiniteDecoder) = size(tfd.fd)
+Base.size(tfd::TransformedFiniteDecoder, i::Int) = size(tfd.fd, i)
+indim(tfd::TransformedFiniteDecoder) = indim(tfd.fd)
+outdim(tfd::TransformedFiniteDecoder) = outdim(tfd.fd)
+
+(tdec::TransformedDecoder)(z::AbstractVector{<:Real}) =
+    TransformedFiniteDecoder(tdec.dec(z), tdec.transform)
+(tdec::TransformedDecoder)(Z::_Input) =
+    TransformedFiniteDecoder(tdec.dec(Z), tdec.transform)

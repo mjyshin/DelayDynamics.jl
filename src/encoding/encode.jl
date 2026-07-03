@@ -78,7 +78,7 @@ using the supplied cache. Returns `Z`.
 
 The pipeline is:
 
-    Y → std_data → delay-embed → reducer_delay → reducer_phase → std_phase → Z
+    Y → std_data → asinh_data → delay-embed → reducer_delay → reducer_phase → std_phase → Z
 
 A `NoStage` field in the encoder skips its stage with zero overhead. For repeated calls
 in a sampling loop, allocate the cache once with [`make_cache`](@ref) and pass it in.
@@ -117,6 +117,9 @@ function predict!(
 
     # (1) std_data
     apply!(Y_std, enc.std_data, Y)
+
+    # (1b) asinh_data (in-place; NoStage → no-op)
+    apply!(Y_std, enc.asinh_data, Y_std)
 
     # (2) delay embed
     delay_embed!(X, Y_std, enc.d, enc.τ, enc.delay)
@@ -209,6 +212,9 @@ function predict_step!(
     # (1) std_data on the window (per-row standardization needs all w columns)
     apply!(cache.y_std, enc.std_data, Y_window)
 
+    # (1b) asinh_data (in-place; NoStage → no-op)
+    apply!(cache.y_std, enc.asinh_data, cache.y_std)
+
     # (2) delay embed → single column
     delay_embed_step!(cache.x, cache.y_std, enc.d, enc.τ, enc.delay)
 
@@ -264,8 +270,9 @@ end
     predict_extended!(YZ, enc::Encoder, Y; cache) -> YZ
 
 Like [`predict!`](@ref) but writes `YZ` (`(dim_data + dim_phase) × n`) where the top
-`dim_data` rows are the standardized, column-truncated input data and the bottom
-`dim_phase` rows are the phase embedding. Used by `ExtendedDataDynamics`.
+`dim_data` rows are the standardized (and, when `has_asinh(enc)`, `asinh`-transformed),
+column-truncated input data and the bottom `dim_phase` rows are the phase embedding. Used
+by `ExtendedDataDynamics`.
 """
 function predict_extended!(
         YZ::AbstractMatrix{T},

@@ -102,13 +102,21 @@ end
 ## Data propagator constructors ##
 
 # Shared implementation for the delta/value data propagators (explicit, so the
-# methods precompile — no runtime @eval).
+# methods precompile — no runtime @eval). Returns `(prop, transform)`: `prop` is always
+# the plain, untransformed-type propagator (fit on the target after applying `transform`,
+# when `asinh`); `transform` is `nothing` when `asinh=false`. Deliberately never wraps —
+# `prop` may still be composed further (into `JointDataPropagator`, `ExtendedData*`, …)
+# before a public constructor decides, exactly once, whether to wrap the *fully composed*
+# result in a `TransformedDataPropagator` (see the callers below and in `Propagator(emb,
+# y; extend_phase=true, ...)` — wrapping a piece that's about to be wrapped again would
+# violate e.g. `ExtendedDataDeltaPropagator`'s `prop::DataDeltaPropagator{...}` field type).
 function _data_propagator(
         ::Type{PropType}, mode::PropMode,
         z::_Input, y::_Target;
         vars::Union{Int, AbstractVector{Int}, Nothing} = nothing,
         corr::Union{Nothing, Bool, MultiOutput} = nothing,
         vars_corr::Union{Nothing, AbstractVector{Int}} = nothing,
+        asinh::Bool = false,
         Δt::Union{Int, AbstractVector{Int}} = 1,
         noise::NoiseModel = ImprovedMLHGP(),
         θ_init::NamedTuple = NamedTuple(),
@@ -124,24 +132,31 @@ function _data_propagator(
     Z = _to_colmajor(z)
     Y = _align_yz(Z, _targets_to_colmajor(y))
     all_vars = isnothing(vars) ? collect(1:size(Y, 1)) : sort(unique(collect(Int, vars)))
+    tr = asinh ? _fit_target_transform(Y, all_vars) : nothing
+    Yt = isnothing(tr) ? Y : _apply_target_transform(tr, Y, all_vars)
     Δt_vec = Δt isa Int ? [Δt] : sort(unique(collect(Int, Δt)))
     vars_indep, vars_corr_v, coupling = _resolve_corr(all_vars, corr, vars_corr)
     gps_i, gps_c = _build_gp_vectors(
-        mode, Z, Y, vars_indep, vars_corr_v, coupling, Δt_vec;
+        mode, Z, Yt, vars_indep, vars_corr_v, coupling, Δt_vec;
         noise, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace,
     )
-    return PropType(gps_i, gps_c, vars_indep, vars_corr_v, Δt_vec)
+    return PropType(gps_i, gps_c, vars_indep, vars_corr_v, Δt_vec), tr
 end
 
-DataDeltaPropagator(z::_Input, y::_Target; kwargs...) =
-    _data_propagator(DataDeltaPropagator, DeltaMode(), z, y; kwargs...)
-DataValuePropagator(z::_Input, y::_Target; kwargs...) =
-    _data_propagator(DataValuePropagator, ValueMode(), z, y; kwargs...)
+function DataDeltaPropagator(z::_Input, y::_Target; kwargs...)
+    prop, tr = _data_propagator(DataDeltaPropagator, DeltaMode(), z, y; kwargs...)
+    return isnothing(tr) ? prop : TransformedDataPropagator(prop, tr)
+end
+function DataValuePropagator(z::_Input, y::_Target; kwargs...)
+    prop, tr = _data_propagator(DataValuePropagator, ValueMode(), z, y; kwargs...)
+    return isnothing(tr) ? prop : TransformedDataPropagator(prop, tr)
+end
 
-function JointDataPropagator(z::_Input, y::_Target; kwargs...)
-    delta = DataDeltaPropagator(z, y; kwargs...)
-    value = DataValuePropagator(z, y; kwargs...)
-    return JointDataPropagator(delta, value)
+function JointDataPropagator(z::_Input, y::_Target; asinh::Bool = false, kwargs...)
+    delta, tr = _data_propagator(DataDeltaPropagator, DeltaMode(), z, y; asinh, kwargs...)
+    value, _ = _data_propagator(DataValuePropagator, ValueMode(), z, y; asinh, kwargs...)
+    joint = JointDataPropagator(delta, value)
+    return isnothing(tr) ? joint : TransformedDataPropagator(joint, tr)
 end
 
 
@@ -215,6 +230,17 @@ The PCA variance thresholds are fields of the coupling spec (e.g.
 `prop_mode::`[`PropMode`](@ref) selects the rollout rule ([`DeltaMode`](@ref) /
 [`ValueMode`](@ref) / [`JointMode`](@ref)).
 
+`asinh::Bool=false` fits the GP(s) against `asinh(zscore(y))` instead of raw `y` — a
+variance-stabilizing "warped GP" target transform (see the module docs / `Decoder`'s
+`asinh` kwarg for the full rationale: `asinh`, unlike `log`/Box-Cox, is defined for the
+zero/negative values that `DeltaMode` increments can take). Self-contained: works with or
+without an `Embedding` in scope (`Propagator(z, y; asinh=true)` needs no `Embedding` at
+all), and is completely independent of any `asinh` used to fit `z`'s `Embedding` — that
+choice only affects the *input* side (see `Propagator(emb, y; ...)` below). When `true`,
+returns a [`TransformedDataPropagator`](@ref) instead of the usual concrete propagator
+type; its predictions (`mean`/`var`/`std`/`rand`) are automatically reported in native `y`
+units.
+
 GP training: `noise::`[`NoiseModel`](@ref) (default [`Heteroscedastic`](@ref)`()`),
 `θ_init`, `kernel`, `δ`, `δ_max`, `optimizer`, `backend`, `iterations`, `g_tol`,
 `show_trace`.
@@ -226,6 +252,7 @@ function Propagator(
         vars::Union{Int, AbstractVector{Int}, Nothing} = nothing,
         corr::Union{Nothing, Bool, MultiOutput} = nothing,
         vars_corr::Union{Nothing, AbstractVector{Int}} = nothing,
+        asinh::Bool = false,
         Δt::Union{Int, AbstractVector{Int}} = 1,
         noise::NoiseModel = ImprovedMLHGP(),
         θ_init::NamedTuple = NamedTuple(),
@@ -238,7 +265,7 @@ function Propagator(
         g_tol::Real = 1.0e-6,
         show_trace::Bool = false,
     )
-    kw = (; vars, corr, vars_corr, Δt, noise, _gp_kw(; θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)...)
+    kw = (; vars, corr, vars_corr, asinh, Δt, noise, _gp_kw(; θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)...)
     if prop_mode isa DeltaMode
         return DataDeltaPropagator(z, y; kw...)
     elseif prop_mode isa ValueMode
@@ -276,12 +303,27 @@ function Propagator(
 end
 
 """
-    Propagator(emb::Embedding, y; prop_mode=JointMode(), extend_phase=false, corr=false, …)
+    Propagator(emb::Embedding, y; prop_mode=JointMode(), extend_phase=false, corr=false,
+               asinh=nothing, …)
 
 Fit a data propagator using the phase coordinates from `emb` and training data `y`.
 
 With `extend_phase=true`, returns an [`ExtendedData*Propagator`](@ref) trained on
-`vcat(Y_std, Z)`. GP training kwargs: `noise::`[`NoiseModel`](@ref), `θ_init`,
+`vcat(Y_input, Z)`, where `Y_input` replays `emb`'s own encoder pipeline on `y`
+(`std_data`, and `asinh` too when `has_asinh(emb.encoder)`) — this replay is mandatory
+for self-consistency and does not depend on this function's own `asinh` kwarg below.
+
+`asinh::Union{Nothing,Bool}=nothing` is the same "warped GP" *target* transform as
+[`Decoder`](@ref)'s/the raw `Propagator(z, y; asinh=...)`'s `asinh` kwarg — it controls
+whether the GP is fit against `asinh(zscore(y))` (inverted automatically on
+`mean`/`var`/`std`/`rand`). Left at its default (`nothing`), it mirrors
+`has_asinh(emb.encoder)` — fitting `emb` with `asinh=true` means the propagator's target
+uses it too, by default, with no extra flag to remember. Pass `true`/`false` explicitly to
+decouple the two (e.g. `Propagator(emb, y; asinh=false)` on an `asinh`-fit `emb` keeps the
+`extend_phase=true` input block `asinh`-transformed — that replay is mandatory — while
+fitting the GP target on raw `y`).
+
+GP training kwargs: `noise::`[`NoiseModel`](@ref), `θ_init`,
 `kernel`, `δ`, `δ_max`, `optimizer`, `backend`, `iterations`, `g_tol`, `show_trace`.
 """
 function Propagator(
@@ -292,6 +334,7 @@ function Propagator(
         vars::Union{Int, AbstractVector{Int}, Nothing} = nothing,
         corr::Union{Nothing, Bool, MultiOutput} = nothing,
         vars_corr::Union{Nothing, AbstractVector{Int}} = nothing,
+        asinh::Union{Nothing, Bool} = nothing,
         Δt::Union{Int, AbstractVector{Int}} = 1,
         noise::NoiseModel = ImprovedMLHGP(),
         θ_init::NamedTuple = NamedTuple(),
@@ -304,27 +347,35 @@ function Propagator(
         g_tol::Real = 1.0e-6,
         show_trace::Bool = false,
     )
+    asinh_target = isnothing(asinh) ? has_asinh(emb.encoder) : asinh
     gp_kw = _gp_kw(; θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
     extend_phase || return Propagator(emb.z, y;
-        prop_mode, vars, corr, vars_corr, Δt, noise, gp_kw...)
+        prop_mode, vars, corr, vars_corr, asinh = asinh_target, Δt, noise, gp_kw...)
 
     Z = _to_colmajor(emb.z)
     Y_al = _align_yz(Z, _targets_to_colmajor(y))
-    Y_std = let out = copy(Y_al)
-        apply!(out, emb.encoder.std_data, out); out
+    # Mandatory replay of emb's own pipeline (std_data + asinh_data when active) — this is
+    # forced by self-consistency, independent of this function's own `asinh` kwarg.
+    Y_input = let out = copy(Y_al)
+        apply!(out, emb.encoder.std_data, out)
+        apply!(out, emb.encoder.asinh_data, out)
+        out
     end
-    Z_ext = vcat(Y_std, Z)
-    inner_kw = (; vars, corr, vars_corr, noise, gp_kw...)
+    Z_ext = vcat(Y_input, Z)
+    inner_kw = (; vars, corr, vars_corr, asinh = asinh_target, noise, gp_kw...)
 
     if prop_mode isa JointMode
-        delta = ExtendedDataDeltaPropagator(DataDeltaPropagator(ColVecs(Z_ext), ColVecs(Y_al); inner_kw...))
-        value = ExtendedDataValuePropagator(DataValuePropagator(ColVecs(Z_ext), ColVecs(Y_al); inner_kw...))
-        return JointExtendedDataPropagator(delta, value)
+        delta, tr = _data_propagator(DataDeltaPropagator, DeltaMode(), ColVecs(Z_ext), ColVecs(Y_al); inner_kw...)
+        value, _ = _data_propagator(DataValuePropagator, ValueMode(), ColVecs(Z_ext), ColVecs(Y_al); inner_kw...)
+        joint = JointExtendedDataPropagator(ExtendedDataDeltaPropagator(delta), ExtendedDataValuePropagator(value))
+        return isnothing(tr) ? joint : TransformedDataPropagator(joint, tr)
     end
 
     PropType = prop_mode isa DeltaMode ? DataDeltaPropagator : DataValuePropagator
     WrapType = prop_mode isa DeltaMode ? ExtendedDataDeltaPropagator : ExtendedDataValuePropagator
-    return WrapType(PropType(ColVecs(Z_ext), ColVecs(Y_al); inner_kw...))
+    raw, tr = _data_propagator(PropType, prop_mode, ColVecs(Z_ext), ColVecs(Y_al); inner_kw...)
+    wrapped = WrapType(raw)
+    return isnothing(tr) ? wrapped : TransformedDataPropagator(wrapped, tr)
 end
 
 Propagator(emb::Embedding; corr::Union{Nothing, Bool, MultiOutput} = nothing,

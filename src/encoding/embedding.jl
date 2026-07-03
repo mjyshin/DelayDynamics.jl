@@ -241,16 +241,21 @@ phase-space representation `z`.
 
 The pipeline applies these stages in order:
 1. `std_data` — z-score each input variable.
-2. Delay embedding of the selected `delay` rows into `d`-step windows.
-3. `reducer_delay` — per-variable dimensionality reduction across the delay window.
-4. `reducer_phase` — global dimensionality reduction to the final phase space.
-5. `std_phase` — z-score the final phase coordinates.
+2. `asinh_data` (optional) — elementwise `asinh`, variance-stabilizing/tail-compressing.
+3. Delay embedding of the selected `delay` rows into `d`-step windows.
+4. `reducer_delay` — per-variable dimensionality reduction across the delay window.
+5. `reducer_phase` — global dimensionality reduction to the final phase space.
+6. `std_phase` — z-score the final phase coordinates.
 
 # Keyword arguments
 
 ## Stage toggles
 - `delay`: which input row indices to delay-embed (default: all rows). Pass
   `nothing` or an empty vector to skip delay embedding entirely.
+- `asinh::Bool=false`: apply `asinh` to the z-scored raw data before delay embedding —
+  stabilizes variance and compresses heavy tails/outliers ahead of the (distance- or
+  covariance-based) delay-embedding and reduction stages. Purely an input-conditioning
+  choice; independent of any `asinh` used by [`Decoder`](@ref)/[`Propagator`](@ref) targets.
 - `reducer_delay::Union{Nothing,Reducer}=nothing`: per-variable reduction applied to
   each delay block. `nothing` skips reduction; [`PCAReducer`](@ref), [`UMAPReducer`](@ref),
   [`DMapReducer`](@ref) select the method. Each spec bundles its own hyperparameters
@@ -263,6 +268,7 @@ function _fit_embedding(
         d::Int,
         τ::Int = 1;
         delay::Union{Nothing, Int, AbstractVector{Int}} = 1:size(Y, 1),
+        asinh::Bool = false,
         reducer_delay::Union{Nothing, Reducer} = nothing,
         reducer_phase::Union{Nothing, Reducer} = PCAReducer(),
     ) where {T <: AbstractFloat}
@@ -274,6 +280,8 @@ function _fit_embedding(
     delay_vec = _normalise_delay(delay, dim_data)
 
     s0, Y_std = _fit_std(Y)
+    a0 = asinh ? _ASINH : _NO
+    apply!(Y_std, a0, Y_std)
 
     drows = delay_rows(dim_data, delay_vec, d)
     X = Matrix{T}(undef, drows, n)
@@ -295,7 +303,7 @@ function _fit_embedding(
     s2, Z_final = _fit_std(Z_phase)
 
     dim_phase = size(Z_final, 1)
-    enc = Encoder{T}(d, τ, dim_data, delay_vec, dim_phase, s0, r0, s1, r1, s2)
+    enc = Encoder{T}(d, τ, dim_data, delay_vec, dim_phase, s0, a0, r0, s1, r1, s2)
 
     return Embedding(enc, StateSpaceSet(Matrix{T}(transpose(Z_final))))
 end

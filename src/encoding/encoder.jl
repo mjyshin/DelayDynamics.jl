@@ -15,6 +15,21 @@ struct NoStage end
 const _NO = NoStage()
 
 
+## AsinhStage ##
+
+"""
+    AsinhStage
+
+Sentinel singleton for an active elementwise `asinh` stage, applied to the (already
+z-scored) raw data right after `std_data`. Either `AsinhStage()` or `NoStage()` occupies
+the `Encoder`'s `asinh_data` field — same zero-cost-dispatch convention as [`NoStage`](@ref)
+elsewhere in the pipeline.
+"""
+struct AsinhStage end
+
+const _ASINH = AsinhStage()
+
+
 ## DelayReducer ##
 
 """
@@ -72,19 +87,20 @@ _reducer_outdim(r::UMAP.UMAPResult) = length(r.embedding[1])
 ## Encoder ##
 
 """
-    Encoder{T, R0, R1}
+    Encoder{T, A0, R0, R1}
 
 A typed pipeline of encoding stages from `dim_data`-dimensional raw data to a phase-space
 representation. The pipeline is:
 
-    Y ─ std_data ─ delay-embed ─ reducer_delay ─ reducer_phase ─ std_phase ─→ Z
+    Y ─ std_data ─ asinh_data ─ delay-embed ─ reducer_delay ─ reducer_phase ─ std_phase ─→ Z
 
-`R0`/`R1` are either a concrete fitted reducer or `NoStage`. The type parameters let
-Julia specialize `predict!` to the exact pipeline at compile time. `std_data` and
-`std_phase` are always active `ZScoreTransform` stages.
+`A0` is either `AsinhStage` or `NoStage`; `R0`/`R1` are either a concrete fitted reducer or
+`NoStage`. The type parameters let Julia specialize `predict!` to the exact pipeline at
+compile time. `std_data` and `std_phase` are always active `ZScoreTransform` stages.
 
 # Type parameters
 - `T`: element type (e.g. `Float32`, `Float64`)
+- `A0`: optional elementwise data transform (`AsinhStage` or `NoStage`)
 - `R0`: per-variable reducer (`DelayReducer{T,R}` or `NoStage`)
 - `R1`: phase reducer (`PhaseReducer{T,R}` or `NoStage`)
 
@@ -93,11 +109,12 @@ Julia specialize `predict!` to the exact pipeline at compile time. `std_data` an
 - `dim_data`: number of input rows (ambient data dimension)
 - `delay`: indices of rows that get delay-embedded; non-`delay` rows pass through as 1×n′
 - `dim_phase`: cached phase-space dimension (output rows of `predict`)
-- `std_data`, `reducer_delay`, `std_delay`, `reducer_phase`, `std_phase`: the stages.
+- `std_data`, `asinh_data`, `reducer_delay`, `std_delay`, `reducer_phase`, `std_phase`: the
+  stages. `asinh_data` is `AsinhStage()` only when `Embedding(...; asinh=true)` was used.
   `std_delay` z-scores the per-variable-reduced representation; it is only fit (else
   `NoStage`) when a `reducer_delay` was applied *and* a `reducer_phase` follows.
 """
-struct Encoder{T <: AbstractFloat, R0, S1, R1}
+struct Encoder{T <: AbstractFloat, A0, R0, S1, R1}
     d::Int
     τ::Int
     dim_data::Int
@@ -105,6 +122,7 @@ struct Encoder{T <: AbstractFloat, R0, S1, R1}
     dim_phase::Int
 
     std_data::ZScoreTransform{T, Vector{T}}
+    asinh_data::A0
     reducer_delay::R0
     std_delay::S1
     reducer_phase::R1
@@ -117,11 +135,12 @@ struct Encoder{T <: AbstractFloat, R0, S1, R1}
             delay::Vector{Int},
             dim_phase::Int,
             std_data::ZScoreTransform{T, Vector{T}},
+            asinh_data::A0,
             reducer_delay::R0,
             std_delay::S1,
             reducer_phase::R1,
             std_phase::ZScoreTransform{T, Vector{T}},
-        ) where {T <: AbstractFloat, R0, S1, R1}
+        ) where {T <: AbstractFloat, A0, R0, S1, R1}
         d > 0 || throw(ArgumentError("d must be a positive integer, got $d"))
         τ > 0 || throw(ArgumentError("τ must be a positive integer, got $τ"))
         dim_data > 0 || throw(ArgumentError("dim_data must be positive, got $dim_data"))
@@ -131,12 +150,20 @@ struct Encoder{T <: AbstractFloat, R0, S1, R1}
         issorted(delay) && allunique(delay) ||
             throw(ArgumentError("delay must be sorted and unique"))
 
-        return new{T, R0, S1, R1}(
+        return new{T, A0, R0, S1, R1}(
             d, τ, dim_data, delay, dim_phase,
-            std_data, reducer_delay, std_delay, reducer_phase, std_phase,
+            std_data, asinh_data, reducer_delay, std_delay, reducer_phase, std_phase,
         )
     end
 end
+
+"""
+    has_asinh(enc::Encoder) -> Bool
+
+Whether `enc`'s pipeline applies `asinh` after `std_data` (i.e. `Embedding(...;
+asinh=true)` was used to fit it).
+"""
+has_asinh(enc::Encoder) = enc.asinh_data isa AsinhStage
 
 
 ## Query interface ##

@@ -10,10 +10,18 @@ using Test
     @testset "round trip: sinh(asinh(zscore(y))) recovers y" begin
         y = randn(5, 40) .* 3 .+ 10
         vars = [1, 3, 5]
-        tr = DelayDynamics._fit_target_transform(y, vars)
-        ζ = DelayDynamics._apply_target_transform(tr, y, vars)
-        y_back = DelayDynamics._inverse_sample(tr, ζ[vars, :], eachindex(vars))
+        std, _ = DelayDynamics._fit_std(y[vars, :])
+        ζ = DelayDynamics._apply_target_transform(std, y, vars)
+        y_back = DelayDynamics._inverse_sample(std, ζ[vars, :], eachindex(vars))
         @test y_back ≈ y[vars, :] atol = 1.0e-8
+
+        # The property the whole "fit once, slice for everyone" design leans on: fitting
+        # directly on a row subset must give identical stats to fitting on everything and
+        # slicing afterward — this is what lets `extend_phase` and `asinh` share one fit.
+        std_full, _ = DelayDynamics._fit_std(y)
+        std_sliced = DelayDynamics._slice_std(std_full, vars)
+        @test std_sliced.mean == std.mean
+        @test std_sliced.scale == std.scale
     end
 
     @testset "Embedding asinh=true changes z, preserves fit/apply symmetry" begin
@@ -79,13 +87,15 @@ using Test
         end
     end
 
-    @testset "extend_phase's input standardization is the Propagator's own, not emb's" begin
+    @testset "extend_phase's input transform is the Propagator's own, and asinh shares it" begin
         n_vars, N = 2, 80
         y = randn(N, n_vars) .* 3
 
         # Same y, two embeddings differing only in `asinh` — the extended propagator's own
-        # input-block z-score transform depends only on y (aligned to z's length), so it
-        # must come out identical regardless of which emb.z it's paired with.
+        # input-block transform depends only on y (aligned to z's length), never on emb.
+        # (The base "standalone z,y matches emb-wrapped" equivalence lives in
+        # test_propagator.jl, next to the ExtendedData*Propagator types themselves — this
+        # file only covers what's specific to the asinh interaction.)
         emb_a = Embedding(StateSpaceSet(y), 2, 1; reducer_phase = PCAReducer(pratio = 0.99), asinh = true)
         emb_b = Embedding(StateSpaceSet(y), 2, 1; reducer_phase = PCAReducer(pratio = 0.99), asinh = false)
 
@@ -98,31 +108,23 @@ using Test
         @test std1.mean == std2.mean
         @test std1.scale == std2.scale
 
-        # asinh=true still only wraps the target (Phase 1: the extend_phase input block is
-        # never asinh'd, regardless of emb's own asinh setting or the propagator's own).
+        # asinh=true: the input block warps too, from the SAME fit that backs the target
+        # inversion transform (`.std`) — sliced, never independently re-fit.
         prop3 = Propagator(emb_b, StateSpaceSet(y); extend_phase = true, asinh = true, noise = Homoscedastic())
         @test prop3 isa TransformedDataPropagator
         @test prop3.prop isa JointExtendedDataPropagator
-    end
+        sliced = DelayDynamics._slice_std(DelayDynamics._input_std(prop3), prop3.vars)
+        @test sliced.mean == prop3.std.mean
+        @test sliced.scale == prop3.std.scale
 
-    @testset "Propagator(z, y; extend_phase=true) matches Propagator(emb, y; extend_phase=true)" begin
-        n_vars, N = 2, 80
-        y = randn(N, n_vars) .* 3 .+ 1
-
-        emb = Embedding(StateSpaceSet(y), 2, 1; reducer_phase = PCAReducer(pratio = 0.99))
-        z = emb.z
-
-        p_standalone = Propagator(z, StateSpaceSet(y); prop_mode = JointMode(), extend_phase = true, noise = Homoscedastic())
-        p_wrapped = Propagator(emb, StateSpaceSet(y); prop_mode = JointMode(), extend_phase = true, noise = Homoscedastic())
-
-        std_s = DelayDynamics._input_std(p_standalone)
-        std_w = DelayDynamics._input_std(p_wrapped)
-        @test std_s.mean == std_w.mean
-        @test std_s.scale == std_w.scale
-
-        # Standalone form needs no Embedding in scope at all.
-        p_bare = Propagator(z, StateSpaceSet(y); prop_mode = JointMode(), extend_phase = true, noise = Homoscedastic())
-        @test p_bare isa JointExtendedDataPropagator
+        # And the warp is real, not a no-op: roll the whole thing out end-to-end.
+        dyn = DataDynamics(
+            StateSpaceSet(y), 2, 1; extend_phase = true, asinh = true,
+            kwargs_embedding = (; reducer_phase = PCAReducer(pratio = 0.99)),
+            kwargs_propagator = (; noise = Homoscedastic()),
+        )
+        sol = solve(DiscreteProblem(dyn, StateSpaceSet(y), 4))
+        @test all(isfinite, Matrix(sol.y))
     end
 
     @testset "Propagator(emb, y; ...) mirrors emb's asinh by default" begin

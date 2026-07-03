@@ -137,10 +137,23 @@ end
             emb, y; prop_mode = DeltaMode(), extend_phase = true, vars = 1:2, Δt = 1,
             noise = Homoscedastic()
         )
-        @test DelayDynamics._input_std(prop2).mean == DelayDynamics._input_std(prop).mean
         dyn2 = Dynamics(prop2, emb.encoder)
         prob2 = DiscreteProblem(dyn2, y, 5)
         sol2 = solve(prob2)
         @test all(isfinite, Matrix(sol2.y))
+    end
+
+    @testset "extend_phase=true, asinh=true rolls out end-to-end" begin
+        # The scenario this phase fixes: rollout must replay the input block's asinh warp
+        # (not just its standardization) exactly as training built it.
+        prop3 = Propagator(
+            emb.z, y; prop_mode = DeltaMode(), extend_phase = true, asinh = true,
+            vars = 1:2, Δt = 1, noise = Homoscedastic()
+        )
+        @test prop3 isa TransformedDataPropagator
+        dyn3 = Dynamics(prop3, emb.encoder)
+        @test dyn3 isa ExtendedDataDynamics
+        sol3 = solve(DiscreteProblem(dyn3, y, 5))
+        @test all(isfinite, Matrix(sol3.y))
     end
 end

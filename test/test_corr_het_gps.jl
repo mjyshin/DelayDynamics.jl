@@ -2,14 +2,14 @@
 #
 # Tests:
 #   A. ResidualPCAImprovedMLHGP: W alignment, PSD, diag(cov)==var, rand, save/load.
-#   B. ResidualPCAMLHGP: PSD, diag(cov)==var, save/load, fit via corr=:residual, noise=:mlhgp.
+#   B. ResidualPCAMLHGP: PSD, diag(cov)==var, save/load, fit via corr=ResidualPCA(), noise=MLHGP().
 #   C. Rotating noise: ResidualPCA beats Independent (correlated noise recoverable).
 #   D. Axis-aligned noise: both methods comparable (anti-over-claiming).
 #   E. DualPCAImprovedMLHGP: W/V alignment, PSD, diag(cov)==var, rand, save/load.
 #   F. Signal/noise basis separation: DualPCA beats ResidualPCA when W_true ≠ V_true.
-#   G. DualPCAMLHGP (corr=:dual, noise=:mlhgp): W/V alignment, PSD, diag(cov)==var, save/load.
-#   H. ResidualPCAHomoscedasticGP (corr=:residual, noise=:homoscedastic): constant correlated noise.
-#   I. DualPCAHomoscedasticGP (corr=:dual, noise=:homoscedastic): constant noise, W_true ≠ V_true.
+#   G. DualPCAMLHGP (corr=DualPCA(), noise=MLHGP()): W/V alignment, PSD, diag(cov)==var, save/load.
+#   H. ResidualPCAHomoscedasticGP (corr=ResidualPCA(), noise=Homoscedastic()): constant correlated noise.
+#   I. DualPCAHomoscedasticGP (corr=DualPCA(), noise=Homoscedastic()): constant noise, W_true ≠ V_true.
 
 using DelayDynamics
 using Test
@@ -87,6 +87,7 @@ end
         gpR2 = load_gp(path)
         @test typeof(gpR2) == typeof(gpR)
         @test maximum(abs.(mean(gpR(reshape(xt, 1, :))) - mean(gpR2(reshape(xt, 1, :))))) < 1e-10
+        rm(path)
     end
 
     @testset "B. ResidualPCAMLHGP: PSD + diag(cov)==var + save/load" begin
@@ -120,6 +121,7 @@ end
         gpM2 = load_gp(path)
         @test typeof(gpM2) == typeof(gpM)
         @test maximum(abs.(mean(gpM(reshape(xt, 1, :))) - mean(gpM2(reshape(xt, 1, :))))) < 1e-10
+        rm(path)
     end
 
     @testset "C. rotating noise: ResidualPCA beats Independent" begin
@@ -210,6 +212,7 @@ end
         gpD2 = load_gp(path)
         @test typeof(gpD2) == typeof(gpD)
         @test maximum(abs.(mean(gpD(reshape(xt, 1, :))) - mean(gpD2(reshape(xt, 1, :))))) < 1e-10
+        rm(path)
     end
 
     @testset "F. signal/noise basis separation: DualPCA ≤ ResidualPCA NLL when W_true ≠ V_true" begin
@@ -239,7 +242,7 @@ end
         @test nllD <= nllR + 0.5   # DualPCA no worse; typically better when signal≠noise subspace
     end
 
-    @testset "G. DualPCAMLHGP: corr=:dual, noise=:mlhgp — W/V alignment + PSD + save/load" begin
+    @testset "G. DualPCAMLHGP: corr=DualPCA(), noise=MLHGP() — W/V alignment + PSD + save/load" begin
         rng = MersenneTwister(23)
         W0 = [1.0; 1.0] ./ sqrt(2)
         V0 = [1.0; -1.0] ./ sqrt(2)
@@ -274,6 +277,7 @@ end
         gpD2 = load_gp(path)
         @test typeof(gpD2) == typeof(gpD)
         @test maximum(abs.(mean(gpD(reshape(xt, 1, :))) - mean(gpD2(reshape(xt, 1, :))))) < 1e-10
+        rm(path)
     end
 
     @testset "H. ResidualPCAHomoscedasticGP: constant correlated noise" begin
@@ -326,6 +330,7 @@ end
         gpH2 = load_gp(path)
         @test typeof(gpH2) == typeof(gpH)
         @test maximum(abs.(mean(gpH(reshape(xt, 1, :))) - mean(gpH2(reshape(xt, 1, :))))) < 1e-10
+        rm(path)
     end
 
     @testset "I. DualPCAHomoscedasticGP: constant noise, W_true ≠ V_true" begin
@@ -368,6 +373,7 @@ end
         gpD2 = load_gp(path)
         @test typeof(gpD2) == typeof(gpD)
         @test maximum(abs.(mean(gpD(reshape(xt, 1, :))) - mean(gpD2(reshape(xt, 1, :))))) < 1e-10
+        rm(path)
     end
 
 end

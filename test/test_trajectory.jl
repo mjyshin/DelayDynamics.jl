@@ -10,21 +10,23 @@ using Test
     t = range(0, 4π, length = N)
     y = hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N))   # N×M
 
-    @testset "user-stated flow with StateSpaceSet input" begin
+    # Shared Embedding→Propagator→Dynamics build — every testset below fits the same
+    # pipeline off the same `y`, differing only in `prop_mode` and what it does with the
+    # result afterward.
+    _build(prop_mode) = begin
         y_sss = StateSpaceSet(y)
         emb = Embedding(y_sss, 3; reducer_phase = PCAReducer(pratio = 0.99))
+        prop = Propagator(emb.z, y_sss; prop_mode, vars = 1:2, Δt = 1, noise = Homoscedastic())
+        dyn = Dynamics(prop, emb.encoder)
+        return y_sss, emb, prop, dyn
+    end
+
+    @testset "user-stated flow with StateSpaceSet input" begin
+        y_sss, emb, prop, dyn = _build(JointMode())
         @test emb isa Embedding
         @test emb.z isa StateSpaceSet
         @test length(emb.z) > 0
-
-        prop = Propagator(
-            emb.z, y_sss;
-            prop_mode = JointMode(), vars = 1:2, Δt = 1,
-            noise = Homoscedastic()
-        )
         @test prop isa JointDataPropagator
-
-        dyn = Dynamics(prop, emb.encoder)
         @test dyn isa DataDynamics
 
         sys = DynamicalSystem(dyn, y_sss)
@@ -82,19 +84,11 @@ using Test
     end
 
     @testset "StateSpaceSet input (samples × dims)" begin
-        y_sss = StateSpaceSet(y)   # y is N×M; SSS treats rows as samples
+        y_sss, emb, prop, dyn = _build(DeltaMode())   # y is N×M; SSS treats rows as samples
         @test y_sss isa StateSpaceSet
-
-        emb = Embedding(y_sss, 3; reducer_phase = PCAReducer(pratio = 0.99))
-
-        prop = Propagator(
-            emb.z, y_sss;
-            prop_mode = DeltaMode(), vars = 1:2, Δt = 1,
-            noise = Homoscedastic()
-        )
         @test prop isa DataDeltaPropagator
 
-        sys = DynamicalSystem(Dynamics(prop, emb.encoder), y_sss)
+        sys = DynamicalSystem(dyn, y_sss)
         sol = trajectory(sys, 3; trajectories = 2)
         @test sol isa EnsembleDelaySolution && sol isa DelaySolution
         @test length(sol) == 2
@@ -102,14 +96,8 @@ using Test
     end
 
     @testset "step! advances all trajectories" begin
-        y_sss2 = StateSpaceSet(y)
-        emb = Embedding(y_sss2, 3; reducer_phase = PCAReducer(pratio = 0.99))
-        prop = Propagator(
-            emb.z, y_sss2;
-            prop_mode = DeltaMode(), vars = 1:2, Δt = 1,
-            noise = Homoscedastic()
-        )
-        sys = DynamicalSystem(Dynamics(prop, emb.encoder), y_sss2; trajectories = 3)
+        y_sss, emb, prop, dyn = _build(DeltaMode())
+        sys = DynamicalSystem(dyn, y_sss; trajectories = 3)
         @test length(sys) == 3
         @test current_time(sys) == 0
 

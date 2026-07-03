@@ -143,17 +143,18 @@ end
 
 A [`Decoder`](@ref) fit against an `asinh`-warped target (`Decoder(z, y; asinh=true)` or
 `Propagator`'s analogous `asinh` kwarg — see that docstring for the "why"). Wraps the
-underlying `Decoder` (fit in transformed space) plus the [`TargetTransform`](@ref) needed
-to invert its predictions back to native `y` units. All fields other than `dec`/`transform`
-delegate transparently to the wrapped `Decoder`.
+underlying `Decoder` (fit in transformed space) plus the `ZScoreTransform` needed to invert
+its predictions back to native `y` units (its mere presence signals the warp was used — no
+separate flag). All fields other than `dec`/`std` delegate transparently to the wrapped
+`Decoder`.
 """
 struct TransformedDecoder{T <: AbstractFloat, P, D, GI, GP} <: AbstractDecoder{T, P, D}
     dec::Decoder{T, P, D, GI, GP}
-    transform::TargetTransform{T}
+    std::ZScoreTransform{T, Vector{T}}
 end
 
 function Base.getproperty(tdec::TransformedDecoder, s::Symbol)
-    (s === :dec || s === :transform) && return getfield(tdec, s)
+    (s === :dec || s === :std) && return getfield(tdec, s)
     return getproperty(getfield(tdec, :dec), s)
 end
 
@@ -166,11 +167,11 @@ reported in native `y` units — see `src/decoding/sample.jl`.
 """
 struct TransformedFiniteDecoder{T <: AbstractFloat, P, D, GI, GP}
     fd::FiniteDecoder{T, P, D, GI, GP}
-    transform::TargetTransform{T}
+    std::ZScoreTransform{T, Vector{T}}
 end
 
 function Base.getproperty(tfd::TransformedFiniteDecoder, s::Symbol)
-    (s === :fd || s === :transform) && return getfield(tfd, s)
+    (s === :fd || s === :std) && return getfield(tfd, s)
     return getproperty(getfield(tfd, :fd), s)
 end
 
@@ -181,6 +182,6 @@ indim(tfd::TransformedFiniteDecoder) = indim(tfd.fd)
 outdim(tfd::TransformedFiniteDecoder) = outdim(tfd.fd)
 
 (tdec::TransformedDecoder)(z::AbstractVector{<:Real}) =
-    TransformedFiniteDecoder(tdec.dec(z), tdec.transform)
+    TransformedFiniteDecoder(tdec.dec(z), tdec.std)
 (tdec::TransformedDecoder)(Z::_Input) =
-    TransformedFiniteDecoder(tdec.dec(Z), tdec.transform)
+    TransformedFiniteDecoder(tdec.dec(Z), tdec.std)

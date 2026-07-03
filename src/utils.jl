@@ -160,15 +160,29 @@ end
     _fit_std(Y) -> (std, Y_std)
 
 Fit a `ZScoreTransform` on `Y` (`dims × samples`, all rows) and return it alongside the
-standardized data. Shared low-level primitive: used by `Embedding` to build its own
-`std_data` stage, and by the propagator's `extend_phase` input-block fitting (see
-`_extended_input` in `propagation/train.jl`) — each fits its own independent instance from
-its own data, no state is shared between the two callers.
+standardized data. The one place any `ZScoreTransform` in this package is ever fit —
+`Embedding` (its `std_data` stage), `Decoder`/`Propagator`'s `asinh=true` target transform,
+and `Propagator`'s `extend_phase=true` input-block transform all go through this. Every
+narrower view (a subset of rows) is obtained by *slicing* an already-fit `std` via
+[`_slice_std`](@ref), never by fitting again.
 """
 function _fit_std(Y::AbstractMatrix{T}) where {T <: AbstractFloat}
     std = StatsBase.fit(ZScoreTransform, Y; dims = 2)
     return std, StatsBase.transform(std, Y)
 end
+
+"""
+    _slice_std(std, vars) -> ZScoreTransform
+
+Restrict an already-fit `std` to the rows `vars` — `mean`/`scale` are computed
+per-row-independently by `StatsBase.fit(ZScoreTransform, ...)`, so this gives numbers
+identical to fitting fresh on `Y[vars, :]` directly, at the cost of an array slice instead
+of a second pass over the data. This is how a `Propagator`'s `extend_phase` input-block
+`std` (fit on all `Di` rows) and its `asinh` target-transform `std` (needed only on `vars`
+rows) end up being *the same fit*, never two.
+"""
+_slice_std(std::ZScoreTransform{T}, vars::Vector{Int}) where {T} =
+    ZScoreTransform(length(vars), std.dims, std.mean[vars], std.scale[vars])
 
 
 ## Target-space "warped GP" transform ##
@@ -180,49 +194,56 @@ end
 # increments. See "Warped Gaussian Processes" (Snelson, Ghahramani & Rasmussen 2003) for the
 # general idea of fitting a GP on a monotonically-warped target and inverting the warp on
 # the way back out.
+#
+# There is deliberately no wrapper type here (no more `TargetTransform`) — a bare
+# `ZScoreTransform`, stored under the field name `.std` on `TransformedDataPropagator`/
+# `TransformedDecoder`/`TransformedFiniteDecoder`, carries everything needed to invert a
+# sample; its mere presence on one of those types already signals "asinh was used."
 
 """
-    TargetTransform{T}
+    _asinh_target(Y, asinh) -> (Yt, std)
 
-A self-contained, invertible `asinh(zscore(y))` transform for a GP regression target,
-fit once at `Decoder`/`Propagator` training time. Wraps a `ZScoreTransform` fit on the
-target's `vars` rows; `asinh` is applied on top (its mere presence on a
-`TransformedDecoder`/`TransformedDataPropagator` implies the warp was used).
+The recipe behind every `asinh=true` target transform — `Decoder`, `Propagator` (plain or
+`extend_phase`) all call this. `asinh=false` is a no-op (`Yt === Y`, `std = nothing`).
+Otherwise, fits `std` on *all* rows of `Y` (via [`_fit_std`](@ref), not just the rows a
+particular caller cares about — cheap, and lets `extend_phase` reuse this same `std` for
+its full-`Di`-row input block) and returns the fully `asinh`-warped `Yt`. Downstream
+GP-fitting code only ever reads the rows it was told to (`vars_indep`/`vars_corr` ⊆ the
+caller's own `vars`), so warping extra rows nobody reads is harmless. Callers that need a
+`TargetTransform`-shaped result for inversion book-keeping slice `std` themselves via
+[`_slice_std`](@ref) — `std` here is always full-width, unsliced.
 """
-struct TargetTransform{T <: AbstractFloat}
-    std::ZScoreTransform{T, Vector{T}}
+function _asinh_target(Y::AbstractMatrix, asinh::Bool)
+    asinh || return Y, nothing
+    std, Y_std = _fit_std(Y)
+    Y_std .= Base.asinh.(Y_std)   # `Base.` needed: the `asinh` kwarg shadows the function here
+    return Y_std, std
 end
 
 """
-    _fit_target_transform(Y, vars) -> TargetTransform
+    _apply_target_transform(std, Y, vars) -> Yt
 
-Fit a fresh `ZScoreTransform` on `Y[vars, :]` — the same recipe `_fit_std` uses for the
-embedding's own `std_data`, just applied to a GP's regression target instead.
+Re-apply an *already-fit* `std` (typically [`_slice_std`](@ref)'d to `vars`) to a `Y` that
+may have more rows than `std` has statistics for: `vars` rows get `asinh(zscore(·))`,
+others pass through raw. Unlike [`_asinh_target`](@ref) (which fits), this never fits —
+its only use is `_forward_y` in `propagation/sample.jl`, re-warping a freshly-observed
+rollout `y` against the transform a `TransformedDataPropagator` was fit with.
 """
-_fit_target_transform(Y::AbstractMatrix, vars::Vector{Int}) =
-    TargetTransform(StatsBase.fit(ZScoreTransform, Y[vars, :]; dims = 2))
-
-"""
-    _apply_target_transform(tr, Y, vars) -> Yt
-
-Return a copy of `Y` with `asinh(zscore(y))` applied to the `vars` rows; other rows are
-passed through unchanged.
-"""
-function _apply_target_transform(tr::TargetTransform, Y::AbstractMatrix, vars::Vector{Int})
+function _apply_target_transform(std::ZScoreTransform, Y::AbstractMatrix, vars::Vector{Int})
     Yt = copy(Y)
-    Yt[vars, :] .= asinh.(StatsBase.transform(tr.std, Y[vars, :]))
+    Yt[vars, :] .= asinh.(StatsBase.transform(std, Y[vars, :]))
     return Yt
 end
 
 """
-    _inverse_sample(tr, ζ, idx = eachindex(tr.std.mean))
+    _inverse_sample(std, ζ, idx = eachindex(std.mean))
 
-Exact inverse of `_apply_target_transform`'s warp for an already-sampled value `ζ`
-(vector or matrix): `sinh` then destandardize. `idx` gives the positions, within the
-`vars` the transform was originally fit on, that the rows/entries of `ζ` correspond to —
-needed because callers may query only a subset of a decoder's/propagator's output
-variables. Deterministic map — sampling commutes with it exactly, so this is applied
-to a single drawn sample, never to a distribution's moments.
+Exact inverse of the `asinh(zscore(·))` warp for an already-sampled value `ζ` (vector or
+matrix): `sinh` then destandardize. `idx` gives the positions, within the `vars` `std` was
+fit/sliced to, that the rows/entries of `ζ` correspond to — needed because callers may
+query only a subset of a decoder's/propagator's output variables. Deterministic map —
+sampling commutes with it exactly, so this is applied to a single drawn sample, never to a
+distribution's moments.
 """
-_inverse_sample(tr::TargetTransform, ζ, idx = eachindex(tr.std.mean)) =
-    sinh.(ζ) .* tr.std.scale[idx] .+ tr.std.mean[idx]
+_inverse_sample(std::ZScoreTransform, ζ, idx = eachindex(std.mean)) =
+    sinh.(ζ) .* std.scale[idx] .+ std.mean[idx]

@@ -285,26 +285,65 @@ _input_std(p::JointExtendedDataPropagator) = p.delta.std
 An [`AbstractDataPropagator`](@ref) fit against an `asinh`-warped target (`Propagator(...;
 asinh=true)`). Generic over the wrapped propagator `Prop` — delta/value/joint, extended or
 not — since it's a pure composition wrapper: `prop` is fit exactly as it would be without
-`asinh`, just against `asinh(zscore(y))` instead of raw `y`. `transform` carries what's
-needed to invert predictions back to native `y` units. All fields other than
-`prop`/`transform` delegate transparently to the wrapped propagator.
+`asinh`, just against `asinh(zscore(y))` instead of raw `y`. `std` carries what's needed to
+invert predictions back to native `y` units. All fields other than `prop`/`std` delegate
+transparently to the wrapped propagator.
+
+Note the two different `.std`s in play when `Prop` is an extended type: `tp.std` here is
+sized to `Prop`'s output `vars` (for inverting *target* predictions); `_input_std(tp)`
+reaches past this wrapper into `tp.prop`'s own, differently-sized `.std` (the full-`Di`-row
+transform used to build the *input* block — see [`_input_std`](@ref)). Same field name,
+same underlying fit (one is a [`_slice_std`](@ref) of the other when both exist), different
+scope — not the same lookup.
 """
 struct TransformedDataPropagator{
         T <: AbstractFloat, P, D, K,
         Prop <: AbstractDataPropagator{T, P, D, K},
     } <: AbstractDataPropagator{T, P, D, K}
     prop::Prop
-    transform::TargetTransform{T}
+    std::ZScoreTransform{T, Vector{T}}
 end
 
 function Base.getproperty(tp::TransformedDataPropagator, s::Symbol)
-    (s === :prop || s === :transform) && return getfield(tp, s)
+    (s === :prop || s === :std) && return getfield(tp, s)
     return getproperty(getfield(tp, :prop), s)
 end
 
 Base.size(tp::TransformedDataPropagator) = size(tp.prop)
 
 _input_std(p::TransformedDataPropagator) = _input_std(p.prop)
+
+"""
+    _input_asinh(p) -> Bool
+
+Whether `p`'s extended input block (`_input_std`) is additionally `asinh`-warped. True
+exactly when `p` is a [`TransformedDataPropagator`](@ref) wrapping an extended propagator:
+for `extend_phase=true`, `asinh=true` warps the input block and the regression target from
+the *same* fit (see `Propagator`'s `extend_phase` docs), so the wrapper's mere presence is
+sufficient — no separate field is needed to track it.
+"""
+_input_asinh(::AbstractDataPropagator) = false
+_input_asinh(::TransformedDataPropagator) = true
+
+"""
+    _apply_input_transform!(out, prop, src)
+
+Standardize `src` (raw data) by `prop`'s own [`_input_std`](@ref), in place into `out`,
+then `asinh` too if [`_input_asinh`](@ref)`(prop)` — exactly how an
+`ExtendedData*Propagator`'s input block was built at training time, replayed identically
+here for rollout (`ExtendedDataDynamics`, see `dynamics/problem.jl`). Matrix and vector
+(single-timestep) forms mirror [`apply!`](@ref)/[`apply_step!`](@ref).
+"""
+function _apply_input_transform!(out::AbstractMatrix, prop::AbstractDataPropagator, src::AbstractMatrix)
+    apply!(out, _input_std(prop), src)
+    _input_asinh(prop) && (out .= asinh.(out))
+    return out
+end
+function _apply_input_transform!(out::AbstractVector, prop::AbstractDataPropagator, src::AbstractVector)
+    apply_step!(out, _input_std(prop), src)
+    _input_asinh(prop) && (out .= asinh.(out))
+    return out
+end
 
 
 ## Phase propagators ##

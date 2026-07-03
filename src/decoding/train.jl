@@ -47,8 +47,8 @@ function Decoder(
     Z = _to_colmajor(z)
     Y = _align_yz(Z, _targets_to_colmajor(y))
     resolved_vars = isnothing(vars) ? collect(1:size(Y, 1)) : collect(vars)
-    tr = asinh ? _fit_target_transform(Y, resolved_vars) : nothing
-    Yt = isnothing(tr) ? Y : _apply_target_transform(tr, Y, resolved_vars)
+    Yt, std = _asinh_target(Y, asinh)
+    tr = isnothing(std) ? nothing : _slice_std(std, resolved_vars)
     vars_indep, vars_corr_v, coupling = _resolve_corr(resolved_vars, corr, vars_corr)
     fit_kw = (; θ_init, kernel, δ, δ_max, iterations, g_tol, show_trace)
     isnothing(optimizer) || (fit_kw = merge(fit_kw, (; optimizer)))

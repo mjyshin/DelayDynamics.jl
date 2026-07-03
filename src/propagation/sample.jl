@@ -820,7 +820,7 @@ _inner_fp(fp::_TransformedFDP) = FiniteDataPropagator(fp.prop.prop, fp.zs)
 # a bare `Matrix` would silently re-trigger the same ambiguity warning on every draw.
 _forward_y(fp::_TransformedFDP, ::Nothing) = nothing
 _forward_y(fp::_TransformedFDP, y::_Input) =
-    ColVecs(_apply_target_transform(fp.prop.transform, _to_colmajor(y), fp.prop.vars))
+    ColVecs(_apply_target_transform(fp.prop.std, _to_colmajor(y), fp.prop.vars))
 
 # One exact ζ-space sample, inverted to native y units, as a plain Vector (the shared
 # primitive `rand`/`mean`/`var` all build on). Takes the *already forward-transformed*
@@ -830,7 +830,7 @@ function _prop_rand_vec(
         yζ, vars::Union{Int, AbstractVector{Int}},
         aggregator::AbstractAggregator,
     )
-    tr = fp.prop.transform
+    tr = fp.prop.std
     ζ = rand(rng, _inner_fp(fp), yζ; vars, aggregator)
     _, sel_idx = _resolve_sel(fp.prop.vars, vars)
     return _inverse_sample(tr, vec(_to_colmajor(ζ)), sel_idx)

@@ -54,12 +54,13 @@ end
     ExtendedDataDynamics{F, Di, P, Do, K}
 
 Data dynamics where the propagator's input is the *concatenation* of standardized raw data
-and the phase coordinates (size `Di + P`). The standardized-data half is standardized by
-the *propagator's own* fitted transform (see `_input_std`/`.std` on the
+and the phase coordinates (size `Di + P`). The standardized-data half is built by the
+*propagator's own* fitted transform (see `_apply_input_transform!`/`_input_std` on the
 `ExtendedData*Propagator`), not by `encoder` — `encoder` here is used only for its normal
-job, producing the phase (`Z`) half. Use `Propagator(z, y; extend_phase=true)` (or the
-`Propagator(emb, y; extend_phase=true)` convenience wrapper) to build the compatible
-propagator.
+job, producing the phase (`Z`) half. When the propagator was also fit with `asinh=true`,
+that half is `asinh`-warped too (`_input_asinh`), from the same fit used to warp the
+regression target. Use `Propagator(z, y; extend_phase=true)` (or the `Propagator(emb, y;
+extend_phase=true)` convenience wrapper) to build the compatible propagator.
 """
 struct ExtendedDataDynamics{F <: AbstractFloat, Di, P, Do, K} <: AbstractDataDynamics{F, Di, P, Do, K}
     propagator::AbstractDataPropagator{F, Pe, Do, K} where {Pe}

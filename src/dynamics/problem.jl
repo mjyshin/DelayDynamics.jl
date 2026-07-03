@@ -72,10 +72,10 @@ function build_initial_state(dynamics::ExtendedDataDynamics{F, Di, P, Do, K}, Y:
     # Bottom Di+1:end rows: phase, via the encoder (Y → Z only, no `extend_phase` awareness).
     predict!(view(Z_buf, (Di + 1):(Di + P), :), enc, Y_hist)
 
-    # Top 1:Di rows: raw data standardized by the *propagator's own* fitted transform
-    # (not the encoder's) — see `_input_std` in `propagation/propagator.jl`.
-    apply!(
-        view(Z_buf, 1:Di, :), _input_std(dynamics.propagator),
+    # Top 1:Di rows: raw data run through the *propagator's own* input transform (not the
+    # encoder's) — standardized, and `asinh`-warped too if the propagator was fit that way.
+    _apply_input_transform!(
+        view(Z_buf, 1:Di, :), dynamics.propagator,
         view(Y_hist, :, (size(Y_hist, 2) - n_z + 1):size(Y_hist, 2)),
     )
 
@@ -159,8 +159,8 @@ end
 
 In-place step for `ExtendedDataDynamics` — same as `simple_data_step!` but `Z_buf` carries
 the `(Di + P)`-dimensional extended phase: the bottom `P` rows come from the encoder (via
-`predict_step!`, Y → Z only); the top `Di` rows are the latest raw data column standardized
-by the *propagator's own* fitted transform (`_input_std`), not the encoder's.
+`predict_step!`, Y → Z only); the top `Di` rows are the latest raw data column run through
+the *propagator's own* input transform (`_apply_input_transform!`), not the encoder's.
 """
 function extended_data_step!(du, u, p, t)
     prop = p.dynamics.propagator
@@ -190,7 +190,7 @@ function extended_data_step!(du, u, p, t)
     w = delay_window(enc.d, enc.τ)
     Yw = view(du.Y_buf, :, (size(du.Y_buf, 2) - w + 1):size(du.Y_buf, 2))
     predict_step!(view(cache.z_step, (Di + 1):length(cache.z_step)), enc, Yw; cache = cache.enc_cache)
-    apply_step!(view(cache.z_step, 1:Di), _input_std(prop), view(Yw, :, size(Yw, 2)))
+    _apply_input_transform!(view(cache.z_step, 1:Di), prop, view(Yw, :, size(Yw, 2)))
 
     @views du.Z_buf[:, 1:(end - 1)] .= u.Z_buf[:, 2:end]
     @views du.Z_buf[:, end] .= cache.z_step

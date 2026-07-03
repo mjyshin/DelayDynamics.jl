@@ -145,7 +145,7 @@ end
 
 function _dec_rand_mat(rng::Random.AbstractRNG, tfd::TransformedFiniteDecoder, idx)
     ζ = _dec_assemble_rand(rng, tfd.fd)[idx, :]
-    return _inverse_sample(tfd.transform, ζ, idx)
+    return _inverse_sample(tfd.std, ζ, idx)
 end
 
 """

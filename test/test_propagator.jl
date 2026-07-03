@@ -50,28 +50,9 @@ using Test
         @test all(Matrix(σ²) .> 0)
     end
 
-    @testset "DataDeltaPropagator — pure PCA" begin
-        pd_corr = DataDeltaPropagator(z_sss, y_sss; Δt, corr = true, noise = Homoscedastic())
-        @test pd_corr isa DataDeltaPropagator
-        @test isempty(pd_corr.vars_indep)
-        @test pd_corr.vars_corr == collect(1:D)
-
-        fp = pd_corr(ColVecs(randn(P, length(Δt))))
-        Y_past = randn(D, length(Δt))
-        out = rand(fp, ColVecs(Y_past))
-        @test length(out) == 1
-        @test dimension(out) == D
-        @test all(isfinite, out[1])
-
-        # moment aggregator: var must be non-zero (aleatoric + epistemic)
-        σ² = var(fp)
-        @test all(Matrix(σ²) .> 0)
-
-        # mean and var (moment-matched): both should be finite and var > 0
-        μ_m, σ²_m = mean_and_var(fp, ColVecs(Y_past))
-        @test all(isfinite, Matrix(μ_m))
-        @test all(Matrix(σ²_m) .> 0)
-    end
+    # "DataDeltaPropagator — pure PCA" (corr=true, types/shapes/finiteness) lives in
+    # test_pca_propagator.jl's "DataDeltaPropagator corr=true — types and shapes" instead,
+    # which covers the same construction more thoroughly (also checks PCA residual dims).
 
     @testset "DataDeltaPropagator — mixed indep+PCA" begin
         corr_sel = [1, 2]
@@ -213,18 +194,8 @@ using Test
         @test all(isfinite, z_new[1])
     end
 
-    @testset "PhaseValuePropagator — pure PCA" begin
-        pp = PhaseValuePropagator(z_sss; Δt, corr = true, noise = Homoscedastic())
-        @test pp isa PhaseValuePropagator
-        @test isempty(pp.vars_indep)
-        @test pp.vars_corr == collect(1:P)
-
-        fp_p = pp(ColVecs(randn(P, length(Δt))))
-        z_new = rand(fp_p)
-        @test length(z_new) == 1
-        @test dimension(z_new) == P
-        @test all(isfinite, z_new[1])
-    end
+    # "PhaseValuePropagator — pure PCA" (corr=true) lives in test_pca_propagator.jl's
+    # "PhaseValuePropagator corr=true" instead — same construction, covered there already.
 
     @testset "JointPhasePropagator" begin
         jp = JointPhasePropagator(z_sss; Δt, noise = Homoscedastic())

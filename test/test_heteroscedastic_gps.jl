@@ -158,5 +158,9 @@ using Distributions: Normal
         @test sqrt.(var(gp2(ColVecs(Xq)))) ≈ σ_before  atol = 1.0e-10
         @test sqrt.(max.(0, var(gp_i2(ColVecs(Xq))))) ≈ σi_before atol = 1.0e-10
         @test sqrt.(max.(0, var(gp_m2(ColVecs(Xq))))) ≈ σm_before atol = 1.0e-10
+
+        rm(path1)
+        rm(path2)
+        rm(path3)
     end
 end

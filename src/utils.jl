@@ -154,6 +154,23 @@ function _resolve_corr(
 end
 
 
+## Plain z-score fitting ##
+
+"""
+    _fit_std(Y) -> (std, Y_std)
+
+Fit a `ZScoreTransform` on `Y` (`dims × samples`, all rows) and return it alongside the
+standardized data. Shared low-level primitive: used by `Embedding` to build its own
+`std_data` stage, and by the propagator's `extend_phase` input-block fitting (see
+`_extended_input` in `propagation/train.jl`) — each fits its own independent instance from
+its own data, no state is shared between the two callers.
+"""
+function _fit_std(Y::AbstractMatrix{T}) where {T <: AbstractFloat}
+    std = StatsBase.fit(ZScoreTransform, Y; dims = 2)
+    return std, StatsBase.transform(std, Y)
+end
+
+
 ## Target-space "warped GP" transform ##
 #
 # Independent of any Embedding: Decoder/Propagator can self-fit this directly from their

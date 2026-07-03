@@ -79,22 +79,50 @@ using Test
         end
     end
 
-    @testset "Cross-independence: emb asinh vs Propagator/Decoder asinh are orthogonal" begin
+    @testset "extend_phase's input standardization is the Propagator's own, not emb's" begin
         n_vars, N = 2, 80
         y = randn(N, n_vars) .* 3
-        emb_a = Embedding(StateSpaceSet(y), 2, 1; reducer_phase = PCAReducer(pratio = 0.99), asinh = true)
 
-        # extend_phase=true, asinh=false on the Propagator: input block MUST reflect emb's
-        # asinh (mandatory replay), target must NOT be wrapped (independent choice).
+        # Same y, two embeddings differing only in `asinh` — the extended propagator's own
+        # input-block z-score transform depends only on y (aligned to z's length), so it
+        # must come out identical regardless of which emb.z it's paired with.
+        emb_a = Embedding(StateSpaceSet(y), 2, 1; reducer_phase = PCAReducer(pratio = 0.99), asinh = true)
+        emb_b = Embedding(StateSpaceSet(y), 2, 1; reducer_phase = PCAReducer(pratio = 0.99), asinh = false)
+
         prop1 = Propagator(emb_a, StateSpaceSet(y); extend_phase = true, asinh = false, noise = Homoscedastic())
+        prop2 = Propagator(emb_b, StateSpaceSet(y); extend_phase = true, asinh = false, noise = Homoscedastic())
         @test !(prop1 isa TransformedDataPropagator)
         @test prop1 isa JointExtendedDataPropagator
+        std1 = DelayDynamics._input_std(prop1)
+        std2 = DelayDynamics._input_std(prop2)
+        @test std1.mean == std2.mean
+        @test std1.scale == std2.scale
 
-        # Converse: emb without asinh, Propagator with its own asinh=true -> target wrapped.
-        emb_b = Embedding(StateSpaceSet(y), 2, 1; reducer_phase = PCAReducer(pratio = 0.99), asinh = false)
-        prop2 = Propagator(emb_b, StateSpaceSet(y); extend_phase = true, asinh = true, noise = Homoscedastic())
-        @test prop2 isa TransformedDataPropagator
-        @test prop2.prop isa JointExtendedDataPropagator
+        # asinh=true still only wraps the target (Phase 1: the extend_phase input block is
+        # never asinh'd, regardless of emb's own asinh setting or the propagator's own).
+        prop3 = Propagator(emb_b, StateSpaceSet(y); extend_phase = true, asinh = true, noise = Homoscedastic())
+        @test prop3 isa TransformedDataPropagator
+        @test prop3.prop isa JointExtendedDataPropagator
+    end
+
+    @testset "Propagator(z, y; extend_phase=true) matches Propagator(emb, y; extend_phase=true)" begin
+        n_vars, N = 2, 80
+        y = randn(N, n_vars) .* 3 .+ 1
+
+        emb = Embedding(StateSpaceSet(y), 2, 1; reducer_phase = PCAReducer(pratio = 0.99))
+        z = emb.z
+
+        p_standalone = Propagator(z, StateSpaceSet(y); prop_mode = JointMode(), extend_phase = true, noise = Homoscedastic())
+        p_wrapped = Propagator(emb, StateSpaceSet(y); prop_mode = JointMode(), extend_phase = true, noise = Homoscedastic())
+
+        std_s = DelayDynamics._input_std(p_standalone)
+        std_w = DelayDynamics._input_std(p_wrapped)
+        @test std_s.mean == std_w.mean
+        @test std_s.scale == std_w.scale
+
+        # Standalone form needs no Embedding in scope at all.
+        p_bare = Propagator(z, StateSpaceSet(y); prop_mode = JointMode(), extend_phase = true, noise = Homoscedastic())
+        @test p_bare isa JointExtendedDataPropagator
     end
 
     @testset "Propagator(emb, y; ...) mirrors emb's asinh by default" begin

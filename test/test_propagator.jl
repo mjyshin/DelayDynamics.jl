@@ -143,6 +143,51 @@ using Test
         @test isempty(p_corr.delta.vars_indep)
     end
 
+    @testset "extend_phase=true — standalone (z, y), no Embedding" begin
+        p_delta = Propagator(z_sss, y_sss; prop_mode = DeltaMode(), extend_phase = true, noise = Homoscedastic())
+        @test p_delta isa ExtendedDataDeltaPropagator
+        @test size(p_delta) == (P + D, D, 1)
+
+        p_value = Propagator(z_sss, y_sss; prop_mode = ValueMode(), extend_phase = true, noise = Homoscedastic())
+        @test p_value isa ExtendedDataValuePropagator
+
+        p_joint = Propagator(z_sss, y_sss; prop_mode = JointMode(), extend_phase = true, noise = Homoscedastic())
+        @test p_joint isa JointExtendedDataPropagator
+        # delta/value share exactly the same fitted input transform
+        @test p_joint.delta.std === p_joint.value.std
+
+        p_conv = JointExtendedDataPropagator(z_sss, y_sss; noise = Homoscedastic())
+        @test p_conv isa JointExtendedDataPropagator
+
+        # rollout-shaped call: Z_ext = vcat(std(y), z), sized Pe = P + D
+        Pe = P + D
+        Z_ext_past = randn(Pe, length(Δt))
+        Y_past = randn(D, length(Δt))
+        fp = p_joint(ColVecs(Z_ext_past))
+        out = rand(fp, ColVecs(Y_past))
+        @test length(out) == 1
+        @test dimension(out) == D
+        @test all(isfinite, out[1])
+    end
+
+    @testset "extend_phase=true — input standardization is fit fresh on y, not on emb" begin
+        emb = Embedding(y_sss, 2, 1; reducer_phase = PCAReducer(pratio = 0.99))
+        z = emb.z
+        n = length(z)
+        Yt = StateSpaceSet(Matrix(y_sss)[(end - n + 1):end, :])
+
+        p_standalone = Propagator(z, Yt; prop_mode = JointMode(), extend_phase = true, noise = Homoscedastic())
+        p_wrapped = Propagator(emb, Yt; prop_mode = JointMode(), extend_phase = true, noise = Homoscedastic())
+
+        std_s = DelayDynamics._input_std(p_standalone)
+        std_w = DelayDynamics._input_std(p_wrapped)
+        @test std_s.mean == std_w.mean
+        @test std_s.scale == std_w.scale
+        # ... and not merely equal by coincidence: it must differ from emb's own std_data
+        # (fit on the full, unaligned/untruncated y) whenever alignment actually truncated.
+        @test std_s.mean != emb.encoder.std_data.mean || length(z) == N
+    end
+
     @testset "Variable selection" begin
         pd = DataDeltaPropagator(z_sss, y_sss; Δt, vars = [1, 3], noise = Homoscedastic())
         @test pd.vars == [1, 3]

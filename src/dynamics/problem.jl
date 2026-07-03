@@ -67,8 +67,17 @@ function build_initial_state(dynamics::ExtendedDataDynamics{F, Di, P, Do, K}, Y:
     Y_buf = Matrix{F}(view(Y, :, (size(Y, 2) - n_y + 1):size(Y, 2)))
 
     Y_hist = view(Y, :, (size(Y, 2) - n_hist + 1):size(Y, 2))
-    Z_buf = Matrix{F}(undef, enc.dim_data + enc.dim_phase, n_z)
-    predict_extended!(Z_buf, enc, Y_hist)
+    Z_buf = Matrix{F}(undef, Di + P, n_z)
+
+    # Bottom Di+1:end rows: phase, via the encoder (Y → Z only, no `extend_phase` awareness).
+    predict!(view(Z_buf, (Di + 1):(Di + P), :), enc, Y_hist)
+
+    # Top 1:Di rows: raw data standardized by the *propagator's own* fitted transform
+    # (not the encoder's) — see `_input_std` in `propagation/propagator.jl`.
+    apply!(
+        view(Z_buf, 1:Di, :), _input_std(dynamics.propagator),
+        view(Y_hist, :, (size(Y_hist, 2) - n_z + 1):size(Y_hist, 2)),
+    )
 
     return ComponentArray(Y_buf = Y_buf, Z_buf = Z_buf)
 end
@@ -148,9 +157,10 @@ end
 """
     extended_data_step!(du, u, p, t)
 
-In-place step for `ExtendedDataDynamics` — same as `simple_data_step!` but
-encodes via [`predict_step_extended!`](@ref) so `Z_buf` carries the
-`(I + P)`-dimensional extended phase.
+In-place step for `ExtendedDataDynamics` — same as `simple_data_step!` but `Z_buf` carries
+the `(Di + P)`-dimensional extended phase: the bottom `P` rows come from the encoder (via
+`predict_step!`, Y → Z only); the top `Di` rows are the latest raw data column standardized
+by the *propagator's own* fitted transform (`_input_std`), not the encoder's.
 """
 function extended_data_step!(du, u, p, t)
     prop = p.dynamics.propagator
@@ -158,6 +168,7 @@ function extended_data_step!(du, u, p, t)
     cache = p.cache
     Δt = prop.Δt
     Δt_max = maximum(Δt)
+    Di = enc.dim_data
 
     n_y = size(u.Y_buf, 2)
     n_z = size(u.Z_buf, 2)
@@ -178,7 +189,8 @@ function extended_data_step!(du, u, p, t)
 
     w = delay_window(enc.d, enc.τ)
     Yw = view(du.Y_buf, :, (size(du.Y_buf, 2) - w + 1):size(du.Y_buf, 2))
-    predict_step_extended!(cache.z_step, enc, Yw; cache = cache.enc_cache)
+    predict_step!(view(cache.z_step, (Di + 1):length(cache.z_step)), enc, Yw; cache = cache.enc_cache)
+    apply_step!(view(cache.z_step, 1:Di), _input_std(prop), view(Yw, :, size(Yw, 2)))
 
     @views du.Z_buf[:, 1:(end - 1)] .= u.Z_buf[:, 2:end]
     @views du.Z_buf[:, end] .= cache.z_step

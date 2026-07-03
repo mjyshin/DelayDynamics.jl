@@ -71,11 +71,9 @@ Embedding(y::AbstractVector{<:Real}, d::Int, τ::Int = 1; kwargs...) =
 # Each helper takes the data to fit on plus user options and returns a tuple
 # `(stage, out)`: `stage` is either a concrete fitted stage or `NoStage()`,
 # `out` is the data after applying that stage. This keeps fit and apply in sync.
-
-function _fit_std(Y::AbstractMatrix{T}) where {T <: AbstractFloat}
-    std = StatsBase.fit(ZScoreTransform, Y; dims = 2)
-    return std, StatsBase.transform(std, Y)
-end
+#
+# `_fit_std` itself lives in `utils.jl` — it's a plain numeric helper with no
+# `Embedding`-specific coupling, shared with the propagator's `extend_phase` fitting.
 
 ## Reducer specs ##
 #

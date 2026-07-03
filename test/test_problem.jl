@@ -86,3 +86,61 @@ using Test
         @test sol_sys_mm isa EnsembleDelaySolution
     end
 end
+
+@testset "ExtendedDataDynamics rollout" begin
+    # extend_phase's input block is standardized by the propagator's own fitted
+    # transform (not the encoder's) at both build_initial_state and each step — this
+    # exercises that path end-to-end and would surface a train/inference mismatch as
+    # non-finite or wildly-scaled output.
+    Random.seed!(20260525)
+
+    n_vars, N = 2, 80
+    t = range(0, 4π, length = N)
+    y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N)))
+
+    emb = Embedding(y, 3; reducer_phase = PCAReducer(pratio = 0.99))
+    prop = Propagator(
+        emb.z, y; prop_mode = DeltaMode(), extend_phase = true, vars = 1:2, Δt = 1,
+        noise = Homoscedastic()
+    )
+    @test prop isa ExtendedDataDeltaPropagator
+    dyn = Dynamics(prop, emb.encoder)
+    @test dyn isa ExtendedDataDynamics
+
+    @testset "DiscreteProblem + solve — single trajectory" begin
+        prob = DiscreteProblem(dyn, y, 5)
+        @test prob isa DiscreteProblem
+        sol = solve(prob)
+        @test sol isa DiscreteDelaySolution && sol isa DelaySolution
+        @test length(sol) == 6
+        @test all(isfinite, Matrix(sol.y))
+    end
+
+    @testset "EnsembleProblem + solve" begin
+        prob_ens = EnsembleProblem(DiscreteProblem(dyn, y, 4))
+        sol = solve(prob_ens; trajectories = 3)
+        @test sol isa EnsembleDelaySolution && sol isa DelaySolution
+        @test length(sol) == 3
+        @test all(isfinite, Array(sol.y))
+    end
+
+    @testset "DynamicalSystem(prob_disc) bridge" begin
+        sys = DynamicalSystem(DiscreteProblem(dyn, y, 3))
+        @test sys isa DelayDynamicalSystem
+        sol = trajectory(sys, 3; trajectories = 2)
+        @test sol isa EnsembleDelaySolution
+        @test all(isfinite, Array(sol.y))
+    end
+
+    @testset "Propagator(emb, y; extend_phase=true) wrapper rolls out the same as the bare form" begin
+        prop2 = Propagator(
+            emb, y; prop_mode = DeltaMode(), extend_phase = true, vars = 1:2, Δt = 1,
+            noise = Homoscedastic()
+        )
+        @test DelayDynamics._input_std(prop2).mean == DelayDynamics._input_std(prop).mean
+        dyn2 = Dynamics(prop2, emb.encoder)
+        prob2 = DiscreteProblem(dyn2, y, 5)
+        sol2 = solve(prob2)
+        @test all(isfinite, Matrix(sol2.y))
+    end
+end

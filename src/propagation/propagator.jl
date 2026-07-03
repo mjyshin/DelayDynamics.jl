@@ -207,10 +207,14 @@ JointDataPropagator(delta::DataDeltaPropagator, value::DataValuePropagator) =
     ExtendedDataDeltaPropagator{T, Pe, Do, K}
 
 Wrapper around a [`DataDeltaPropagator`](@ref) trained on extended phase input
-`vcat(Y_std, Z)` (size `Pe = Di + P`). Always uses independent GPs.
+`vcat(Y_std, Z)` (size `Pe = Di + P`). Always uses independent GPs. `std` is the
+propagator's own `ZScoreTransform`, fit on its own `y` — it (not the `Embedding`) owns the
+standardization used to build `Y_std` at both training and rollout time, so this type
+carries no dependency on any `Embedding`/`Encoder`.
 """
 struct ExtendedDataDeltaPropagator{T <: AbstractFloat, Pe, Do, K} <: AbstractDataPropagator{T, Pe, Do, K}
     prop::DataDeltaPropagator{T, Pe, Do, K}
+    std::ZScoreTransform{T, Vector{T}}
 end
 
 """
@@ -220,12 +224,24 @@ Value-mode analogue of [`ExtendedDataDeltaPropagator`](@ref).
 """
 struct ExtendedDataValuePropagator{T <: AbstractFloat, Pe, Do, K} <: AbstractDataPropagator{T, Pe, Do, K}
     prop::DataValuePropagator{T, Pe, Do, K}
+    std::ZScoreTransform{T, Vector{T}}
 end
 
 Base.getproperty(p::ExtendedDataDeltaPropagator, s::Symbol) =
-    s === :prop ? getfield(p, :prop) : getproperty(getfield(p, :prop), s)
+    s === :prop || s === :std ? getfield(p, s) : getproperty(getfield(p, :prop), s)
 Base.getproperty(p::ExtendedDataValuePropagator, s::Symbol) =
-    s === :prop ? getfield(p, :prop) : getproperty(getfield(p, :prop), s)
+    s === :prop || s === :std ? getfield(p, s) : getproperty(getfield(p, :prop), s)
+
+"""
+    _input_std(p) -> ZScoreTransform
+
+The propagator-owned z-score transform used to build an extended propagator's `Y_std`
+input block, at both training and rollout time. Delegates through
+[`JointExtendedDataPropagator`](@ref) (`delta`/`value` always share the same fitted
+instance) and [`TransformedDataPropagator`](@ref).
+"""
+_input_std(p::ExtendedDataDeltaPropagator) = p.std
+_input_std(p::ExtendedDataValuePropagator) = p.std
 
 
 ## Joint extended data propagator ##
@@ -258,6 +274,8 @@ JointExtendedDataPropagator(delta::ExtendedDataDeltaPropagator, value::ExtendedD
         sort(union(delta.Δt, value.Δt)),
     )
 
+_input_std(p::JointExtendedDataPropagator) = p.delta.std
+
 
 ## TransformedDataPropagator ##
 
@@ -285,6 +303,8 @@ function Base.getproperty(tp::TransformedDataPropagator, s::Symbol)
 end
 
 Base.size(tp::TransformedDataPropagator) = size(tp.prop)
+
+_input_std(p::TransformedDataPropagator) = _input_std(p.prop)
 
 
 ## Phase propagators ##

@@ -124,25 +124,31 @@ _lagdiff(A::AbstractArray{<:Real}, n::Integer = 1; dims::Integer) =
 # the MultiOutput specs referenced below are already in scope.
 
 """
-    _resolve_corr(all_vars, corr::MultiOutput, vars_corr) -> (vars_indep, vars_corr, coupling)
+    _resolve_corr(all_vars, corr, vars_corr) -> (vars_indep, vars_corr, coupling)
 
-Resolve which of `all_vars` are coupled. `corr` is the coupling strategy
-([`Independent`](@ref)/[`DualPCA`](@ref)/[`ResidualPCA`](@ref)); `vars_corr` is
-either `nothing` (couple all variables) or an explicit subset of indices. If the
-coupled set resolves to ≤1 variable it is moved to the independent block (a single
-output cannot be coupled with itself), and the coupling degrades to `Independent()`.
+Resolve which of `all_vars` are coupled. `corr` is `nothing` (unset), a `Bool`, or
+a coupling strategy ([`Independent`](@ref)/[`DualPCA`](@ref)/[`ResidualPCA`](@ref));
+`vars_corr` is either `nothing` (couple all variables) or an explicit subset of
+indices. When `corr` is left unset (`nothing`), it defaults to `false` if
+`vars_corr` is also unset, but to `true` if `vars_corr` is given explicitly —
+going out of your way to name a coupled subset implies you want it coupled. If
+the coupled set resolves to ≤1 variable it is moved to the independent block (a
+single output cannot be coupled with itself), and the coupling degrades to
+`Independent()`.
 """
 function _resolve_corr(
         all_vars::Vector{Int},
-        corr::MultiOutput,
+        corr::Union{Nothing, Bool, MultiOutput},
         vars_corr::Union{Nothing, AbstractVector{Int}},
     )
-    corr isa Independent && return (all_vars, Int[], Independent())
+    corr === nothing && (corr = vars_corr !== nothing)
+    corr_mo = _as_multioutput(corr)
+    corr_mo isa Independent && return (all_vars, Int[], Independent())
     if vars_corr === nothing
         length(all_vars) <= 1 && return (all_vars, Int[], Independent())
-        return (Int[], all_vars, corr)
+        return (Int[], all_vars, corr_mo)
     end
     cv = sort(unique(filter(∈(all_vars), collect(Int, vars_corr))))
     length(cv) <= 1 && return (all_vars, Int[], Independent())
-    return (sort(setdiff(all_vars, cv)), cv, corr)
+    return (sort(setdiff(all_vars, cv)), cv, corr_mo)
 end

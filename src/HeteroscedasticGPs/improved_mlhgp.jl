@@ -77,7 +77,10 @@ The het noise `ϵ²` at each query point is predicted by the noise GP using the
 """
 function (gp::SOImprovedMLHGP)(X::AbstractVector{<:AbstractVector})
     s_v = eltype(gp)(correction_factor(gp.v))
-    ϵ² = moment_to_noise_var(mean(gp.noise.ρ(X)), gp.v, s_v)
+    # Re-evaluating a kernel at new query points re-runs `kappa`, which for some kernels
+    # (e.g. Matern32Kernel's bare `sqrt(3)`) doesn't preserve the input eltype — cast back
+    # to the GP's own precision rather than trust whatever the kernel happened to return.
+    ϵ² = eltype(gp).(moment_to_noise_var(mean(gp.noise.ρ(X)), gp.v, s_v))
     return gp.signal.ρ(X, Diagonal(ϵ²))
 end
 
@@ -122,7 +125,12 @@ function fit(
     gp_1 = fit(AbstractHomoscedasticGP, X, y; θ_init = θ_init, kernel = kernel, δ = δ, δ_max = δ_max, kwargs...)
 
     # ── Step 2: pseudo-targets  zᵢ ≔ |rᵢ|ᵛ ────────────────────────────────────
-    μ_y = mean(gp_1.ρ(X))
+    # `T.(...)`: gp_1's kernel may not preserve T when re-evaluated at these query points
+    # (e.g. Matern32Kernel's bare `sqrt(3)` always evaluates in Float64) — without this,
+    # z could silently become Float64 and gp_2 below would be fit at the wrong precision,
+    # breaking the `SOImprovedMLHGP(::SOHomoscedasticGP{T,P}, ::SOHomoscedasticGP{T,P})`
+    # same-T requirement.
+    μ_y = T.(mean(gp_1.ρ(X)))
     r = y .- μ_y
     z = abs.(r) .^ v
 
@@ -130,7 +138,7 @@ function fit(
     gp_2 = fit(AbstractHomoscedasticGP, X, z; θ_init = θ_init, kernel = kernel, δ = δ, δ_max = δ_max, kwargs...)
 
     # ── Step 4: heteroscedastic noise at training points ──────────────────────
-    μ_z = mean(gp_2.ρ(X))
+    μ_z = T.(mean(gp_2.ρ(X)))
     ϵ = sqrt.(moment_to_noise_var(μ_z, v, s_v))
 
     # ── Step 5: refit signal with diagonal het noise ──────────────────────────

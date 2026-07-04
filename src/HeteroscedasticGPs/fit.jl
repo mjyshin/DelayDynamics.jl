@@ -69,7 +69,7 @@ function _fit_residual_pca_mo(
     # Step 1: D independent signal GPs (homoscedastic).
     # kwargs flows through to fit(AbstractHomoscedasticGP); v= is absorbed by our signature.
     signal_init = [fit(AbstractHomoscedasticGP, X_in, Ỹ[d, :]; kwargs...) for d in 1:D]
-    μ̂ = stack(mean(gp.ρ(X_in)) for gp in signal_init; dims = 1)  # D×N
+    μ̂ = T.(stack(mean(gp.ρ(X_in)) for gp in signal_init; dims = 1))  # D×N
 
     # Step 2: residuals, explicit centering, PCA on residuals (standardized space).
     R = Ỹ .- μ̂                                              # D×N
@@ -96,10 +96,10 @@ function _fit_residual_pca_mo(
     noise_gps = [fit(AbstractHomoscedasticGP, X_in, pseudo[k]; kwargs...) for k in 1:K]
 
     # Step 5: per-point per-output aleatoric noise at training points.
-    σ²_z_train = stack(
+    σ²_z_train = T.(stack(
         moment_to_noise_var(mean(noise_gps[k].ρ(X_in)), v, s_v)
         for k in 1:K; dims = 1
-    )                                                        # K×N
+    ))                                                        # K×N
     ϵ²_train = W .^ 2 * σ²_z_train .+ λ_res                 # D×N aleatoric per-point
 
     # Step 5 (cont.): refit signal GPs with estimated per-point het noise.
@@ -143,7 +143,7 @@ function _fit_residual_pca_mlhgp_mo(
 
     # Step 1: D independent signal GPs (homoscedastic)
     signal_init = [fit(AbstractHomoscedasticGP, X_in, Ỹ[d, :]; kwargs...) for d in 1:D]
-    μ̂ = stack(mean(gp.ρ(X_in)) for gp in signal_init; dims = 1)  # D×N
+    μ̂ = T.(stack(mean(gp.ρ(X_in)) for gp in signal_init; dims = 1))  # D×N
 
     # Step 2: residuals, centering, PCA on noise residuals
     R = Ỹ .- μ̂
@@ -168,10 +168,10 @@ function _fit_residual_pca_mlhgp_mo(
     noise_gps = [fit(AbstractMLHGP, X_in, Z[k, :]; max_iter, tol, kwargs...) for k in 1:K]
 
     # Step 4: per-output aleatoric noise at training points from G2_k (log-variance GP)
-    σ²_z_train = stack(
+    σ²_z_train = T.(stack(
         max.(0, exp.(mean(noise_gps[k].noise.ρ(X_in))))
         for k in 1:K; dims = 1
-    )  # K×N
+    ))  # K×N
     ϵ²_train = W .^ 2 * σ²_z_train .+ λ_res  # D×N
 
     # Step 5: refit D signal GPs with estimated per-point het noise
@@ -215,7 +215,7 @@ function _fit_dual_pca_imlhgp_mo(
 
     # Step 1: D independent HomoscedasticGPs → smoothed posterior means F̄
     signal_init_d = [fit(AbstractHomoscedasticGP, X_in, Ỹ[d, :]; kwargs...) for d in 1:D]
-    F̄ = stack(mean(gp.ρ(X_in)) for gp in signal_init_d; dims = 1)  # D×N
+    F̄ = T.(stack(mean(gp.ρ(X_in)) for gp in signal_init_d; dims = 1))  # D×N
 
     # Step 2: signal PCA on F̄ (noise-immune: posterior means filter out het noise).
     # Center F̄ before PCA to capture directions of shared variation, not mean offsets.
@@ -234,7 +234,7 @@ function _fit_dual_pca_imlhgp_mo(
 
     # Step 4: K_f HomoscedasticGPs on rows of T_lat (initial latent signal fits)
     latent_init = [fit(AbstractHomoscedasticGP, X_in, T_lat[k, :]; kwargs...) for k in 1:K_f]
-    T̂ = stack(mean(gp.ρ(X_in)) for gp in latent_init; dims = 1)  # K_f × N
+    T̂ = T.(stack(mean(gp.ρ(X_in)) for gp in latent_init; dims = 1))  # K_f × N
 
     # Step 5: signal reconstruction + residuals (center per row; do NOT rescale)
     Ŷ = V * T̂
@@ -261,10 +261,10 @@ function _fit_dual_pca_imlhgp_mo(
 
     # Step 8: K_ϵ noise moment GPs
     noise_gps = [fit(AbstractHomoscedasticGP, X_in, pseudo[k]; kwargs...) for k in 1:K_ϵ]
-    σ²_z_train = stack(
+    σ²_z_train = T.(stack(
         moment_to_noise_var(mean(noise_gps[k].ρ(X_in)), v, s_v)
         for k in 1:K_ϵ; dims = 1
-    )  # K_ϵ × N
+    ))  # K_ϵ × N
 
     # Step 9: coupling — project noise covariance to latent signal space.
     # ϵ²_T[k,n] = Σ_j (V'W)[k,j]² σ²_z[j,n] + Σ_d V[d,k]² λ_res[d]
@@ -317,7 +317,7 @@ function _fit_dual_pca_mlhgp_mo(
 
     # Step 1: D independent HomoscedasticGPs → smoothed posterior means F̄
     signal_init_d = [fit(AbstractHomoscedasticGP, X_in, Ỹ[d, :]; kwargs...) for d in 1:D]
-    F̄ = stack(mean(gp.ρ(X_in)) for gp in signal_init_d; dims = 1)  # D×N
+    F̄ = T.(stack(mean(gp.ρ(X_in)) for gp in signal_init_d; dims = 1))  # D×N
 
     # Step 2: signal PCA on F̄ (noise-immune)
     F̄_centered = F̄ .- mean(F̄; dims = 2)
@@ -335,7 +335,7 @@ function _fit_dual_pca_mlhgp_mo(
 
     # Step 4: K_f HomoscedasticGPs on rows of T_lat (initial latent signal fits)
     latent_init = [fit(AbstractHomoscedasticGP, X_in, T_lat[k, :]; kwargs...) for k in 1:K_f]
-    T̂ = stack(mean(gp.ρ(X_in)) for gp in latent_init; dims = 1)
+    T̂ = T.(stack(mean(gp.ρ(X_in)) for gp in latent_init; dims = 1))
 
     # Step 5: signal reconstruction + residuals
     Ŷ = V * T̂
@@ -360,10 +360,10 @@ function _fit_dual_pca_mlhgp_mo(
     noise_gps = [fit(AbstractMLHGP, X_in, Z[k, :]; max_iter, tol, kwargs...) for k in 1:K_ϵ]
 
     # Step 8: per-PC noise at training points from G2_k (log-variance GP)
-    σ²_z_train = stack(
+    σ²_z_train = T.(stack(
         max.(0, exp.(mean(noise_gps[k].noise.ρ(X_in))))
         for k in 1:K_ϵ; dims = 1
-    )  # K_ϵ × N
+    ))  # K_ϵ × N
 
     # Step 9: coupling — project noise covariance to latent signal space
     C = V' * W                                 # K_f × K_ϵ
@@ -413,7 +413,7 @@ function _fit_residual_pca_hom_mo(
 
     # Step 1: D independent signal GPs (homoscedastic)
     signal_init = [fit(AbstractHomoscedasticGP, X_in, Ỹ[d, :]; kwargs...) for d in 1:D]
-    μ̂ = stack(mean(gp.ρ(X_in)) for gp in signal_init; dims = 1)  # D×N
+    μ̂ = T.(stack(mean(gp.ρ(X_in)) for gp in signal_init; dims = 1))  # D×N
 
     # Step 2: residuals, centering, PCA on residuals
     R = Ỹ .- μ̂
@@ -475,7 +475,7 @@ function _fit_dual_pca_hom_mo(
 
     # Step 1: D independent HomoscedasticGPs → smoothed posterior means F̄
     signal_init_d = [fit(AbstractHomoscedasticGP, X_in, Ỹ[d, :]; kwargs...) for d in 1:D]
-    F̄ = stack(mean(gp.ρ(X_in)) for gp in signal_init_d; dims = 1)  # D×N
+    F̄ = T.(stack(mean(gp.ρ(X_in)) for gp in signal_init_d; dims = 1))  # D×N
 
     # Step 2: signal PCA on F̄
     F̄_centered = F̄ .- mean(F̄; dims = 2)
@@ -493,7 +493,7 @@ function _fit_dual_pca_hom_mo(
 
     # Step 4: K_f HomoscedasticGPs on rows of T_lat
     latent_init = [fit(AbstractHomoscedasticGP, X_in, T_lat[k, :]; kwargs...) for k in 1:K_f]
-    T̂ = stack(mean(gp.ρ(X_in)) for gp in latent_init; dims = 1)
+    T̂ = T.(stack(mean(gp.ρ(X_in)) for gp in latent_init; dims = 1))
 
     # Step 5: signal reconstruction + residuals
     Ŷ = V * T̂

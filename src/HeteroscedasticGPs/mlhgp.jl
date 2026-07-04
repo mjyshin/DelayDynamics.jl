@@ -63,7 +63,10 @@ The het noise `ϵ²` at each query point is `exp(μ_log_noise(x))` predicted by 
 noise GP, used as diagonal noise for the signal posterior.
 """
 function (gp::SOMLHGP)(X::AbstractVector{<:AbstractVector})
-    ϵ² = max.(0, exp.(mean(gp.noise.ρ(X))))
+    # Re-evaluating a kernel at new query points re-runs `kappa`, which for some kernels
+    # (e.g. Matern32Kernel's bare `sqrt(3)`) doesn't preserve the input eltype — cast back
+    # to the GP's own precision rather than trust whatever the kernel happened to return.
+    ϵ² = eltype(gp).(max.(0, exp.(mean(gp.noise.ρ(X)))))
     return gp.signal.ρ(X, Diagonal(ϵ²))
 end
 
@@ -129,8 +132,16 @@ function fit(
         # explicitly so the formula is correct regardless of θ_f.ϵ being scalar
         # or vector. Explicit T-typed jitter — AbstractGPs' bare `gp_1.ρ(X)` defaults to
         # a hardcoded `Float64` `1e-18`, which would silently promote σ²_f (and everything
-        # downstream) to Float64 even when fitting in Float32.
+        # downstream) to Float64 even when fitting in Float32. That guards against
+        # AbstractGPs' own default, but re-evaluating the KERNEL itself at these query
+        # points can independently leak Float64 too (e.g. Matern32Kernel's bare `sqrt(3)`
+        # doesn't preserve input eltype) — so μ_y/σ²_f are force-cast back to T as well,
+        # otherwise `z` below would silently go Float64 and the gp_2 fit two lines down
+        # would break the `SOMLHGP(::SOHomoscedasticGP{T,P}, ::SOHomoscedasticGP{T,P})`
+        # same-T requirement.
         μ_y, σ²_f = AbstractGPs.mean_and_var(gp_1.ρ(X, T(1.0e-18)))
+        μ_y = T.(μ_y)
+        σ²_f = T.(σ²_f)
         σ²_y = σ²_f .+ ϵ²
         g² = @. (abs2(y - μ_y) + σ²_y) / 2
         z = log.(max.(g², eps(eltype(g²))))
@@ -139,7 +150,7 @@ function fit(
         gp_2 = fit(AbstractHomoscedasticGP, X, z; θ_init = θ_init, kernel = kernel, δ = δ, δ_max = δ_max, kwargs...)
 
         # ── Step 4: most likely noise at training points ─────────────────────
-        g̃² = max.(0, exp.(mean(gp_2.ρ(X))))
+        g̃² = T.(max.(0, exp.(mean(gp_2.ρ(X)))))
 
         # ── Step 5: refit signal with diagonal het noise ──────────────────────
         θ_f = (gp_1.θ..., ϵ = g̃²)

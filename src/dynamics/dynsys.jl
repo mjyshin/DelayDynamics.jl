@@ -44,7 +44,6 @@ struct PhaseICSpec{F}
     y0_raw::Vector{F}   # original y0 (NaN = resample from decoder per trajectory)
 end
 
-
 """
     DelayDynamicalSystem
 
@@ -75,7 +74,6 @@ end
 # Number of currently-active samples
 Base.length(sys::DelayDynamicalSystem) = length(sys.u)
 
-
 ## z0 normalization ##
 
 _z0_to_colmajor(z0::AbstractVector) = reshape(z0, :, 1)
@@ -87,19 +85,18 @@ function _normalize_z0(dyn::AbstractDataDynamics{F, Di, P}, z0) where {F, Di, P}
     Z = Matrix{F}(_z0_to_colmajor(z0))
     size(Z, 1) == P || throw(
         DimensionMismatch(
-            "z0 has $(size(Z, 1)) rows, expected phase dim P=$P"
-        )
+        "z0 has $(size(Z, 1)) rows, expected phase dim P=$P"
+    )
     )
     n = size(Z, 2)
     n == 1 && return repeat(Z, 1, Δt_max)
     n ≥ Δt_max || throw(
         DimensionMismatch(
-            "z0 has $n time points, need ≥ Δt_max=$Δt_max"
-        )
+        "z0 has $n time points, need ≥ Δt_max=$Δt_max"
+    )
     )
     return Matrix{F}(view(Z, :, (n - Δt_max + 1):n))
 end
-
 
 ## Constructor (direct) ##
 
@@ -129,8 +126,8 @@ function DynamicalSystemsBase.DynamicalSystem(
         trajectories::Int = 1,
         aggregator::AbstractAggregator = Mixture(),
         yt = nothing,
-        rng::Random.AbstractRNG = Random.default_rng(),
-    )
+        rng::Random.AbstractRNG = Random.default_rng()
+)
     F = eltype(dyn)
     z0_mat = _normalize_z0(dyn, z0)
     Y0 = Matrix{F}(_to_colmajor(y0))
@@ -148,8 +145,9 @@ function DynamicalSystemsBase.DynamicalSystem(
     return _build_system(dyn, u0, ic, trajectories, aggregator, yt, rng)
 end
 
-DynamicalSystemsBase.DynamicalSystem(dyn::AbstractDataDynamics, y0::AbstractVector; kwargs...) =
+function DynamicalSystemsBase.DynamicalSystem(dyn::AbstractDataDynamics, y0::AbstractVector; kwargs...)
     DynamicalSystemsBase.DynamicalSystem(dyn, reshape(y0, :, 1); kwargs...)
+end
 
 function DynamicalSystemsBase.DynamicalSystem(
         dyn::PhaseDynamics,
@@ -157,8 +155,8 @@ function DynamicalSystemsBase.DynamicalSystem(
         y0::Union{_Input, AbstractVector{<:Real}, Real} = fill(eltype(dyn)(NaN), size(dyn, 2)),
         trajectories::Int = 1,
         aggregator::AbstractAggregator = Mixture(),
-        rng::Random.AbstractRNG = Random.default_rng(),
-    )
+        rng::Random.AbstractRNG = Random.default_rng()
+)
     F = eltype(dyn)
     # Normalize y0 to a D-length vector.
     # Multi-point inputs (StateSpaceSet, matrix, …) are reduced to their last
@@ -186,32 +184,30 @@ function _build_system(dyn, u0, ic, trajectories, agg, yt, rng)
     return DelayDynamicalSystem(dyn, u0, u_vec, p_vec, rng, 0, ic)
 end
 
-# ── Per-trajectory IC builders ────────────────────────────────────────────────
+# Per-trajectory IC builders
 
 _build_u_vec(::NoICSpec, u0, ::Any, n) = [copy(u0) for _ in 1:n]
 
 function _build_u_vec(ic::DataICSpec, ::Any, dyn::AbstractDataDynamics, n)
-    return [
-        begin
+    return [begin
                 u_k = build_initial_state(dyn, ic.Y0_hist)  # independent encoder call per trajectory
                 _apply_z0!(dyn, u_k, ic.z0_raw)              # pin any non-NaN dims
                 u_k
-            end for _ in 1:n
-    ]
+            end
+            for _ in 1:n]
 end
 
 function _build_u_vec(ic::PhaseICSpec, u0, dyn::PhaseDynamics, n)
-    return [
-        begin
+    return [begin
                 u_k = copy(u0)
                 y0_k = _resolve_phase_y0(dyn, u0.Z_buf, ic.y0_raw)  # independent decoder sample
                 u_k.y_last .= y0_k
                 u_k
-            end for _ in 1:n
-    ]
+            end
+            for _ in 1:n]
 end
 
-# ── Phase y0 resolver ─────────────────────────────────────────────────────────
+# Phase y0 resolver
 
 function _resolve_phase_y0(dyn::PhaseDynamics, Z, y0)
     F = eltype(dyn)
@@ -230,26 +226,27 @@ end
 
 # Override the phase rows of u0.Z_buf with z0 (P × Δt_max), skipping NaN entries.
 # Works for both DataDynamics (all rows are phase) and ExtendedDataDynamics (last P rows are phase).
-function _apply_z0!(::AbstractDataDynamics{F, Di, P}, u0, z0::AbstractMatrix{F}) where {F, Di, P}
+function _apply_z0!(::AbstractDataDynamics{F, Di, P}, u0, z0::AbstractMatrix{F}) where {
+        F, Di, P}
     size(z0, 1) == P || throw(
         DimensionMismatch(
-            "z0 has $(size(z0, 1)) rows, expected phase dim P=$P"
-        )
+        "z0 has $(size(z0, 1)) rows, expected phase dim P=$P"
+    )
     )
     n_z0 = size(z0, 2)
     size(u0.Z_buf, 2) == n_z0 || throw(
         DimensionMismatch(
-            "z0 has $n_z0 columns but Z_buf has $(size(u0.Z_buf, 2)) columns"
-        )
+        "z0 has $n_z0 columns but Z_buf has $(size(u0.Z_buf, 2)) columns"
+    )
     )
     z_rows = @view u0.Z_buf[(end - P + 1):end, :]
     for j in 1:n_z0, i in 1:P
+
         isnan(z0[i, j]) && continue
         z_rows[i, j] = z0[i, j]
     end
     return
 end
-
 
 ## Stepping ##
 
@@ -284,7 +281,6 @@ function step!(sys::DelayDynamicalSystem, n::Integer)
     return sys
 end
 
-
 ## reinit! / get_state ##
 
 """
@@ -296,8 +292,8 @@ reseed the RNG.
 function reinit!(
         sys::DelayDynamicalSystem;
         trajectories::Int = length(sys),
-        rng::Random.AbstractRNG = sys.rng,
-    )
+        rng::Random.AbstractRNG = sys.rng
+)
     trajectories ≥ 1 || throw(ArgumentError("trajectories must be ≥ 1, got $trajectories"))
     sys.u = _build_u_vec(sys._ic, sys.u0, sys.f, trajectories)
     sys.p = [make_step_params_like(sys.p[1]) for _ in 1:trajectories]
@@ -305,7 +301,6 @@ function reinit!(
     sys.t = 0
     return sys
 end
-
 
 ## DynamicalSystem common-interface API ##
 
@@ -380,18 +375,15 @@ eltype_of(dyn::Dynamics) = eltype(dyn)
 function _state_snapshot(::AbstractDataDynamics{F, Di, P}, u) where {F, Di, P}
     return (
         y = collect(u.Y_buf[:, end]),
-        z = collect(u.Z_buf[(end - P + 1):end, end]),
+        z = collect(u.Z_buf[(end - P + 1):end, end])
     )
 end
 function _state_snapshot(::PhaseDynamics, u)
     return (
         y = collect(u.y_last),
-        z = collect(u.Z_buf[:, end]),
+        z = collect(u.Z_buf[:, end])
     )
 end
-
-
-
 
 ## trajectory() ##
 
@@ -414,8 +406,8 @@ function trajectory(
         sys::DelayDynamicalSystem,
         horizon::Integer;
         trajectories::Int = length(sys),
-        saveat = 0:horizon,
-    )
+        saveat = 0:horizon
+)
     horizon ≥ 0 || throw(ArgumentError("horizon must be non-negative, got $horizon"))
     reinit!(sys; trajectories = trajectories)
     return _rollout!(sys, horizon, saveat)
@@ -425,8 +417,8 @@ end
 function _rollout!(
         sys::DelayDynamicalSystem,
         horizon::Integer,
-        saveat::AbstractVector{<:Integer},
-    )
+        saveat::AbstractVector{<:Integer}
+)
     return _rollout!(sys, sys.f, horizon, _normalize_saveat(saveat))
 end
 
@@ -437,8 +429,8 @@ function _rollout!(
         sys::DelayDynamicalSystem,
         dynamics::AbstractDataDynamics{F, Di, P, Do, K},
         horizon::Integer,
-        saveat::AbstractVector{Int},
-    ) where {F, Di, P, Do, K}
+        saveat::AbstractVector{Int}
+) where {F, Di, P, Do, K}
     n_traj = length(sys)
     n_save = length(saveat)
     saveset = Set(saveat)
@@ -474,8 +466,8 @@ function _rollout!(
         sys::DelayDynamicalSystem,
         dynamics::PhaseDynamics{F, P, D, K},
         horizon::Integer,
-        saveat::AbstractVector{Int},
-    ) where {F, P, D, K}
+        saveat::AbstractVector{Int}
+) where {F, P, D, K}
     n_traj = length(sys)
     n_save = length(saveat)
     saveset = Set(saveat)
@@ -506,7 +498,6 @@ function _rollout!(
 
     return EnsembleDelaySolution(y_arr, z_arr, saveat, collect(dynamics.decoder.vars))
 end
-
 
 ## Promote from problem ##
 

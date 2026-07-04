@@ -1,6 +1,5 @@
 ## Propagator training constructors ##
 
-
 ## Shared GP fitting helpers ##
 
 # Build the target for one lag `l` under a rollout mode.
@@ -24,20 +23,18 @@ function _fit_data_gps(
         backend,
         iterations::Int,
         g_tol::Real,
-        show_trace::Bool,
-    )
+        show_trace::Bool
+)
     n = size(Y, 2)
     fit_kw = (; θ_init, kernel, δ, δ_max, iterations, g_tol, show_trace)
     isnothing(optimizer) || (fit_kw = merge(fit_kw, (; optimizer)))
-    isnothing(backend)   || (fit_kw = merge(fit_kw, (; backend)))
-    return [
-        begin
-            X_l = ColVecs(Z[:, 1:(n - l)])
-            Y_l = ColVecs(_lag_target(mode, Y, vars, l, n))
-            fit(GaussianProcess, X_l, Y_l; noise, corr, fit_kw...)
-        end
-        for l in Δt
-    ]
+    isnothing(backend) || (fit_kw = merge(fit_kw, (; backend)))
+    return [begin
+                X_l = ColVecs(Z[:, 1:(n - l)])
+                Y_l = ColVecs(_lag_target(mode, Y, vars, l, n))
+                fit(GaussianProcess, X_l, Y_l; noise, corr, fit_kw...)
+            end
+            for l in Δt]
 end
 
 # Fit K MO GPs for phase propagators.
@@ -56,33 +53,33 @@ function _fit_phase_gps(
         backend,
         iterations::Int,
         g_tol::Real,
-        show_trace::Bool,
-    )
+        show_trace::Bool
+)
     n = size(Z, 2)
     fit_kw = (; θ_init, kernel, δ, δ_max, iterations, g_tol, show_trace)
     isnothing(optimizer) || (fit_kw = merge(fit_kw, (; optimizer)))
-    isnothing(backend)   || (fit_kw = merge(fit_kw, (; backend)))
-    return [
-        begin
-            X_l = ColVecs(Z[:, 1:(n - l)])
-            Z_l = ColVecs(_lag_target(mode, Z, vars, l, n))
-            fit(GaussianProcess, X_l, Z_l; noise, corr, fit_kw...)
-        end
-        for l in Δt
-    ]
+    isnothing(backend) || (fit_kw = merge(fit_kw, (; backend)))
+    return [begin
+                X_l = ColVecs(Z[:, 1:(n - l)])
+                Z_l = ColVecs(_lag_target(mode, Z, vars, l, n))
+                fit(GaussianProcess, X_l, Z_l; noise, corr, fit_kw...)
+            end
+            for l in Δt]
 end
-
 
 function _build_gp_vectors(
         mode::PropMode,
         Z::AbstractMatrix, Y::AbstractMatrix,
         vars_indep::Vector{Int}, vars_corr::Vector{Int}, coupling::MultiOutput,
         Δt::Vector{Int};
-        noise::NoiseModel, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace,
-    )
-    gp_kw = (; noise, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
-    gps_i = isempty(vars_indep) ? nothing : _fit_data_gps(mode, Z, Y, vars_indep, Δt; corr = Independent(), gp_kw...)
-    gps_c = isempty(vars_corr)  ? nothing : _fit_data_gps(mode, Z, Y, vars_corr,  Δt; corr = coupling, gp_kw...)
+        noise::NoiseModel, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace
+)
+    gp_kw = (;
+        noise, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
+    gps_i = isempty(vars_indep) ? nothing :
+            _fit_data_gps(mode, Z, Y, vars_indep, Δt; corr = Independent(), gp_kw...)
+    gps_c = isempty(vars_corr) ? nothing :
+            _fit_data_gps(mode, Z, Y, vars_corr, Δt; corr = coupling, gp_kw...)
     return gps_i, gps_c
 end
 
@@ -90,20 +87,23 @@ function _build_phase_gp_vectors(
         mode::PropMode, Z::AbstractMatrix,
         vars_indep::Vector{Int}, vars_corr::Vector{Int}, coupling::MultiOutput,
         Δt::Vector{Int};
-        noise::NoiseModel, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace,
-    )
-    gp_kw = (; noise, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
-    gps_i = isempty(vars_indep) ? nothing : _fit_phase_gps(mode, Z, vars_indep, Δt; corr = Independent(), gp_kw...)
-    gps_c = isempty(vars_corr)  ? nothing : _fit_phase_gps(mode, Z, vars_corr,  Δt; corr = coupling, gp_kw...)
+        noise::NoiseModel, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace
+)
+    gp_kw = (;
+        noise, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
+    gps_i = isempty(vars_indep) ? nothing :
+            _fit_phase_gps(mode, Z, vars_indep, Δt; corr = Independent(), gp_kw...)
+    gps_c = isempty(vars_corr) ? nothing :
+            _fit_phase_gps(mode, Z, vars_corr, Δt; corr = coupling, gp_kw...)
     return gps_i, gps_c
 end
-
 
 ## Data propagator constructors ##
 
 # Same expression every `all_vars`-resolving constructor below needs.
-_resolve_vars(Y::AbstractMatrix, vars) =
+function _resolve_vars(Y::AbstractMatrix, vars)
     isnothing(vars) ? collect(1:size(Y, 1)) : sort(unique(collect(Int, vars)))
+end
 
 # Pure GP-fitting tail — no transform decisions, just Δt/corr resolution and the fit
 # itself. Shared by every data-propagator constructor (plain and extended, single- and
@@ -122,13 +122,13 @@ function _build_data_propagator(
         backend,
         iterations::Int,
         g_tol::Real,
-        show_trace::Bool,
-    ) where {PropType}
+        show_trace::Bool
+) where {PropType}
     Δt_vec = Δt isa Int ? [Δt] : sort(unique(collect(Int, Δt)))
     vars_indep, vars_corr_v, coupling = _resolve_corr(all_vars, corr, vars_corr)
     gps_i, gps_c = _build_gp_vectors(
         mode, Z, Yt, vars_indep, vars_corr_v, coupling, Δt_vec;
-        noise, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace,
+        noise, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace
     )
     return PropType(gps_i, gps_c, vars_indep, vars_corr_v, Δt_vec)
 end
@@ -157,15 +157,16 @@ function _data_propagator(
         backend = nothing,
         iterations::Int = 1_000,
         g_tol::Real = 1.0e-6,
-        show_trace::Bool = false,
-    ) where {PropType}
+        show_trace::Bool = false
+) where {PropType}
     Z = _to_colmajor(z)
     Y = _align_yz(Z, _targets_to_colmajor(y))
     all_vars = _resolve_vars(Y, vars)
     Yt, std = _asinh_target(Y, asinh)
     tr = isnothing(std) ? nothing : _slice_std(std, all_vars)
     prop = _build_data_propagator(PropType, mode, Z, Yt, all_vars;
-        corr, vars_corr, Δt, noise, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
+        corr, vars_corr, Δt, noise, θ_init, kernel, δ, δ_max,
+        optimizer, backend, iterations, g_tol, show_trace)
     return prop, tr
 end
 
@@ -197,20 +198,22 @@ function JointDataPropagator(
         backend = nothing,
         iterations::Int = 1_000,
         g_tol::Real = 1.0e-6,
-        show_trace::Bool = false,
-    )
+        show_trace::Bool = false
+)
     Z = _to_colmajor(z)
     Y = _align_yz(Z, _targets_to_colmajor(y))
     all_vars = _resolve_vars(Y, vars)
     Yt, std = _asinh_target(Y, asinh)
     tr = isnothing(std) ? nothing : _slice_std(std, all_vars)
-    fit_kw = (; corr, vars_corr, Δt, noise, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
-    delta = _build_data_propagator(DataDeltaPropagator, DeltaMode(), Z, Yt, all_vars; fit_kw...)
-    value = _build_data_propagator(DataValuePropagator, ValueMode(), Z, Yt, all_vars; fit_kw...)
+    fit_kw = (; corr, vars_corr, Δt, noise, θ_init, kernel, δ, δ_max,
+        optimizer, backend, iterations, g_tol, show_trace)
+    delta = _build_data_propagator(
+        DataDeltaPropagator, DeltaMode(), Z, Yt, all_vars; fit_kw...)
+    value = _build_data_propagator(
+        DataValuePropagator, ValueMode(), Z, Yt, all_vars; fit_kw...)
     joint = JointDataPropagator(delta, value)
     return isnothing(tr) ? joint : TransformedDataPropagator(joint, tr)
 end
-
 
 ## Extended data propagator constructors ##
 #
@@ -220,8 +223,8 @@ end
 # When `asinh=true`, that same fit ALSO backs the GP's regression-target warp (sliced to
 # `vars` via `_slice_std`) — one `ZScoreTransform`, never two, regardless of how many of
 # `extend_phase`/`asinh` are active. The unsliced fit is carried inside the resulting
-# `ExtendedData*Propagator` (its `.std` field, see `propagator.jl`) so rollout can replay
-# the exact same standardization+warp (see `_apply_input_transform!`, `dynamics/problem.jl`).
+# `ExtendedData*Propagator` (its `.std` field, see `types.jl`) so rollout can replay
+# the exact same standardization+warp (see `_apply_input_transform!`, `dynamics/step.jl`).
 function _extended_data_propagator(
         z::_Input, y::_Target;
         prop_mode::PropMode,
@@ -239,8 +242,8 @@ function _extended_data_propagator(
         backend = nothing,
         iterations::Int = 1_000,
         g_tol::Real = 1.0e-6,
-        show_trace::Bool = false,
-    )
+        show_trace::Bool = false
+)
     Z = _to_colmajor(z)
     Y = _align_yz(Z, _targets_to_colmajor(y))
     std, Y_std = _fit_std(Y)               # ONE fit, always — extend_phase always needs it
@@ -251,16 +254,21 @@ function _extended_data_propagator(
     all_vars = _resolve_vars(Y, vars)
     Yt = asinh ? Y_std : Y                  # target reuses the exact same matrix
     tr = asinh ? _slice_std(std, all_vars) : nothing
-    fit_kw = (; corr, vars_corr, Δt, noise, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
+    fit_kw = (; corr, vars_corr, Δt, noise, θ_init, kernel, δ, δ_max,
+        optimizer, backend, iterations, g_tol, show_trace)
 
     if prop_mode isa JointMode
-        delta = _build_data_propagator(DataDeltaPropagator, DeltaMode(), Z_ext, Yt, all_vars; fit_kw...)
-        value = _build_data_propagator(DataValuePropagator, ValueMode(), Z_ext, Yt, all_vars; fit_kw...)
-        joint = JointExtendedDataPropagator(ExtendedDataDeltaPropagator(delta, std), ExtendedDataValuePropagator(value, std))
+        delta = _build_data_propagator(
+            DataDeltaPropagator, DeltaMode(), Z_ext, Yt, all_vars; fit_kw...)
+        value = _build_data_propagator(
+            DataValuePropagator, ValueMode(), Z_ext, Yt, all_vars; fit_kw...)
+        joint = JointExtendedDataPropagator(ExtendedDataDeltaPropagator(delta, std),
+            ExtendedDataValuePropagator(value, std))
         return isnothing(tr) ? joint : TransformedDataPropagator(joint, tr)
     end
     PropType = prop_mode isa DeltaMode ? DataDeltaPropagator : DataValuePropagator
-    WrapType = prop_mode isa DeltaMode ? ExtendedDataDeltaPropagator : ExtendedDataValuePropagator
+    WrapType = prop_mode isa DeltaMode ? ExtendedDataDeltaPropagator :
+               ExtendedDataValuePropagator
     raw = _build_data_propagator(PropType, prop_mode, Z_ext, Yt, all_vars; fit_kw...)
     wrapped = WrapType(raw, std)
     return isnothing(tr) ? wrapped : TransformedDataPropagator(wrapped, tr)
@@ -272,9 +280,9 @@ end
 Standalone convenience constructor equivalent to `Propagator(z, y; prop_mode=JointMode(),
 extend_phase=true, kwargs...)`. See [`Propagator`](@ref) for the `extend_phase` mechanism.
 """
-JointExtendedDataPropagator(z::_Input, y::_Target; kwargs...) =
+function JointExtendedDataPropagator(z::_Input, y::_Target; kwargs...)
     Propagator(z, y; prop_mode = JointMode(), extend_phase = true, kwargs...)
-
+end
 
 ## Phase propagator constructors ##
 
@@ -293,8 +301,8 @@ function _phase_propagator(
         backend = nothing,
         iterations::Int = 1_000,
         g_tol::Real = 1.0e-6,
-        show_trace::Bool = false,
-    ) where {PropType}
+        show_trace::Bool = false
+) where {PropType}
     Z = _to_colmajor(z)
     P = size(Z, 1)
     all_vars = collect(1:P)
@@ -302,15 +310,17 @@ function _phase_propagator(
     vars_indep, vars_corr_v, coupling = _resolve_corr(all_vars, corr, vars_corr)
     gps_i, gps_c = _build_phase_gp_vectors(
         mode, Z, vars_indep, vars_corr_v, coupling, Δt_vec;
-        noise, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace,
+        noise, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace
     )
     return PropType(gps_i, gps_c, vars_indep, vars_corr_v, Δt_vec)
 end
 
-PhaseDeltaPropagator(z::_Input; kwargs...) =
+function PhaseDeltaPropagator(z::_Input; kwargs...)
     _phase_propagator(PhaseDeltaPropagator, DeltaMode(), z; kwargs...)
-PhaseValuePropagator(z::_Input; kwargs...) =
+end
+function PhaseValuePropagator(z::_Input; kwargs...)
     _phase_propagator(PhaseValuePropagator, ValueMode(), z; kwargs...)
+end
 
 function JointPhasePropagator(z::_Input; kwargs...)
     delta = PhaseDeltaPropagator(z; kwargs...)
@@ -318,15 +328,14 @@ function JointPhasePropagator(z::_Input; kwargs...)
     return JointPhasePropagator(delta, value)
 end
 
-
 ## Convenience dispatcher ##
 
 ## Shared GP kwarg bundler (avoids repetition across the three Propagator overloads) ##
 
-function _gp_kw(; θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
+function _gp_kw(;
+        θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
     (; θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
 end
-
 
 """
     Propagator(z, y; prop_mode=JointMode(), extend_phase=false, corr=nothing, vars_corr=nothing, …)
@@ -394,9 +403,16 @@ function Propagator(
         backend = nothing,
         iterations::Int = 1_000,
         g_tol::Real = 1.0e-6,
-        show_trace::Bool = false,
-    )
-    kw = (; vars, corr, vars_corr, asinh, Δt, noise, _gp_kw(; θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)...)
+        show_trace::Bool = false
+)
+    kw = (; vars,
+        corr,
+        vars_corr,
+        asinh,
+        Δt,
+        noise,
+        _gp_kw(; θ_init, kernel, δ, δ_max, optimizer,
+            backend, iterations, g_tol, show_trace)...)
     extend_phase && return _extended_data_propagator(z, y; prop_mode, kw...)
     if prop_mode isa DeltaMode
         return DataDeltaPropagator(z, y; kw...)
@@ -422,9 +438,14 @@ function Propagator(
         backend = nothing,
         iterations::Int = 1_000,
         g_tol::Real = 1.0e-6,
-        show_trace::Bool = false,
-    )
-    kw = (; corr, vars_corr, Δt, noise, _gp_kw(; θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)...)
+        show_trace::Bool = false
+)
+    kw = (; corr,
+        vars_corr,
+        Δt,
+        noise,
+        _gp_kw(; θ_init, kernel, δ, δ_max, optimizer,
+            backend, iterations, g_tol, show_trace)...)
     if prop_mode isa DeltaMode
         return PhaseDeltaPropagator(z; kw...)
     elseif prop_mode isa ValueMode
@@ -471,17 +492,19 @@ function Propagator(
         backend = nothing,
         iterations::Int = 1_000,
         g_tol::Real = 1.0e-6,
-        show_trace::Bool = false,
-    )
+        show_trace::Bool = false
+)
     asinh_target = isnothing(asinh) ? has_asinh(emb.encoder) : asinh
-    gp_kw = _gp_kw(; θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
+    gp_kw = _gp_kw(;
+        θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
     return Propagator(emb.z, y;
         prop_mode, extend_phase, vars, corr, vars_corr, asinh = asinh_target, Δt, noise, gp_kw...)
 end
 
-Propagator(emb::Embedding; corr::Union{Nothing, Bool, MultiOutput} = nothing,
-           vars_corr::Union{Nothing, AbstractVector{Int}} = nothing, kwargs...) =
+function Propagator(emb::Embedding; corr::Union{Nothing, Bool, MultiOutput} = nothing,
+        vars_corr::Union{Nothing, AbstractVector{Int}} = nothing, kwargs...)
     Propagator(emb.z; corr, vars_corr, kwargs...)
+end
 
 function JointExtendedDataPropagator(emb::Embedding, y::_Target; kwargs...)
     return Propagator(emb, y; prop_mode = JointMode(), extend_phase = true, kwargs...)

@@ -20,18 +20,18 @@ _dec_finite_gp(gp::MOGaussianProcess, X::AbstractMatrix) = gp(X)
 _dec_finite_gp(gp::SOGaussianProcess, X::AbstractMatrix) = gp(ColVecs(X))
 
 _dec_fgp_mean(fgp::FiniteMOGP) = mean(fgp)
-_dec_fgp_mean(fgp)                = reshape(mean(fgp), 1, :)
-_dec_fgp_var(fgp::FiniteMOGP)  = var(fgp)
-_dec_fgp_var(fgp)                 = reshape(var(fgp), 1, :)
-_dec_fgp_std(fgp::FiniteMOGP)  = std(fgp)
-_dec_fgp_std(fgp)                 = reshape(sqrt.(var(fgp)), 1, :)
+_dec_fgp_mean(fgp) = reshape(mean(fgp), 1, :)
+_dec_fgp_var(fgp::FiniteMOGP) = var(fgp)
+_dec_fgp_var(fgp) = reshape(var(fgp), 1, :)
+_dec_fgp_std(fgp::FiniteMOGP) = std(fgp)
+_dec_fgp_std(fgp) = reshape(sqrt.(var(fgp)), 1, :)
 _dec_fgp_rand(rng, fgp::FiniteMOGP) = rand(rng, fgp)
-_dec_fgp_rand(rng, fgp)               = reshape(rand(rng, fgp), 1, :)
+_dec_fgp_rand(rng, fgp) = reshape(rand(rng, fgp), 1, :)
 
-_dec_gp_mean(gp, X)       = _dec_fgp_mean(_dec_finite_gp(gp, X))
-_dec_gp_var(gp,  X)       = _dec_fgp_var(_dec_finite_gp(gp, X))
-_dec_gp_std(gp,  X)       = _dec_fgp_std(_dec_finite_gp(gp, X))
-_dec_gp_rand(rng, gp, X)  = _dec_fgp_rand(rng, _dec_finite_gp(gp, X))
+_dec_gp_mean(gp, X) = _dec_fgp_mean(_dec_finite_gp(gp, X))
+_dec_gp_var(gp, X) = _dec_fgp_var(_dec_finite_gp(gp, X))
+_dec_gp_std(gp, X) = _dec_fgp_std(_dec_finite_gp(gp, X))
+_dec_gp_rand(rng, gp, X) = _dec_fgp_rand(rng, _dec_finite_gp(gp, X))
 
 # m is untyped: its concrete type depends on MO/SO dispatch resolved at runtime.
 function _dec_fill!(M::AbstractMatrix, gp_vars::Vector{Int}, all_vars::Vector{Int}, m)
@@ -42,35 +42,61 @@ end
 
 function _dec_assemble_mean(fd::FiniteDecoder{T}) where {T}
     M = Matrix{T}(undef, outdim(fd), size(fd.X, 2))
-    if !isnothing(fd.gp_indep); _dec_fill!(M, fd.vars_indep, fd.vars, _dec_gp_mean(fd.gp_indep, fd.X)); end
-    if !isnothing(fd.gp_corr);   _dec_fill!(M, fd.vars_corr,   fd.vars, _dec_gp_mean(fd.gp_corr,   fd.X)); end
+    if !isnothing(fd.gp_indep)
+        ;
+        _dec_fill!(M, fd.vars_indep, fd.vars, _dec_gp_mean(fd.gp_indep, fd.X));
+    end
+    if !isnothing(fd.gp_corr)
+        ;
+        _dec_fill!(M, fd.vars_corr, fd.vars, _dec_gp_mean(fd.gp_corr, fd.X));
+    end
     return M
 end
 
 function _dec_assemble_var(fd::FiniteDecoder{T}) where {T}
     M = Matrix{T}(undef, outdim(fd), size(fd.X, 2))
-    if !isnothing(fd.gp_indep); _dec_fill!(M, fd.vars_indep, fd.vars, _dec_gp_var(fd.gp_indep, fd.X)); end
-    if !isnothing(fd.gp_corr);   _dec_fill!(M, fd.vars_corr,   fd.vars, _dec_gp_var(fd.gp_corr,   fd.X)); end
+    if !isnothing(fd.gp_indep)
+        ;
+        _dec_fill!(M, fd.vars_indep, fd.vars, _dec_gp_var(fd.gp_indep, fd.X));
+    end
+    if !isnothing(fd.gp_corr)
+        ;
+        _dec_fill!(M, fd.vars_corr, fd.vars, _dec_gp_var(fd.gp_corr, fd.X));
+    end
     return M
 end
 
 function _dec_assemble_std(fd::FiniteDecoder{T}) where {T}
     M = Matrix{T}(undef, outdim(fd), size(fd.X, 2))
-    if !isnothing(fd.gp_indep); _dec_fill!(M, fd.vars_indep, fd.vars, _dec_gp_std(fd.gp_indep, fd.X)); end
-    if !isnothing(fd.gp_corr);   _dec_fill!(M, fd.vars_corr,   fd.vars, _dec_gp_std(fd.gp_corr,   fd.X)); end
+    if !isnothing(fd.gp_indep)
+        ;
+        _dec_fill!(M, fd.vars_indep, fd.vars, _dec_gp_std(fd.gp_indep, fd.X));
+    end
+    if !isnothing(fd.gp_corr)
+        ;
+        _dec_fill!(M, fd.vars_corr, fd.vars, _dec_gp_std(fd.gp_corr, fd.X));
+    end
     return M
 end
 
 function _dec_assemble_rand(rng, fd::FiniteDecoder{T}) where {T}
     M = Matrix{T}(undef, outdim(fd), size(fd.X, 2))
-    if !isnothing(fd.gp_indep); _dec_fill!(M, fd.vars_indep, fd.vars, _dec_gp_rand(rng, fd.gp_indep, fd.X)); end
-    if !isnothing(fd.gp_corr);   _dec_fill!(M, fd.vars_corr,   fd.vars, _dec_gp_rand(rng, fd.gp_corr,   fd.X)); end
+    if !isnothing(fd.gp_indep)
+        ;
+        _dec_fill!(M, fd.vars_indep, fd.vars, _dec_gp_rand(rng, fd.gp_indep, fd.X));
+    end
+    if !isnothing(fd.gp_corr)
+        ;
+        _dec_fill!(M, fd.vars_corr, fd.vars, _dec_gp_rand(rng, fd.gp_corr, fd.X));
+    end
     return M
 end
 
 function _dec_assemble_mv(fd::FiniteDecoder{T}) where {T}
-    D = outdim(fd); N = size(fd.X, 2)
-    M = Matrix{T}(undef, D, N); V = Matrix{T}(undef, D, N)
+    D = outdim(fd);
+    N = size(fd.X, 2)
+    M = Matrix{T}(undef, D, N);
+    V = Matrix{T}(undef, D, N)
     if !isnothing(fd.gp_indep)
         fgp = _dec_finite_gp(fd.gp_indep, fd.X)
         _dec_fill!(M, fd.vars_indep, fd.vars, _dec_fgp_mean(fgp))
@@ -85,8 +111,10 @@ function _dec_assemble_mv(fd::FiniteDecoder{T}) where {T}
 end
 
 function _dec_assemble_ms(fd::FiniteDecoder{T}) where {T}
-    D = outdim(fd); N = size(fd.X, 2)
-    M = Matrix{T}(undef, D, N); S = Matrix{T}(undef, D, N)
+    D = outdim(fd);
+    N = size(fd.X, 2)
+    M = Matrix{T}(undef, D, N);
+    S = Matrix{T}(undef, D, N)
     if !isnothing(fd.gp_indep)
         fgp = _dec_finite_gp(fd.gp_indep, fd.X)
         _dec_fill!(M, fd.vars_indep, fd.vars, _dec_fgp_mean(fgp))
@@ -100,43 +128,45 @@ function _dec_assemble_ms(fd::FiniteDecoder{T}) where {T}
     return M, S
 end
 
-
-Statistics.mean(fd::FiniteDecoder{T}; vars = fd.vars) where {T} =
+function Statistics.mean(fd::FiniteDecoder{T}; vars = fd.vars) where {T}
     _dec_sss(_dec_assemble_mean(fd), _dec_idx(fd, vars))
+end
 
-Statistics.var(fd::FiniteDecoder{T}; vars = fd.vars) where {T} =
+function Statistics.var(fd::FiniteDecoder{T}; vars = fd.vars) where {T}
     _dec_sss(_dec_assemble_var(fd), _dec_idx(fd, vars))
+end
 
-Statistics.std(fd::FiniteDecoder{T}; vars = fd.vars) where {T} =
+function Statistics.std(fd::FiniteDecoder{T}; vars = fd.vars) where {T}
     _dec_sss(_dec_assemble_std(fd), _dec_idx(fd, vars))
+end
 
 """
     rand([rng,] fd::FiniteDecoder; vars=fd.vars) -> StateSpaceSet
 
 Sample from the posterior predictive distribution of `fd`.
 """
-Base.rand(rng::Random.AbstractRNG, fd::FiniteDecoder{T}; vars = fd.vars) where {T} =
+function Base.rand(rng::Random.AbstractRNG, fd::FiniteDecoder{T}; vars = fd.vars) where {T}
     _dec_sss(_dec_assemble_rand(rng, fd), _dec_idx(fd, vars))
+end
 Base.rand(fd::FiniteDecoder; kwargs...) = rand(Random.default_rng(), fd; kwargs...)
 
 function StatsBase.mean_and_var(fd::FiniteDecoder{T}; vars = fd.vars) where {T}
     M, V = _dec_assemble_mv(fd)
-    idx  = _dec_idx(fd, vars)
+    idx = _dec_idx(fd, vars)
     return _dec_sss(M, idx), _dec_sss(V, idx)
 end
 
 function StatsBase.mean_and_std(fd::FiniteDecoder{T}; vars = fd.vars) where {T}
     M, S = _dec_assemble_ms(fd)
-    idx  = _dec_idx(fd, vars)
+    idx = _dec_idx(fd, vars)
     return _dec_sss(M, idx), _dec_sss(S, idx)
 end
-
 
 ## TransformedFiniteDecoder — ζ-space predictions inverted to native y units ##
 #
 # `rand` inverts a single exact sample (deterministic map — exact, O(1), and the only
 # method actually used by the forecast/rollout machinery, see
-# src/dynamics/{system,problem}.jl). A warped Gaussian's mean/variance has no simple
+# src/dynamics/{dynsys,step}.jl). A warped Gaussian's mean/variance has no simple
 # closed form, so — consistent with how this package already reports ensemble
 # uncertainty (`EnsembleDelaySolution`'s `mean`/`var`/`std`, which are purely empirical,
 # not analytically propagated) — `mean`/`var`/`std` are computed via Monte Carlo over
@@ -157,7 +187,9 @@ function Base.rand(rng::Random.AbstractRNG, tfd::TransformedFiniteDecoder; vars 
     idx = _dec_idx(tfd.fd, vars)
     return StateSpaceSet(Matrix{eltype(tfd)}(_dec_rand_mat(rng, tfd, idx)'); warn = false)
 end
-Base.rand(tfd::TransformedFiniteDecoder; kwargs...) = rand(Random.default_rng(), tfd; kwargs...)
+function Base.rand(tfd::TransformedFiniteDecoder; kwargs...)
+    rand(Random.default_rng(), tfd; kwargs...)
+end
 
 const _TRANSFORMED_MC_SAMPLES = 1_000
 
@@ -184,12 +216,13 @@ pass `rng` for a reproducible draw.
 """
 function StatsBase.mean_and_var(
         tfd::TransformedFiniteDecoder; vars = tfd.vars,
-        n_samples::Int = _TRANSFORMED_MC_SAMPLES, rng::Random.AbstractRNG = Random.default_rng(),
-    )
+        n_samples::Int = _TRANSFORMED_MC_SAMPLES, rng::Random.AbstractRNG = Random.default_rng()
+)
     idx = _dec_idx(tfd.fd, vars)
     μ, σ² = _dec_mc_mean_var(rng, tfd, idx, n_samples)
     T = eltype(tfd)
-    return StateSpaceSet(Matrix{T}(μ'); warn = false), StateSpaceSet(Matrix{T}(σ²'); warn = false)
+    return StateSpaceSet(Matrix{T}(μ'); warn = false),
+    StateSpaceSet(Matrix{T}(σ²'); warn = false)
 end
 
 function StatsBase.mean_and_std(tfd::TransformedFiniteDecoder; kwargs...)

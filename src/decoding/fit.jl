@@ -42,8 +42,8 @@ function Decoder(
         backend = nothing,
         iterations::Int = 1_000,
         g_tol::Real = 1.0e-6,
-        show_trace::Bool = false,
-    )
+        show_trace::Bool = false
+)
     Z = _to_colmajor(z)
     Y = _align_yz(Z, _targets_to_colmajor(y))
     resolved_vars = isnothing(vars) ? collect(1:size(Y, 1)) : collect(vars)
@@ -52,11 +52,13 @@ function Decoder(
     vars_indep, vars_corr_v, coupling = _resolve_corr(resolved_vars, corr, vars_corr)
     fit_kw = (; θ_init, kernel, δ, δ_max, iterations, g_tol, show_trace)
     isnothing(optimizer) || (fit_kw = merge(fit_kw, (; optimizer)))
-    isnothing(backend)   || (fit_kw = merge(fit_kw, (; backend)))
+    isnothing(backend) || (fit_kw = merge(fit_kw, (; backend)))
     gp_indep = isempty(vars_indep) ? nothing :
-               fit(GaussianProcess, ColVecs(Z), ColVecs(Yt[vars_indep, :]); noise, corr = Independent(), fit_kw...)
-    gp_corr  = isempty(vars_corr_v) ? nothing :
-               fit(GaussianProcess, ColVecs(Z), ColVecs(Yt[vars_corr_v, :]); noise, corr = coupling, fit_kw...)
+               fit(GaussianProcess, ColVecs(Z), ColVecs(Yt[vars_indep, :]);
+        noise, corr = Independent(), fit_kw...)
+    gp_corr = isempty(vars_corr_v) ? nothing :
+              fit(GaussianProcess, ColVecs(Z), ColVecs(Yt[vars_corr_v, :]);
+        noise, corr = coupling, fit_kw...)
     dec = Decoder(gp_indep, gp_corr, vars_indep, vars_corr_v)
     return isnothing(tr) ? dec : TransformedDecoder(dec, tr)
 end

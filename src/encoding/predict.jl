@@ -38,8 +38,8 @@ function make_cache(enc::Encoder{T}, N::Int = 0) where {T}
     n = N > 0 ? N - (d - 1) * τ : 0
     n ≥ 0 || throw(
         ArgumentError(
-            "N must exceed (d-1)τ = $((d - 1) * τ) to have valid output columns, got N=$N"
-        )
+        "N must exceed (d-1)τ = $((d - 1) * τ) to have valid output columns, got N=$N"
+    )
     )
     drows = delay_rows(dim_data, enc.delay, d)
     rrows = _after_reducer_rows(enc)
@@ -50,7 +50,7 @@ function make_cache(enc::Encoder{T}, N::Int = 0) where {T}
         Matrix{T}(undef, rrows, n),
         Matrix{T}(undef, dim_data, w),
         Vector{T}(undef, drows),
-        Vector{T}(undef, rrows),
+        Vector{T}(undef, rrows)
     )
 end
 
@@ -58,15 +58,17 @@ end
 make_step_cache(enc::Encoder) = make_cache(enc, 0)
 
 # Compute the number of rows after `reducer_delay` (used by cache sizing)
-_after_reducer_rows(enc::Encoder) =
+function _after_reducer_rows(enc::Encoder)
     _after_reducer_rows(enc.reducer_delay, enc.dim_data, enc.delay, enc.d)
+end
 
-_after_reducer_rows(dr::DelayReducer, dim_data::Int, delay::Vector{Int}, ::Int) =
+function _after_reducer_rows(dr::DelayReducer, dim_data::Int, delay::Vector{Int}, ::Int)
     sum(dr.outdims; init = 0) + (dim_data - length(delay))
+end
 
-_after_reducer_rows(::NoStage, dim_data::Int, delay::Vector{Int}, d::Int) =
+function _after_reducer_rows(::NoStage, dim_data::Int, delay::Vector{Int}, d::Int)
     delay_rows(dim_data, delay, d)
-
+end
 
 ## predict! — full batch ##
 
@@ -87,25 +89,26 @@ function predict!(
         Z::AbstractMatrix{T},
         enc::Encoder{T},
         Y::AbstractMatrix;
-        cache::EncoderCache{T} = make_cache(enc, size(Y, 2)),
-    ) where {T}
+        cache::EncoderCache{T} = make_cache(enc, size(Y, 2))
+) where {T}
     size(Y, 1) == enc.dim_data || throw(
         DimensionMismatch(
-            "Y has $(size(Y, 1)) rows but enc.dim_data = $(enc.dim_data)"
-        )
+        "Y has $(size(Y, 1)) rows but enc.dim_data = $(enc.dim_data)"
+    )
     )
     N = size(Y, 2)
     n = N - (enc.d - 1) * enc.τ
-    n > 0 || throw(ArgumentError("Y must have more than (d-1)τ = $((enc.d - 1) * enc.τ) columns"))
+    n > 0 ||
+        throw(ArgumentError("Y must have more than (d-1)τ = $((enc.d - 1) * enc.τ) columns"))
     size(Z, 1) == enc.dim_phase || throw(
         DimensionMismatch(
-            "Z has $(size(Z, 1)) rows, expected dim_phase = $(enc.dim_phase)"
-        )
+        "Z has $(size(Z, 1)) rows, expected dim_phase = $(enc.dim_phase)"
+    )
     )
     size(Z, 2) == n || throw(
         DimensionMismatch(
-            "Z has $(size(Z, 2)) columns, expected n = $n"
-        )
+        "Z has $(size(Z, 2)) columns, expected n = $n"
+    )
     )
 
     _ensure_batch_cache!(cache, enc, N, n)
@@ -139,7 +142,6 @@ function predict!(
     return Z
 end
 
-
 ## predict — allocating ##
 
 """
@@ -156,8 +158,8 @@ pre-allocated output matrix and [`EncoderCache`](@ref) to avoid allocation.
 """
 function predict(
         enc::Encoder{T},
-        y::_Input,
-    ) where {T}
+        y::_Input
+) where {T}
     Y = _to_colmajor(y)
     N = size(Y, 2)
     n = N - (enc.d - 1) * enc.τ
@@ -174,7 +176,6 @@ function predict(enc::Encoder{T}, y::AbstractVector{<:Real}) where {T}
     return StateSpaceSet(Matrix{T}(transpose(Z)))
 end
 
-
 ## predict_step! — one column ##
 
 """
@@ -190,23 +191,23 @@ function predict_step!(
         z::AbstractVector{T},
         enc::Encoder{T},
         Y_window::AbstractMatrix;
-        cache::EncoderCache{T},
-    ) where {T}
+        cache::EncoderCache{T}
+) where {T}
     size(Y_window, 1) == enc.dim_data || throw(
         DimensionMismatch(
-            "Y_window has $(size(Y_window, 1)) rows but enc.dim_data = $(enc.dim_data)"
-        )
+        "Y_window has $(size(Y_window, 1)) rows but enc.dim_data = $(enc.dim_data)"
+    )
     )
     w = delay_window(enc.d, enc.τ)
     size(Y_window, 2) == w || throw(
         DimensionMismatch(
-            "Y_window has $(size(Y_window, 2)) columns, expected $w"
-        )
+        "Y_window has $(size(Y_window, 2)) columns, expected $w"
+    )
     )
     length(z) == enc.dim_phase || throw(
         DimensionMismatch(
-            "z has length $(length(z)), expected $(enc.dim_phase)"
-        )
+        "z has length $(length(z)), expected $(enc.dim_phase)"
+    )
     )
 
     # (1) std_data on the window (per-row standardization needs all w columns)
@@ -250,22 +251,21 @@ allocation.
 function predict_step(
         enc::Encoder{T},
         Y::AbstractMatrix;
-        cache::EncoderCache{T} = make_step_cache(enc),
-    ) where {T}
+        cache::EncoderCache{T} = make_step_cache(enc)
+) where {T}
     w = delay_window(enc.d, enc.τ)
     Yw = size(Y, 2) == w ? Y : view(Y, :, (lastindex(Y, 2) - w + 1):lastindex(Y, 2))
     z = Vector{T}(undef, enc.dim_phase)
     return predict_step!(z, enc, Yw; cache = cache)
 end
 
-
 ## Cache helpers ##
 
 # Grow batch buffers if needed. We never shrink — a single cache works across
 # variable-width calls with monotonic growth.
 function _ensure_batch_cache!(
-        cache::EncoderCache{T}, enc::Encoder{T}, N::Int, n::Int,
-    ) where {T}
+        cache::EncoderCache{T}, enc::Encoder{T}, N::Int, n::Int
+) where {T}
     drows = delay_rows(enc.dim_data, enc.delay, enc.d)
     rrows = _after_reducer_rows(enc)
 

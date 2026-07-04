@@ -152,10 +152,10 @@ using Distributions: Normal
         @test gp_i2 isa AbstractImprovedMLHGP
         @test gp_m2 isa AbstractMLHGP
 
-        @test mean(gp2(ColVecs(Xq))) ≈ μ_before  atol = 1.0e-10
+        @test mean(gp2(ColVecs(Xq))) ≈ μ_before atol = 1.0e-10
         @test mean(gp_i2(ColVecs(Xq))) ≈ μi_before atol = 1.0e-10
         @test mean(gp_m2(ColVecs(Xq))) ≈ μm_before atol = 1.0e-10
-        @test sqrt.(var(gp2(ColVecs(Xq)))) ≈ σ_before  atol = 1.0e-10
+        @test sqrt.(var(gp2(ColVecs(Xq)))) ≈ σ_before atol = 1.0e-10
         @test sqrt.(max.(0, var(gp_i2(ColVecs(Xq))))) ≈ σi_before atol = 1.0e-10
         @test sqrt.(max.(0, var(gp_m2(ColVecs(Xq))))) ≈ σm_before atol = 1.0e-10
 

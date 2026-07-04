@@ -18,7 +18,6 @@
 # `EnsembleProblem(...)` injects a `prob_func` that regenerates the cache per
 # trajectory (thread-safety).
 
-
 ## Step params ##
 
 """
@@ -39,7 +38,8 @@ Parameters passed to the SciML step function. `dynamics`, `aggregator`, and
 `data` are shared (same reference) across all trajectories; `cache` is freshly
 allocated per trajectory to avoid thread races.
 """
-struct DelayStepParams{D <: Dynamics, F, M <: Union{Nothing, AbstractMatrix}, C <: DelayCache}
+struct DelayStepParams{
+    D <: Dynamics, F, M <: Union{Nothing, AbstractMatrix}, C <: DelayCache}
     dynamics::D
     aggregator::F
     yt::M
@@ -59,13 +59,14 @@ end
 New `DelayStepParams` with the same `dynamics`, `aggregator`, and `yt` as `p`
 but a fresh `cache`. Used when spawning additional trajectories.
 """
-make_step_params_like(p::DelayStepParams) =
+function make_step_params_like(p::DelayStepParams)
     DelayStepParams(p.dynamics, p.aggregator, p.yt, _make_cache(p.dynamics))
+end
 
 function _make_cache(dyn::AbstractDataDynamics)
     F = eltype(dyn)
     z_len = dyn isa ExtendedDataDynamics ? indim(dyn.encoder) + outdim(dyn.encoder) :
-        outdim(dyn.encoder)
+            outdim(dyn.encoder)
     return DelayCache{F}(make_step_cache(dyn.encoder), Vector{F}(undef, z_len))
 end
 function _make_cache(dyn::PhaseDynamics)
@@ -83,7 +84,6 @@ function _make_cache(dyn::PhaseDynamics)
         Vector{F}(undef, P)
     )
 end
-
 
 ## DiscreteProblem ##
 
@@ -107,8 +107,8 @@ function SciMLBase.DiscreteProblem(
         y0::_Input,
         tspan::Tuple{<:Integer, <:Integer};
         z0 = fill(eltype(dyn)(NaN), size(dyn, 2)),
-        yt = nothing,
-    )
+        yt = nothing
+)
     F = eltype(dyn)
     Y0 = Matrix{F}(_to_colmajor(y0))
     u0 = build_initial_state(dyn, Y0)
@@ -124,8 +124,8 @@ function SciMLBase.DiscreteProblem(
         dyn::PhaseDynamics,
         z0::_Input,
         tspan::Tuple{<:Integer, <:Integer};
-        y0::AbstractVector = fill(eltype(dyn)(NaN), size(dyn, 2)),
-    )
+        y0::AbstractVector = fill(eltype(dyn)(NaN), size(dyn, 2))
+)
     F = eltype(dyn)
     Z0 = Matrix{F}(_to_colmajor(z0))
     y0_init = _resolve_phase_y0(dyn, Z0, y0)
@@ -136,16 +136,16 @@ function SciMLBase.DiscreteProblem(
 end
 
 # Single Int tspan: treated as horizon `0:tspan`
-SciMLBase.DiscreteProblem(dyn::Dynamics, y0, tspan::Integer; kwargs...) =
+function SciMLBase.DiscreteProblem(dyn::Dynamics, y0, tspan::Integer; kwargs...)
     DiscreteProblem(dyn, y0, (0, Int(tspan)); kwargs...)
-
+end
 
 ## EnsembleProblem extension ##
 
 # Detect "our" DiscreteProblem (p is DelayStepParams) and inject a prob_func
 # that regenerates per-trajectory caches.
 const _DelayDiscreteProblem = SciMLBase.DiscreteProblem{
-    <:Any, <:Any, <:Any, <:DelayStepParams,
+    <:Any, <:Any, <:Any, <:DelayStepParams
 }
 
 function SciMLBase.EnsembleProblem(
@@ -154,11 +154,11 @@ function SciMLBase.EnsembleProblem(
         output_func = SciMLBase.DEFAULT_OUTPUT_FUNC,
         reduction = SciMLBase.DEFAULT_REDUCTION,
         u_init = nothing,
-        safetycopy = false,
-    )
+        safetycopy = false
+)
     pf = isnothing(prob_func) ?
-        ((prob_in, _i, _repeat) -> remake(prob_in; p = make_step_params_like(prob.p))) :
-        prob_func
+         ((prob_in, _i, _repeat) -> remake(prob_in; p = make_step_params_like(prob.p))) :
+         prob_func
     # Bypass our own method by invoking the SciMLBase fallback signature.
     return invoke(
         EnsembleProblem,
@@ -171,7 +171,6 @@ function SciMLBase.EnsembleProblem(
         safetycopy = safetycopy
     )
 end
-
 
 ## DynamicalSystem(prob) ##
 
@@ -188,7 +187,7 @@ function DynamicalSystemsBase.DynamicalSystem(
         prob::_DelayDiscreteProblem;
         aggregator::AbstractAggregator = Mixture(),
         rng::Random.AbstractRNG = Random.default_rng()
-    )
+)
     dyn = prob.p.dynamics
     p = make_step_params(dyn; aggregator = aggregator, yt = prob.p.yt)
     return DelayDynamicalSystem(
@@ -197,7 +196,6 @@ function DynamicalSystemsBase.DynamicalSystem(
         rng, 0, NoICSpec()
     )
 end
-
 
 ## solve overrides ##
 
@@ -211,13 +209,13 @@ strategy. Returns a [`DiscreteDelaySolution`](@ref).
 function SciMLBase.solve(
         prob::_DelayDiscreteProblem, aggregator::AbstractAggregator = Mixture(), args...;
         saveat = nothing, kwargs...
-    )
+)
     sys = DynamicalSystem(prob; aggregator = aggregator)
     horizon = prob.tspan[2] - prob.tspan[1]
     ens = trajectory(
         sys, horizon;
         trajectories = 1,
-        saveat = isnothing(saveat) ? (0:horizon) : saveat,
+        saveat = isnothing(saveat) ? (0:horizon) : saveat
     )
     return DiscreteDelaySolution(getfield(ens, :_y), getfield(ens, :_z), 1, ens.t, ens.vars)
 end
@@ -239,18 +237,18 @@ function SciMLBase.solve(
         prob::EnsembleProblem{<:_DelayDiscreteProblem}, aggregator::AbstractAggregator = Mixture(), args...;
         trajectories::Int = 1,
         saveat = nothing,
-        kwargs...,
-    )
+        kwargs...
+)
     t0 = time()
     sys = DynamicalSystem(prob.prob; aggregator = aggregator)
     horizon = prob.prob.tspan[2] - prob.prob.tspan[1]
     ens = trajectory(
         sys, horizon;
         trajectories = trajectories,
-        saveat = isnothing(saveat) ? (0:horizon) : saveat,
+        saveat = isnothing(saveat) ? (0:horizon) : saveat
     )
     return EnsembleDelaySolution(
         getfield(ens, :_y), getfield(ens, :_z),
-        ens.t, ens.vars, time() - t0, true,
+        ens.t, ens.vars, time() - t0, true
     )
 end

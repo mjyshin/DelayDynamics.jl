@@ -24,9 +24,9 @@ using Test
         @test indim(fgp) == P
         @test outdim(fgp) == D
 
-        μ  = mean(fgp)
+        μ = mean(fgp)
         σ² = var(fgp)
-        @test size(μ)  == (D, 5)
+        @test size(μ) == (D, 5)
         @test size(σ²) == (D, 5)
         @test all(σ² .> 0)
         @test size(std(fgp)) == (D, 5)
@@ -69,5 +69,4 @@ using Test
         @test mean(gp(Xq)) ≈ mean(gp2(Xq))
         rm(path)
     end
-
 end

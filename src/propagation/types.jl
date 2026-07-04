@@ -15,7 +15,6 @@ struct DeltaMode <: PropMode end
 struct ValueMode <: PropMode end
 struct JointMode <: PropMode end
 
-
 ## Propagator ##
 
 abstract type Propagator{T <: AbstractFloat, P, K} end
@@ -34,7 +33,6 @@ Phase-side analogue of [`AbstractDataPropagator`](@ref).
 """
 abstract type AbstractPhasePropagator{T <: AbstractFloat, P, K} <: Propagator{T, P, K} end
 
-
 ## Data propagators ##
 
 """
@@ -46,10 +44,10 @@ or `nothing` when all variables are correlated. `gps_corr` is a length-K `Vector
 of correlated MO GPs for `vars_corr`, or `nothing` when all variables use independent GPs.
 """
 struct DataDeltaPropagator{
-        T <: AbstractFloat, P, D, K,
-        GI <: GaussianProcess{T},
-        GP <: GaussianProcess{T},
-    } <: AbstractDataPropagator{T, P, D, K}
+    T <: AbstractFloat, P, D, K,
+    GI <: GaussianProcess{T},
+    GP <: GaussianProcess{T}
+} <: AbstractDataPropagator{T, P, D, K}
     gps_indep::Union{Nothing, Vector{GI}}
     gps_corr::Union{Nothing, Vector{GP}}
     vars_indep::Vector{Int}
@@ -61,8 +59,8 @@ struct DataDeltaPropagator{
             gps_indep::Union{Nothing, Vector{GI}},
             gps_corr::Union{Nothing, Vector{GP}},
             vars_indep::AbstractVector{Int}, vars_corr::AbstractVector{Int},
-            vars::AbstractVector{Int}, Δt::AbstractVector{Int},
-        ) where {T, P, D, K, GI, GP}
+            vars::AbstractVector{Int}, Δt::AbstractVector{Int}
+    ) where {T, P, D, K, GI, GP}
         (isnothing(gps_indep) && isnothing(gps_corr)) &&
             throw(ArgumentError("At least one of gps_indep, gps_corr must be non-nothing"))
         if !isnothing(gps_indep)
@@ -80,7 +78,7 @@ struct DataDeltaPropagator{
         return new{T, P, D, K, GI, GP}(
             gps_indep, gps_corr,
             Vector{Int}(vars_indep), Vector{Int}(vars_corr),
-            Vector{Int}(vars), Vector{Int}(Δt),
+            Vector{Int}(vars), Vector{Int}(Δt)
         )
     end
 end
@@ -89,18 +87,21 @@ function DataDeltaPropagator(
         gps_indep::Union{Nothing, Vector{<:GaussianProcess}},
         gps_corr::Union{Nothing, Vector{<:GaussianProcess}},
         vars_indep::AbstractVector{Int}, vars_corr::AbstractVector{Int},
-        Δt::AbstractVector{Int},
-    )
+        Δt::AbstractVector{Int}
+)
     (isnothing(gps_indep) && isnothing(gps_corr)) &&
         throw(ArgumentError("At least one of gps_indep, gps_corr must be non-nothing"))
     ref_gp = isnothing(gps_indep) ? first(gps_corr) : first(gps_indep)
-    T = eltype(ref_gp); P = indim(ref_gp); K = length(Δt)
-    vars = sort(union(vars_indep, vars_corr)); D = length(vars)
+    T = eltype(ref_gp);
+    P = indim(ref_gp);
+    K = length(Δt)
+    vars = sort(union(vars_indep, vars_corr));
+    D = length(vars)
     GI = isnothing(gps_indep) ? typeof(ref_gp) : eltype(gps_indep)
-    GP = isnothing(gps_corr)   ? typeof(ref_gp) : eltype(gps_corr)
-    DataDeltaPropagator{T, P, D, K, GI, GP}(gps_indep, gps_corr, vars_indep, vars_corr, vars, Δt)
+    GP = isnothing(gps_corr) ? typeof(ref_gp) : eltype(gps_corr)
+    DataDeltaPropagator{T, P, D, K, GI, GP}(
+        gps_indep, gps_corr, vars_indep, vars_corr, vars, Δt)
 end
-
 
 """
     DataValuePropagator{T, P, D, K, GI, GP} <: AbstractDataPropagator{T, P, D, K}
@@ -108,10 +109,10 @@ end
 Value-mode analogue of [`DataDeltaPropagator`](@ref): GPs predict `yᵢ(t+Δtₖ)` directly.
 """
 struct DataValuePropagator{
-        T <: AbstractFloat, P, D, K,
-        GI <: GaussianProcess{T},
-        GP <: GaussianProcess{T},
-    } <: AbstractDataPropagator{T, P, D, K}
+    T <: AbstractFloat, P, D, K,
+    GI <: GaussianProcess{T},
+    GP <: GaussianProcess{T}
+} <: AbstractDataPropagator{T, P, D, K}
     gps_indep::Union{Nothing, Vector{GI}}
     gps_corr::Union{Nothing, Vector{GP}}
     vars_indep::Vector{Int}
@@ -123,8 +124,8 @@ struct DataValuePropagator{
             gps_indep::Union{Nothing, Vector{GI}},
             gps_corr::Union{Nothing, Vector{GP}},
             vars_indep::AbstractVector{Int}, vars_corr::AbstractVector{Int},
-            vars::AbstractVector{Int}, Δt::AbstractVector{Int},
-        ) where {T, P, D, K, GI, GP}
+            vars::AbstractVector{Int}, Δt::AbstractVector{Int}
+    ) where {T, P, D, K, GI, GP}
         (isnothing(gps_indep) && isnothing(gps_corr)) &&
             throw(ArgumentError("At least one of gps_indep, gps_corr must be non-nothing"))
         if !isnothing(gps_indep)
@@ -142,7 +143,7 @@ struct DataValuePropagator{
         return new{T, P, D, K, GI, GP}(
             gps_indep, gps_corr,
             Vector{Int}(vars_indep), Vector{Int}(vars_corr),
-            Vector{Int}(vars), Vector{Int}(Δt),
+            Vector{Int}(vars), Vector{Int}(Δt)
         )
     end
 end
@@ -151,18 +152,21 @@ function DataValuePropagator(
         gps_indep::Union{Nothing, Vector{<:GaussianProcess}},
         gps_corr::Union{Nothing, Vector{<:GaussianProcess}},
         vars_indep::AbstractVector{Int}, vars_corr::AbstractVector{Int},
-        Δt::AbstractVector{Int},
-    )
+        Δt::AbstractVector{Int}
+)
     (isnothing(gps_indep) && isnothing(gps_corr)) &&
         throw(ArgumentError("At least one of gps_indep, gps_corr must be non-nothing"))
     ref_gp = isnothing(gps_indep) ? first(gps_corr) : first(gps_indep)
-    T = eltype(ref_gp); P = indim(ref_gp); K = length(Δt)
-    vars = sort(union(vars_indep, vars_corr)); D = length(vars)
+    T = eltype(ref_gp);
+    P = indim(ref_gp);
+    K = length(Δt)
+    vars = sort(union(vars_indep, vars_corr));
+    D = length(vars)
     GI = isnothing(gps_indep) ? typeof(ref_gp) : eltype(gps_indep)
-    GP = isnothing(gps_corr)   ? typeof(ref_gp) : eltype(gps_corr)
-    DataValuePropagator{T, P, D, K, GI, GP}(gps_indep, gps_corr, vars_indep, vars_corr, vars, Δt)
+    GP = isnothing(gps_corr) ? typeof(ref_gp) : eltype(gps_corr)
+    DataValuePropagator{T, P, D, K, GI, GP}(
+        gps_indep, gps_corr, vars_indep, vars_corr, vars, Δt)
 end
-
 
 ## Joint data propagator ##
 
@@ -171,7 +175,8 @@ end
 
 Pair of [`DataDeltaPropagator`](@ref) + [`DataValuePropagator`](@ref).
 """
-struct JointDataPropagator{T <: AbstractFloat, P, D, K} <: AbstractDataPropagator{T, P, D, K}
+struct JointDataPropagator{T <: AbstractFloat, P, D, K} <:
+       AbstractDataPropagator{T, P, D, K}
     delta::DataDeltaPropagator{T, P}
     value::DataValuePropagator{T, P}
     vars::Vector{Int}
@@ -181,8 +186,8 @@ struct JointDataPropagator{T <: AbstractFloat, P, D, K} <: AbstractDataPropagato
             delta::DataDeltaPropagator{T, P},
             value::DataValuePropagator{T, P},
             vars::AbstractVector{Int},
-            Δt::AbstractVector{Int},
-        ) where {T, P}
+            Δt::AbstractVector{Int}
+    ) where {T, P}
         D = length(vars)
         K = length(Δt)
         vars == sort(union(delta.vars, value.vars)) ||
@@ -193,13 +198,13 @@ struct JointDataPropagator{T <: AbstractFloat, P, D, K} <: AbstractDataPropagato
     end
 end
 
-JointDataPropagator(delta::DataDeltaPropagator, value::DataValuePropagator) =
+function JointDataPropagator(delta::DataDeltaPropagator, value::DataValuePropagator)
     JointDataPropagator(
         delta, value,
         sort(union(delta.vars, value.vars)),
-        sort(union(delta.Δt, value.Δt)),
+        sort(union(delta.Δt, value.Δt))
     )
-
+end
 
 ## Extended data propagators ##
 
@@ -212,7 +217,8 @@ propagator's own `ZScoreTransform`, fit on its own `y` — it (not the `Embeddin
 standardization used to build `Y_std` at both training and rollout time, so this type
 carries no dependency on any `Embedding`/`Encoder`.
 """
-struct ExtendedDataDeltaPropagator{T <: AbstractFloat, Pe, Do, K} <: AbstractDataPropagator{T, Pe, Do, K}
+struct ExtendedDataDeltaPropagator{T <: AbstractFloat, Pe, Do, K} <:
+       AbstractDataPropagator{T, Pe, Do, K}
     prop::DataDeltaPropagator{T, Pe, Do, K}
     std::ZScoreTransform{T, Vector{T}}
 end
@@ -222,15 +228,18 @@ end
 
 Value-mode analogue of [`ExtendedDataDeltaPropagator`](@ref).
 """
-struct ExtendedDataValuePropagator{T <: AbstractFloat, Pe, Do, K} <: AbstractDataPropagator{T, Pe, Do, K}
+struct ExtendedDataValuePropagator{T <: AbstractFloat, Pe, Do, K} <:
+       AbstractDataPropagator{T, Pe, Do, K}
     prop::DataValuePropagator{T, Pe, Do, K}
     std::ZScoreTransform{T, Vector{T}}
 end
 
-Base.getproperty(p::ExtendedDataDeltaPropagator, s::Symbol) =
+function Base.getproperty(p::ExtendedDataDeltaPropagator, s::Symbol)
     s === :prop || s === :std ? getfield(p, s) : getproperty(getfield(p, :prop), s)
-Base.getproperty(p::ExtendedDataValuePropagator, s::Symbol) =
+end
+function Base.getproperty(p::ExtendedDataValuePropagator, s::Symbol)
     s === :prop || s === :std ? getfield(p, s) : getproperty(getfield(p, :prop), s)
+end
 
 """
     _input_std(p) -> ZScoreTransform
@@ -243,10 +252,10 @@ instance) and [`TransformedDataPropagator`](@ref).
 _input_std(p::ExtendedDataDeltaPropagator) = p.std
 _input_std(p::ExtendedDataValuePropagator) = p.std
 
-
 ## Joint extended data propagator ##
 
-struct JointExtendedDataPropagator{T <: AbstractFloat, Pe, Do, K} <: AbstractDataPropagator{T, Pe, Do, K}
+struct JointExtendedDataPropagator{T <: AbstractFloat, Pe, Do, K} <:
+       AbstractDataPropagator{T, Pe, Do, K}
     delta::ExtendedDataDeltaPropagator{T, Pe}
     value::ExtendedDataValuePropagator{T, Pe}
     vars::Vector{Int}
@@ -256,9 +265,10 @@ struct JointExtendedDataPropagator{T <: AbstractFloat, Pe, Do, K} <: AbstractDat
             delta::ExtendedDataDeltaPropagator{T, Pe},
             value::ExtendedDataValuePropagator{T, Pe},
             vars::AbstractVector{Int},
-            Δt::AbstractVector{Int},
-        ) where {T, Pe}
-        Do = length(vars); K = length(Δt)
+            Δt::AbstractVector{Int}
+    ) where {T, Pe}
+        Do = length(vars);
+        K = length(Δt)
         vars == sort(union(delta.vars, value.vars)) ||
             throw(ArgumentError("Invalid joint extended propagator vars."))
         Δt == sort(union(delta.Δt, value.Δt)) ||
@@ -267,15 +277,15 @@ struct JointExtendedDataPropagator{T <: AbstractFloat, Pe, Do, K} <: AbstractDat
     end
 end
 
-JointExtendedDataPropagator(delta::ExtendedDataDeltaPropagator, value::ExtendedDataValuePropagator) =
+function JointExtendedDataPropagator(delta::ExtendedDataDeltaPropagator, value::ExtendedDataValuePropagator)
     JointExtendedDataPropagator(
         delta, value,
         sort(union(delta.vars, value.vars)),
-        sort(union(delta.Δt, value.Δt)),
+        sort(union(delta.Δt, value.Δt))
     )
+end
 
 _input_std(p::JointExtendedDataPropagator) = p.delta.std
-
 
 ## TransformedDataPropagator ##
 
@@ -297,9 +307,9 @@ same underlying fit (one is a [`_slice_std`](@ref) of the other when both exist)
 scope — not the same lookup.
 """
 struct TransformedDataPropagator{
-        T <: AbstractFloat, P, D, K,
-        Prop <: AbstractDataPropagator{T, P, D, K},
-    } <: AbstractDataPropagator{T, P, D, K}
+    T <: AbstractFloat, P, D, K,
+    Prop <: AbstractDataPropagator{T, P, D, K}
+} <: AbstractDataPropagator{T, P, D, K}
     prop::Prop
     std::ZScoreTransform{T, Vector{T}}
 end
@@ -331,7 +341,7 @@ _input_asinh(::TransformedDataPropagator) = true
 Standardize `src` (raw data) by `prop`'s own [`_input_std`](@ref), in place into `out`,
 then `asinh` too if [`_input_asinh`](@ref)`(prop)` — exactly how an
 `ExtendedData*Propagator`'s input block was built at training time, replayed identically
-here for rollout (`ExtendedDataDynamics`, see `dynamics/problem.jl`). Matrix and vector
+here for rollout (`ExtendedDataDynamics`, see `dynamics/step.jl`). Matrix and vector
 (single-timestep) forms mirror [`apply!`](@ref)/[`apply_step!`](@ref).
 """
 function _apply_input_transform!(out::AbstractMatrix, prop::AbstractDataPropagator, src::AbstractMatrix)
@@ -345,7 +355,6 @@ function _apply_input_transform!(out::AbstractVector, prop::AbstractDataPropagat
     return out
 end
 
-
 ## Phase propagators ##
 
 """
@@ -357,10 +366,10 @@ or `nothing`. `gps_corr` is a length-K `Vector{GP}` of correlated MO GPs for
 `vars_corr`, or `nothing`. `vars_indep` and `vars_corr` partition `1:P`.
 """
 struct PhaseDeltaPropagator{
-        T <: AbstractFloat, P, K,
-        GI <: GaussianProcess{T},
-        GP <: GaussianProcess{T},
-    } <: AbstractPhasePropagator{T, P, K}
+    T <: AbstractFloat, P, K,
+    GI <: GaussianProcess{T},
+    GP <: GaussianProcess{T}
+} <: AbstractPhasePropagator{T, P, K}
     gps_indep::Union{Nothing, Vector{GI}}
     gps_corr::Union{Nothing, Vector{GP}}
     vars_indep::Vector{Int}
@@ -371,8 +380,8 @@ struct PhaseDeltaPropagator{
             gps_indep::Union{Nothing, Vector{GI}},
             gps_corr::Union{Nothing, Vector{GP}},
             vars_indep::AbstractVector{Int}, vars_corr::AbstractVector{Int},
-            Δt::AbstractVector{Int},
-        ) where {T, P, K, GI, GP}
+            Δt::AbstractVector{Int}
+    ) where {T, P, K, GI, GP}
         (isnothing(gps_indep) && isnothing(gps_corr)) &&
             throw(ArgumentError("At least one of gps_indep, gps_corr must be non-nothing"))
         if !isnothing(gps_indep)
@@ -387,7 +396,7 @@ struct PhaseDeltaPropagator{
         return new{T, P, K, GI, GP}(
             gps_indep, gps_corr,
             Vector{Int}(vars_indep), Vector{Int}(vars_corr),
-            Vector{Int}(Δt),
+            Vector{Int}(Δt)
         )
     end
 end
@@ -396,14 +405,16 @@ function PhaseDeltaPropagator(
         gps_indep::Union{Nothing, Vector{<:GaussianProcess}},
         gps_corr::Union{Nothing, Vector{<:GaussianProcess}},
         vars_indep::AbstractVector{Int}, vars_corr::AbstractVector{Int},
-        Δt::AbstractVector{Int},
-    )
+        Δt::AbstractVector{Int}
+)
     (isnothing(gps_indep) && isnothing(gps_corr)) &&
         throw(ArgumentError("At least one of gps_indep, gps_corr must be non-nothing"))
     ref_gp = isnothing(gps_indep) ? first(gps_corr) : first(gps_indep)
-    T = eltype(ref_gp); P = indim(ref_gp); K = length(Δt)
+    T = eltype(ref_gp);
+    P = indim(ref_gp);
+    K = length(Δt)
     GI = isnothing(gps_indep) ? typeof(ref_gp) : eltype(gps_indep)
-    GP = isnothing(gps_corr)   ? typeof(ref_gp) : eltype(gps_corr)
+    GP = isnothing(gps_corr) ? typeof(ref_gp) : eltype(gps_corr)
     PhaseDeltaPropagator{T, P, K, GI, GP}(gps_indep, gps_corr, vars_indep, vars_corr, Δt)
 end
 
@@ -413,10 +424,10 @@ end
 Value-mode analogue of [`PhaseDeltaPropagator`](@ref).
 """
 struct PhaseValuePropagator{
-        T <: AbstractFloat, P, K,
-        GI <: GaussianProcess{T},
-        GP <: GaussianProcess{T},
-    } <: AbstractPhasePropagator{T, P, K}
+    T <: AbstractFloat, P, K,
+    GI <: GaussianProcess{T},
+    GP <: GaussianProcess{T}
+} <: AbstractPhasePropagator{T, P, K}
     gps_indep::Union{Nothing, Vector{GI}}
     gps_corr::Union{Nothing, Vector{GP}}
     vars_indep::Vector{Int}
@@ -427,8 +438,8 @@ struct PhaseValuePropagator{
             gps_indep::Union{Nothing, Vector{GI}},
             gps_corr::Union{Nothing, Vector{GP}},
             vars_indep::AbstractVector{Int}, vars_corr::AbstractVector{Int},
-            Δt::AbstractVector{Int},
-        ) where {T, P, K, GI, GP}
+            Δt::AbstractVector{Int}
+    ) where {T, P, K, GI, GP}
         (isnothing(gps_indep) && isnothing(gps_corr)) &&
             throw(ArgumentError("At least one of gps_indep, gps_corr must be non-nothing"))
         if !isnothing(gps_indep)
@@ -443,7 +454,7 @@ struct PhaseValuePropagator{
         return new{T, P, K, GI, GP}(
             gps_indep, gps_corr,
             Vector{Int}(vars_indep), Vector{Int}(vars_corr),
-            Vector{Int}(Δt),
+            Vector{Int}(Δt)
         )
     end
 end
@@ -452,17 +463,18 @@ function PhaseValuePropagator(
         gps_indep::Union{Nothing, Vector{<:GaussianProcess}},
         gps_corr::Union{Nothing, Vector{<:GaussianProcess}},
         vars_indep::AbstractVector{Int}, vars_corr::AbstractVector{Int},
-        Δt::AbstractVector{Int},
-    )
+        Δt::AbstractVector{Int}
+)
     (isnothing(gps_indep) && isnothing(gps_corr)) &&
         throw(ArgumentError("At least one of gps_indep, gps_corr must be non-nothing"))
     ref_gp = isnothing(gps_indep) ? first(gps_corr) : first(gps_indep)
-    T = eltype(ref_gp); P = indim(ref_gp); K = length(Δt)
+    T = eltype(ref_gp);
+    P = indim(ref_gp);
+    K = length(Δt)
     GI = isnothing(gps_indep) ? typeof(ref_gp) : eltype(gps_indep)
-    GP = isnothing(gps_corr)   ? typeof(ref_gp) : eltype(gps_corr)
+    GP = isnothing(gps_corr) ? typeof(ref_gp) : eltype(gps_corr)
     PhaseValuePropagator{T, P, K, GI, GP}(gps_indep, gps_corr, vars_indep, vars_corr, Δt)
 end
-
 
 ## Joint phase propagator ##
 
@@ -474,8 +486,8 @@ struct JointPhasePropagator{T <: AbstractFloat, P, K} <: AbstractPhasePropagator
     function JointPhasePropagator(
             delta::PhaseDeltaPropagator{T, P},
             value::PhaseValuePropagator{T, P},
-            Δt::AbstractVector{Int},
-        ) where {T, P}
+            Δt::AbstractVector{Int}
+    ) where {T, P}
         K = length(Δt)
         Δt == sort(union(delta.Δt, value.Δt)) ||
             throw(ArgumentError("Invalid joint propagator time lags."))
@@ -483,28 +495,28 @@ struct JointPhasePropagator{T <: AbstractFloat, P, K} <: AbstractPhasePropagator
     end
 end
 
-JointPhasePropagator(delta::PhaseDeltaPropagator, value::PhaseValuePropagator) =
+function JointPhasePropagator(delta::PhaseDeltaPropagator, value::PhaseValuePropagator)
     JointPhasePropagator(delta, value, sort(union(delta.Δt, value.Δt)))
-
+end
 
 ## Validation helpers ##
 
 function _check_propagator_vars(vars::AbstractVector{Int}, D::Int)
-    length(vars) == D            || throw(DimensionMismatch("vars must have length $D, got $(length(vars))"))
-    length(unique(vars)) == D    || throw(ArgumentError("Repeated variables."))
-    issorted(vars)               || throw(ArgumentError("Unordered variables."))
-    all(vars .> 0)               || throw(ArgumentError("Invalid variables."))
+    length(vars) == D ||
+        throw(DimensionMismatch("vars must have length $D, got $(length(vars))"))
+    length(unique(vars)) == D || throw(ArgumentError("Repeated variables."))
+    issorted(vars) || throw(ArgumentError("Unordered variables."))
+    all(vars .> 0) || throw(ArgumentError("Invalid variables."))
     return nothing
 end
 
 function _check_propagator_Δt(Δt::AbstractVector{Int}, K::Int)
-    length(Δt) == K              || throw(DimensionMismatch("Δt must have length $K, got $(length(Δt))"))
-    length(unique(Δt)) == K      || throw(ArgumentError("Repeated time lags."))
-    issorted(Δt)                 || throw(ArgumentError("Unordered time lags."))
-    all(Δt .> 0)                 || throw(ArgumentError("Invalid time lags."))
+    length(Δt) == K || throw(DimensionMismatch("Δt must have length $K, got $(length(Δt))"))
+    length(unique(Δt)) == K || throw(ArgumentError("Repeated time lags."))
+    issorted(Δt) || throw(ArgumentError("Unordered time lags."))
+    all(Δt .> 0) || throw(ArgumentError("Invalid time lags."))
     return nothing
 end
-
 
 ## Size API ##
 
@@ -519,7 +531,6 @@ Base.size(::PhaseValuePropagator{T, P, K}) where {T, P, K} = (P, P, K)
 Base.size(::JointPhasePropagator{T, P, K}) where {T, P, K} = (P, P, K)
 Base.size(p::Propagator, i::Int) = size(p)[i]
 
-
 ## Finite propagators ##
 
 """
@@ -529,16 +540,16 @@ An [`AbstractDataPropagator`](@ref) pinned at a specific phase history `zs`
 (`P × K`). Created by calling a propagator: `prop(Z)`.
 """
 struct FiniteDataPropagator{
-        T <: AbstractFloat, P, D, K,
-        Prop <: AbstractDataPropagator{T, P, D, K},
-    }
+    T <: AbstractFloat, P, D, K,
+    Prop <: AbstractDataPropagator{T, P, D, K}
+}
     prop::Prop
     zs::Matrix{T}   # P × K
 
     function FiniteDataPropagator(
             prop::AbstractDataPropagator{T, P, D, K},
-            zs::AbstractMatrix{<:Real},
-        ) where {T, P, D, K}
+            zs::AbstractMatrix{<:Real}
+    ) where {T, P, D, K}
         size(zs) == (P, K) || throw(
             DimensionMismatch("zs has size $(size(zs)) but propagator expects (P=$P, K=$K)")
         )
@@ -553,16 +564,16 @@ A [`AbstractPhasePropagator`](@ref) pinned at a specific phase history `zs`
 (`P × K`). Created by calling a phase propagator: `prop(Z)`.
 """
 struct FinitePhasePropagator{
-        T <: AbstractFloat, P, K,
-        Prop <: AbstractPhasePropagator{T, P, K},
-    }
+    T <: AbstractFloat, P, K,
+    Prop <: AbstractPhasePropagator{T, P, K}
+}
     prop::Prop
     zs::Matrix{T}   # P × K
 
     function FinitePhasePropagator(
             prop::AbstractPhasePropagator{T, P, K},
-            zs::AbstractMatrix{<:Real},
-        ) where {T, P, K}
+            zs::AbstractMatrix{<:Real}
+    ) where {T, P, K}
         size(zs) == (P, K) || throw(
             DimensionMismatch("zs has size $(size(zs)) but phase propagator expects (P=$P, K=$K)")
         )
@@ -581,7 +592,6 @@ MultivariateStats.outdim(::FiniteDataPropagator{T, P, D}) where {T, P, D} = D
 MultivariateStats.indim(::FinitePhasePropagator{T, P}) where {T, P} = P
 MultivariateStats.outdim(::FinitePhasePropagator{T, P}) where {T, P} = P
 
-
 ## Callable: propagator → finite type ##
 
 function (prop::AbstractDataPropagator{T, P, D, K})(Z::_Input) where {T, P, D, K}
@@ -595,7 +605,8 @@ function (prop::AbstractDataPropagator{T, P, D, K})(Z::_Input) where {T, P, D, K
     return FiniteDataPropagator(prop, Z_mat)
 end
 
-function (prop::AbstractDataPropagator{T, P, D, K})(z::AbstractVector{<:Real}) where {T, P, D, K}
+function (prop::AbstractDataPropagator{T, P, D, K})(z::AbstractVector{<:Real}) where {
+        T, P, D, K}
     length(z) == P || throw(
         DimensionMismatch("z has length $(length(z)) but propagator expects P = $P")
     )

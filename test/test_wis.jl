@@ -21,7 +21,8 @@ using Test
 
     @testset "interval_score primitive" begin
         @test DelayDynamics.interval_score(0.0, -1.0, 1.0, 0.5) ≈ 2.0
-        @test DelayDynamics.interval_score(2.0, -1.0, 1.0, 0.5) ≈ 2.0 + 2 / 0.5 * (2.0 - 1.0)
+        @test DelayDynamics.interval_score(2.0, -1.0, 1.0, 0.5) ≈
+              2.0 + 2 / 0.5 * (2.0 - 1.0)
         @test DelayDynamics.interval_score(0.5, 1.0, 1.0, 1.0) ≈ 0.5
         @test_throws ArgumentError DelayDynamics.interval_score(0.0, 1.0, 0.0, 0.5)
         @test_throws ArgumentError DelayDynamics.interval_score(0.0, 0.0, 1.0, 1.0)

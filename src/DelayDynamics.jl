@@ -11,9 +11,9 @@ import DynamicalSystemsBase: StateSpaceSet    # import before @reexport to allow
 # initial_state, initial_time, dimension, …
 # `import` (NOT `using`) lets us add methods to these without shadowing.
 import DynamicalSystemsBase: trajectory, step!, reinit!,
-    current_state, current_time, initial_state, initial_time,
-    current_parameters, initial_parameters, set_state!,
-    isdiscretetime
+                             current_state, current_time, initial_state, initial_time,
+                             current_parameters, initial_parameters, set_state!,
+                             isdiscretetime
 import DynamicalSystemsBase.StateSpaceSets: dimension
 using MultivariateStats                              # NOT @reexport: avoids pulling in MultivariateStats names we don't need
 import MultivariateStats: fit, predict, indim, outdim  # `import` so all submodule extensions share the same function object
@@ -32,7 +32,6 @@ export DiscreteProblem, EnsembleProblem, EnsembleSolution, EnsembleSummary, solv
 @reexport using Statistics
 @reexport using StatsBase
 using UMAP
-
 
 ## Internal submodules ##
 
@@ -70,27 +69,25 @@ export save_gp, load_gp
 # HeteroscedasticGPs submodule above is self-contained and doesn't need utils.jl.
 include("utils.jl")
 
-
 ## Stage 1: encoding ##
 
-include("encoding/encoder.jl")
+include("encoding/types.jl")
 export Encoder
 export Embedding
 export delay_window, uses_umap, has_asinh
 
-include("encoding/apply.jl")
-include("encoding/encode.jl")
+include("encoding/apply.jl")     # shared stage-application primitives (used by both fit and predict below)
+include("encoding/predict.jl")
 export predict_step, predict_step!, make_step_cache
-include("encoding/embedding.jl")
+include("encoding/fit.jl")
 export Reducer, PCAReducer, UMAPReducer, DMapReducer
-
 
 ## Stage 2: propagation ##
 
-include("propagation/aggregator.jl")
+include("propagation/specs.jl")
 export AbstractAggregator, AbstractGaussianAggregator, Mixture, MomentMatching, Wasserstein
 
-include("propagation/propagator.jl")
+include("propagation/types.jl")
 export Propagator
 export PropMode, DeltaMode, ValueMode, JointMode
 export AbstractDataPropagator, AbstractPhasePropagator
@@ -103,37 +100,35 @@ export PhaseDeltaPropagator, PhaseValuePropagator, JointPhasePropagator
 # Finite (evaluated) propagators
 export FiniteDataPropagator, FinitePhasePropagator
 
-include("propagation/sample.jl")
+include("propagation/predict.jl")
 
-include("propagation/train.jl")
+include("propagation/fit.jl")
 
+## Stage 3: decoding ##
 
-## Stage 4: decoding ##
-
-include("decoding/decoder.jl")
+include("decoding/types.jl")
 export AbstractDecoder
 export Decoder
 export TransformedDecoder
 export FiniteDecoder
 export TransformedFiniteDecoder
 
-include("decoding/sample.jl")
+include("decoding/predict.jl")
 
-include("decoding/train.jl")
+include("decoding/fit.jl")
 
+## Stage 4: dynamics ##
 
-## Stage 5: dynamics ##
-
-include("dynamics/dynamics.jl")
+include("dynamics/types.jl")
 export Dynamics
 export PropSpace, DataSpace, PhaseSpace
 export DataDynamics
 export ExtendedDataDynamics
 export PhaseDynamics
 
-include("dynamics/problem.jl")
+include("dynamics/step.jl")
 
-include("dynamics/solution.jl")   # All solution types — must precede sciml.jl and system.jl
+include("dynamics/solution.jl")   # All solution types — must precede sciml.jl and dynsys.jl
 # Abstract solution base types
 export DelaySolution, DataSolution, PhaseSolution
 # Concrete solution types
@@ -144,7 +139,7 @@ export DelayEnsembleStatistic, DelayEnsembleSummary, DelaySummaryStatistics
 
 include("dynamics/sciml.jl")    # DelayStepParams + DiscreteProblem/EnsembleProblem + solve
 
-include("dynamics/system.jl")   # DelayDynamicalSystem + trajectory()
+include("dynamics/dynsys.jl")   # DelayDynamicalSystem + trajectory()
 export DelayDynamicalSystem
 # Note: `step!`, `trajectory`, `reinit!`, `current_state`, `current_time`,
 # `initial_state`, `initial_time`, `dimension`, `ParallelDynamicalSystem`,
@@ -153,8 +148,7 @@ export DelayDynamicalSystem
 # from here (would create competing bindings and clash if users also
 # `using DynamicalSystems` separately).
 
-
-## Stage 7: evaluation ##
+## Stage 5: evaluation ##
 
 include("evaluation/wis.jl")
 export wis

@@ -10,7 +10,6 @@ abstract type PropSpace end
 struct DataSpace <: PropSpace end
 struct PhaseSpace <: PropSpace end
 
-
 ## Data dynamics ##
 
 abstract type Dynamics{F <: AbstractFloat, P, K} end
@@ -29,21 +28,23 @@ of the propagator, `K` = number of time-step lags.
 
 Accepts either a [`DataPropagator`](@ref) or a [`JointDataPropagator`](@ref).
 """
-struct DataDynamics{F <: AbstractFloat, Di, P, Do, K} <: AbstractDataDynamics{F, Di, P, Do, K}
+struct DataDynamics{F <: AbstractFloat, Di, P, Do, K} <:
+       AbstractDataDynamics{F, Di, P, Do, K}
     propagator::AbstractDataPropagator{F, P, Do, K}
     encoder::Encoder{F}
 
     function DataDynamics(
             propagator::AbstractDataPropagator{F, P, Do, K},
-            encoder::Encoder{F},
-        ) where {F, P, Do, K}
+            encoder::Encoder{F}
+    ) where {F, P, Do, K}
         Di = indim(encoder)
         outdim(encoder) == P || throw(
             DimensionMismatch(
-                "encoder outdim $(outdim(encoder)) must equal propagator phase dim P=$P"
-            )
+            "encoder outdim $(outdim(encoder)) must equal propagator phase dim P=$P"
         )
-        Di ≥ Do || throw(ArgumentError("indim(encoder)=$Di must be ≥ propagator output Do=$Do"))
+        )
+        Di ≥ Do ||
+            throw(ArgumentError("indim(encoder)=$Di must be ≥ propagator output Do=$Do"))
         all(propagator.vars .≤ Di) ||
             throw(ArgumentError("propagator vars exceed indim(encoder)=$Di"))
         return new{F, Di, P, Do, K}(propagator, encoder)
@@ -62,28 +63,29 @@ that half is `asinh`-warped too (`_input_asinh`), from the same fit used to warp
 regression target. Use `Propagator(z, y; extend_phase=true)` (or the `Propagator(emb, y;
 extend_phase=true)` convenience wrapper) to build the compatible propagator.
 """
-struct ExtendedDataDynamics{F <: AbstractFloat, Di, P, Do, K} <: AbstractDataDynamics{F, Di, P, Do, K}
+struct ExtendedDataDynamics{F <: AbstractFloat, Di, P, Do, K} <:
+       AbstractDataDynamics{F, Di, P, Do, K}
     propagator::AbstractDataPropagator{F, Pe, Do, K} where {Pe}
     encoder::Encoder{F}
 
     function ExtendedDataDynamics(
             propagator::AbstractDataPropagator{F, Pe, Do, K},
-            encoder::Encoder{F},
-        ) where {F, Pe, Do, K}
+            encoder::Encoder{F}
+    ) where {F, Pe, Do, K}
         Di = indim(encoder)
         P = outdim(encoder)
         Pe == Di + P || throw(
             DimensionMismatch(
-                "propagator phase dim Pe=$Pe must equal indim + outdim = $(Di + P)"
-            )
+            "propagator phase dim Pe=$Pe must equal indim + outdim = $(Di + P)"
         )
-        Do ≤ Di || throw(ArgumentError("propagator output Do=$Do must be ≤ indim(encoder)=$Di"))
+        )
+        Do ≤ Di ||
+            throw(ArgumentError("propagator output Do=$Do must be ≤ indim(encoder)=$Di"))
         all(propagator.vars .≤ Di) ||
             throw(ArgumentError("propagator vars exceed indim(encoder)=$Di"))
         return new{F, Di, P, Do, K}(propagator, encoder)
     end
 end
-
 
 ## Phase dynamics ##
 
@@ -99,14 +101,13 @@ struct PhaseDynamics{F <: AbstractFloat, P, D, K} <: Dynamics{F, P, K}
 
     function PhaseDynamics(
             propagator::AbstractPhasePropagator{F, P, K},
-            decoder::AbstractDecoder{F, P, D},
-        ) where {F, P, D, K}
+            decoder::AbstractDecoder{F, P, D}
+    ) where {F, P, D, K}
         return new{F, P, D, K}(propagator, decoder)
     end
 end
 
 Base.size(::PhaseDynamics{F, P, D, K}) where {F, P, D, K} = (P, D, K)
-
 
 ## Dynamics constructors ##
 
@@ -121,22 +122,32 @@ Pass an [`ExtendedDataPropagator`](@ref) or [`JointExtendedDataPropagator`](@ref
 as `propagator` to obtain `ExtendedDataDynamics`; any other
 `AbstractDataPropagator` gives `DataDynamics`.
 """
-Dynamics(propagator::JointExtendedDataPropagator, encoder::Encoder) = ExtendedDataDynamics(propagator, encoder)
-Dynamics(propagator::ExtendedDataDeltaPropagator, encoder::Encoder) = ExtendedDataDynamics(propagator, encoder)
-Dynamics(propagator::ExtendedDataValuePropagator, encoder::Encoder) = ExtendedDataDynamics(propagator, encoder)
+function Dynamics(propagator::JointExtendedDataPropagator, encoder::Encoder)
+    ExtendedDataDynamics(propagator, encoder)
+end
+function Dynamics(propagator::ExtendedDataDeltaPropagator, encoder::Encoder)
+    ExtendedDataDynamics(propagator, encoder)
+end
+function Dynamics(propagator::ExtendedDataValuePropagator, encoder::Encoder)
+    ExtendedDataDynamics(propagator, encoder)
+end
 
 # `TransformedDataPropagator` (from `Propagator(...; asinh=true)`) is generic over its
 # inner propagator, so it can't be dispatched on like the three concrete Extended* types
 # above — check the wrapped propagator instead.
 function Dynamics(propagator::TransformedDataPropagator, encoder::Encoder)
     propagator.prop isa Union{
-        JointExtendedDataPropagator, ExtendedDataDeltaPropagator, ExtendedDataValuePropagator,
+        JointExtendedDataPropagator, ExtendedDataDeltaPropagator, ExtendedDataValuePropagator
     } && return ExtendedDataDynamics(propagator, encoder)
     return DataDynamics(propagator, encoder)
 end
 
-Dynamics(propagator::AbstractDataPropagator, encoder::Encoder) = DataDynamics(propagator, encoder)
-Dynamics(propagator::AbstractPhasePropagator, decoder::AbstractDecoder) = PhaseDynamics(propagator, decoder)
+function Dynamics(propagator::AbstractDataPropagator, encoder::Encoder)
+    DataDynamics(propagator, encoder)
+end
+function Dynamics(propagator::AbstractPhasePropagator, decoder::AbstractDecoder)
+    PhaseDynamics(propagator, decoder)
+end
 
 Dynamics(p::JointExtendedDataPropagator, emb::Embedding) = Dynamics(p, emb.encoder)
 Dynamics(p::ExtendedDataDeltaPropagator, emb::Embedding) = Dynamics(p, emb.encoder)
@@ -147,7 +158,6 @@ Dynamics(p::AbstractDataPropagator, emb::Embedding) = Dynamics(p, emb.encoder)
 DataDynamics(p::JointExtendedDataPropagator, enc::Encoder) = ExtendedDataDynamics(p, enc)
 DataDynamics(p::ExtendedDataDeltaPropagator, enc::Encoder) = ExtendedDataDynamics(p, enc)
 DataDynamics(p::ExtendedDataValuePropagator, enc::Encoder) = ExtendedDataDynamics(p, enc)
-
 
 ## From-data convenience constructors ##
 
@@ -179,8 +189,8 @@ function DataDynamics(
         extend_phase::Bool = false,
         asinh::Union{Nothing, Bool} = nothing,
         kwargs_embedding::NamedTuple = NamedTuple(),
-        kwargs_propagator::NamedTuple = NamedTuple(),
-    )
+        kwargs_propagator::NamedTuple = NamedTuple()
+)
     asinh_kw = isnothing(asinh) ? NamedTuple() : (; asinh)
     emb_kw = merge((reducer_phase = reducer_phase,), asinh_kw, kwargs_embedding)
     emb = Embedding(y, d, τ; emb_kw...)
@@ -212,8 +222,8 @@ function PhaseDynamics(
         asinh::Bool = false,
         kwargs_embedding::NamedTuple = NamedTuple(),
         kwargs_propagator::NamedTuple = NamedTuple(),
-        kwargs_decoder::NamedTuple = NamedTuple(),
-    )
+        kwargs_decoder::NamedTuple = NamedTuple()
+)
     emb_kw = merge((reducer_phase = reducer_phase, asinh = asinh), kwargs_embedding)
     emb = Embedding(y, d, τ; emb_kw...)
     prop_kw = merge((prop_mode = prop_mode,), kwargs_propagator)
@@ -245,14 +255,15 @@ function Dynamics(
         asinh::Union{Nothing, Bool} = nothing,
         kwargs_embedding::NamedTuple = NamedTuple(),
         kwargs_propagator::NamedTuple = NamedTuple(),
-        kwargs_decoder::NamedTuple = NamedTuple(),
-    )
+        kwargs_decoder::NamedTuple = NamedTuple()
+)
     if prop_space isa DataSpace
-        return DataDynamics(y, d, τ; reducer_phase, prop_mode, extend_phase, asinh, kwargs_embedding, kwargs_propagator)
+        return DataDynamics(y, d, τ; reducer_phase, prop_mode, extend_phase,
+            asinh, kwargs_embedding, kwargs_propagator)
     else
         return PhaseDynamics(
             y, d, τ; reducer_phase, prop_mode, asinh = isnothing(asinh) ? false : asinh,
-            kwargs_embedding, kwargs_propagator, kwargs_decoder,
+            kwargs_embedding, kwargs_propagator, kwargs_decoder
         )
     end
 end

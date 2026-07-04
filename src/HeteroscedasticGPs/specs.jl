@@ -6,8 +6,7 @@
 # hyperparameters that belong to that strategy, so they no longer clutter the
 # `fit`/constructor keyword surface. Consumed by `fit(GaussianProcess, …)` and
 # dispatched via multiple dispatch instead of `Symbol` `if/elseif` chains
-# (mirrors the `aggregator=Wasserstein()` pattern in propagation/aggregator.jl).
-
+# (mirrors the `aggregator=Wasserstein()` pattern in propagation/specs.jl).
 
 ## Noise model — the per-output / per-PC scalar noise strategy ##
 
@@ -61,7 +60,6 @@ on `::Heteroscedastic`); this is the default `noise` everywhere.
 """
 Heteroscedastic(; v::Int = 1) = ImprovedMLHGP(v)
 
-
 ## Multi-output coupling — how multiple outputs share structure ##
 
 """
@@ -92,8 +90,9 @@ struct DualPCA <: MultiOutput
     pratio_signal::Float64
     pratio_noise::Float64
 end
-DualPCA(; pratio_signal::Real = 1.0, pratio_noise::Real = 1.0) =
+function DualPCA(; pratio_signal::Real = 1.0, pratio_noise::Real = 1.0)
     DualPCA(Float64(pratio_signal), Float64(pratio_noise))
+end
 
 """
     ResidualPCA(; pratio=1.0)

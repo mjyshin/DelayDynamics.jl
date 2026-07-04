@@ -14,7 +14,6 @@ struct NoStage end
 
 const _NO = NoStage()
 
-
 ## AsinhStage ##
 
 """
@@ -28,7 +27,6 @@ elsewhere in the pipeline.
 struct AsinhStage end
 
 const _ASINH = AsinhStage()
-
 
 ## DelayReducer ##
 
@@ -54,9 +52,10 @@ struct DelayReducer{T <: AbstractFloat, R}
         return new{T, R}(delay, reducers, outdims)
     end
 end
-DelayReducer(::Type{T}, delay::Vector{Int}, reducers::Vector{R}) where {T <: AbstractFloat, R} =
+function DelayReducer(::Type{T}, delay::Vector{Int}, reducers::Vector{R}) where {
+        T <: AbstractFloat, R}
     DelayReducer{T, R}(delay, reducers)
-
+end
 
 ## PhaseReducer ##
 
@@ -72,8 +71,9 @@ struct PhaseReducer{T <: AbstractFloat, R}
 
     PhaseReducer{T, R}(reducer::R) where {T, R} = new{T, R}(reducer)
 end
-PhaseReducer(::Type{T}, reducer::R) where {T <: AbstractFloat, R} = PhaseReducer{T, R}(reducer)
-
+function PhaseReducer(::Type{T}, reducer::R) where {T <: AbstractFloat, R}
+    PhaseReducer{T, R}(reducer)
+end
 
 ## Reducer outdim ##
 
@@ -82,7 +82,6 @@ PhaseReducer(::Type{T}, reducer::R) where {T <: AbstractFloat, R} = PhaseReducer
 _reducer_outdim(r::PCA) = MultivariateStats.outdim(r)
 _reducer_outdim(r::DiffusionMap) = MultivariateStats.outdim(r)
 _reducer_outdim(r::UMAP.UMAPResult) = length(r.embedding[1])
-
 
 ## Encoder ##
 
@@ -139,8 +138,8 @@ struct Encoder{T <: AbstractFloat, A0, R0, S1, R1}
             reducer_delay::R0,
             std_delay::S1,
             reducer_phase::R1,
-            std_phase::ZScoreTransform{T, Vector{T}},
-        ) where {T <: AbstractFloat, A0, R0, S1, R1}
+            std_phase::ZScoreTransform{T, Vector{T}}
+    ) where {T <: AbstractFloat, A0, R0, S1, R1}
         d > 0 || throw(ArgumentError("d must be a positive integer, got $d"))
         τ > 0 || throw(ArgumentError("τ must be a positive integer, got $τ"))
         dim_data > 0 || throw(ArgumentError("dim_data must be positive, got $dim_data"))
@@ -152,7 +151,7 @@ struct Encoder{T <: AbstractFloat, A0, R0, S1, R1}
 
         return new{T, A0, R0, S1, R1}(
             d, τ, dim_data, delay, dim_phase,
-            std_data, asinh_data, reducer_delay, std_delay, reducer_phase, std_phase,
+            std_data, asinh_data, reducer_delay, std_delay, reducer_phase, std_phase
         )
     end
 end
@@ -164,7 +163,6 @@ Whether `enc`'s pipeline applies `asinh` after `std_data` (i.e. `Embedding(...;
 asinh=true)` was used to fit it).
 """
 has_asinh(enc::Encoder) = enc.asinh_data isa AsinhStage
-
 
 ## Query interface ##
 
@@ -187,7 +185,6 @@ MultivariateStats.outdim(enc::Encoder) = enc.dim_phase
 Base.size(enc::Encoder) = (indim(enc), outdim(enc))
 Base.size(enc::Encoder, i::Int) = size(enc)[i]
 
-
 ## Delay-embed math ##
 
 """
@@ -198,8 +195,9 @@ Number of rows produced by the delay-embedding stage.
 Rows in `delay` are expanded into `d` lagged copies (one row each); rows not in `delay`
 pass through as a single row. Total = `d * length(delay) + (dim_data - length(delay))`.
 """
-delay_rows(dim_data::Int, delay::AbstractVector{Int}, d::Int) =
+function delay_rows(dim_data::Int, delay::AbstractVector{Int}, d::Int)
     d * length(delay) + (dim_data - length(delay))
+end
 
 """
     delay_window(d, τ) -> Int
@@ -208,7 +206,6 @@ Number of input time points needed to produce ONE delay-embedded column. This is
 minimum buffer width consumed by `predict_step!`.
 """
 delay_window(d::Int, τ::Int) = (d - 1) * τ + 1
-
 
 ## UMAP usage detection ##
 
@@ -226,8 +223,9 @@ _stage_uses_umap(::PhaseReducer) = false
 True if any pipeline stage (delay or phase reduction) uses UMAP. Caller code that wants
 to thread the encoder must disable parallelism in that case.
 """
-uses_umap(enc::Encoder) = _stage_uses_umap(enc.reducer_delay) || _stage_uses_umap(enc.reducer_phase)
-
+function uses_umap(enc::Encoder)
+    _stage_uses_umap(enc.reducer_delay) || _stage_uses_umap(enc.reducer_phase)
+end
 
 ## ConsensusUMAP reducer extensions ##
 #
@@ -238,14 +236,14 @@ _reducer_outdim(c::ConsensusUMAP) = outdim(c)
 _stage_uses_umap(::DelayReducer{T, <:ConsensusUMAP}) where {T} = true
 _stage_uses_umap(::PhaseReducer{T, <:ConsensusUMAP}) where {T} = true
 
-
 ## Support predict() on a raw (non-Consensus) UMAP result ##
 #
 # Extends MultivariateStats.predict for UMAP.UMAPResult so encoder stages that
 # wrap a raw UMAP result work alongside ConsensusUMAP.
 
-_match_umap_dtype(u::UMAP.UMAPResult, X::AbstractMatrix) =
+function _match_umap_dtype(u::UMAP.UMAPResult, X::AbstractMatrix)
     X isa typeof(u.data) ? X : convert(typeof(u.data), X)
+end
 
 function MultivariateStats.predict(umap::UMAP.UMAPResult, X::AbstractMatrix{<:Real})
     Xq = _match_umap_dtype(umap, X)

@@ -15,8 +15,9 @@
 Evaluate the predictive distribution at a single input point `x`, returning a
 `Distributions.Normal(μ, σ)`. Enables `mean(gp(x))`, `var(gp(x))`, `rand(gp(x))`.
 """
-(gp::SOGaussianProcess)(x::AbstractVector{<:Real}) =
+function (gp::SOGaussianProcess)(x::AbstractVector{<:Real})
     first(marginals(gp(ColVecs(reshape(x, :, 1)))))
+end
 
 """
     (gp::SOGaussianProcess)(X::AbstractMatrix{<:Real}) -> FiniteGP
@@ -26,11 +27,10 @@ to `gp(ColVecs(X))`. Prefer `gp(ColVecs(X))` or `gp(RowVecs(X))` to suppress.
 """
 function (gp::SOGaussianProcess)(X::AbstractMatrix{<:Real})
     @warn "Passing a raw `AbstractMatrix` to a `SOGaussianProcess` is ambiguous. " *
-        "Use `gp(ColVecs(X))` for column-major or `gp(RowVecs(X))` for row-major " *
-        "inputs to suppress this warning."
+          "Use `gp(ColVecs(X))` for column-major or `gp(RowVecs(X))` for row-major " *
+          "inputs to suppress this warning."
     return gp(ColVecs(X))
 end
-
 
 ## P=1 convenience callables ##
 #
@@ -43,20 +43,25 @@ end
 # These P=1 overloads shadow the generic `(gp::SOGaussianProcess)(x::AbstractVector)`
 # because `SO*GP{T, 1}` is more specific than the Union type.
 
-(gp::SOHomoscedasticGP{T, 1})(x::Real) where {T} =
+function (gp::SOHomoscedasticGP{T, 1})(x::Real) where {T}
     first(marginals(gp(ColVecs(reshape([float(x)], 1, 1)))))
-(gp::SOMLHGP{T, 1})(x::Real) where {T} =
+end
+function (gp::SOMLHGP{T, 1})(x::Real) where {T}
     first(marginals(gp(ColVecs(reshape([float(x)], 1, 1)))))
-(gp::SOImprovedMLHGP{T, 1})(x::Real) where {T} =
+end
+function (gp::SOImprovedMLHGP{T, 1})(x::Real) where {T}
     first(marginals(gp(ColVecs(reshape([float(x)], 1, 1)))))
+end
 
-(gp::SOHomoscedasticGP{T, 1})(X::AbstractVector{<:Real}) where {T} =
+function (gp::SOHomoscedasticGP{T, 1})(X::AbstractVector{<:Real}) where {T}
     gp(ColVecs(reshape(float.(X), 1, :)))
-(gp::SOMLHGP{T, 1})(X::AbstractVector{<:Real}) where {T} =
+end
+function (gp::SOMLHGP{T, 1})(X::AbstractVector{<:Real}) where {T}
     gp(ColVecs(reshape(float.(X), 1, :)))
-(gp::SOImprovedMLHGP{T, 1})(X::AbstractVector{<:Real}) where {T} =
+end
+function (gp::SOImprovedMLHGP{T, 1})(X::AbstractVector{<:Real}) where {T}
     gp(ColVecs(reshape(float.(X), 1, :)))
-
+end
 
 ## Normal constructors on GPs ##
 #
@@ -76,6 +81,6 @@ Distributions.Normal(gp::SOGaussianProcess, x::AbstractVector{<:Real}) = gp(x)
 Marginal predictive distributions at multiple input points. Returns the vector of
 per-point marginal `Normal` distributions from the GP posterior.
 """
-Distributions.Normal(gp::SOGaussianProcess, X::AbstractVector{<:AbstractVector}) =
+function Distributions.Normal(gp::SOGaussianProcess, X::AbstractVector{<:AbstractVector})
     marginals(gp(X))
-
+end

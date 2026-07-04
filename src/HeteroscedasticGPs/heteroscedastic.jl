@@ -12,15 +12,15 @@ The default algorithm via `fit(AbstractHeteroscedasticGP, ...)` is [`AbstractImp
 """
 abstract type AbstractHeteroscedasticGP{T <: AbstractFloat} <: GaussianProcess{T} end
 
-
 ## Shared het primitives ##
 
-build_het_post(k::Kernel, θ::NamedTuple, X::ColVecs, y::AbstractVector{<:Real}, δ::Real) = begin
+function build_het_post(
+        k::Kernel, θ::NamedTuple, X::ColVecs, y::AbstractVector{<:Real}, δ::Real)
     ρ_prior = build_prior(k, θ)
     posterior(ρ_prior(X, Diagonal(θ.ϵ .^ 2 .+ δ)), y)
 end
 
-het_loss(k::Kernel, θ::NamedTuple, X::ColVecs, y::AbstractVector{<:Real}, δ::Real) = begin
+function het_loss(k::Kernel, θ::NamedTuple, X::ColVecs, y::AbstractVector{<:Real}, δ::Real)
     ρ_prior = build_prior(k, θ)
     -logpdf(ρ_prior(X, Diagonal(θ.ϵ .^ 2 .+ δ)), y)
 end

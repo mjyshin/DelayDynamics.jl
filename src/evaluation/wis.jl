@@ -9,14 +9,13 @@ collapses to the median absolute error `|m - y|` with `l = m = u`.
 """
 function interval_score(y::Real, l::Real, u::Real, α::Real)
     0 < α ≤ 1 || throw(ArgumentError("α must satisfy 0 < α ≤ 1, got $α"))
-    l ≤ u     || throw(ArgumentError("Interval must satisfy l ≤ u."))
+    l ≤ u || throw(ArgumentError("Interval must satisfy l ≤ u."))
     if α == 1
         l == u || throw(ArgumentError("For α = 1 (median), l must equal u."))
         return abs(l - y)
     end
     return (u - l) + 2 / α * ((l - y) * (y ≤ l) + (y - u) * (y > u))
 end
-
 
 """
     wis_pointwise(y, m, l, u, α, w=α->α/2) -> Real
@@ -31,10 +30,10 @@ function wis_pointwise(
         l::AbstractVector{<:Real},
         u::AbstractVector{<:Real},
         α::AbstractVector{<:Real},
-        w::Function = α -> α / 2,
-    )
+        w::Function = α -> α / 2
+)
     length(α) == length(unique(α)) || throw(ArgumentError("Repeated α value(s)."))
-    1 ∉ α                          || throw(ArgumentError("Do not include median (α = 1) in α list."))
+    1 ∉ α || throw(ArgumentError("Do not include median (α = 1) in α list."))
     length(α) == length(l) == length(u) ||
         throw(DimensionMismatch("α, l, u must have equal length."))
 
@@ -46,21 +45,20 @@ function wis_pointwise(
     return inv(K + 1 / 2) * sum(w.(αs) .* interval_score.(y, ls, us, αs))
 end
 
-
 ## Trajectory-aware entry points ##
 
 const DEFAULT_SIG = [0.1:0.1:0.9; 0.95; 0.98]
 
 # Normalize any _Input to a StateSpaceSet (T × Do), warning for raw AbstractMatrix
 # (treated as T × Do / row-major).
-_wis_to_sss(X::StateSpaceSet)                    = X
-_wis_to_sss(X::RowVecs)                          = StateSpaceSet(X)
-_wis_to_sss(X::ColVecs)                          = StateSpaceSet(X)
+_wis_to_sss(X::StateSpaceSet) = X
+_wis_to_sss(X::RowVecs) = StateSpaceSet(X)
+_wis_to_sss(X::ColVecs) = StateSpaceSet(X)
 _wis_to_sss(X::AbstractVector{<:AbstractVector}) = StateSpaceSet(X)
 function _wis_to_sss(X::AbstractMatrix{<:Real})
     @warn "Passing a raw `AbstractMatrix` for x_true is ambiguous. " *
-        "Use `StateSpaceSet(X)` (times × dims) or `ColVecs(X)` (dims × times) " *
-        "to suppress this warning."
+          "Use `StateSpaceSet(X)` (times × dims) or `ColVecs(X)` (dims × times) " *
+          "to suppress this warning."
     return StateSpaceSet(X)
 end
 
@@ -84,20 +82,21 @@ Returns a `StateSpaceSet{Do}` of length T (each row: WIS scores for all variable
 """
 function wis(
         x_true::_Input,
-        x̂::AbstractArray{<:Real,3};
+        x̂::AbstractArray{<:Real, 3};
         sig::AbstractVector{<:Real} = DEFAULT_SIG,
-        w::Function = α -> α / 2,
-    )
-    x   = _wis_to_sss(x_true)
-    α   = sort(unique(1 .- sig))
-    T   = length(x)
-    Do  = length(first(x))
+        w::Function = α -> α / 2
+)
+    x = _wis_to_sss(x_true)
+    α = sort(unique(1 .- sig))
+    T = length(x)
+    Do = length(first(x))
     size(x̂, 1) == Do ||
         throw(DimensionMismatch("x̂ dim 1 (D=$(size(x̂,1))) ≠ Do=$Do from x_true"))
-    size(x̂, 2) >= T  ||
+    size(x̂, 2) >= T ||
         throw(DimensionMismatch("x̂ has $(size(x̂,2)) time steps but x_true has $T"))
     out = Matrix{Float64}(undef, T, Do)
     @inbounds for t_idx in 1:T, v in 1:Do
+
         s = @view x̂[v, t_idx, :]
         m = median(s)
         l = quantile.(Ref(s), α ./ 2)
@@ -112,8 +111,8 @@ function wis(
         x_true::_Input,
         x̂::Union{EnsembleDataSolution, EnsemblePhaseSolution};
         sig::AbstractVector{<:Real} = DEFAULT_SIG,
-        w::Function = α -> α / 2,
-    )
+        w::Function = α -> α / 2
+)
     wis(x_true, getfield(x̂, :_data); sig, w)
 end
 
@@ -128,20 +127,21 @@ function wis(
         x_true::AbstractVector{<:Real},
         x̂::AbstractMatrix{<:Real};
         sig::AbstractVector{<:Real} = DEFAULT_SIG,
-        w::Function = α -> α / 2,
-    )
+        w::Function = α -> α / 2
+)
     ws = wis(
         StateSpaceSet(reshape(collect(x_true), :, 1)),
         reshape(x̂, 1, size(x̂, 1), size(x̂, 2));
-        sig, w,
+        sig, w
     )
-    return getindex.(ws, 1)
+    return getindex.(vec(ws), 1)
 end
 
 # Direct scalar entry — bypasses the trajectory machinery.
-wis(
-    y::Real, m::Real,
-    l::AbstractVector{<:Real}, u::AbstractVector{<:Real},
-    α::AbstractVector{<:Real}; w::Function = α -> α / 2
-) =
+function wis(
+        y::Real, m::Real,
+        l::AbstractVector{<:Real}, u::AbstractVector{<:Real},
+        α::AbstractVector{<:Real}; w::Function = α -> α / 2
+)
     wis_pointwise(y, m, l, u, α, w)
+end

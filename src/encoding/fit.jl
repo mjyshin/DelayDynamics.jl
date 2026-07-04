@@ -27,13 +27,13 @@ struct Embedding{T <: AbstractFloat, Di, P}
 
     function Embedding(
             encoder::Encoder{T},
-            z::StateSpaceSet{P, T},
-        ) where {T <: AbstractFloat, P}
+            z::StateSpaceSet{P, T}
+    ) where {T <: AbstractFloat, P}
         Di = indim(encoder)
         outdim(encoder) == P || throw(
             DimensionMismatch(
-                "z has dim $P but outdim(encoder) = $(outdim(encoder))"
-            )
+            "z has dim $P but outdim(encoder) = $(outdim(encoder))"
+        )
         )
         return new{T, Di, P}(encoder, z)
     end
@@ -43,7 +43,6 @@ Base.eltype(::Embedding{T}) where {T} = T
 Base.size(emb::Embedding) = size(emb.encoder)
 Base.size(emb::Embedding, i::Int) = size(emb)[i]
 Base.length(emb::Embedding) = length(emb.z)
-
 
 ## Embedding constructor ##
 
@@ -59,12 +58,13 @@ triggers a warning.
 
 See [`_fit_embedding`](@ref) for the full keyword reference.
 """
-Embedding(y::_Input, d::Int, τ::Int = 1; kwargs...) =
+function Embedding(y::_Input, d::Int, τ::Int = 1; kwargs...)
     _fit_embedding(_to_colmajor(y), d, τ; kwargs...)
+end
 
-Embedding(y::AbstractVector{<:Real}, d::Int, τ::Int = 1; kwargs...) =
+function Embedding(y::AbstractVector{<:Real}, d::Int, τ::Int = 1; kwargs...)
     _fit_embedding(reshape(y, 1, :), d, τ; kwargs...)
-
+end
 
 ## Fitting helpers ##
 #
@@ -101,8 +101,10 @@ struct PCAReducer <: Reducer
     pratio::Float64
     kwargs::NamedTuple
 end
-PCAReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Real = 0.9,
-    kwargs::NamedTuple = NamedTuple()) = PCAReducer(n_components, Float64(pratio), kwargs)
+function PCAReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Real = 0.9,
+        kwargs::NamedTuple = NamedTuple())
+    PCAReducer(n_components, Float64(pratio), kwargs)
+end
 
 """
     UMAPReducer(; n_components=nothing, pratio=0.9, n_neighbors=32, kwargs=NamedTuple())
@@ -117,9 +119,10 @@ struct UMAPReducer <: Reducer
     n_neighbors::Int
     kwargs::NamedTuple
 end
-UMAPReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Real = 0.9,
-    n_neighbors::Int = 32, kwargs::NamedTuple = NamedTuple()) =
+function UMAPReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Real = 0.9,
+        n_neighbors::Int = 32, kwargs::NamedTuple = NamedTuple())
     UMAPReducer(n_components, Float64(pratio), n_neighbors, kwargs)
+end
 
 """
     DMapReducer(; n_components=nothing, pratio=0.9, n_neighbors=32,
@@ -137,10 +140,11 @@ struct DMapReducer <: Reducer
     kernel::DiffusionKernel
     kwargs::NamedTuple
 end
-DMapReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Real = 0.9,
-    n_neighbors::Int = 32, kernel::DiffusionKernel = VariableBandwidth(),
-    kwargs::NamedTuple = NamedTuple()) =
+function DMapReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Real = 0.9,
+        n_neighbors::Int = 32, kernel::DiffusionKernel = VariableBandwidth(),
+        kwargs::NamedTuple = NamedTuple())
     DMapReducer(n_components, Float64(pratio), n_neighbors, kernel, kwargs)
+end
 
 # PCA keyword bundle. When `n_components` is set it is authoritative (`maxoutdim`);
 # only fall back to the `pratio` variance cutoff when it is not — otherwise
@@ -157,25 +161,30 @@ function _pca_kw(spec::Reducer)
 end
 
 # Output dimension for UMAP/DMap: explicit n_components, else a preliminary PCA estimate.
-_reducer_nc(spec::Reducer, B) = spec.n_components === nothing ?
+function _reducer_nc(spec::Reducer, B)
+    spec.n_components === nothing ?
     size(MultivariateStats.fit(MultivariateStats.PCA, B; pratio = spec.pratio), 2) :
     spec.n_components
+end
 
 # Fit one reducer on a data block.
-_fit_one_reducer(spec::PCAReducer, B) =
-    MultivariateStats.fit(PCA, B; _pca_kw(spec)...)
-_fit_one_reducer(spec::UMAPReducer, B) =
-    MultivariateStats.fit(ConsensusUMAP, B, _reducer_nc(spec, B); n_neighbors = spec.n_neighbors, spec.kwargs...)
-_fit_one_reducer(spec::DMapReducer, B) =
-    MultivariateStats.fit(DiffusionMap, B, _reducer_nc(spec, B); kernel = spec.kernel, n_neighbors = spec.n_neighbors, spec.kwargs...)
+_fit_one_reducer(spec::PCAReducer, B) = MultivariateStats.fit(PCA, B; _pca_kw(spec)...)
+function _fit_one_reducer(spec::UMAPReducer, B)
+    MultivariateStats.fit(ConsensusUMAP, B, _reducer_nc(spec, B);
+        n_neighbors = spec.n_neighbors, spec.kwargs...)
+end
+function _fit_one_reducer(spec::DMapReducer, B)
+    MultivariateStats.fit(DiffusionMap, B, _reducer_nc(spec, B); kernel = spec.kernel,
+        n_neighbors = spec.n_neighbors, spec.kwargs...)
+end
 
 function _fit_delay_reducer(
         X::AbstractMatrix{T},
         delay::Vector{Int},
         dim_data::Int,
         d::Int,
-        spec::Reducer,
-    ) where {T <: AbstractFloat}
+        spec::Reducer
+) where {T <: AbstractFloat}
     isempty(delay) && return _NO, copy(X)
     blocks = _extract_delay_blocks(X, delay, dim_data, d)
     reducers = [_fit_one_reducer(spec, B) for B in blocks]
@@ -184,7 +193,8 @@ function _fit_delay_reducer(
     return dr, Z_out
 end
 
-function _fit_phase_reducer(Z_in::AbstractMatrix{T}, spec::Reducer) where {T <: AbstractFloat}
+function _fit_phase_reducer(Z_in::AbstractMatrix{T}, spec::Reducer) where {T <:
+                                                                           AbstractFloat}
     reducer = _fit_one_reducer(spec, Z_in)
     pr = PhaseReducer(T, reducer)
     Z = Matrix{T}(MultivariateStats.predict(reducer, Z_in))
@@ -192,8 +202,8 @@ function _fit_phase_reducer(Z_in::AbstractMatrix{T}, spec::Reducer) where {T <: 
 end
 
 function _extract_delay_blocks(
-        X::AbstractMatrix{T}, delay::Vector{Int}, dim_data::Int, d::Int,
-    ) where {T}
+        X::AbstractMatrix{T}, delay::Vector{Int}, dim_data::Int, d::Int
+) where {T}
     blocks = Vector{Matrix{T}}(undef, length(delay))
     row = 1
     vi = 1
@@ -210,8 +220,8 @@ function _extract_delay_blocks(
 end
 
 function _apply_delay_reducer_alloc(
-        dr::DelayReducer{T, R}, Z_in::AbstractMatrix{T}, d::Int, dim_data::Int,
-    ) where {T, R}
+        dr::DelayReducer{T, R}, Z_in::AbstractMatrix{T}, d::Int, dim_data::Int
+) where {T, R}
     rrows = _after_reducer_rows(dr, dim_data, dr.delay, d)
     Z_out = Matrix{T}(undef, rrows, size(Z_in, 2))
     apply_delay_reducer!(Z_out, dr, Z_in, d, dim_data)
@@ -220,13 +230,12 @@ end
 
 function _normalise_delay(delay, dim_data::Int)
     isnothing(delay) && return Int[]
-    delay isa Int    && return [delay]
+    delay isa Int && return [delay]
     out = sort(unique(Int.(delay)))
     all(1 .≤ out .≤ dim_data) ||
         throw(ArgumentError("each delay index must satisfy 1 ≤ v ≤ $dim_data, got $out"))
     return out
 end
-
 
 ## Core fit entry point ##
 
@@ -268,8 +277,8 @@ function _fit_embedding(
         delay::Union{Nothing, Int, AbstractVector{Int}} = 1:size(Y, 1),
         asinh::Bool = false,
         reducer_delay::Union{Nothing, Reducer} = nothing,
-        reducer_phase::Union{Nothing, Reducer} = PCAReducer(),
-    ) where {T <: AbstractFloat}
+        reducer_phase::Union{Nothing, Reducer} = PCAReducer()
+) where {T <: AbstractFloat}
     dim_data = size(Y, 1)
     N = size(Y, 2)
     n = N - (d - 1) * τ
@@ -286,17 +295,17 @@ function _fit_embedding(
     delay_embed!(X, Y_std, d, τ, delay_vec)
 
     r0, Z_delay = isnothing(reducer_delay) ? (_NO, copy(X)) :
-        _fit_delay_reducer(X, delay_vec, dim_data, d, reducer_delay)
+                  _fit_delay_reducer(X, delay_vec, dim_data, d, reducer_delay)
 
     # Standardize between the delay reducer and the phase reducer, but only when it
     # earns its keep: a delay reduction actually happened (`r0` is a real reducer, not
     # NoStage — which also covers the empty-`delay` case) AND a phase reducer follows
     # (otherwise the mandatory `std_phase` below already standardizes this data).
     s1, Z_delay = (r0 isa DelayReducer && !isnothing(reducer_phase)) ?
-        _fit_std(Z_delay) : (_NO, Z_delay)
+                  _fit_std(Z_delay) : (_NO, Z_delay)
 
     r1, Z_phase = isnothing(reducer_phase) ? (_NO, copy(Z_delay)) :
-        _fit_phase_reducer(Z_delay, reducer_phase)
+                  _fit_phase_reducer(Z_delay, reducer_phase)
 
     s2, Z_final = _fit_std(Z_phase)
 

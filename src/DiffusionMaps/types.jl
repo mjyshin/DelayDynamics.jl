@@ -12,7 +12,6 @@ Use `fit(DiffusionMap, X; kernel=VariableBandwidth())` (default) or
 """
 abstract type DiffusionMap{T <: AbstractFloat} end
 
-
 ## Kernel spec ##
 
 """
@@ -68,19 +67,23 @@ struct FixedBwDiffusionMap{T <: AbstractFloat, K} <: DiffusionMap{T}
             n_neighbors::Int,
             ϵ::T,
             α::T,
-            t::Int,
-        ) where {T <: AbstractFloat}
+            t::Int
+    ) where {T <: AbstractFloat}
         n_in = size(X, 1)
         n = size(X, 2)
         n_out = length(λ)
 
-        size(Ψ, 1) == n      || throw(DimensionMismatch("Ψ has $(size(Ψ, 1)) rows but X has $n columns"))
-        size(Ψ, 2) == n_out  || throw(DimensionMismatch("Ψ has $(size(Ψ, 2)) columns but λ has length $n_out"))
-        length(q_α) == n     || throw(DimensionMismatch("q_α has length $(length(q_α)) but X has $n columns"))
-        n_neighbors > 0      || throw(ArgumentError("n_neighbors must be positive, got $n_neighbors"))
-        ϵ > zero(T)          || throw(ArgumentError("ϵ must be positive, got $ϵ"))
+        size(Ψ, 1) == n ||
+            throw(DimensionMismatch("Ψ has $(size(Ψ, 1)) rows but X has $n columns"))
+        size(Ψ, 2) == n_out ||
+            throw(DimensionMismatch("Ψ has $(size(Ψ, 2)) columns but λ has length $n_out"))
+        length(q_α) == n ||
+            throw(DimensionMismatch("q_α has length $(length(q_α)) but X has $n columns"))
+        n_neighbors > 0 ||
+            throw(ArgumentError("n_neighbors must be positive, got $n_neighbors"))
+        ϵ > zero(T) || throw(ArgumentError("ϵ must be positive, got $ϵ"))
         zero(T) ≤ α ≤ one(T) || throw(ArgumentError("α must satisfy 0 ≤ α ≤ 1, got $α"))
-        t ≥ 0                || throw(ArgumentError("t must be nonneg, got $t"))
+        t ≥ 0 || throw(ArgumentError("t must be nonneg, got $t"))
 
         tree = KDTree(X)
         return new{T, typeof(tree)}(X, λ, Ψ, q_α, n_in, n_out, n_neighbors, ϵ, α, t, tree)
@@ -89,8 +92,8 @@ end
 
 function FixedBwDiffusionMap(
         X::Matrix{T}, λ::Vector{T}, Ψ::Matrix{T}, q_α::Vector{T},
-        n_neighbors::Int, ϵ::T, α::T, t::Int,
-    ) where {T <: AbstractFloat}
+        n_neighbors::Int, ϵ::T, α::T, t::Int
+) where {T <: AbstractFloat}
     return FixedBwDiffusionMap{T}(X, λ, Ψ, q_α, n_neighbors, ϵ, α, t)
 end
 
@@ -163,29 +166,36 @@ struct VariableBwDiffusionMap{T <: AbstractFloat, K} <: DiffusionMap{T}
             ϵ::T,
             α::T,
             β::T,
-            t::Int,
-        ) where {T <: AbstractFloat}
+            t::Int
+    ) where {T <: AbstractFloat}
         n_in = size(X, 1)
         n = size(X, 2)
         n_out = length(λ)
 
-        size(Ψ, 1) == n     || throw(DimensionMismatch("Ψ has $(size(Ψ, 1)) rows but X has $n columns"))
-        size(Ψ, 2) == n_out || throw(DimensionMismatch("Ψ has $(size(Ψ, 2)) columns but λ has length $n_out"))
-        length(ρ0) == n     || throw(DimensionMismatch("ρ0 has length $(length(ρ0)) but X has $n columns"))
-        length(ρ) == n      || throw(DimensionMismatch("ρ has length $(length(ρ)) but X has $n columns"))
-        length(q0) == n     || throw(DimensionMismatch("q0 has length $(length(q0)) but X has $n columns"))
-        length(q_α) == n    || throw(DimensionMismatch("q_α has length $(length(q_α)) but X has $n columns"))
-        d > zero(T)         || throw(ArgumentError("d must be positive, got $d"))
-        n_neighbors > 0     || throw(ArgumentError("n_neighbors must be positive, got $n_neighbors"))
-        k0 > 1              || throw(ArgumentError("k0 must be > 1, got $k0"))
-        ϵ0 > zero(T)        || throw(ArgumentError("ϵ0 must be positive, got $ϵ0"))
-        ϵ > zero(T)         || throw(ArgumentError("ϵ must be positive, got $ϵ"))
-        t ≥ 0               || throw(ArgumentError("t must be nonneg, got $t"))
+        size(Ψ, 1) == n ||
+            throw(DimensionMismatch("Ψ has $(size(Ψ, 1)) rows but X has $n columns"))
+        size(Ψ, 2) == n_out ||
+            throw(DimensionMismatch("Ψ has $(size(Ψ, 2)) columns but λ has length $n_out"))
+        length(ρ0) == n ||
+            throw(DimensionMismatch("ρ0 has length $(length(ρ0)) but X has $n columns"))
+        length(ρ) == n ||
+            throw(DimensionMismatch("ρ has length $(length(ρ)) but X has $n columns"))
+        length(q0) == n ||
+            throw(DimensionMismatch("q0 has length $(length(q0)) but X has $n columns"))
+        length(q_α) == n ||
+            throw(DimensionMismatch("q_α has length $(length(q_α)) but X has $n columns"))
+        d > zero(T) || throw(ArgumentError("d must be positive, got $d"))
+        n_neighbors > 0 ||
+            throw(ArgumentError("n_neighbors must be positive, got $n_neighbors"))
+        k0 > 1 || throw(ArgumentError("k0 must be > 1, got $k0"))
+        ϵ0 > zero(T) || throw(ArgumentError("ϵ0 must be positive, got $ϵ0"))
+        ϵ > zero(T) || throw(ArgumentError("ϵ must be positive, got $ϵ"))
+        t ≥ 0 || throw(ArgumentError("t must be nonneg, got $t"))
 
         tree = KDTree(X)
         return new{T, typeof(tree)}(
             X, λ, Ψ, ρ0, ρ, q0, q_α, ρ_mean, ϵ0, d,
-            n_in, n_out, n_neighbors, k0, ϵ, α, β, t, tree,
+            n_in, n_out, n_neighbors, k0, ϵ, α, β, t, tree
         )
     end
 end
@@ -194,9 +204,10 @@ function VariableBwDiffusionMap(
         X::Matrix{T}, λ::Vector{T}, Ψ::Matrix{T},
         ρ0::Vector{T}, ρ::Vector{T}, q0::Vector{T}, q_α::Vector{T},
         ρ_mean::T, ϵ0::T, d::T,
-        n_neighbors::Int, k0::Int, ϵ::T, α::T, β::T, t::Int,
-    ) where {T <: AbstractFloat}
-    return VariableBwDiffusionMap{T}(X, λ, Ψ, ρ0, ρ, q0, q_α, ρ_mean, ϵ0, d, n_neighbors, k0, ϵ, α, β, t)
+        n_neighbors::Int, k0::Int, ϵ::T, α::T, β::T, t::Int
+) where {T <: AbstractFloat}
+    return VariableBwDiffusionMap{T}(
+        X, λ, Ψ, ρ0, ρ, q0, q_α, ρ_mean, ϵ0, d, n_neighbors, k0, ϵ, α, β, t)
 end
 
 ## Query interface ##

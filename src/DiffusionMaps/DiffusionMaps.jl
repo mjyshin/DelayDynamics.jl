@@ -11,6 +11,7 @@ import MultivariateStats: fit, predict, indim, outdim
 
 include("types.jl")
 include("fit.jl")
+include("predict.jl")
 
 export DiffusionMap            # abstract type + convenience fit dispatcher
 export FixedBwDiffusionMap

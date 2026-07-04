@@ -30,12 +30,14 @@ function _mean_nll(gp, Xtest, Ytest)
     return s / N
 end
 
-_all_psd(gp, Xtest) = all(
-    isposdef(Symmetric(cov(gp(reshape(Xtest, 1, :)))[:, :, i] + 1e-12 * I))
+function _all_psd(gp, Xtest)
+    all(
+        isposdef(Symmetric(cov(gp(reshape(Xtest, 1, :)))[:, :, i] + 1e-12 * I))
     for i in eachindex(Xtest)
-)
+    )
+end
 
-_gen(rng, xs, f, Σfun) = begin
+function _gen(rng, xs, f, Σfun)
     D = length(f(xs[1]))
     Y = zeros(D, length(xs))
     for (n, x) in enumerate(xs)
@@ -45,7 +47,6 @@ _gen(rng, xs, f, Σfun) = begin
 end
 
 @testset "correlated heteroscedastic noise" begin
-
     @testset "A. ResidualPCAImprovedMLHGP: W alignment + PSD + save/load" begin
         # Factor-model noise with V0 = [1,-1]/√2; signal in [1,2] direction (orthogonal).
         # ResidualPCA's W (estimated from residuals) should align with V0 better than
@@ -67,7 +68,7 @@ end
         @test _all_psd(gpR, xt)
         @test all(
             diag(cov(gpR(reshape(xt, 1, :)))[:, :, i]) ≈ var(gpR(reshape(xt, 1, :)))[:, i]
-            for i in eachindex(xt)
+        for i in eachindex(xt)
         )
 
         # W alignment: residuals isolate the noise basis better than signal+noise PCA
@@ -86,7 +87,8 @@ end
         save_gp(path, gpR)
         gpR2 = load_gp(path)
         @test typeof(gpR2) == typeof(gpR)
-        @test maximum(abs.(mean(gpR(reshape(xt, 1, :))) - mean(gpR2(reshape(xt, 1, :))))) < 1e-10
+        @test maximum(abs.(mean(gpR(reshape(xt, 1, :))) - mean(gpR2(reshape(xt, 1, :))))) <
+              1e-10
         rm(path)
     end
 
@@ -107,7 +109,7 @@ end
         @test _all_psd(gpM, xt)
         @test all(
             diag(cov(gpM(reshape(xt, 1, :)))[:, :, i]) ≈ var(gpM(reshape(xt, 1, :)))[:, i]
-            for i in eachindex(xt)
+        for i in eachindex(xt)
         )
 
         # rand() consistent with mean
@@ -120,7 +122,8 @@ end
         save_gp(path, gpM)
         gpM2 = load_gp(path)
         @test typeof(gpM2) == typeof(gpM)
-        @test maximum(abs.(mean(gpM(reshape(xt, 1, :))) - mean(gpM2(reshape(xt, 1, :))))) < 1e-10
+        @test maximum(abs.(mean(gpM(reshape(xt, 1, :))) - mean(gpM2(reshape(xt, 1, :))))) <
+              1e-10
         rm(path)
     end
 
@@ -128,7 +131,7 @@ end
         rng = MersenneTwister(42)
         a2, b2 = 1.0, 0.04
         Σfun = x -> (θ = (π / 2) * x; R = [cos(θ) -sin(θ); sin(θ) cos(θ)];
-                     R * Diagonal([a2, b2]) * R')
+            R * Diagonal([a2, b2]) * R')
         f = x -> [sin(2π * x), cos(2π * x)]
 
         xs = sort(rand(rng, 300))
@@ -188,7 +191,7 @@ end
         @test _all_psd(gpD, xt)
         @test all(
             diag(cov(gpD(reshape(xt, 1, :)))[:, :, i]) ≈ var(gpD(reshape(xt, 1, :)))[:, i]
-            for i in eachindex(xt)
+        for i in eachindex(xt)
         )
 
         # Signal basis W should align with true signal direction W0
@@ -211,7 +214,8 @@ end
         save_gp(path, gpD)
         gpD2 = load_gp(path)
         @test typeof(gpD2) == typeof(gpD)
-        @test maximum(abs.(mean(gpD(reshape(xt, 1, :))) - mean(gpD2(reshape(xt, 1, :))))) < 1e-10
+        @test maximum(abs.(mean(gpD(reshape(xt, 1, :))) - mean(gpD2(reshape(xt, 1, :))))) <
+              1e-10
         rm(path)
     end
 
@@ -260,7 +264,7 @@ end
         @test _all_psd(gpD, xt)
         @test all(
             diag(cov(gpD(reshape(xt, 1, :)))[:, :, i]) ≈ var(gpD(reshape(xt, 1, :)))[:, i]
-            for i in eachindex(xt)
+        for i in eachindex(xt)
         )
 
         @test abs(dot(gpD.V[:, 1], W0)) > 0.7    # signal basis
@@ -276,7 +280,8 @@ end
         save_gp(path, gpD)
         gpD2 = load_gp(path)
         @test typeof(gpD2) == typeof(gpD)
-        @test maximum(abs.(mean(gpD(reshape(xt, 1, :))) - mean(gpD2(reshape(xt, 1, :))))) < 1e-10
+        @test maximum(abs.(mean(gpD(reshape(xt, 1, :))) - mean(gpD2(reshape(xt, 1, :))))) <
+              1e-10
         rm(path)
     end
 
@@ -301,7 +306,7 @@ end
         @test _all_psd(gpH, xt)
         @test all(
             diag(cov(gpH(reshape(xt, 1, :)))[:, :, i]) ≈ var(gpH(reshape(xt, 1, :)))[:, i]
-            for i in eachindex(xt)
+        for i in eachindex(xt)
         )
 
         # Noise basis recovers the true correlation direction
@@ -329,7 +334,8 @@ end
         save_gp(path, gpH)
         gpH2 = load_gp(path)
         @test typeof(gpH2) == typeof(gpH)
-        @test maximum(abs.(mean(gpH(reshape(xt, 1, :))) - mean(gpH2(reshape(xt, 1, :))))) < 1e-10
+        @test maximum(abs.(mean(gpH(reshape(xt, 1, :))) - mean(gpH2(reshape(xt, 1, :))))) <
+              1e-10
         rm(path)
     end
 
@@ -356,7 +362,7 @@ end
         @test _all_psd(gpD, xt)
         @test all(
             diag(cov(gpD(reshape(xt, 1, :)))[:, :, i]) ≈ var(gpD(reshape(xt, 1, :)))[:, i]
-            for i in eachindex(xt)
+        for i in eachindex(xt)
         )
 
         @test abs(dot(gpD.V[:, 1], W0)) > 0.7    # signal basis
@@ -372,8 +378,8 @@ end
         save_gp(path, gpD)
         gpD2 = load_gp(path)
         @test typeof(gpD2) == typeof(gpD)
-        @test maximum(abs.(mean(gpD(reshape(xt, 1, :))) - mean(gpD2(reshape(xt, 1, :))))) < 1e-10
+        @test maximum(abs.(mean(gpD(reshape(xt, 1, :))) - mean(gpD2(reshape(xt, 1, :))))) <
+              1e-10
         rm(path)
     end
-
 end

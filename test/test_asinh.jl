@@ -27,8 +27,10 @@ using Test
     @testset "Embedding asinh=true changes z, preserves fit/apply symmetry" begin
         n_vars, N = 3, 100
         y = randn(N, n_vars) .* 2
-        emb0 = Embedding(StateSpaceSet(y), 3, 1; reducer_phase = PCAReducer(pratio = 0.95), asinh = false)
-        emb1 = Embedding(StateSpaceSet(y), 3, 1; reducer_phase = PCAReducer(pratio = 0.95), asinh = true)
+        emb0 = Embedding(StateSpaceSet(y), 3, 1;
+            reducer_phase = PCAReducer(pratio = 0.95), asinh = false)
+        emb1 = Embedding(
+            StateSpaceSet(y), 3, 1; reducer_phase = PCAReducer(pratio = 0.95), asinh = true)
         @test !has_asinh(emb0.encoder)
         @test has_asinh(emb1.encoder)
         @test size(Matrix(emb0.z)) == size(Matrix(emb1.z))
@@ -72,7 +74,8 @@ using Test
         Yt = StateSpaceSet(y[(end - n + 1):end, :])
 
         for mode in (ValueMode(), DeltaMode(), JointMode())
-            prop = Propagator(z, Yt; prop_mode = mode, noise = Homoscedastic(), asinh = true)
+            prop = Propagator(
+                z, Yt; prop_mode = mode, noise = Homoscedastic(), asinh = true)
             @test prop isa TransformedDataPropagator
             zs = ColVecs(Matrix(z)[end:end, :]')   # last point, K=1
             fp = prop(zs)
@@ -96,11 +99,15 @@ using Test
         # (The base "standalone z,y matches emb-wrapped" equivalence lives in
         # test_propagator.jl, next to the ExtendedData*Propagator types themselves — this
         # file only covers what's specific to the asinh interaction.)
-        emb_a = Embedding(StateSpaceSet(y), 2, 1; reducer_phase = PCAReducer(pratio = 0.99), asinh = true)
-        emb_b = Embedding(StateSpaceSet(y), 2, 1; reducer_phase = PCAReducer(pratio = 0.99), asinh = false)
+        emb_a = Embedding(
+            StateSpaceSet(y), 2, 1; reducer_phase = PCAReducer(pratio = 0.99), asinh = true)
+        emb_b = Embedding(StateSpaceSet(y), 2, 1;
+            reducer_phase = PCAReducer(pratio = 0.99), asinh = false)
 
-        prop1 = Propagator(emb_a, StateSpaceSet(y); extend_phase = true, asinh = false, noise = Homoscedastic())
-        prop2 = Propagator(emb_b, StateSpaceSet(y); extend_phase = true, asinh = false, noise = Homoscedastic())
+        prop1 = Propagator(emb_a, StateSpaceSet(y); extend_phase = true,
+            asinh = false, noise = Homoscedastic())
+        prop2 = Propagator(emb_b, StateSpaceSet(y); extend_phase = true,
+            asinh = false, noise = Homoscedastic())
         @test !(prop1 isa TransformedDataPropagator)
         @test prop1 isa JointExtendedDataPropagator
         std1 = DelayDynamics._input_std(prop1)
@@ -110,7 +117,8 @@ using Test
 
         # asinh=true: the input block warps too, from the SAME fit that backs the target
         # inversion transform (`.std`) — sliced, never independently re-fit.
-        prop3 = Propagator(emb_b, StateSpaceSet(y); extend_phase = true, asinh = true, noise = Homoscedastic())
+        prop3 = Propagator(emb_b, StateSpaceSet(y); extend_phase = true,
+            asinh = true, noise = Homoscedastic())
         @test prop3 isa TransformedDataPropagator
         @test prop3.prop isa JointExtendedDataPropagator
         sliced = DelayDynamics._slice_std(DelayDynamics._input_std(prop3), prop3.vars)
@@ -121,7 +129,7 @@ using Test
         dyn = DataDynamics(
             StateSpaceSet(y), 2, 1; extend_phase = true, asinh = true,
             kwargs_embedding = (; reducer_phase = PCAReducer(pratio = 0.99)),
-            kwargs_propagator = (; noise = Homoscedastic()),
+            kwargs_propagator = (; noise = Homoscedastic())
         )
         sol = solve(DiscreteProblem(dyn, StateSpaceSet(y), 4))
         @test all(isfinite, Matrix(sol.y))
@@ -131,16 +139,19 @@ using Test
         n_vars, N = 2, 80
         y = randn(N, n_vars) .* 3
 
-        emb_a = Embedding(StateSpaceSet(y), 2, 1; reducer_phase = PCAReducer(pratio = 0.99), asinh = true)
+        emb_a = Embedding(
+            StateSpaceSet(y), 2, 1; reducer_phase = PCAReducer(pratio = 0.99), asinh = true)
         for extend_phase in (false, true)
             prop = Propagator(emb_a, StateSpaceSet(y); extend_phase, noise = Homoscedastic())
             @test prop isa TransformedDataPropagator
         end
         # explicit override still wins over the mirrored default
-        prop_override = Propagator(emb_a, StateSpaceSet(y); extend_phase = true, asinh = false, noise = Homoscedastic())
+        prop_override = Propagator(emb_a, StateSpaceSet(y); extend_phase = true,
+            asinh = false, noise = Homoscedastic())
         @test !(prop_override isa TransformedDataPropagator)
 
-        emb_b = Embedding(StateSpaceSet(y), 2, 1; reducer_phase = PCAReducer(pratio = 0.99), asinh = false)
+        emb_b = Embedding(StateSpaceSet(y), 2, 1;
+            reducer_phase = PCAReducer(pratio = 0.99), asinh = false)
         for extend_phase in (false, true)
             prop = Propagator(emb_b, StateSpaceSet(y); extend_phase, noise = Homoscedastic())
             @test !(prop isa TransformedDataPropagator)
@@ -154,7 +165,7 @@ using Test
         dyn = DataDynamics(
             StateSpaceSet(y), 2, 1;
             kwargs_embedding = (; reducer_phase = PCAReducer(pratio = 0.99), asinh = true),
-            kwargs_propagator = (; noise = Homoscedastic()),
+            kwargs_propagator = (; noise = Homoscedastic())
         )
         @test has_asinh(dyn.encoder)
         @test dyn.propagator isa TransformedDataPropagator
@@ -167,7 +178,7 @@ using Test
         dyn_data = Dynamics(
             StateSpaceSet(y), 2, 1; asinh = true,
             kwargs_embedding = (; reducer_phase = PCAReducer(pratio = 0.99)),
-            kwargs_propagator = (; noise = Homoscedastic()),
+            kwargs_propagator = (; noise = Homoscedastic())
         )
         @test dyn_data isa DataDynamics
         @test has_asinh(dyn_data.encoder)
@@ -176,7 +187,7 @@ using Test
         dyn_ext = Dynamics(
             StateSpaceSet(y), 2, 1; asinh = true, extend_phase = true,
             kwargs_embedding = (; reducer_phase = PCAReducer(pratio = 0.99)),
-            kwargs_propagator = (; noise = Homoscedastic()),
+            kwargs_propagator = (; noise = Homoscedastic())
         )
         @test dyn_ext isa ExtendedDataDynamics
         @test dyn_ext.propagator isa TransformedDataPropagator
@@ -185,7 +196,7 @@ using Test
             StateSpaceSet(y), 2, 1; asinh = true, prop_space = PhaseSpace(),
             kwargs_embedding = (; reducer_phase = PCAReducer(pratio = 0.99)),
             kwargs_propagator = (; noise = Homoscedastic()),
-            kwargs_decoder = (; noise = Homoscedastic()),
+            kwargs_decoder = (; noise = Homoscedastic())
         )
         @test dyn_phase isa PhaseDynamics
         @test dyn_phase.decoder isa TransformedDecoder

@@ -9,7 +9,6 @@ analogous propagator-side concept). Lets `PhaseDynamics` hold either.
 """
 abstract type AbstractDecoder{T <: AbstractFloat, P, D} end
 
-
 ## Decoder ##
 
 """
@@ -33,16 +32,16 @@ function Decoder(
         gp_indep,
         gp_corr,
         vars_indep::AbstractVector{Int},
-        vars_corr::AbstractVector{Int},
-    )
+        vars_corr::AbstractVector{Int}
+)
     (isnothing(gp_indep) && isnothing(gp_corr)) &&
         throw(ArgumentError("At least one of gp_indep, gp_corr must be non-nothing"))
     isempty(intersect(vars_indep, vars_corr)) ||
         throw(ArgumentError("vars_indep and vars_corr must be disjoint"))
     all(v -> v > 0, vars_indep) || throw(ArgumentError("Invalid vars_indep."))
-    all(v -> v > 0, vars_corr)   || throw(ArgumentError("Invalid vars_corr."))
+    all(v -> v > 0, vars_corr) || throw(ArgumentError("Invalid vars_corr."))
     issorted(vars_indep) || throw(ArgumentError("Unordered vars_indep."))
-    issorted(vars_corr)   || throw(ArgumentError("Unordered vars_corr."))
+    issorted(vars_corr) || throw(ArgumentError("Unordered vars_corr."))
     if !isnothing(gp_indep)
         D_i = outdim(gp_indep)
         length(vars_indep) == D_i ||
@@ -54,12 +53,13 @@ function Decoder(
             throw(DimensionMismatch("vars_corr has length $(length(vars_corr)) but GP predicts $D_p outputs"))
     end
     ref = isnothing(gp_indep) ? gp_corr : gp_indep
-    T = eltype(ref); P = indim(ref)
+    T = eltype(ref);
+    P = indim(ref)
     vars = sort(union(vars_indep, vars_corr))
     D = length(vars)
     return Decoder{T, P, D, typeof(gp_indep), typeof(gp_corr)}(
         gp_indep, gp_corr,
-        Vector{Int}(vars_indep), Vector{Int}(vars_corr), Vector{Int}(vars),
+        Vector{Int}(vars_indep), Vector{Int}(vars_corr), Vector{Int}(vars)
     )
 end
 
@@ -68,7 +68,6 @@ Base.size(dec::AbstractDecoder, i::Int) = size(dec)[i]
 Base.eltype(::AbstractDecoder{T}) where {T} = T
 indim(::AbstractDecoder{T, P}) where {T, P} = P
 outdim(::AbstractDecoder{T, P, D}) where {T, P, D} = D
-
 
 ## FiniteDecoder ##
 
@@ -92,10 +91,11 @@ end
 
 function FiniteDecoder(dec::Decoder, X::AbstractMatrix)
     T = eltype(dec)
-    return FiniteDecoder{T, indim(dec), outdim(dec), typeof(dec.gp_indep), typeof(dec.gp_corr)}(
+    return FiniteDecoder{
+        T, indim(dec), outdim(dec), typeof(dec.gp_indep), typeof(dec.gp_corr)}(
         dec.gp_indep, dec.gp_corr,
         dec.vars_indep, dec.vars_corr, dec.vars,
-        Matrix{T}(X),
+        Matrix{T}(X)
     )
 end
 
@@ -104,7 +104,6 @@ Base.size(::FiniteDecoder{T, P, D}) where {T, P, D} = (P, D)
 Base.size(fd::FiniteDecoder, i::Int) = size(fd)[i]
 indim(::FiniteDecoder{T, P}) where {T, P} = P
 outdim(::FiniteDecoder{T, P, D}) where {T, P, D} = D
-
 
 ## Callable: decoder → FiniteDecoder ##
 
@@ -135,7 +134,6 @@ function (dec::Decoder{T, P, D})(Z::_Input) where {T, P, D}
     return FiniteDecoder(dec, Matrix{T}(Z_mat))
 end
 
-
 ## TransformedDecoder ##
 
 """
@@ -163,7 +161,7 @@ end
 
 A [`TransformedDecoder`](@ref) pinned at `N` phase points. Created by calling a
 `TransformedDecoder`: `tdec(z)` or `tdec(Z)`. Statistics (`mean`, `var`, `std`, `rand`) are
-reported in native `y` units — see `src/decoding/sample.jl`.
+reported in native `y` units — see `src/decoding/predict.jl`.
 """
 struct TransformedFiniteDecoder{T <: AbstractFloat, P, D, GI, GP}
     fd::FiniteDecoder{T, P, D, GI, GP}
@@ -181,7 +179,7 @@ Base.size(tfd::TransformedFiniteDecoder, i::Int) = size(tfd.fd, i)
 indim(tfd::TransformedFiniteDecoder) = indim(tfd.fd)
 outdim(tfd::TransformedFiniteDecoder) = outdim(tfd.fd)
 
-(tdec::TransformedDecoder)(z::AbstractVector{<:Real}) =
+function (tdec::TransformedDecoder)(z::AbstractVector{<:Real})
     TransformedFiniteDecoder(tdec.dec(z), tdec.std)
-(tdec::TransformedDecoder)(Z::_Input) =
-    TransformedFiniteDecoder(tdec.dec(Z), tdec.std)
+end
+(tdec::TransformedDecoder)(Z::_Input) = TransformedFiniteDecoder(tdec.dec(Z), tdec.std)

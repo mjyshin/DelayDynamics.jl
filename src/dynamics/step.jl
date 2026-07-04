@@ -1,11 +1,12 @@
-## DiscreteProblem builders + step ##
+## Shared step-logic primitives ##
 #
-# Each `Dynamics` subtype maps to a `DiscreteProblem(f!, u0, tspan, p)` where:
+# State builders and step functions used by both the SciML path (`sciml.jl`,
+# which wraps these as a `DiscreteProblem(f!, u0, tspan, p)`) and the DynSys-style
+# `DelayDynamicalSystem` path (`dynsys.jl`):
 #   • `u` is a `ComponentArray` of rolling buffers (`Y_buf`, `Z_buf`, …)
 #   • `f!(du, u, p, t)` advances those buffers by one timestep
 #   • `p::DelayStepParams` carries the dynamics, aggregator, data overlay, and
 #     per-trajectory scratch cache (thread-safe — freshly allocated per trajectory)
-
 
 ## State builders ##
 
@@ -21,11 +22,13 @@ matrix `Y` (ambient rows × time columns). The returned `ComponentArray` exposes
 For `PhaseDynamics`, only `Z_buf` is carried plus a single `y_last` vector for
 the decoded output.
 """
-function build_initial_state(dynamics::DataDynamics{F, Di, P, Do, K}, Y::AbstractMatrix) where {F, Di, P, Do, K}
+function build_initial_state(
+        dynamics::DataDynamics{
+            F, Di, P, Do, K}, Y::AbstractMatrix) where {F, Di, P, Do, K}
     size(Y, 1) == Di || throw(
         DimensionMismatch(
-            "Y has $(size(Y, 1)) rows, expected indim(enc) = $Di"
-        )
+        "Y has $(size(Y, 1)) rows, expected indim(enc) = $Di"
+    )
     )
     enc = dynamics.encoder
     Δt_max = maximum(dynamics.propagator.Δt)
@@ -34,8 +37,8 @@ function build_initial_state(dynamics::DataDynamics{F, Di, P, Do, K}, Y::Abstrac
     n_hist = (enc.d - 1) * enc.τ + Δt_max
     size(Y, 2) ≥ n_hist || throw(
         DimensionMismatch(
-            "Y has $(size(Y, 2)) time columns, need at least $n_hist"
-        )
+        "Y has $(size(Y, 2)) time columns, need at least $n_hist"
+    )
     )
 
     Y_buf = Matrix{F}(view(Y, :, (size(Y, 2) - n_y + 1):size(Y, 2)))
@@ -47,11 +50,12 @@ function build_initial_state(dynamics::DataDynamics{F, Di, P, Do, K}, Y::Abstrac
     return ComponentArray(Y_buf = Y_buf, Z_buf = Z_buf)
 end
 
-function build_initial_state(dynamics::ExtendedDataDynamics{F, Di, P, Do, K}, Y::AbstractMatrix) where {F, Di, P, Do, K}
+function build_initial_state(dynamics::ExtendedDataDynamics{F, Di, P, Do, K},
+        Y::AbstractMatrix) where {F, Di, P, Do, K}
     size(Y, 1) == Di || throw(
         DimensionMismatch(
-            "Y has $(size(Y, 1)) rows, expected indim(enc) = $Di"
-        )
+        "Y has $(size(Y, 1)) rows, expected indim(enc) = $Di"
+    )
     )
     enc = dynamics.encoder
     Δt_max = maximum(dynamics.propagator.Δt)
@@ -60,8 +64,8 @@ function build_initial_state(dynamics::ExtendedDataDynamics{F, Di, P, Do, K}, Y:
     n_hist = (enc.d - 1) * enc.τ + Δt_max
     size(Y, 2) ≥ n_hist || throw(
         DimensionMismatch(
-            "Y has $(size(Y, 2)) time columns, need at least $n_hist"
-        )
+        "Y has $(size(Y, 2)) time columns, need at least $n_hist"
+    )
     )
 
     Y_buf = Matrix{F}(view(Y, :, (size(Y, 2) - n_y + 1):size(Y, 2)))
@@ -76,7 +80,7 @@ function build_initial_state(dynamics::ExtendedDataDynamics{F, Di, P, Do, K}, Y:
     # encoder's) — standardized, and `asinh`-warped too if the propagator was fit that way.
     _apply_input_transform!(
         view(Z_buf, 1:Di, :), dynamics.propagator,
-        view(Y_hist, :, (size(Y_hist, 2) - n_z + 1):size(Y_hist, 2)),
+        view(Y_hist, :, (size(Y_hist, 2) - n_z + 1):size(Y_hist, 2))
     )
 
     return ComponentArray(Y_buf = Y_buf, Z_buf = Z_buf)
@@ -85,17 +89,17 @@ end
 function build_initial_state(
         dynamics::PhaseDynamics{F, P, D, K}, Z::AbstractMatrix,
         y0::AbstractVector = fill(F(NaN), D)
-    ) where {F, P, D, K}
+) where {F, P, D, K}
     size(Z, 1) == P || throw(
         DimensionMismatch(
-            "Z has $(size(Z, 1)) rows, expected phase dim P = $P"
-        )
+        "Z has $(size(Z, 1)) rows, expected phase dim P = $P"
+    )
     )
     Δt_max = maximum(dynamics.propagator.Δt)
     size(Z, 2) ≥ Δt_max || throw(
         DimensionMismatch(
-            "Z has $(size(Z, 2)) time columns, need at least Δt_max = $Δt_max"
-        )
+        "Z has $(size(Z, 2)) time columns, need at least Δt_max = $Δt_max"
+    )
     )
 
     Z_buf = Matrix{F}(view(Z, :, (size(Z, 2) - Δt_max + 1):size(Z, 2)))
@@ -103,7 +107,6 @@ function build_initial_state(
 
     return ComponentArray(Z_buf = Z_buf, y_last = y_last)
 end
-
 
 ## Step functions ##
 
@@ -228,7 +231,6 @@ function phase_step!(du, u, p, _t)
     return du
 end
 
-
 ## Step helpers ##
 
 # If a fixed-value override matrix `yt` is supplied, copy non-NaN entries from
@@ -244,11 +246,10 @@ function _overlay_yt!(Y_buf::AbstractMatrix, yt::AbstractMatrix, t::Integer)
     return nothing
 end
 
-
-## DiscreteProblem ##
+## Consumers ##
 
 # NB: the public `DiscreteProblem(dyn, y0, tspan; ...)` lives in `sciml.jl`
 # and extends `SciMLBase.DiscreteProblem` directly. The `build_initial_state`,
 # `*_step!`, and `_overlay_yt!` helpers above are the shared step-logic
-# primitives used by both the SciML path and the DynSys-style
-# `DelayDynamicalSystem` path in `system.jl`.
+# primitives used by both the SciML path (`sciml.jl`) and the DynSys-style
+# `DelayDynamicalSystem` path (`dynsys.jl`).

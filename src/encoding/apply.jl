@@ -10,7 +10,6 @@
 #  - vector flavour: `apply_step!(Vector, stage, Vector)` — used by `predict_step!` (1 column)
 # The vector flavour avoids materializing single-column matrix views in the hot path.
 
-
 ## Standardize (ZScoreTransform) ##
 
 function apply!(out::AbstractMatrix{T}, std::ZScoreTransform, src::AbstractMatrix) where {T}
@@ -32,11 +31,12 @@ end
 # NoStage in a standardization slot (e.g. `std_delay` when not applicable) — no-op.
 # The generic reducer slots have their own `apply_delay_reducer!`/`apply_phase_reducer!`
 # NoStage methods; these cover the plain `apply!`/`apply_step!` std slot.
-apply!(out::AbstractMatrix, ::NoStage, src::AbstractMatrix) =
+function apply!(out::AbstractMatrix, ::NoStage, src::AbstractMatrix)
     (out === src || copyto!(out, src); out)
-apply_step!(out::AbstractVector, ::NoStage, src::AbstractVector) =
+end
+function apply_step!(out::AbstractVector, ::NoStage, src::AbstractVector)
     (out === src || copyto!(out, src); out)
-
+end
 
 ## Asinh stage ##
 
@@ -51,7 +51,6 @@ function apply_step!(out::AbstractVector{T}, ::AsinhStage, src::AbstractVector) 
     out .= asinh.(out)
     return out
 end
-
 
 ## Delay embedding (in-place) ##
 
@@ -69,25 +68,25 @@ Fill `Z` (`delay_rows(I, delay, d) × n′`) with the delay-embedded representat
 function delay_embed!(
         Z::AbstractMatrix{T},
         Y::AbstractMatrix,
-        d::Int, τ::Int, delay::AbstractVector{Int},
-    ) where {T}
+        d::Int, τ::Int, delay::AbstractVector{Int}
+) where {T}
     I = size(Y, 1)
     n = size(Y, 2)
     n′ = n - (d - 1) * τ
     n′ > 0 || throw(
         ArgumentError(
-            "Need n > (d-1)τ = $((d - 1) * τ) input columns, got $n"
-        )
+        "Need n > (d-1)τ = $((d - 1) * τ) input columns, got $n"
+    )
     )
     size(Z, 1) == delay_rows(I, delay, d) || throw(
         DimensionMismatch(
-            "Z has $(size(Z, 1)) rows, expected $(delay_rows(I, delay, d))"
-        )
+        "Z has $(size(Z, 1)) rows, expected $(delay_rows(I, delay, d))"
+    )
     )
     size(Z, 2) == n′ || throw(
         DimensionMismatch(
-            "Z has $(size(Z, 2)) columns, expected $n′"
-        )
+        "Z has $(size(Z, 2)) columns, expected $n′"
+    )
     )
 
     offset = n - n′    # column offset for pass-through rows
@@ -123,19 +122,19 @@ Single-column delay embedding for the hot path. `Y_window` must be `I × ((d-1)�
 function delay_embed_step!(
         z::AbstractVector{T},
         Y_window::AbstractMatrix,
-        d::Int, τ::Int, delay::AbstractVector{Int},
-    ) where {T}
+        d::Int, τ::Int, delay::AbstractVector{Int}
+) where {T}
     I = size(Y_window, 1)
     w = (d - 1) * τ + 1
     size(Y_window, 2) == w || throw(
         DimensionMismatch(
-            "Y_window has $(size(Y_window, 2)) columns, expected $w"
-        )
+        "Y_window has $(size(Y_window, 2)) columns, expected $w"
+    )
     )
     length(z) == delay_rows(I, delay, d) || throw(
         DimensionMismatch(
-            "z has length $(length(z)), expected $(delay_rows(I, delay, d))"
-        )
+        "z has length $(length(z)), expected $(delay_rows(I, delay, d))"
+    )
     )
 
     out_row = 1
@@ -154,7 +153,6 @@ function delay_embed_step!(
     end
     return z
 end
-
 
 ## DelayReducer apply ##
 
@@ -176,8 +174,8 @@ function apply_delay_reducer!(
         dr::DelayReducer{T, R},
         Z_in::AbstractMatrix,
         d::Int,
-        dim_data_total::Int,
-    ) where {T, R}
+        dim_data_total::Int
+) where {T, R}
     in_row = 1
     out_row = 1
     vi = 1
@@ -202,8 +200,8 @@ end
 
 # NoStage: no reduction — Z_in already has the right shape and is the desired output
 function apply_delay_reducer!(
-        Z_out::AbstractMatrix, ::NoStage, Z_in::AbstractMatrix, ::Int, ::Int,
-    )
+        Z_out::AbstractMatrix, ::NoStage, Z_in::AbstractMatrix, ::Int, ::Int
+)
     return Z_out === Z_in ? Z_out : copyto!(Z_out, Z_in)
 end
 
@@ -213,8 +211,8 @@ function apply_delay_reducer_step!(
         dr::DelayReducer{T, R},
         z_in::AbstractVector,
         d::Int,
-        dim_data_total::Int,
-    ) where {T, R}
+        dim_data_total::Int
+) where {T, R}
     in_row = 1
     out_row = 1
     vi = 1
@@ -236,29 +234,32 @@ function apply_delay_reducer_step!(
     return z_out
 end
 
-apply_delay_reducer_step!(z_out::AbstractVector, ::NoStage, z_in::AbstractVector, ::Int, ::Int) =
+function apply_delay_reducer_step!(
+        z_out::AbstractVector, ::NoStage, z_in::AbstractVector, ::Int, ::Int)
     z_out === z_in ? z_out : copyto!(z_out, z_in)
-
+end
 
 ## PhaseReducer apply ##
 
 function apply_phase_reducer!(
-        Z_out::AbstractMatrix{T}, pr::PhaseReducer{T, R}, Z_in::AbstractMatrix,
-    ) where {T, R}
+        Z_out::AbstractMatrix{T}, pr::PhaseReducer{T, R}, Z_in::AbstractMatrix
+) where {T, R}
     copyto!(Z_out, MultivariateStats.predict(pr.reducer, Z_in))
     return Z_out
 end
 
-apply_phase_reducer!(Z_out::AbstractMatrix, ::NoStage, Z_in::AbstractMatrix) =
+function apply_phase_reducer!(Z_out::AbstractMatrix, ::NoStage, Z_in::AbstractMatrix)
     Z_out === Z_in ? Z_out : copyto!(Z_out, Z_in)
+end
 
 function apply_phase_reducer_step!(
-        z_out::AbstractVector{T}, pr::PhaseReducer{T, R}, z_in::AbstractVector,
-    ) where {T, R}
+        z_out::AbstractVector{T}, pr::PhaseReducer{T, R}, z_in::AbstractVector
+) where {T, R}
     # Reducer's `predict` accepts a vector for single-point inference (returns vector).
     copyto!(z_out, MultivariateStats.predict(pr.reducer, z_in))
     return z_out
 end
 
-apply_phase_reducer_step!(z_out::AbstractVector, ::NoStage, z_in::AbstractVector) =
+function apply_phase_reducer_step!(z_out::AbstractVector, ::NoStage, z_in::AbstractVector)
     z_out === z_in ? z_out : copyto!(z_out, z_in)
+end

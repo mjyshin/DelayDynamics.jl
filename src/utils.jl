@@ -16,7 +16,6 @@ RowVecs(s::StateSpaceSet) = RowVecs(Matrix(s))
 StateSpaceSet(rv::RowVecs) = StateSpaceSet(rv.X)
 StateSpaceSet(cv::ColVecs) = StateSpaceSet(Matrix(cv.X'))
 
-
 ## Shared input type aliases ##
 
 # Accepted multi-point input types — preferred forms suppress the ambiguity warning.
@@ -25,21 +24,20 @@ const _Input = Union{
     AbstractVector{<:AbstractVector},
     ColVecs,
     RowVecs,
-    StateSpaceSet,
+    StateSpaceSet
 }
 
 # Like `_Input` but also accepts a plain vector of scalar targets (1-D output).
 const _Target = Union{_Input, AbstractVector{<:Real}}
-
 
 ## Input coercion helpers ##
 
 # Converts any accepted input type to a (dims × samples) column-major AbstractMatrix.
 function _to_colmajor(X::AbstractMatrix{<:Real})
     @warn "Passing a raw `AbstractMatrix` is ambiguous. " *
-        "Use `ColVecs(X)` for column-major (dims × samples) or " *
-        "`RowVecs(X)` / `StateSpaceSet(X)` for row-major (samples × dims) " *
-        "to suppress this warning."
+          "Use `ColVecs(X)` for column-major (dims × samples) or " *
+          "`RowVecs(X)` / `StateSpaceSet(X)` for row-major (samples × dims) " *
+          "to suppress this warning."
     return X
 end
 _to_colmajor(v::ColVecs) = v.X
@@ -51,9 +49,9 @@ _to_colmajor(v::StateSpaceSet) = Matrix(ColVecs(v))
 _targets_to_colmajor(y::AbstractVector{<:Real}) = reshape(y, 1, length(y))
 function _targets_to_colmajor(y::AbstractMatrix{<:Real})
     @warn "Passing a raw `AbstractMatrix` for y is ambiguous. " *
-        "Use `ColVecs(y)` for column-major (dims × samples) or " *
-        "`RowVecs(y)` / `StateSpaceSet(y)` for row-major (samples × dims) " *
-        "to suppress this warning."
+          "Use `ColVecs(y)` for column-major (dims × samples) or " *
+          "`RowVecs(y)` / `StateSpaceSet(y)` for row-major (samples × dims) " *
+          "to suppress this warning."
     return y
 end
 _targets_to_colmajor(y::_Input) = _to_colmajor(y)
@@ -66,8 +64,8 @@ _normalize_yt(yt::RowVecs, F::Type) = Matrix{F}(ColVecs(yt).X)
 _normalize_yt(yt::AbstractVector{<:AbstractVector}, F::Type) = Matrix{F}(reduce(hcat, yt))
 function _normalize_yt(yt::AbstractMatrix, F::Type)
     @warn "Passing a raw `AbstractMatrix` for yt is ambiguous. " *
-        "Use `StateSpaceSet(yt)` (times × dims) or `ColVecs(yt)` (dims × times) " *
-        "to suppress this warning."
+          "Use `StateSpaceSet(yt)` (times × dims) or `ColVecs(yt)` (dims × times) " *
+          "to suppress this warning."
     return Matrix{F}(yt)
 end
 
@@ -78,13 +76,12 @@ function _align_yz(Z::AbstractMatrix, Y::AbstractMatrix)
     N == n && return Y
     N < n && throw(
         DimensionMismatch(
-            "y has $N samples but z has $n; need at least as many y samples as phase points"
-        )
+        "y has $N samples but z has $n; need at least as many y samples as phase points"
+    )
     )
     @warn "y has $N samples but z has $n; using the last $n y samples."
     return Y[:, (end - n + 1):end]
 end
-
 
 ## StateSpaceSet arithmetic ##
 # TYPE PIRACY on DynamicalSystemsBase.StateSpaceSet.
@@ -99,6 +96,26 @@ Base.:*(X::StateSpaceSet, a::Number) = StateSpaceSet(vec(X) .* a)
 Base.:/(X::StateSpaceSet, a::Number) = StateSpaceSet(vec(X) ./ a)
 Base.:\(a::Number, X::StateSpaceSet) = StateSpaceSet(a .\ vec(X))
 
+## StateSpaceSet broadcasting ##
+# TYPE PIRACY on DynamicalSystemsBase.StateSpaceSet.
+#
+# StateSpaceSet <: AbstractVector{V} inherits the default array broadcast style, under
+# which `f.(X)` applies `f` directly to each point `V` (e.g. an SVector) rather than to
+# each scalar entry — so e.g. `log.(X)` fails since `log(::SVector)` has no method. Give
+# StateSpaceSet its own style so broadcasting instead operates elementwise on the
+# underlying `Matrix`, then repackages the result as a `StateSpaceSet`. Rewriting the
+# whole (possibly fused) broadcast tree, rather than just its top node, is what lets this
+# handle chained/mixed expressions like `log.(X) .+ 1` in one pass.
+
+struct StateSpaceSetStyle <: Broadcast.BroadcastStyle end
+Base.BroadcastStyle(::Type{<:StateSpaceSet}) = StateSpaceSetStyle()
+Base.BroadcastStyle(s::StateSpaceSetStyle, ::Broadcast.AbstractArrayStyle) = s
+
+_unwrap_ssset(x::StateSpaceSet) = Matrix(x)
+_unwrap_ssset(bc::Broadcast.Broadcasted) = Broadcast.broadcasted(bc.f, map(_unwrap_ssset, bc.args)...)
+_unwrap_ssset(x) = x
+
+Base.copy(bc::Broadcast.Broadcasted{StateSpaceSetStyle}) = StateSpaceSet(copy(_unwrap_ssset(bc)))
 
 ## Lag-difference helpers ##
 #
@@ -107,9 +124,9 @@ Base.:\(a::Number, X::StateSpaceSet) = StateSpaceSet(a .\ vec(X))
 # risks invalidating unrelated compiled code that calls `Base.diff`).
 
 _lagdiff(A::AbstractVector{<:Real}, n::Integer = 1) = A[(1 + n):end] .- A[1:(end - n)]
-_lagdiff(A::AbstractArray{<:Real}, n::Integer = 1; dims::Integer) =
+function _lagdiff(A::AbstractArray{<:Real}, n::Integer = 1; dims::Integer)
     selectdim(A, dims, (1 + n):size(A, dims)) .- selectdim(A, dims, 1:(size(A, dims) - n))
-
+end
 
 ## Output-coupling group resolution ##
 #
@@ -139,8 +156,8 @@ single output cannot be coupled with itself), and the coupling degrades to
 function _resolve_corr(
         all_vars::Vector{Int},
         corr::Union{Nothing, Bool, MultiOutput},
-        vars_corr::Union{Nothing, AbstractVector{Int}},
-    )
+        vars_corr::Union{Nothing, AbstractVector{Int}}
+)
     corr === nothing && (corr = vars_corr !== nothing)
     corr_mo = _as_multioutput(corr)
     corr_mo isa Independent && return (all_vars, Int[], Independent())
@@ -152,7 +169,6 @@ function _resolve_corr(
     length(cv) <= 1 && return (all_vars, Int[], Independent())
     return (sort(setdiff(all_vars, cv)), cv, corr_mo)
 end
-
 
 ## Plain z-score fitting ##
 
@@ -181,9 +197,9 @@ of a second pass over the data. This is how a `Propagator`'s `extend_phase` inpu
 `std` (fit on all `Di` rows) and its `asinh` target-transform `std` (needed only on `vars`
 rows) end up being *the same fit*, never two.
 """
-_slice_std(std::ZScoreTransform{T}, vars::Vector{Int}) where {T} =
+function _slice_std(std::ZScoreTransform{T}, vars::Vector{Int}) where {T}
     ZScoreTransform(length(vars), std.dims, std.mean[vars], std.scale[vars])
-
+end
 
 ## Target-space "warped GP" transform ##
 #
@@ -226,7 +242,7 @@ end
 Re-apply an *already-fit* `std` (typically [`_slice_std`](@ref)'d to `vars`) to a `Y` that
 may have more rows than `std` has statistics for: `vars` rows get `asinh(zscore(·))`,
 others pass through raw. Unlike [`_asinh_target`](@ref) (which fits), this never fits —
-its only use is `_forward_y` in `propagation/sample.jl`, re-warping a freshly-observed
+its only use is `_forward_y` in `propagation/predict.jl`, re-warping a freshly-observed
 rollout `y` against the transform a `TransformedDataPropagator` was fit with.
 """
 function _apply_target_transform(std::ZScoreTransform, Y::AbstractMatrix, vars::Vector{Int})
@@ -245,5 +261,6 @@ query only a subset of a decoder's/propagator's output variables. Deterministic 
 sampling commutes with it exactly, so this is applied to a single drawn sample, never to a
 distribution's moments.
 """
-_inverse_sample(std::ZScoreTransform, ζ, idx = eachindex(std.mean)) =
+function _inverse_sample(std::ZScoreTransform, ζ, idx = eachindex(std.mean))
     sinh.(ζ) .* std.scale[idx] .+ std.mean[idx]
+end

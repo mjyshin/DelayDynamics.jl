@@ -26,18 +26,18 @@ struct ConsensusUMAP{T <: AbstractFloat, U <: UMAP.UMAPResult}
     n_median::Int
     stability::Vector{T}
 
-    function ConsensusUMAP{T}(base::U, n_consensus::Int, n_median::Int, stability::Vector{T}) where {T <: AbstractFloat, U <: UMAP.UMAPResult}
+    function ConsensusUMAP{T}(base::U, n_consensus::Int, n_median::Int,
+            stability::Vector{T}) where {T <: AbstractFloat, U <: UMAP.UMAPResult}
         n_consensus ≥ 1 || throw(ArgumentError("n_consensus must be ≥ 1, got $n_consensus"))
-        n_median ≥ 1    || throw(ArgumentError("n_median must be ≥ 1, got $n_median"))
+        n_median ≥ 1 || throw(ArgumentError("n_median must be ≥ 1, got $n_median"))
         length(stability) == length(base.embedding) || throw(
             DimensionMismatch(
-                "stability has length $(length(stability)) but base has $(length(base.embedding)) training points"
-            )
+            "stability has length $(length(stability)) but base has $(length(base.embedding)) training points"
+        )
         )
         return new{T, U}(base, n_consensus, n_median, stability)
     end
 end
-
 
 ## Query interface ##
 

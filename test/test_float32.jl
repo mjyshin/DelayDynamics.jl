@@ -23,7 +23,8 @@ using AbstractGPs: ColVecs
     @testset "Propagator/Dynamics/solve round trip in Float32 across noise × corr" begin
         N = 60
         t = range(0.0f0, 4.0f0 * Float32(pi), length = N)
-        y = hcat(sin.(t) .+ 0.05f0 .* randn(Float32, N), cos.(t) .+ 0.05f0 .* randn(Float32, N))
+        y = hcat(sin.(t) .+ 0.05f0 .* randn(Float32, N), cos.(t) .+
+                                                         0.05f0 .* randn(Float32, N))
         y_sss = StateSpaceSet(Float32.(y))
 
         emb = Embedding(y_sss, 3; reducer_phase = PCAReducer(pratio = 0.99))
@@ -46,7 +47,8 @@ using AbstractGPs: ColVecs
     @testset "Decoder stays Float32" begin
         N = 60
         t = range(0.0f0, 4.0f0 * Float32(pi), length = N)
-        y = hcat(sin.(t) .+ 0.05f0 .* randn(Float32, N), cos.(t) .+ 0.05f0 .* randn(Float32, N))
+        y = hcat(sin.(t) .+ 0.05f0 .* randn(Float32, N), cos.(t) .+
+                                                         0.05f0 .* randn(Float32, N))
         y_sss = StateSpaceSet(Float32.(y))
         emb = Embedding(y_sss, 3; reducer_phase = PCAReducer(pratio = 0.99))
 
@@ -79,7 +81,8 @@ using AbstractGPs: ColVecs
 
         N = 60
         t = range(0.0f0, 4.0f0 * Float32(pi), length = N)
-        y2 = hcat(sin.(t) .+ 0.05f0 .* randn(Float32, N), cos.(t) .+ 0.05f0 .* randn(Float32, N))
+        y2 = hcat(sin.(t) .+ 0.05f0 .* randn(Float32, N), cos.(t) .+
+                                                          0.05f0 .* randn(Float32, N))
         y2_sss = StateSpaceSet(Float32.(y2))
         emb2 = Embedding(y2_sss, 3; reducer_phase = PCAReducer(pratio = 0.99))
 

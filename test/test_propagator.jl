@@ -57,7 +57,7 @@ using Test
     @testset "DataDeltaPropagator — mixed indep+PCA" begin
         corr_sel = [1, 2]
         pd_mix = DataDeltaPropagator(
-            z_sss, y_sss; Δt, corr = DualPCA(), vars_corr = corr_sel, noise = Homoscedastic(),
+            z_sss, y_sss; Δt, corr = DualPCA(), vars_corr = corr_sel, noise = Homoscedastic()
         )
         @test pd_mix isa DataDeltaPropagator
         @test pd_mix.vars_corr == corr_sel
@@ -73,21 +73,25 @@ using Test
 
     @testset "corr degenerate fallback" begin
         # Single vars_corr entry → PCA on 1 output is trivial; falls back to all-indep
-        pd = DataDeltaPropagator(z_sss, y_sss; Δt, corr = DualPCA(), vars_corr = [2], noise = Homoscedastic())
+        pd = DataDeltaPropagator(
+            z_sss, y_sss; Δt, corr = DualPCA(), vars_corr = [2], noise = Homoscedastic())
         @test isempty(pd.vars_corr)
         @test pd.vars_indep == collect(1:D)
 
         # corr=true with only 1 selected var → falls back
-        pd2 = DataDeltaPropagator(z_sss, y_sss; Δt, vars = [3], corr = true, noise = Homoscedastic())
+        pd2 = DataDeltaPropagator(
+            z_sss, y_sss; Δt, vars = [3], corr = true, noise = Homoscedastic())
         @test isempty(pd2.vars_corr)
         @test pd2.vars_indep == [3]
 
         # corr pointing outside the model → treated as empty → falls back
-        pd3 = DataDeltaPropagator(z_sss, y_sss; Δt, corr = DualPCA(), vars_corr = [99], noise = Homoscedastic())
+        pd3 = DataDeltaPropagator(
+            z_sss, y_sss; Δt, corr = DualPCA(), vars_corr = [99], noise = Homoscedastic())
         @test isempty(pd3.vars_corr)
 
         # Two corr entries → kept (not degenerate)
-        pd4 = DataDeltaPropagator(z_sss, y_sss; Δt, corr = DualPCA(), vars_corr = [1, 2], noise = Homoscedastic())
+        pd4 = DataDeltaPropagator(
+            z_sss, y_sss; Δt, corr = DualPCA(), vars_corr = [1, 2], noise = Homoscedastic())
         @test pd4.vars_corr == [1, 2]
         @test pd4.vars_indep == [3, 4]
     end
@@ -125,14 +129,17 @@ using Test
     end
 
     @testset "extend_phase=true — standalone (z, y), no Embedding" begin
-        p_delta = Propagator(z_sss, y_sss; prop_mode = DeltaMode(), extend_phase = true, noise = Homoscedastic())
+        p_delta = Propagator(z_sss, y_sss; prop_mode = DeltaMode(),
+            extend_phase = true, noise = Homoscedastic())
         @test p_delta isa ExtendedDataDeltaPropagator
         @test size(p_delta) == (P + D, D, 1)
 
-        p_value = Propagator(z_sss, y_sss; prop_mode = ValueMode(), extend_phase = true, noise = Homoscedastic())
+        p_value = Propagator(z_sss, y_sss; prop_mode = ValueMode(),
+            extend_phase = true, noise = Homoscedastic())
         @test p_value isa ExtendedDataValuePropagator
 
-        p_joint = Propagator(z_sss, y_sss; prop_mode = JointMode(), extend_phase = true, noise = Homoscedastic())
+        p_joint = Propagator(z_sss, y_sss; prop_mode = JointMode(),
+            extend_phase = true, noise = Homoscedastic())
         @test p_joint isa JointExtendedDataPropagator
         # delta/value share exactly the same fitted input transform
         @test p_joint.delta.std === p_joint.value.std
@@ -157,8 +164,10 @@ using Test
         n = length(z)
         Yt = StateSpaceSet(Matrix(y_sss)[(end - n + 1):end, :])
 
-        p_standalone = Propagator(z, Yt; prop_mode = JointMode(), extend_phase = true, noise = Homoscedastic())
-        p_wrapped = Propagator(emb, Yt; prop_mode = JointMode(), extend_phase = true, noise = Homoscedastic())
+        p_standalone = Propagator(
+            z, Yt; prop_mode = JointMode(), extend_phase = true, noise = Homoscedastic())
+        p_wrapped = Propagator(
+            emb, Yt; prop_mode = JointMode(), extend_phase = true, noise = Homoscedastic())
 
         std_s = DelayDynamics._input_std(p_standalone)
         std_w = DelayDynamics._input_std(p_wrapped)
@@ -234,8 +243,8 @@ using Test
         fp = pd(ColVecs(randn(P, length(Δt2))))
         Y_past = ColVecs(randn(D, length(Δt2)))
         out_mix = rand(fp, Y_past; aggregator = Mixture())
-        out_mm  = rand(fp, Y_past; aggregator = MomentMatching())
-        out_wb  = rand(fp, Y_past; aggregator = Wasserstein())
+        out_mm = rand(fp, Y_past; aggregator = MomentMatching())
+        out_wb = rand(fp, Y_past; aggregator = Wasserstein())
         @test all(isfinite, out_mix[1])
         @test all(isfinite, out_mm[1])
         @test all(isfinite, out_wb[1])
@@ -245,8 +254,8 @@ using Test
         jp = JointDataPropagator(z_sss, y_sss; Δt = Δt2, noise = Homoscedastic())
         fp_j = jp(ColVecs(randn(P, length(Δt2))))
         out_j_mix = rand(fp_j, Y_past; aggregator = Mixture())
-        out_j_mm  = rand(fp_j, Y_past; aggregator = MomentMatching())
-        out_j_wb  = rand(fp_j, Y_past; aggregator = Wasserstein())
+        out_j_mm = rand(fp_j, Y_past; aggregator = MomentMatching())
+        out_j_wb = rand(fp_j, Y_past; aggregator = Wasserstein())
         @test all(isfinite, out_j_mix[1])
         @test all(isfinite, out_j_mm[1])
         @test all(isfinite, out_j_wb[1])
@@ -254,8 +263,8 @@ using Test
         pp = PhaseDeltaPropagator(z_sss; Δt = Δt2, noise = Homoscedastic())
         fp_p = pp(ColVecs(randn(P, length(Δt2))))
         z_mix = rand(fp_p; aggregator = Mixture())
-        z_mm  = rand(fp_p; aggregator = MomentMatching())
-        z_wb  = rand(fp_p; aggregator = Wasserstein())
+        z_mm = rand(fp_p; aggregator = MomentMatching())
+        z_wb = rand(fp_p; aggregator = Wasserstein())
         @test all(isfinite, z_mix[1])
         @test all(isfinite, z_mm[1])
         @test all(isfinite, z_wb[1])
@@ -263,8 +272,8 @@ using Test
         jpp = JointPhasePropagator(z_sss; Δt = Δt2, noise = Homoscedastic())
         fp_jp = jpp(ColVecs(randn(P, length(Δt2))))
         zj_mix = rand(fp_jp; aggregator = Mixture())
-        zj_mm  = rand(fp_jp; aggregator = MomentMatching())
-        zj_wb  = rand(fp_jp; aggregator = Wasserstein())
+        zj_mm = rand(fp_jp; aggregator = MomentMatching())
+        zj_wb = rand(fp_jp; aggregator = Wasserstein())
         @test all(isfinite, zj_mix[1])
         @test all(isfinite, zj_mm[1])
         @test all(isfinite, zj_wb[1])

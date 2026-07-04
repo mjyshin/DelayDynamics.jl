@@ -10,6 +10,7 @@ import MultivariateStats: fit, predict, indim, outdim
 include("procrustes.jl")
 include("types.jl")
 include("fit.jl")
+include("predict.jl")
 
 export ConsensusUMAP
 export spatial_median

@@ -20,7 +20,6 @@
 #   DelaySummaryStatistics   — five standard statistics bundled together
 #   DelayEnsembleSummary     — full EnsembleSummary result
 
-
 ## Abstract solution base types ##
 
 """
@@ -47,7 +46,6 @@ Abstract base for single-trajectory (`DiscretePhaseSolution`) and ensemble
 """
 abstract type PhaseSolution end
 
-
 ## Discrete component solutions ##
 
 """
@@ -65,13 +63,15 @@ Matrix(s)     # (D × n_t) matrix — dims × time
 ```
 """
 struct DiscreteDataSolution{T <: AbstractFloat, D, R <: AbstractVector{<:Real},
-                             A <: AbstractArray{T, 3}} <: DataSolution
+    A <: AbstractArray{T, 3}} <: DataSolution
     _data::A
     _i::Int
     t::R
 end
 # Outer constructor: infer T, D, A from the passed array
-function DiscreteDataSolution(data::A, i::Int, t::R) where {
+function DiscreteDataSolution(data::A,
+        i::Int,
+        t::R) where {
         T <: AbstractFloat, A <: AbstractArray{T, 3}, R <: AbstractVector{<:Real}}
     D = size(data, 1)
     DiscreteDataSolution{T, D, R, A}(data, i, t)
@@ -121,7 +121,6 @@ Base.lastindex(s::DiscreteDataSolution) = size(getfield(s, :_data), 2)
 
 DynamicalSystemsBase.StateSpaceSet(s::DiscreteDataSolution) = s.u
 
-
 """
     DiscretePhaseSolution{T, P, R, A}
 
@@ -136,12 +135,14 @@ Matrix(s)     # (P × n_t) matrix — dims × time
 ```
 """
 struct DiscretePhaseSolution{T <: AbstractFloat, P, R <: AbstractVector{<:Real},
-                              A <: AbstractArray{T, 3}} <: PhaseSolution
+    A <: AbstractArray{T, 3}} <: PhaseSolution
     _data::A
     _i::Int
     t::R
 end
-function DiscretePhaseSolution(data::A, i::Int, t::R) where {
+function DiscretePhaseSolution(data::A,
+        i::Int,
+        t::R) where {
         T <: AbstractFloat, A <: AbstractArray{T, 3}, R <: AbstractVector{<:Real}}
     P = size(data, 1)
     DiscretePhaseSolution{T, P, R, A}(data, i, t)
@@ -191,7 +192,6 @@ Base.lastindex(s::DiscretePhaseSolution) = size(getfield(s, :_data), 2)
 
 DynamicalSystemsBase.StateSpaceSet(s::DiscretePhaseSolution) = s.u
 
-
 ## EnsembleDataSolution ##
 ## EnsemblePhaseSolution ##
 
@@ -212,11 +212,12 @@ Array(s)     # (D × n_t × n_traj) — materialized copy
 ```
 """
 struct EnsembleDataSolution{T <: AbstractFloat, D, R <: AbstractVector{<:Real},
-                             A <: AbstractArray{T, 3}} <: DataSolution
+    A <: AbstractArray{T, 3}} <: DataSolution
     _data::A
     t::R
 end
-function EnsembleDataSolution(data::A, t::R) where {
+function EnsembleDataSolution(data::A,
+        t::R) where {
         T <: AbstractFloat, A <: AbstractArray{T, 3}, R <: AbstractVector{<:Real}}
     D = size(data, 1)
     EnsembleDataSolution{T, D, R, A}(data, t)
@@ -271,7 +272,6 @@ function Base.getproperty(s::EnsembleDataSolution, name::Symbol)
 end
 Base.propertynames(::EnsembleDataSolution) = (:u, :t)
 
-
 """
     EnsemblePhaseSolution{T, P, R, A}
 
@@ -279,11 +279,12 @@ Ensemble view of the phase component (`z`) from an [`EnsembleDelaySolution`](@re
 Same interface as [`EnsembleDataSolution`](@ref).
 """
 struct EnsemblePhaseSolution{T <: AbstractFloat, P, R <: AbstractVector{<:Real},
-                              A <: AbstractArray{T, 3}} <: PhaseSolution
+    A <: AbstractArray{T, 3}} <: PhaseSolution
     _data::A
     t::R
 end
-function EnsemblePhaseSolution(data::A, t::R) where {
+function EnsemblePhaseSolution(data::A,
+        t::R) where {
         T <: AbstractFloat, A <: AbstractArray{T, 3}, R <: AbstractVector{<:Real}}
     P = size(data, 1)
     EnsemblePhaseSolution{T, P, R, A}(data, t)
@@ -330,7 +331,6 @@ function Base.getproperty(s::EnsemblePhaseSolution, name::Symbol)
 end
 Base.propertynames(::EnsemblePhaseSolution) = (:u, :t)
 
-
 ## DelaySolution ##
 
 """
@@ -354,14 +354,18 @@ length(s)       # number of time steps
 ```
 """
 struct DiscreteDelaySolution{T <: AbstractFloat, D, P, R <: AbstractVector{<:Real},
-                              Ay <: AbstractArray{T, 3}, Az <: AbstractArray{T, 3}} <: DelaySolution
+    Ay <: AbstractArray{T, 3}, Az <: AbstractArray{T, 3}} <: DelaySolution
     _y::Ay
     _z::Az
     _i::Int
     t::R
     vars::Vector{Int}
 end
-function DiscreteDelaySolution(y::Ay, z::Az, i::Int, t::R, vars::Vector{Int}) where {
+function DiscreteDelaySolution(y::Ay,
+        z::Az,
+        i::Int,
+        t::R,
+        vars::Vector{Int}) where {
         T <: AbstractFloat, Ay <: AbstractArray{T, 3}, Az <: AbstractArray{T, 3},
         R <: AbstractVector{<:Real}}
     D, P = size(y, 1), size(z, 1)
@@ -388,7 +392,10 @@ function (s::DiscreteDelaySolution{T, D, P})(time::Integer) where {T, D, P}
     zv = SVector{P, T}(view(getfield(s, :_z), :, idx, i))
     return (y = yv, z = zv, t = time)
 end
-(s::DiscreteDelaySolution{T, D, P, R, Ay, Az})(time::Real) where {T, D, P, R, Ay, Az} = s(floor(Int, time))
+function (s::DiscreteDelaySolution{T, D, P, R, Ay, Az})(time::Real) where {
+        T, D, P, R, Ay, Az}
+    s(floor(Int, time))
+end
 
 # Time-range callables
 function (s::DiscreteDelaySolution{T, D, P})(ts::AbstractRange{<:Integer}) where {T, D, P}
@@ -407,7 +414,6 @@ function (s::DiscreteDelaySolution{T, D, P})(ts::AbstractRange) where {T, D, P}
         1, ts, s.vars
     )
 end
-
 
 ## EnsembleDelaySolution ##
 
@@ -446,7 +452,7 @@ Array(sol.y)            # (D, n_t, n_traj) materialized
 `length(sol)` returns the number of trajectories.
 """
 struct EnsembleDelaySolution{T <: AbstractFloat, D, P, R <: AbstractVector{<:Real},
-                              Ay <: AbstractArray{T, 3}, Az <: AbstractArray{T, 3}} <: DelaySolution
+    Ay <: AbstractArray{T, 3}, Az <: AbstractArray{T, 3}} <: DelaySolution
     _y::Ay
     _z::Az
     t::R
@@ -457,7 +463,7 @@ end
 
 # Outer constructor: infer T, D, P, Ay, Az from arrays; u vector is no longer pre-built
 function EnsembleDelaySolution(y::Ay, z::Az, t::R, vars::Vector{Int},
-                                elapsed::Float64 = 0.0, converged::Bool = true) where {
+        elapsed::Float64 = 0.0, converged::Bool = true) where {
         T <: AbstractFloat, Ay <: AbstractArray{T, 3}, Az <: AbstractArray{T, 3},
         R <: AbstractVector{<:Real}}
     size(y, 2) == size(z, 2) == length(t) || throw(
@@ -475,8 +481,7 @@ function Base.getproperty(sol::EnsembleDelaySolution, name::Symbol)
     name === :z && return EnsemblePhaseSolution(getfield(sol, :_z), getfield(sol, :t))
     return getfield(sol, name)
 end
-Base.propertynames(::EnsembleDelaySolution) =
-    (:y, :z, :t, :vars, :elapsedTime, :converged)
+Base.propertynames(::EnsembleDelaySolution) = (:y, :z, :t, :vars, :elapsedTime, :converged)
 
 # Internal raw-array accessors (bypass getproperty for stats/summary functions)
 _ydata(sol::EnsembleDelaySolution) = getfield(sol, :_y)
@@ -485,8 +490,9 @@ _zdata(sol::EnsembleDelaySolution) = getfield(sol, :_z)
 Base.length(sol::EnsembleDelaySolution) = size(getfield(sol, :_y), 3)
 Base.lastindex(sol::EnsembleDelaySolution) = length(sol)
 Base.eltype(::EnsembleDelaySolution{T}) where {T} = T
-Base.iterate(sol::EnsembleDelaySolution, state = 1) =
+function Base.iterate(sol::EnsembleDelaySolution, state = 1)
     state > length(sol) ? nothing : (sol[state], state + 1)
+end
 # n_traj is the natural "length"; size(sol) removed to avoid (n_t, n_traj) confusion
 
 # Time-index lookup. For regular ranges, use closed-form arithmetic (avoids
@@ -550,7 +556,6 @@ function (sol::EnsembleDelaySolution)(ts::AbstractRange)
     EnsembleDelaySolution(y_raw[:, idxs, :], z_raw[:, idxs, :], ts, sol.vars)
 end
 
-
 # Time-slice across the ensemble: `sol(time)`
 """
     EnsembleSlice — `sol(time)`. Ensemble of `(y, z)` points across all
@@ -571,8 +576,10 @@ function (sol::EnsembleDelaySolution{T, D, P})(time::Integer) where {T, D, P}
     z_vec = [SVector{P, T}(view(z_raw, :, idx, k)) for k in 1:n_traj]
     return EnsembleSlice{T, D, P}(y_vec, z_vec, Int(time))
 end
-(sol::EnsembleDelaySolution{T, D, P, R, Ay, Az})(time::Real) where {T, D, P, R, Ay, Az} = sol(floor(Int, time))
-
+function (sol::EnsembleDelaySolution{T, D, P, R, Ay, Az})(time::Real) where {
+        T, D, P, R, Ay, Az}
+    sol(floor(Int, time))
+end
 
 ## DelayEnsembleStatistic ##
 
@@ -599,13 +606,14 @@ end
 
 # Reduce over traj dim (dim=3) and wrap as StateSpaceSet.
 # With (D, n_t, n_traj) layout, dropdims gives (D, n_t); SSS needs (n_t, D) → permute.
-_stat_sss(arr3d::AbstractArray{T, 3}, f) where {T} =
+function _stat_sss(arr3d::AbstractArray{T, 3}, f) where {T}
     StateSpaceSet(permutedims(dropdims(f(arr3d; dims = 3), dims = 3), (2, 1)))
+end
 
 function Statistics.mean(sol::EnsembleDelaySolution)
     return DelayEnsembleStatistic(
         _stat_sss(_ydata(sol), mean), _stat_sss(_zdata(sol), mean),
-        sol.t, sol.vars,
+        sol.t, sol.vars
     )
 end
 
@@ -613,7 +621,7 @@ function Statistics.std(sol::EnsembleDelaySolution; corrected::Bool = true)
     return DelayEnsembleStatistic(
         _stat_sss(_ydata(sol), (a; dims) -> std(a; dims, corrected)),
         _stat_sss(_zdata(sol), (a; dims) -> std(a; dims, corrected)),
-        sol.t, sol.vars,
+        sol.t, sol.vars
     )
 end
 
@@ -621,14 +629,14 @@ function Statistics.var(sol::EnsembleDelaySolution; corrected::Bool = true)
     return DelayEnsembleStatistic(
         _stat_sss(_ydata(sol), (a; dims) -> var(a; dims, corrected)),
         _stat_sss(_zdata(sol), (a; dims) -> var(a; dims, corrected)),
-        sol.t, sol.vars,
+        sol.t, sol.vars
     )
 end
 
 function Statistics.median(sol::EnsembleDelaySolution)
     return DelayEnsembleStatistic(
         _stat_sss(_ydata(sol), median), _stat_sss(_zdata(sol), median),
-        sol.t, sol.vars,
+        sol.t, sol.vars
     )
 end
 
@@ -640,7 +648,7 @@ function StatsBase.mean_and_std(sol::EnsembleDelaySolution; corrected::Bool = tr
     _sss(a) = StateSpaceSet(permutedims(dropdims(a, dims = 3), (2, 1)))
     return (
         mean = DelayEnsembleStatistic(_sss(my), _sss(mz), t, vars),
-        std  = DelayEnsembleStatistic(_sss(sy), _sss(sz), t, vars),
+        std = DelayEnsembleStatistic(_sss(sy), _sss(sz), t, vars)
     )
 end
 
@@ -651,7 +659,7 @@ function StatsBase.mean_and_var(sol::EnsembleDelaySolution; corrected::Bool = tr
     _sss(a) = StateSpaceSet(permutedims(dropdims(a, dims = 3), (2, 1)))
     return (
         mean = DelayEnsembleStatistic(_sss(my), _sss(mz), t, vars),
-        var  = DelayEnsembleStatistic(_sss(vy), _sss(vz), t, vars),
+        var = DelayEnsembleStatistic(_sss(vy), _sss(vz), t, vars)
     )
 end
 
@@ -672,9 +680,9 @@ function Statistics.quantile(sol::EnsembleDelaySolution{T, D, P}, q::Real) where
     return DelayEnsembleStatistic(StateSpaceSet(yq), StateSpaceSet(zq), sol.t, sol.vars)
 end
 
-Statistics.quantile(sol::EnsembleDelaySolution, qs::AbstractVector) =
+function Statistics.quantile(sol::EnsembleDelaySolution, qs::AbstractVector)
     [quantile(sol, q) for q in qs]
-
+end
 
 ## DelaySummaryStatistics ##
 
@@ -704,7 +712,6 @@ end
 
 Base.getindex(s::DelaySummaryStatistics, i::Int) = s.mean[i]
 Base.length(s::DelaySummaryStatistics) = length(s.mean)
-
 
 ## DelayEnsembleSummary ##
 
@@ -740,7 +747,6 @@ struct DelayEnsembleSummary{T <: AbstractFloat, D, P, R <: AbstractVector}
     converged::Bool
 end
 
-
 ## EnsembleSummary override ##
 
 """
@@ -753,8 +759,8 @@ directly from the pre-allocated 3D arrays (one vectorised pass each).
 function SciMLBase.EnsembleSummary(
         sol::EnsembleDelaySolution{T, D, P, R},
         t = sol.t;
-        quantiles::AbstractVector = [0.05, 0.95],
-    ) where {T, D, P, R}
+        quantiles::AbstractVector = [0.05, 0.95]
+) where {T, D, P, R}
     ql, qh = quantiles[1], quantiles[2]
     y_raw = _ydata(sol)
     z_raw = _zdata(sol)
@@ -764,6 +770,7 @@ function SciMLBase.EnsembleSummary(
         nd, n_t = size(arr3d, 1), size(arr3d, 2)
         out = Matrix{T}(undef, n_t, nd)
         for ti in 1:n_t, vi in 1:nd
+
             out[ti, vi] = quantile(view(arr3d, vi, ti, :), q)
         end
         return StateSpaceSet(out)
@@ -773,17 +780,16 @@ function SciMLBase.EnsembleSummary(
         _stat_sss(y_raw, mean),
         _stat_sss(y_raw, var),
         _stat_sss(y_raw, median),
-        _qmat(y_raw, ql), _qmat(y_raw, qh),
+        _qmat(y_raw, ql), _qmat(y_raw, qh)
     )
     z = DelaySummaryStatistics{T, P}(
         _stat_sss(z_raw, mean),
         _stat_sss(z_raw, var),
         _stat_sss(z_raw, median),
-        _qmat(z_raw, ql), _qmat(z_raw, qh),
+        _qmat(z_raw, ql), _qmat(z_raw, qh)
     )
 
     return DelayEnsembleSummary{T, D, P, R}(
-        y, z, t, length(sol), sol.elapsedTime, sol.converged,
+        y, z, t, length(sol), sol.elapsedTime, sol.converged
     )
 end
-

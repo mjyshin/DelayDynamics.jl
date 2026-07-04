@@ -15,7 +15,6 @@ struct ArithmeticMean <: ConsensusMetric end
 _consensus_fn(::GeometricMedian) = frobenius_median
 _consensus_fn(::ArithmeticMean) = Statistics.mean
 
-
 ## Spatial (geometric / L1) median ##
 
 """
@@ -31,8 +30,8 @@ Returns the median as a `Vector{T}` of the same length as each input vector.
 function spatial_median(
         pts::AbstractVector{<:AbstractVector{T}};
         maxiter::Int = 200,
-        tol::Real = 1.0e-9,
-    ) where {T <: AbstractFloat}
+        tol::Real = 1.0e-9
+) where {T <: AbstractFloat}
     isempty(pts) && throw(ArgumentError("pts must be non-empty"))
     M = mean(pts)
     for _ in 1:maxiter
@@ -44,7 +43,6 @@ function spatial_median(
     end
     return M
 end
-
 
 ## Procrustes alignment ##
 
@@ -72,7 +70,8 @@ end
 Geometric median of a set of equal-shape matrices under the Frobenius norm. Each
 matrix is treated as a single point in `ℝ^{d⋅n}` and Weiszfeld is applied directly.
 """
-function frobenius_median(Xs::AbstractVector{<:AbstractMatrix{T}}; maxiter::Int = 200, tol::Real = 1.0e-9) where {T <: Real}
+function frobenius_median(Xs::AbstractVector{<:AbstractMatrix{T}};
+        maxiter::Int = 200, tol::Real = 1.0e-9) where {T <: Real}
     M = mean(Xs)
     for _ in 1:maxiter
         ws = [one(T) / max(sqrt(sum(abs2, X .- M)), eps(T)) for X in Xs]
@@ -115,12 +114,12 @@ function procrustes(
         X::AbstractVector{<:AbstractMatrix{T}};
         iterations::Int = 1_000,
         tol::Real = 1.0e-9,
-        metric::ConsensusMetric = GeometricMedian(),
-    ) where {T <: Real}
+        metric::ConsensusMetric = GeometricMedian()
+) where {T <: Real}
     all(size.(X) .== Ref(size(X[1]))) || throw(
         DimensionMismatch(
-            "All embeddings must have the same shape; got sizes $(unique(size.(X)))"
-        )
+        "All embeddings must have the same shape; got sizes $(unique(size.(X)))"
+    )
     )
 
     # (1) Center + scale-normalize each embedding (the standard Procrustes "shape"

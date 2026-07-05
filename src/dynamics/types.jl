@@ -3,11 +3,26 @@
 """
     PropSpace
 
-Singleton-trait supertype selecting which space the from-data [`Dynamics`](@ref)
-constructor builds in: [`DataSpace`](@ref) (default) or [`PhaseSpace`](@ref).
+Trait supertype selecting which space the from-data [`Dynamics`](@ref) constructor
+builds in: [`DataSpace`](@ref) (default) or [`PhaseSpace`](@ref).
 """
 abstract type PropSpace end
-struct DataSpace <: PropSpace end
+
+"""
+    DataSpace(; extend_phase=false)
+
+Selects `DataDynamics`/`ExtendedDataDynamics` construction from the unified
+[`Dynamics`](@ref) from-data constructor. `extend_phase=true` requests
+[`ExtendedDataDynamics`](@ref) (a propagator trained on `vcat(standardized y, z)`
+instead of just `z`) — meaningless under [`PhaseSpace`](@ref) (a phase propagator has no
+`y` target to extend with), so it lives here as a field rather than as a top-level
+`Dynamics(...)` keyword that would be silently ignored for the other space.
+"""
+struct DataSpace <: PropSpace
+    extend_phase::Bool
+end
+DataSpace(; extend_phase::Bool = false) = DataSpace(extend_phase)
+
 struct PhaseSpace <: PropSpace end
 
 ## Data dynamics ##
@@ -162,108 +177,186 @@ DataDynamics(p::ExtendedDataValuePropagator, enc::Encoder) = ExtendedDataDynamic
 ## From-data convenience constructors ##
 
 """
-    DataDynamics(y, d, τ=1; reducer_phase=PCAReducer(), prop_mode=JointMode(), extend_phase=false,
-                 asinh=nothing, kwargs_embedding=NamedTuple(), kwargs_propagator=NamedTuple())
+    DataDynamics(y, d, τ=1; delay=1:dimension(y), reducer_delay=nothing, reducer_phase=PCAReducer(),
+                 prop_mode=JointMode(), extend_phase=false, vars=nothing, corr=nothing,
+                 vars_corr=nothing, asinh=false, Δt=1, noise=ImprovedMLHGP(), θ_init=NamedTuple(),
+                 kernel=SEKernel(), δ=1e-12, δ_max=1e-3, optimizer=nothing, backend=nothing,
+                 iterations=1_000, g_tol=1e-6, show_trace=false)
 
-One-shot constructor: fits an `Embedding`, trains a data `Propagator`, and
-composes them into a [`DataDynamics`](@ref) (or [`ExtendedDataDynamics`](@ref)
-when `extend_phase=true`).
+One-shot constructor: fits an [`Embedding`](@ref), trains a data [`Propagator`](@ref), and
+composes them into a [`DataDynamics`](@ref) (or [`ExtendedDataDynamics`](@ref) when
+`extend_phase=true`).
 
-`reducer_phase` is injected into `kwargs_embedding` as a default; `prop_mode` and
-`extend_phase` are injected into `kwargs_propagator`. `asinh`, left at its default
-(`nothing`), is *not* forced into either group — `Propagator(emb, y; ...)`'s own default
-already mirrors `has_asinh(emb.encoder)`, so an `emb` fit with `asinh=true` (whether via
-this function's `asinh=true` below or via `kwargs_embedding=(; asinh=true)` directly)
-gets a `Propagator` trained/sampled with `asinh` too, with nothing else to set. Passing
-`asinh=true`/`false` here explicitly seeds both `kwargs_embedding` and `kwargs_propagator`
-with that concrete value as a convenience default; any key already present in the
-respective kwargs group still takes precedence, e.g. `DataDynamics(y, d; asinh=true,
-kwargs_propagator=(; asinh=false))` decouples them, turning it on only for the embedding.
+Every keyword is a direct pass-through, under its own name/type/default, to the
+underlying call it feeds:
+- `delay`, `reducer_delay`, `reducer_phase` → `Embedding(y, d, τ; ...)`.
+- `prop_mode`, `extend_phase`, `vars`, `corr`, `vars_corr`, `Δt`, `noise`, `θ_init`,
+  `kernel`, `δ`, `δ_max`, `optimizer`, `backend`, `iterations`, `g_tol`, `show_trace` →
+  `Propagator(emb, y; ...)`.
+
+`Embedding` and `Propagator` share only one keyword name, `asinh` — exactly like `kernel`
+or `noise` are already shared verbatim between `Propagator` and `Decoder`, `asinh::Bool=
+false` is one flat value forwarded identically to both `Embedding(y, d, τ; asinh, ...)`
+and `Propagator(emb, y; asinh, ...)`. They remain two independently-fitted objects that
+merely default to the same literal. If you need the encoder's and propagator's `asinh` to
+diverge, fit `Embedding` and `Propagator` separately by hand (same as you would for
+divergent `kernel`/`noise` choices).
+
+`delay`'s default mirrors [`_fit_embedding`](@ref)'s: `1:dimension(y)`, i.e. "delay-embed
+every row". Pass `nothing` (or an empty vector) to skip delay embedding entirely — a real,
+distinct choice, not "use the default".
 """
 function DataDynamics(
         y::_Input,
         d::Int,
         τ::Int = 1;
+        delay::Union{Nothing, Int, AbstractVector{Int}} = 1:dimension(y),
+        reducer_delay::Union{Nothing, Reducer} = nothing,
         reducer_phase::Union{Nothing, Reducer} = PCAReducer(),
         prop_mode::PropMode = JointMode(),
         extend_phase::Bool = false,
-        asinh::Union{Nothing, Bool} = nothing,
-        kwargs_embedding::NamedTuple = NamedTuple(),
-        kwargs_propagator::NamedTuple = NamedTuple()
+        vars::Union{Int, AbstractVector{Int}, Nothing} = nothing,
+        corr::Union{Nothing, Bool, MultiOutput} = nothing,
+        vars_corr::Union{Nothing, AbstractVector{Int}} = nothing,
+        asinh::Bool = false,
+        Δt::Union{Int, AbstractVector{Int}} = 1,
+        noise::NoiseModel = ImprovedMLHGP(),
+        θ_init::NamedTuple = NamedTuple(),
+        kernel::Kernel = SEKernel(),
+        δ::Real = 1.0e-12,
+        δ_max::Real = 1.0e-3,
+        optimizer = nothing,
+        backend = nothing,
+        iterations::Int = 1_000,
+        g_tol::Real = 1.0e-6,
+        show_trace::Bool = false
 )
-    asinh_kw = isnothing(asinh) ? NamedTuple() : (; asinh)
-    emb_kw = merge((reducer_phase = reducer_phase,), asinh_kw, kwargs_embedding)
-    emb = Embedding(y, d, τ; emb_kw...)
-    prop_kw = merge((prop_mode = prop_mode, extend_phase = extend_phase), asinh_kw, kwargs_propagator)
-    prop = Propagator(emb, y; prop_kw...)
+    emb = Embedding(y, d, τ; delay, asinh, reducer_delay, reducer_phase)
+    prop = Propagator(emb, y; prop_mode, extend_phase, vars, corr, vars_corr, asinh,
+        Δt, noise, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
     return Dynamics(prop, emb.encoder)
 end
 
 """
-    PhaseDynamics(y, d, τ=1; reducer_phase=PCAReducer(), prop_mode=JointMode(), asinh=false,
-                  kwargs_embedding=NamedTuple(), kwargs_propagator=NamedTuple(),
-                  kwargs_decoder=NamedTuple())
+    PhaseDynamics(y, d, τ=1; delay=1:dimension(y), reducer_delay=nothing, reducer_phase=PCAReducer(),
+                  prop_mode=JointMode(), vars=nothing, corr=nothing, vars_corr=nothing,
+                  asinh=false, Δt=1, noise=ImprovedMLHGP(), θ_init=NamedTuple(),
+                  kernel=SEKernel(), δ=1e-12, δ_max=1e-3, optimizer=nothing, backend=nothing,
+                  iterations=1_000, g_tol=1e-6, show_trace=false)
 
-One-shot constructor: fits an `Embedding`, trains a phase `Propagator` and a
-`Decoder`, and composes them into a [`PhaseDynamics`](@ref).
+One-shot constructor: fits an [`Embedding`](@ref), trains a phase [`Propagator`](@ref) and
+a [`Decoder`](@ref), and composes them into a [`PhaseDynamics`](@ref).
 
-`reducer_phase` is injected into `kwargs_embedding`; `prop_mode` is injected into
-`kwargs_propagator`. `asinh` is injected as a default into `kwargs_embedding` and
-`kwargs_decoder` (the phase `Propagator` here has no `y` target, so `asinh` has nothing
-to do there — see [`DataDynamics`](@ref)'s docstring for the "why" of this convenience).
-Any key already present in the respective group takes precedence.
+- `delay`, `reducer_delay`, `reducer_phase` → `Embedding(y, d, τ; ...)`.
+- `prop_mode` → `Propagator(emb; ...)` (the phase propagator; it has no `y` target).
+- `vars` → `Decoder(emb, y; vars, ...)` — which ambient data indices the decoder reads
+  out (the phase `Propagator` has no analogous notion of `vars`; it always propagates the
+  complete phase vector).
+- `corr`, `vars_corr`, `Δt`, `noise`, `θ_init`, `kernel`, `δ`, `δ_max`, `optimizer`,
+  `backend`, `iterations`, `g_tol`, `show_trace` feed **both** `Propagator(emb; ...)` and
+  `Decoder(emb, y; ...)` identically — one top-level value drives both fits (`Δt` is only
+  actually consumed by the propagator, since `Decoder` has no `Δt` keyword). If you need
+  these to diverge between the propagator and decoder fits, build `Embedding`/
+  `Propagator`/`Decoder` separately instead of using this one-shot convenience.
+
+`asinh::Bool=false` is shared, verbatim, between `Embedding` and `Decoder` — see
+[`DataDynamics`](@ref)'s docstring for the full rationale (same "shared like `kernel`/
+`noise`" relationship, not a mirrored/derived default).
+
+`delay`'s default mirrors [`_fit_embedding`](@ref)'s, as in [`DataDynamics`](@ref).
 """
 function PhaseDynamics(
         y::_Input,
         d::Int,
         τ::Int = 1;
+        delay::Union{Nothing, Int, AbstractVector{Int}} = 1:dimension(y),
+        reducer_delay::Union{Nothing, Reducer} = nothing,
         reducer_phase::Union{Nothing, Reducer} = PCAReducer(),
         prop_mode::PropMode = JointMode(),
+        vars::Union{AbstractVector{Int}, Nothing} = nothing,
+        corr::Union{Nothing, Bool, MultiOutput} = nothing,
+        vars_corr::Union{Nothing, AbstractVector{Int}} = nothing,
         asinh::Bool = false,
-        kwargs_embedding::NamedTuple = NamedTuple(),
-        kwargs_propagator::NamedTuple = NamedTuple(),
-        kwargs_decoder::NamedTuple = NamedTuple()
+        Δt::Union{Int, AbstractVector{Int}} = 1,
+        noise::NoiseModel = ImprovedMLHGP(),
+        θ_init::NamedTuple = NamedTuple(),
+        kernel::Kernel = SEKernel(),
+        δ::Real = 1.0e-12,
+        δ_max::Real = 1.0e-3,
+        optimizer = nothing,
+        backend = nothing,
+        iterations::Int = 1_000,
+        g_tol::Real = 1.0e-6,
+        show_trace::Bool = false
 )
-    emb_kw = merge((reducer_phase = reducer_phase, asinh = asinh), kwargs_embedding)
-    emb = Embedding(y, d, τ; emb_kw...)
-    prop_kw = merge((prop_mode = prop_mode,), kwargs_propagator)
-    prop = Propagator(emb; prop_kw...)
-    dec_kw = merge((asinh = asinh,), kwargs_decoder)
-    dec = Decoder(emb, y; dec_kw...)
+    emb = Embedding(y, d, τ; delay, asinh, reducer_delay, reducer_phase)
+    prop = Propagator(emb; prop_mode, corr, vars_corr, Δt, noise, θ_init, kernel, δ,
+        δ_max, optimizer, backend, iterations, g_tol, show_trace)
+    dec = Decoder(emb, y; vars, noise, corr, vars_corr, asinh, θ_init, kernel, δ, δ_max,
+        optimizer, backend, iterations, g_tol, show_trace)
     return PhaseDynamics(prop, dec)
 end
 
 """
-    Dynamics(y, d, τ=1; prop_space=DataSpace(), reducer_phase=PCAReducer(), prop_mode=JointMode(),
-             extend_phase=false, asinh=nothing, kwargs_embedding=NamedTuple(),
-             kwargs_propagator=NamedTuple(), kwargs_decoder=NamedTuple())
+    Dynamics(y, d, τ=1; prop_space=DataSpace(), delay=1:dimension(y), reducer_delay=nothing,
+             reducer_phase=PCAReducer(), prop_mode=JointMode(), vars=nothing, corr=nothing,
+             vars_corr=nothing, asinh=false, Δt=1, noise=ImprovedMLHGP(), θ_init=NamedTuple(),
+             kernel=SEKernel(), δ=1e-12, δ_max=1e-3, optimizer=nothing, backend=nothing,
+             iterations=1_000, g_tol=1e-6, show_trace=false)
 
-Unified from-data constructor. `prop_space=DataSpace()` (default) calls
-[`DataDynamics`](@ref); `prop_space=PhaseSpace()` calls [`PhaseDynamics`](@ref) (which
-has no `Propagator`-side `asinh` mirroring to preserve, so `nothing` there just means
-`false`, i.e. `PhaseDynamics`'s own default).
-`extend_phase` and `kwargs_decoder` are silently unused for the non-applicable space.
+Unified from-data constructor. `prop_space=DataSpace()` (default) dispatches to
+[`DataDynamics`](@ref); `prop_space=PhaseSpace()` dispatches to [`PhaseDynamics`](@ref).
+Every other keyword is shared verbatim across both — see those two docstrings for what
+each one does. Two caveats from flattening both branches into one signature:
+
+- `extend_phase` has no top-level keyword here: request it via
+  `prop_space=DataSpace(; extend_phase=true)` — it's meaningless under `PhaseSpace()` (no
+  "extended" phase propagator exists, since a phase propagator has no `y` target to
+  extend with in the first place), so it lives on [`DataSpace`](@ref) instead of being a
+  keyword that would be silently ignored for the other space.
+- `vars` means different things in each branch: under `DataSpace()` it is `Propagator`'s
+  "which output data vars to predict"; under `PhaseSpace()` it is forwarded *only* to
+  `Decoder` — "which ambient data indices to read out" — the phase propagator always
+  propagates every phase coordinate regardless of `vars`. The two never coexist (only one
+  branch runs per call), so one keyword name is unambiguous in practice, but their
+  declared *types* differ (`Propagator` accepts a bare `Int`, `Decoder` does not); this
+  method's `vars` keyword is typed to the broader `Union{Int, AbstractVector{Int},
+  Nothing}` to admit both, so passing a bare `Int` together with `prop_space=
+  PhaseSpace()` raises a `MethodError` from `PhaseDynamics`'s narrower-typed `vars`
+  keyword rather than doing something silent.
 """
 function Dynamics(
         y::_Input,
         d::Int,
         τ::Int = 1;
         prop_space::PropSpace = DataSpace(),
+        delay::Union{Nothing, Int, AbstractVector{Int}} = 1:dimension(y),
+        reducer_delay::Union{Nothing, Reducer} = nothing,
         reducer_phase::Union{Nothing, Reducer} = PCAReducer(),
         prop_mode::PropMode = JointMode(),
-        extend_phase::Bool = false,
-        asinh::Union{Nothing, Bool} = nothing,
-        kwargs_embedding::NamedTuple = NamedTuple(),
-        kwargs_propagator::NamedTuple = NamedTuple(),
-        kwargs_decoder::NamedTuple = NamedTuple()
+        vars::Union{Int, AbstractVector{Int}, Nothing} = nothing,
+        corr::Union{Nothing, Bool, MultiOutput} = nothing,
+        vars_corr::Union{Nothing, AbstractVector{Int}} = nothing,
+        asinh::Bool = false,
+        Δt::Union{Int, AbstractVector{Int}} = 1,
+        noise::NoiseModel = ImprovedMLHGP(),
+        θ_init::NamedTuple = NamedTuple(),
+        kernel::Kernel = SEKernel(),
+        δ::Real = 1.0e-12,
+        δ_max::Real = 1.0e-3,
+        optimizer = nothing,
+        backend = nothing,
+        iterations::Int = 1_000,
+        g_tol::Real = 1.0e-6,
+        show_trace::Bool = false
 )
     if prop_space isa DataSpace
-        return DataDynamics(y, d, τ; reducer_phase, prop_mode, extend_phase,
-            asinh, kwargs_embedding, kwargs_propagator)
+        return DataDynamics(y, d, τ; delay, reducer_delay, reducer_phase, prop_mode,
+            extend_phase = prop_space.extend_phase, vars, corr, vars_corr, asinh, Δt,
+            noise, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
     else
-        return PhaseDynamics(
-            y, d, τ; reducer_phase, prop_mode, asinh = isnothing(asinh) ? false : asinh,
-            kwargs_embedding, kwargs_propagator, kwargs_decoder
-        )
+        return PhaseDynamics(y, d, τ; delay, reducer_delay, reducer_phase, prop_mode,
+            vars, corr, vars_corr, asinh, Δt, noise, θ_init, kernel, δ, δ_max, optimizer,
+            backend, iterations, g_tol, show_trace)
     end
 end

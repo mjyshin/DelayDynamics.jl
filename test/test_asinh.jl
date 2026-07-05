@@ -128,8 +128,7 @@ using Test
         # And the warp is real, not a no-op: roll the whole thing out end-to-end.
         dyn = DataDynamics(
             StateSpaceSet(y), 2, 1; extend_phase = true, asinh = true,
-            kwargs_embedding = (; reducer_phase = PCAReducer(pratio = 0.99)),
-            kwargs_propagator = (; noise = Homoscedastic())
+            reducer_phase = PCAReducer(pratio = 0.99), noise = Homoscedastic()
         )
         sol = solve(DiscreteProblem(dyn, StateSpaceSet(y), 4))
         @test all(isfinite, Matrix(sol.y))
@@ -158,14 +157,13 @@ using Test
         end
     end
 
-    @testset "DataDynamics mirrors asinh set via kwargs_embedding (not just the top-level flag)" begin
+    @testset "DataDynamics(...; asinh=true) turns on asinh for both encoder and propagator" begin
         n_vars, N = 2, 100
         y = randn(N, n_vars) .* 2 .+ 1
 
         dyn = DataDynamics(
-            StateSpaceSet(y), 2, 1;
-            kwargs_embedding = (; reducer_phase = PCAReducer(pratio = 0.99), asinh = true),
-            kwargs_propagator = (; noise = Homoscedastic())
+            StateSpaceSet(y), 2, 1; asinh = true,
+            reducer_phase = PCAReducer(pratio = 0.99), noise = Homoscedastic()
         )
         @test has_asinh(dyn.encoder)
         @test dyn.propagator isa TransformedDataPropagator
@@ -177,26 +175,22 @@ using Test
 
         dyn_data = Dynamics(
             StateSpaceSet(y), 2, 1; asinh = true,
-            kwargs_embedding = (; reducer_phase = PCAReducer(pratio = 0.99)),
-            kwargs_propagator = (; noise = Homoscedastic())
+            reducer_phase = PCAReducer(pratio = 0.99), noise = Homoscedastic()
         )
         @test dyn_data isa DataDynamics
         @test has_asinh(dyn_data.encoder)
         @test dyn_data.propagator isa TransformedDataPropagator
 
         dyn_ext = Dynamics(
-            StateSpaceSet(y), 2, 1; asinh = true, extend_phase = true,
-            kwargs_embedding = (; reducer_phase = PCAReducer(pratio = 0.99)),
-            kwargs_propagator = (; noise = Homoscedastic())
+            StateSpaceSet(y), 2, 1; asinh = true, prop_space = DataSpace(extend_phase = true),
+            reducer_phase = PCAReducer(pratio = 0.99), noise = Homoscedastic()
         )
         @test dyn_ext isa ExtendedDataDynamics
         @test dyn_ext.propagator isa TransformedDataPropagator
 
         dyn_phase = Dynamics(
             StateSpaceSet(y), 2, 1; asinh = true, prop_space = PhaseSpace(),
-            kwargs_embedding = (; reducer_phase = PCAReducer(pratio = 0.99)),
-            kwargs_propagator = (; noise = Homoscedastic()),
-            kwargs_decoder = (; noise = Homoscedastic())
+            reducer_phase = PCAReducer(pratio = 0.99), noise = Homoscedastic()
         )
         @test dyn_phase isa PhaseDynamics
         @test dyn_phase.decoder isa TransformedDecoder

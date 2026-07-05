@@ -45,6 +45,23 @@ _to_colmajor(v::RowVecs) = Matrix(ColVecs(v))
 _to_colmajor(v::AbstractVector{<:AbstractVector}) = reduce(hcat, v)
 _to_colmajor(v::StateSpaceSet) = Matrix(ColVecs(v))
 
+# `dimension` (from StateSpaceSets, re-exported) already has methods for
+# `AbstractStateSpaceSet`/`AbstractVector{<:Real}`; these fill in the rest of `_Input`
+# (TYPE PIRACY, same rationale as the cross-type constructors above: neither `dimension`
+# nor `ColVecs`/`RowVecs`/`AbstractMatrix`/`AbstractVector{<:AbstractVector}` are ours).
+# `ColVecs`/`RowVecs` are themselves `AbstractVector{<:AbstractVector}`, so their own
+# methods below are picked over the generic one by ordinary dispatch specificity.
+dimension(v::ColVecs) = size(v.X, 1)
+dimension(v::RowVecs) = size(v.X, 2)
+dimension(v::AbstractVector{<:AbstractVector}) = length(first(v))
+function dimension(X::AbstractMatrix{<:Real})
+    @warn "Passing a raw `AbstractMatrix` is ambiguous. " *
+          "Use `ColVecs(X)` for column-major (dims × samples) or " *
+          "`RowVecs(X)` / `StateSpaceSet(X)` for row-major (samples × dims) " *
+          "to suppress this warning."
+    return size(X, 1)
+end
+
 # Like _to_colmajor but also accepts a plain vector of scalars (reshapes to 1×N).
 _targets_to_colmajor(y::AbstractVector{<:Real}) = reshape(y, 1, length(y))
 function _targets_to_colmajor(y::AbstractMatrix{<:Real})

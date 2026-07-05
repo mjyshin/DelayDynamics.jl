@@ -64,8 +64,43 @@ function Decoder(
 end
 
 """
-    Decoder(emb::Embedding, y; …) -> Decoder
+    Decoder(emb::Embedding, y; vars=nothing, noise=ImprovedMLHGP(), corr=nothing,
+            vars_corr=nothing, asinh=nothing, …) -> Decoder or TransformedDecoder
 
-Convenience wrapper. Equivalent to `Decoder(emb.z, y; …)`.
+Convenience wrapper around `Decoder(emb.z, y; ...)` — fits a decoder using the phase
+coordinates from `emb` and training data `y`. `emb` contributes only `emb.z`; nothing
+about how `emb` was fit (its own standardization, its own `asinh`, …) feeds into how the
+returned decoder standardizes or transforms `y` — see [`Decoder`](@ref)'s `z, y` method
+for what `asinh` actually does.
+
+The one thing `emb` *does* set as a default: `asinh::Union{Nothing,Bool}=nothing`, left at
+its default, mirrors `has_asinh(emb.encoder)` — fitting `emb` with `asinh=true` means the
+decoder's target uses it too, by default, with no extra flag to remember. Pass `true`/
+`false` explicitly to override.
+
+GP training kwargs: `noise::`[`NoiseModel`](@ref), `θ_init`, `kernel`, `δ`, `δ_max`,
+`optimizer`, `backend`, `iterations`, `g_tol`, `show_trace`.
 """
-Decoder(emb::Embedding, y::_Target; kwargs...) = Decoder(emb.z, y; kwargs...)
+function Decoder(
+        emb::Embedding,
+        y::_Target;
+        vars::Union{AbstractVector{Int}, Nothing} = nothing,
+        noise::NoiseModel = ImprovedMLHGP(),
+        corr::Union{Nothing, Bool, MultiOutput} = nothing,
+        vars_corr::Union{Nothing, AbstractVector{Int}} = nothing,
+        asinh::Union{Nothing, Bool} = nothing,
+        θ_init::NamedTuple = NamedTuple(),
+        kernel::Kernel = SEKernel(),
+        δ::Real = 1.0e-12,
+        δ_max::Real = 1.0e-3,
+        optimizer = nothing,
+        backend = nothing,
+        iterations::Int = 1_000,
+        g_tol::Real = 1.0e-6,
+        show_trace::Bool = false
+)
+    asinh_target = isnothing(asinh) ? has_asinh(emb.encoder) : asinh
+    gp_kw = _gp_kw(;
+        θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
+    return Decoder(emb.z, y; vars, noise, corr, vars_corr, asinh = asinh_target, gp_kw...)
+end

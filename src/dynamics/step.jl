@@ -23,14 +23,14 @@ For `PhaseDynamics`, only `Z_buf` is carried plus a single `y_last` vector for
 the decoded output.
 """
 function build_initial_state(
-        dynamics::DataDynamics{
+        dynamics::_NonExtendedDynamics{
             F, Di, P, Do, K}, Y::AbstractMatrix) where {F, Di, P, Do, K}
     size(Y, 1) == Di || throw(
         DimensionMismatch(
         "Y has $(size(Y, 1)) rows, expected indim(enc) = $Di"
     )
     )
-    enc = dynamics.encoder
+    enc = dynamics.embedding.encoder
     Δt_max = maximum(dynamics.propagator.Δt)
     n_y = max(Δt_max, delay_window(enc.d, enc.τ))
     n_z = Δt_max
@@ -57,7 +57,7 @@ function build_initial_state(dynamics::ExtendedDataDynamics{F, Di, P, Do, K},
         "Y has $(size(Y, 1)) rows, expected indim(enc) = $Di"
     )
     )
-    enc = dynamics.encoder
+    enc = dynamics.embedding.encoder
     Δt_max = maximum(dynamics.propagator.Δt)
     n_y = max(Δt_max, delay_window(enc.d, enc.τ))
     n_z = Δt_max
@@ -87,9 +87,9 @@ function build_initial_state(dynamics::ExtendedDataDynamics{F, Di, P, Do, K},
 end
 
 function build_initial_state(
-        dynamics::PhaseDynamics{F, P, D, K}, Z::AbstractMatrix,
-        y0::AbstractVector = fill(F(NaN), D)
-) where {F, P, D, K}
+        dynamics::PhaseDynamics{F, Di, P, D, K}, Z::AbstractMatrix,
+        y0::AbstractVector
+) where {F, Di, P, D, K}
     size(Z, 1) == P || throw(
         DimensionMismatch(
         "Z has $(size(Z, 1)) rows, expected phase dim P = $P"
@@ -118,7 +118,7 @@ In-place discrete-time step for [`DataDynamics`](@ref). Shifts the rolling
 """
 function simple_data_step!(du, u, p, t)
     prop = p.dynamics.propagator
-    enc = p.dynamics.encoder
+    enc = p.dynamics.embedding.encoder
     cache = p.cache
     Δt = prop.Δt
     Δt_max = maximum(Δt)
@@ -137,22 +137,14 @@ function simple_data_step!(du, u, p, t)
     y_sss = rand(prop(Z_past), Y_past; aggregator = p.aggregator)    # StateSpaceSet{D}
     y_sv = only(y_sss)                                              # SVector{D}
 
-    # Shift Y_buf left, then carry non-selected vars forward and write selected.
-    @views du.Y_buf[:, 1:(end - 1)] .= u.Y_buf[:, 2:end]
-    @views du.Y_buf[:, end] .= u.Y_buf[:, end]      # carry all (overwritten below)
-    @views du.Y_buf[prop.vars, end] .= y_sv
-
-    # Overlay any user-supplied fixed values for this horizon step.
-    _overlay_yt!(du.Y_buf, p.yt, t)
+    _shift_write_y!(du, u, p, t, prop.vars, y_sv)
 
     # Encode new phase column from the last delay_window columns of Y_buf.
     w = delay_window(enc.d, enc.τ)
     Yw = view(du.Y_buf, :, (size(du.Y_buf, 2) - w + 1):size(du.Y_buf, 2))
     predict_step!(cache.z_step, enc, Yw; cache = cache.enc_cache)
 
-    # Shift Z_buf left, append z_new.
-    @views du.Z_buf[:, 1:(end - 1)] .= u.Z_buf[:, 2:end]
-    @views du.Z_buf[:, end] .= cache.z_step
+    _shift_write_z!(du, u, cache.z_step)
 
     return du
 end
@@ -167,7 +159,7 @@ the *propagator's own* input transform (`_apply_input_transform!`), not the enco
 """
 function extended_data_step!(du, u, p, t)
     prop = p.dynamics.propagator
-    enc = p.dynamics.encoder
+    enc = p.dynamics.embedding.encoder
     cache = p.cache
     Δt = prop.Δt
     Δt_max = maximum(Δt)
@@ -184,19 +176,14 @@ function extended_data_step!(du, u, p, t)
     y_sss = rand(prop(Z_past), Y_past; aggregator = p.aggregator)
     y_sv = only(y_sss)
 
-    @views du.Y_buf[:, 1:(end - 1)] .= u.Y_buf[:, 2:end]
-    @views du.Y_buf[:, end] .= u.Y_buf[:, end]
-    @views du.Y_buf[prop.vars, end] .= y_sv
-
-    _overlay_yt!(du.Y_buf, p.yt, t)
+    _shift_write_y!(du, u, p, t, prop.vars, y_sv)
 
     w = delay_window(enc.d, enc.τ)
     Yw = view(du.Y_buf, :, (size(du.Y_buf, 2) - w + 1):size(du.Y_buf, 2))
     predict_step!(view(cache.z_step, (Di + 1):length(cache.z_step)), enc, Yw; cache = cache.enc_cache)
     _apply_input_transform!(view(cache.z_step, 1:Di), prop, view(Yw, :, size(Yw, 2)))
 
-    @views du.Z_buf[:, 1:(end - 1)] .= u.Z_buf[:, 2:end]
-    @views du.Z_buf[:, end] .= cache.z_step
+    _shift_write_z!(du, u, cache.z_step)
 
     return du
 end
@@ -204,10 +191,17 @@ end
 """
     phase_step!(du, u, p, t)
 
-In-place step for `PhaseDynamics`. Propagates phase forward, decodes into the
-data vector, and shifts the phase buffer.
+In-place step for `PhaseDynamics`. Proposes the next phase point via the phase propagator
+and decodes it into (a subset of) the ambient data. If `p.filter_phase` is `false` (the
+default), the proposal is committed directly and decoding is a decoupled side-computation
+purely for reporting `y` (`u`/`du` carry `Z_buf`+`y_last`). If `p.filter_phase` is `true`,
+the decoded value is written into `Y_buf` and the *re-encoded* window is committed instead
+— the proposal itself is discarded (`u`/`du` carry `Z_buf`+`Y_buf`, re-encoding via the
+shared `_shift_write_y!`/`_shift_write_z!` helpers, as in `simple_data_step!`). Which state
+shape `u`/`du` actually have is fixed at `DynamicalSystem`/`DiscreteProblem` construction
+time together with `filter_phase`, so the two always stay in sync.
 """
-function phase_step!(du, u, p, _t)
+function phase_step!(du, u, p, t)
     prop = p.dynamics.propagator
     dec = p.dynamics.decoder
     Δt = prop.Δt
@@ -217,16 +211,29 @@ function phase_step!(du, u, p, _t)
     j_z = reverse(n_z .- (Δt_max .- Δt))
     Z_past = ColVecs(view(u.Z_buf, :, j_z))
 
-    # Sample next phase
-    z_sss = rand(prop(Z_past); aggregator = p.aggregator)   # StateSpaceSet{P}
-    z_sv = only(z_sss)                                      # SVector{P}
+    # Propose the next phase point.
+    z_prop = only(rand(prop(Z_past); aggregator = p.aggregator))
 
-    # Decode to data
-    y_sss = rand(dec(z_sv))                                  # StateSpaceSet{D}
+    # Decode to data.
+    y_sv = only(rand(dec(z_prop)))
 
-    @views du.Z_buf[:, 1:(end - 1)] .= u.Z_buf[:, 2:end]
-    du.Z_buf[:, end] .= z_sv
-    du.y_last .= only(y_sss)
+    if p.filter_phase
+        enc = p.dynamics.embedding.encoder
+        cache = p.cache
+
+        _shift_write_y!(du, u, p, t, dec.vars, y_sv)
+
+        # Re-encode the corrected window into the phase point that gets committed.
+        w = delay_window(enc.d, enc.τ)
+        Yw = view(du.Y_buf, :, (size(du.Y_buf, 2) - w + 1):size(du.Y_buf, 2))
+        predict_step!(cache.z_step, enc, Yw; cache = cache.enc_cache)
+
+        _shift_write_z!(du, u, cache.z_step)
+    else
+        @views du.Z_buf[:, 1:(end - 1)] .= u.Z_buf[:, 2:end]
+        du.Z_buf[:, end] .= z_prop
+        du.y_last .= y_sv
+    end
 
     return du
 end
@@ -244,6 +251,33 @@ function _overlay_yt!(Y_buf::AbstractMatrix, yt::AbstractMatrix, t::Integer)
         isnan(v) || (Y_buf[i, end] = v)
     end
     return nothing
+end
+
+"""
+    _shift_write_y!(du, u, p, t, vars, y_sv)
+
+Shift `Y_buf` left by one column, carry the previous last column forward as the default for
+the new one, write `y_sv` into rows `vars` of that new column, then apply any `yt` overlay.
+Shared tail of every step function that produces a new ambient-data sample each tick.
+"""
+function _shift_write_y!(du, u, p, t, vars, y_sv)
+    @views du.Y_buf[:, 1:(end - 1)] .= u.Y_buf[:, 2:end]
+    @views du.Y_buf[:, end] .= u.Y_buf[:, end]
+    @views du.Y_buf[vars, end] .= y_sv
+    _overlay_yt!(du.Y_buf, p.yt, t)
+    return du
+end
+
+"""
+    _shift_write_z!(du, u, z_step)
+
+Shift `Z_buf` left by one column and write `z_step` into the new last column. Shared tail of
+every step function that produces a new phase sample each tick.
+"""
+function _shift_write_z!(du, u, z_step)
+    @views du.Z_buf[:, 1:(end - 1)] .= u.Z_buf[:, 2:end]
+    @views du.Z_buf[:, end] .= z_step
+    return du
 end
 
 ## Consumers ##

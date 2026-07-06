@@ -165,7 +165,7 @@ using Test
             StateSpaceSet(y), 2, 1; asinh = true,
             reducer_phase = PCAReducer(pratio = 0.99), noise = Homoscedastic()
         )
-        @test has_asinh(dyn.encoder)
+        @test has_asinh(dyn.embedding.encoder)
         @test dyn.propagator isa TransformedDataPropagator
     end
 
@@ -178,7 +178,7 @@ using Test
             reducer_phase = PCAReducer(pratio = 0.99), noise = Homoscedastic()
         )
         @test dyn_data isa DataDynamics
-        @test has_asinh(dyn_data.encoder)
+        @test has_asinh(dyn_data.embedding.encoder)
         @test dyn_data.propagator isa TransformedDataPropagator
 
         dyn_ext = Dynamics(

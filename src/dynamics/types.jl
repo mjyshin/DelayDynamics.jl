@@ -23,7 +23,31 @@ struct DataSpace <: PropSpace
 end
 DataSpace(; extend_phase::Bool = false) = DataSpace(extend_phase)
 
-struct PhaseSpace <: PropSpace end
+"""
+    PhaseSpace(; corr=nothing, vars_corr=nothing)
+
+Selects `PhaseDynamics` construction from the unified [`Dynamics`](@ref) from-data
+constructor. `corr`/`vars_corr` here configure the **phase propagator's own**
+(phase-space, dimension `P`) correlation structure — independent of the top-level
+`corr`/`vars_corr` keywords on `Dynamics`/`PhaseDynamics`, which configure the
+**decoder's** (ambient-space, dimension `Di`) correlation structure instead. A phase
+propagator and a decoder are two separately-fit GP components living in different-sized
+spaces, so a single shared `vars_corr` value would be nonsensical between them; passing
+`corr`/`vars_corr` to `PhaseSpace(...)` vs. to `Dynamics(...)`/`PhaseDynamics(...)`
+directly disambiguates which one you mean, with no new keyword names needed. This
+mirrors how [`DataSpace`](@ref)`(; extend_phase)` already carries propagator-specific
+configuration as a field rather than a top-level keyword.
+"""
+struct PhaseSpace <: PropSpace
+    corr::Union{Nothing, Bool, MultiOutput}
+    vars_corr::Union{Nothing, AbstractVector{Int}}
+end
+function PhaseSpace(;
+        corr::Union{Nothing, Bool, MultiOutput} = nothing,
+        vars_corr::Union{Nothing, AbstractVector{Int}} = nothing
+)
+    PhaseSpace(corr, vars_corr)
+end
 
 ## Data dynamics ##
 
@@ -39,30 +63,26 @@ Base.eltype(::Dynamics{F}) where {F} = F
 
 Data dynamics where the propagator consumes only the phase coordinates produced
 by the encoder. `Di = indim(encoder)`, `P = outdim(encoder)`, `Do` = output vars
-of the propagator, `K` = number of time-step lags.
+of the propagator, `K` = number of time-step lags. Carries the full
+[`Embedding`](@ref) (not just its encoder) so new ambient data can always be
+encoded into a phase point.
 
 Accepts either a [`DataPropagator`](@ref) or a [`JointDataPropagator`](@ref).
 """
 struct DataDynamics{F <: AbstractFloat, Di, P, Do, K} <:
        AbstractDataDynamics{F, Di, P, Do, K}
+    embedding::Embedding{F, Di, P}
     propagator::AbstractDataPropagator{F, P, Do, K}
-    encoder::Encoder{F}
 
     function DataDynamics(
-            propagator::AbstractDataPropagator{F, P, Do, K},
-            encoder::Encoder{F}
-    ) where {F, P, Do, K}
-        Di = indim(encoder)
-        outdim(encoder) == P || throw(
-            DimensionMismatch(
-            "encoder outdim $(outdim(encoder)) must equal propagator phase dim P=$P"
-        )
-        )
+            embedding::Embedding{F, Di, P},
+            propagator::AbstractDataPropagator{F, P, Do, K}
+    ) where {F, Di, P, Do, K}
         Di ≥ Do ||
-            throw(ArgumentError("indim(encoder)=$Di must be ≥ propagator output Do=$Do"))
+            throw(ArgumentError("indim(embedding.encoder)=$Di must be ≥ propagator output Do=$Do"))
         all(propagator.vars .≤ Di) ||
-            throw(ArgumentError("propagator vars exceed indim(encoder)=$Di"))
-        return new{F, Di, P, Do, K}(propagator, encoder)
+            throw(ArgumentError("propagator vars exceed indim(embedding.encoder)=$Di"))
+        return new{F, Di, P, Do, K}(embedding, propagator)
     end
 end
 
@@ -72,107 +92,135 @@ end
 Data dynamics where the propagator's input is the *concatenation* of standardized raw data
 and the phase coordinates (size `Di + P`). The standardized-data half is built by the
 *propagator's own* fitted transform (see `_apply_input_transform!`/`_input_std` on the
-`ExtendedData*Propagator`), not by `encoder` — `encoder` here is used only for its normal
-job, producing the phase (`Z`) half. When the propagator was also fit with `asinh=true`,
-that half is `asinh`-warped too (`_input_asinh`), from the same fit used to warp the
-regression target. Use `Propagator(z, y; extend_phase=true)` (or the `Propagator(emb, y;
-extend_phase=true)` convenience wrapper) to build the compatible propagator.
+`ExtendedData*Propagator`), not by the embedding's encoder — the encoder here is used only
+for its normal job, producing the phase (`Z`) half. When the propagator was also fit with
+`asinh=true`, that half is `asinh`-warped too (`_input_asinh`), from the same fit used to
+warp the regression target. Use `Propagator(z, y; extend_phase=true)` (or the
+`Propagator(emb, y; extend_phase=true)` convenience wrapper) to build the compatible
+propagator.
 """
 struct ExtendedDataDynamics{F <: AbstractFloat, Di, P, Do, K} <:
        AbstractDataDynamics{F, Di, P, Do, K}
+    embedding::Embedding{F, Di, P}
     propagator::AbstractDataPropagator{F, Pe, Do, K} where {Pe}
-    encoder::Encoder{F}
 
     function ExtendedDataDynamics(
-            propagator::AbstractDataPropagator{F, Pe, Do, K},
-            encoder::Encoder{F}
-    ) where {F, Pe, Do, K}
-        Di = indim(encoder)
-        P = outdim(encoder)
+            embedding::Embedding{F, Di, P},
+            propagator::AbstractDataPropagator{F, Pe, Do, K}
+    ) where {F, Di, P, Pe, Do, K}
         Pe == Di + P || throw(
             DimensionMismatch(
             "propagator phase dim Pe=$Pe must equal indim + outdim = $(Di + P)"
         )
         )
         Do ≤ Di ||
-            throw(ArgumentError("propagator output Do=$Do must be ≤ indim(encoder)=$Di"))
+            throw(ArgumentError("propagator output Do=$Do must be ≤ indim(embedding.encoder)=$Di"))
         all(propagator.vars .≤ Di) ||
-            throw(ArgumentError("propagator vars exceed indim(encoder)=$Di"))
-        return new{F, Di, P, Do, K}(propagator, encoder)
+            throw(ArgumentError("propagator vars exceed indim(embedding.encoder)=$Di"))
+        return new{F, Di, P, Do, K}(embedding, propagator)
     end
 end
 
 ## Phase dynamics ##
 
 """
-    PhaseDynamics{F, P, D, K}
+    PhaseDynamics{F, Di, P, D, K}
 
-Phase-space dynamics: a phase propagator that advances the phase coordinates,
-plus a decoder that maps phase back to (a subset of) the data variables.
+Phase-space dynamics: a phase propagator that advances the phase coordinates, plus a
+decoder that maps phase back to (a subset of) the data variables. Also carries the full
+[`Embedding`](@ref) (`Di = indim(encoder)`) so new ambient data can always be encoded into
+a phase point, and so each step can optionally be *filtered* — decoded then re-encoded
+before being committed — instead of the propagator's raw output being kept directly:
+
+    z(t) --[phase propagator]--> z'(t+1) --[decoder]--> y(t+1) --[encoder]--> z(t+1)
+
+Whether a given rollout uses this filtered recursion or the plain, fully decoupled one
+(`z'(t+1)` committed directly; decoding is a non-feedback side-computation purely for
+reporting `y`) is chosen per-[`DynamicalSystem`](@ref)/[`DiscreteProblem`](@ref) via the
+`filter_phase` keyword — see their docstrings. The two strategies need different
+per-trajectory state (a real ambient-data window `Y_buf` for filtered vs. a single `y_last`
+vector for unfiltered), so the choice is fixed when that state is built, not deferred to
+solve time the way `aggregator` is.
 """
-struct PhaseDynamics{F <: AbstractFloat, P, D, K} <: Dynamics{F, P, K}
+struct PhaseDynamics{F <: AbstractFloat, Di, P, D, K} <: Dynamics{F, P, K}
+    embedding::Embedding{F, Di, P}
     propagator::AbstractPhasePropagator{F, P, K}
     decoder::AbstractDecoder{F, P, D}
 
     function PhaseDynamics(
+            embedding::Embedding{F, Di, P},
             propagator::AbstractPhasePropagator{F, P, K},
             decoder::AbstractDecoder{F, P, D}
-    ) where {F, P, D, K}
-        return new{F, P, D, K}(propagator, decoder)
+    ) where {F, Di, P, D, K}
+        all(decoder.vars .≤ Di) ||
+            throw(ArgumentError("decoder vars exceed indim(embedding.encoder)=$Di"))
+        return new{F, Di, P, D, K}(embedding, propagator, decoder)
     end
 end
 
-Base.size(::PhaseDynamics{F, P, D, K}) where {F, P, D, K} = (P, D, K)
+Base.size(::PhaseDynamics{F, Di, P, D, K}) where {F, Di, P, D, K} = (Di, P, D, K)
+
+"""
+    _NonExtendedDynamics{F, Di, P, Do, K}
+
+Private dispatch [`Union`](@ref) of [`DataDynamics`](@ref) and [`PhaseDynamics`](@ref) —
+the two `Dynamics` subtypes whose `build_initial_state` builds a plain, non-extended
+`(Y_buf, Z_buf)` `ComponentArray` pair directly from the embedding's encoder.
+[`ExtendedDataDynamics`](@ref) is excluded because its version additionally concatenates
+the propagator's own standardized-input half into `Z_buf` and must stay a separate method.
+"""
+const _NonExtendedDynamics{F, Di, P, Do, K} = Union{
+    DataDynamics{F, Di, P, Do, K}, PhaseDynamics{F, Di, P, Do, K}}
 
 ## Dynamics constructors ##
 
 """
-    Dynamics(propagator, encoder::Encoder) -> DataDynamics or ExtendedDataDynamics
-    Dynamics(propagator, decoder::Decoder) -> PhaseDynamics
+    Dynamics(embedding::Embedding, propagator) -> DataDynamics or ExtendedDataDynamics
+    Dynamics(embedding::Embedding, propagator, decoder::AbstractDecoder) -> PhaseDynamics
 
-Dispatch to [`DataDynamics`](@ref) / [`ExtendedDataDynamics`](@ref) (when
-`encoder` is supplied) or [`PhaseDynamics`](@ref) (when `decoder` is supplied).
+Dispatch to [`DataDynamics`](@ref)/[`ExtendedDataDynamics`](@ref) (2-arg form, data
+propagator) or [`PhaseDynamics`](@ref) (3-arg form, phase propagator + decoder).
+`embedding` comes first in every form — every `Dynamics` type is built *from* an
+[`Embedding`](@ref), mirroring how `Propagator`/`Decoder` are themselves already fit from
+one (`Propagator(emb; ...)`, `Decoder(emb, y; ...)`).
 
 Pass an [`ExtendedDataPropagator`](@ref) or [`JointExtendedDataPropagator`](@ref)
 as `propagator` to obtain `ExtendedDataDynamics`; any other
 `AbstractDataPropagator` gives `DataDynamics`.
 """
-function Dynamics(propagator::JointExtendedDataPropagator, encoder::Encoder)
-    ExtendedDataDynamics(propagator, encoder)
+function Dynamics(embedding::Embedding, propagator::JointExtendedDataPropagator)
+    ExtendedDataDynamics(embedding, propagator)
 end
-function Dynamics(propagator::ExtendedDataDeltaPropagator, encoder::Encoder)
-    ExtendedDataDynamics(propagator, encoder)
+function Dynamics(embedding::Embedding, propagator::ExtendedDataDeltaPropagator)
+    ExtendedDataDynamics(embedding, propagator)
 end
-function Dynamics(propagator::ExtendedDataValuePropagator, encoder::Encoder)
-    ExtendedDataDynamics(propagator, encoder)
+function Dynamics(embedding::Embedding, propagator::ExtendedDataValuePropagator)
+    ExtendedDataDynamics(embedding, propagator)
 end
 
 # `TransformedDataPropagator` (from `Propagator(...; asinh=true)`) is generic over its
 # inner propagator, so it can't be dispatched on like the three concrete Extended* types
 # above — check the wrapped propagator instead.
-function Dynamics(propagator::TransformedDataPropagator, encoder::Encoder)
+function Dynamics(embedding::Embedding, propagator::TransformedDataPropagator)
     propagator.prop isa Union{
         JointExtendedDataPropagator, ExtendedDataDeltaPropagator, ExtendedDataValuePropagator
-    } && return ExtendedDataDynamics(propagator, encoder)
-    return DataDynamics(propagator, encoder)
+    } && return ExtendedDataDynamics(embedding, propagator)
+    return DataDynamics(embedding, propagator)
 end
 
-function Dynamics(propagator::AbstractDataPropagator, encoder::Encoder)
-    DataDynamics(propagator, encoder)
+function Dynamics(embedding::Embedding, propagator::AbstractDataPropagator)
+    DataDynamics(embedding, propagator)
 end
-function Dynamics(propagator::AbstractPhasePropagator, decoder::AbstractDecoder)
-    PhaseDynamics(propagator, decoder)
+function Dynamics(
+        embedding::Embedding, propagator::AbstractPhasePropagator, decoder::AbstractDecoder
+)
+    PhaseDynamics(embedding, propagator, decoder)
 end
 
-Dynamics(p::JointExtendedDataPropagator, emb::Embedding) = Dynamics(p, emb.encoder)
-Dynamics(p::ExtendedDataDeltaPropagator, emb::Embedding) = Dynamics(p, emb.encoder)
-Dynamics(p::ExtendedDataValuePropagator, emb::Embedding) = Dynamics(p, emb.encoder)
-Dynamics(p::AbstractDataPropagator, emb::Embedding) = Dynamics(p, emb.encoder)
-
-# Type-promotion: DataDynamics(Extended*, enc) → ExtendedDataDynamics
-DataDynamics(p::JointExtendedDataPropagator, enc::Encoder) = ExtendedDataDynamics(p, enc)
-DataDynamics(p::ExtendedDataDeltaPropagator, enc::Encoder) = ExtendedDataDynamics(p, enc)
-DataDynamics(p::ExtendedDataValuePropagator, enc::Encoder) = ExtendedDataDynamics(p, enc)
+# Type-promotion: DataDynamics(emb, Extended*) → ExtendedDataDynamics
+DataDynamics(emb::Embedding, p::JointExtendedDataPropagator) = ExtendedDataDynamics(emb, p)
+DataDynamics(emb::Embedding, p::ExtendedDataDeltaPropagator) = ExtendedDataDynamics(emb, p)
+DataDynamics(emb::Embedding, p::ExtendedDataValuePropagator) = ExtendedDataDynamics(emb, p)
 
 ## From-data convenience constructors ##
 
@@ -234,13 +282,13 @@ function DataDynamics(
     emb = Embedding(y, d, τ; delay, asinh, reducer_delay, reducer_phase)
     prop = Propagator(emb, y; prop_mode, extend_phase, vars, corr, vars_corr, asinh,
         Δt, noise, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
-    return Dynamics(prop, emb.encoder)
+    return Dynamics(emb, prop)
 end
 
 """
     PhaseDynamics(y, d, τ=1; delay=1:dimension(y), reducer_delay=nothing, reducer_phase=PCAReducer(),
-                  prop_mode=JointMode(), vars=nothing, corr=nothing, vars_corr=nothing,
-                  asinh=false, Δt=1, noise=ImprovedMLHGP(), θ_init=NamedTuple(),
+                  prop_mode=JointMode(), prop_space=PhaseSpace(), vars=nothing, corr=nothing,
+                  vars_corr=nothing, asinh=false, Δt=1, noise=ImprovedMLHGP(), θ_init=NamedTuple(),
                   kernel=SEKernel(), δ=1e-12, δ_max=1e-3, optimizer=nothing, backend=nothing,
                   iterations=1_000, g_tol=1e-6, show_trace=false)
 
@@ -252,12 +300,16 @@ a [`Decoder`](@ref), and composes them into a [`PhaseDynamics`](@ref).
 - `vars` → `Decoder(emb, y; vars, ...)` — which ambient data indices the decoder reads
   out (the phase `Propagator` has no analogous notion of `vars`; it always propagates the
   complete phase vector).
-- `corr`, `vars_corr`, `Δt`, `noise`, `θ_init`, `kernel`, `δ`, `δ_max`, `optimizer`,
-  `backend`, `iterations`, `g_tol`, `show_trace` feed **both** `Propagator(emb; ...)` and
-  `Decoder(emb, y; ...)` identically — one top-level value drives both fits (`Δt` is only
-  actually consumed by the propagator, since `Decoder` has no `Δt` keyword). If you need
-  these to diverge between the propagator and decoder fits, build `Embedding`/
-  `Propagator`/`Decoder` separately instead of using this one-shot convenience.
+- `corr`, `vars_corr` configure the **decoder's** (ambient-space) correlation structure,
+  matching `DataDynamics`'s convention; pass `prop_space=PhaseSpace(; corr, vars_corr)` to
+  configure the **phase propagator's own** (phase-space) correlation structure instead —
+  see [`PhaseSpace`](@ref)'s docstring for why these must be kept separate.
+- `Δt`, `noise`, `θ_init`, `kernel`, `δ`, `δ_max`, `optimizer`, `backend`, `iterations`,
+  `g_tol`, `show_trace` feed **both** `Propagator(emb; ...)` and `Decoder(emb, y; ...)`
+  identically — one top-level value drives both fits (`Δt` is only actually consumed by
+  the propagator, since `Decoder` has no `Δt` keyword). If you need these to diverge
+  between the propagator and decoder fits, build `Embedding`/`Propagator`/`Decoder`
+  separately instead of using this one-shot convenience.
 
 `asinh::Bool=false` is shared, verbatim, between `Embedding` and `Decoder` — see
 [`DataDynamics`](@ref)'s docstring for the full rationale (same "shared like `kernel`/
@@ -273,6 +325,7 @@ function PhaseDynamics(
         reducer_delay::Union{Nothing, Reducer} = nothing,
         reducer_phase::Union{Nothing, Reducer} = PCAReducer(),
         prop_mode::PropMode = JointMode(),
+        prop_space::PhaseSpace = PhaseSpace(),
         vars::Union{AbstractVector{Int}, Nothing} = nothing,
         corr::Union{Nothing, Bool, MultiOutput} = nothing,
         vars_corr::Union{Nothing, AbstractVector{Int}} = nothing,
@@ -290,11 +343,11 @@ function PhaseDynamics(
         show_trace::Bool = false
 )
     emb = Embedding(y, d, τ; delay, asinh, reducer_delay, reducer_phase)
-    prop = Propagator(emb; prop_mode, corr, vars_corr, Δt, noise, θ_init, kernel, δ,
-        δ_max, optimizer, backend, iterations, g_tol, show_trace)
+    prop = Propagator(emb; prop_mode, corr = prop_space.corr, vars_corr = prop_space.vars_corr,
+        Δt, noise, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
     dec = Decoder(emb, y; vars, noise, corr, vars_corr, asinh, θ_init, kernel, δ, δ_max,
         optimizer, backend, iterations, g_tol, show_trace)
-    return PhaseDynamics(prop, dec)
+    return Dynamics(emb, prop, dec)
 end
 
 """
@@ -307,13 +360,18 @@ end
 Unified from-data constructor. `prop_space=DataSpace()` (default) dispatches to
 [`DataDynamics`](@ref); `prop_space=PhaseSpace()` dispatches to [`PhaseDynamics`](@ref).
 Every other keyword is shared verbatim across both — see those two docstrings for what
-each one does. Two caveats from flattening both branches into one signature:
+each one does. Caveats from flattening both branches into one signature:
 
 - `extend_phase` has no top-level keyword here: request it via
   `prop_space=DataSpace(; extend_phase=true)` — it's meaningless under `PhaseSpace()` (no
   "extended" phase propagator exists, since a phase propagator has no `y` target to
   extend with in the first place), so it lives on [`DataSpace`](@ref) instead of being a
   keyword that would be silently ignored for the other space.
+- Symmetrically, the phase propagator's own correlation structure has no top-level
+  keyword here either: request it via `prop_space=PhaseSpace(; corr=..., vars_corr=...)`.
+  The top-level `corr`/`vars_corr` keywords always mean "ambient/output-space
+  correlation" — the propagator's for `DataSpace()`, the decoder's for `PhaseSpace()` —
+  matching `DataDynamics`'s existing convention in both branches.
 - `vars` means different things in each branch: under `DataSpace()` it is `Propagator`'s
   "which output data vars to predict"; under `PhaseSpace()` it is forwarded *only* to
   `Decoder` — "which ambient data indices to read out" — the phase propagator always
@@ -356,7 +414,7 @@ function Dynamics(
             noise, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
     else
         return PhaseDynamics(y, d, τ; delay, reducer_delay, reducer_phase, prop_mode,
-            vars, corr, vars_corr, asinh, Δt, noise, θ_init, kernel, δ, δ_max, optimizer,
-            backend, iterations, g_tol, show_trace)
+            prop_space = prop_space::PhaseSpace, vars, corr, vars_corr, asinh, Δt, noise,
+            θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
     end
 end

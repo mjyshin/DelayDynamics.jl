@@ -34,66 +34,68 @@ end
 """
     DelayStepParams{D, F, M, C}
 
-Parameters passed to the SciML step function. `dynamics`, `aggregator`, and
-`data` are shared (same reference) across all trajectories; `cache` is freshly
-allocated per trajectory to avoid thread races.
+Parameters passed to the SciML step function. `dynamics`, `aggregator`, `yt`, and
+`filter_phase` are shared (same reference/value) across all trajectories; `cache` is
+freshly allocated per trajectory to avoid thread races. `filter_phase` only affects
+[`PhaseDynamics`](@ref)'s step function; it is fixed at `DiscreteProblem`/`DynamicalSystem`
+construction time (unlike `aggregator`, it changes the required state shape, so it cannot
+be a solve-time override — see [`PhaseDynamics`](@ref)'s docstring).
 """
 struct DelayStepParams{
     D <: Dynamics, F, M <: Union{Nothing, AbstractMatrix}, C <: DelayCache}
     dynamics::D
     aggregator::F
     yt::M
+    filter_phase::Bool
     cache::C
 end
 
 """
-    make_step_params(dyn; aggregator=Mixture(), yt=nothing) -> DelayStepParams
+    make_step_params(dyn; aggregator=Mixture(), yt=nothing, filter_phase=false) -> DelayStepParams
 """
-function make_step_params(dyn::Dynamics; aggregator::AbstractAggregator = Mixture(), yt = nothing)
-    return DelayStepParams(dyn, aggregator, _normalize_yt(yt, eltype(dyn)), _make_cache(dyn))
+function make_step_params(
+        dyn::Dynamics; aggregator::AbstractAggregator = Mixture(), yt = nothing,
+        filter_phase::Bool = false
+)
+    return DelayStepParams(
+        dyn, aggregator, _normalize_yt(yt, eltype(dyn)), filter_phase, _make_cache(dyn))
 end
 
 """
     make_step_params_like(p) -> DelayStepParams
 
-New `DelayStepParams` with the same `dynamics`, `aggregator`, and `yt` as `p`
-but a fresh `cache`. Used when spawning additional trajectories.
+New `DelayStepParams` with the same `dynamics`, `aggregator`, `yt`, and `filter_phase` as
+`p` but a fresh `cache`. Used when spawning additional trajectories.
 """
 function make_step_params_like(p::DelayStepParams)
-    DelayStepParams(p.dynamics, p.aggregator, p.yt, _make_cache(p.dynamics))
+    DelayStepParams(p.dynamics, p.aggregator, p.yt, p.filter_phase, _make_cache(p.dynamics))
 end
 
-function _make_cache(dyn::AbstractDataDynamics)
+# Every `Dynamics` type now carries a real `.embedding.encoder` (PhaseDynamics included),
+# so one method suffices — unfiltered `phase_step!` simply doesn't use `p.cache`.
+function _make_cache(dyn::Dynamics)
     F = eltype(dyn)
-    z_len = dyn isa ExtendedDataDynamics ? indim(dyn.encoder) + outdim(dyn.encoder) :
-            outdim(dyn.encoder)
-    return DelayCache{F}(make_step_cache(dyn.encoder), Vector{F}(undef, z_len))
-end
-function _make_cache(dyn::PhaseDynamics)
-    F = eltype(dyn)
-    P = outdim(dyn.decoder)
-    return DelayCache{F}(
-        EncoderCache{F}(
-            Matrix{F}(undef, 0, 0),
-            Matrix{F}(undef, 0, 0),
-            Matrix{F}(undef, 0, 0),
-            Matrix{F}(undef, 0, 0),
-            Vector{F}(undef, 0),
-            Vector{F}(undef, 0)
-        ),
-        Vector{F}(undef, P)
-    )
+    z_len = dyn isa ExtendedDataDynamics ?
+            indim(dyn.embedding.encoder) + outdim(dyn.embedding.encoder) :
+            outdim(dyn.embedding.encoder)
+    return DelayCache{F}(make_step_cache(dyn.embedding.encoder), Vector{F}(undef, z_len))
 end
 
 ## DiscreteProblem ##
 
 """
-    DiscreteProblem(dyn::Dynamics, y0, tspan; yt=nothing) -> DiscreteProblem
+    DiscreteProblem(dyn::Dynamics, y0, tspan; z0=nothing, filter_phase=false, yt=nothing)
 
-Build a standard `SciMLBase.DiscreteProblem` for one trajectory of the delay
-dynamics. `y0` is the IC: data history `(I × n)` for `DataDynamics` (or a
-`StateSpaceSet` in samples × dims), phase history `(P × n)` for
-`PhaseDynamics`.
+Build a standard `SciMLBase.DiscreteProblem` for one trajectory of the delay dynamics.
+Exactly one of `y0`/`z0` is required, depending on the model and `filter_phase` — see
+[`_dynamics_initial_state`](@ref) for the full contract. In short: `y0` (a real
+ambient-data history `(I × n)`, or a `StateSpaceSet` in samples × dims) is required for
+`DataDynamics`/`ExtendedDataDynamics` and for `PhaseDynamics` with `filter_phase=true`; `z0`
+(a phase-space window or vector) is required for `PhaseDynamics` with `filter_phase=false`
+(the default) — pass `y0=nothing` explicitly in that case, e.g.
+`DiscreteProblem(dyn, nothing, (0, 5); z0=z0_window)`. `filter_phase` is fixed here, at
+construction time, since it changes the required state shape — not a solve-time choice like
+`aggregator`, see [`PhaseDynamics`](@ref)'s docstring.
 
 The aggregator strategy is not chosen here — it's a solve-time choice, made via
 `solve(prob, aggregator)` or `DynamicalSystem(prob; aggregator=...)`.
@@ -103,36 +105,20 @@ Returned object is a plain `SciMLBase.DiscreteProblem`; wrap with
 `DynamicalSystem(prob_disc)` for the DynamicalSystems-style API.
 """
 function SciMLBase.DiscreteProblem(
-        dyn::AbstractDataDynamics,
-        y0::_Input,
+        dyn::Dynamics,
+        y0,
         tspan::Tuple{<:Integer, <:Integer};
-        z0 = fill(eltype(dyn)(NaN), size(dyn, 2)),
+        z0 = nothing,
+        filter_phase::Bool = false,
         yt = nothing
 )
-    F = eltype(dyn)
-    Y0 = Matrix{F}(_to_colmajor(y0))
-    u0 = build_initial_state(dyn, Y0)
-    _apply_z0!(dyn, u0, _normalize_z0(dyn, z0))
+    u0, _ = _dynamics_initial_state(dyn, y0, z0, filter_phase)
     # aggregator here is a structural placeholder — solve()/DynamicalSystem(prob)
     # always rebuild `p` fresh with the caller's real choice before stepping.
-    p = make_step_params(dyn; yt = yt)
-    step_fn = dyn isa ExtendedDataDynamics ? extended_data_step! : simple_data_step!
+    p = make_step_params(dyn; yt = yt, filter_phase = filter_phase)
+    step_fn = dyn isa ExtendedDataDynamics ? extended_data_step! :
+              dyn isa PhaseDynamics ? phase_step! : simple_data_step!
     return DiscreteProblem(step_fn, u0, tspan, p)
-end
-
-function SciMLBase.DiscreteProblem(
-        dyn::PhaseDynamics,
-        z0::_Input,
-        tspan::Tuple{<:Integer, <:Integer};
-        y0::AbstractVector = fill(eltype(dyn)(NaN), size(dyn, 2))
-)
-    F = eltype(dyn)
-    Z0 = Matrix{F}(_to_colmajor(z0))
-    y0_init = _resolve_phase_y0(dyn, Z0, y0)
-    u0 = build_initial_state(dyn, Z0, y0_init)
-    # aggregator here is a structural placeholder — see comment above.
-    p = make_step_params(dyn)
-    return DiscreteProblem(phase_step!, u0, tspan, p)
 end
 
 # Single Int tspan: treated as horizon `0:tspan`
@@ -189,7 +175,10 @@ function DynamicalSystemsBase.DynamicalSystem(
         rng::Random.AbstractRNG = Random.default_rng()
 )
     dyn = prob.p.dynamics
-    p = make_step_params(dyn; aggregator = aggregator, yt = prob.p.yt)
+    # filter_phase is fixed at DiscreteProblem-construction time (it determines u0's
+    # shape) — carried through unchanged here, not re-supplied, unlike aggregator.
+    p = make_step_params(dyn; aggregator = aggregator, yt = prob.p.yt,
+        filter_phase = prob.p.filter_phase)
     return DelayDynamicalSystem(
         dyn, prob.u0, [copy(prob.u0)],
         [p],

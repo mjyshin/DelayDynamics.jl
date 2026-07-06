@@ -18,7 +18,7 @@ using Test
         emb = Embedding(y_sss, 3; reducer_phase = PCAReducer(pratio = 0.99))
         prop = Propagator(
             emb.z, y_sss; prop_mode, vars = 1:2, Δt = 1, noise = Homoscedastic())
-        dyn = Dynamics(prop, emb.encoder)
+        dyn = Dynamics(emb, prop)
         return y_sss, emb, prop, dyn
     end
 

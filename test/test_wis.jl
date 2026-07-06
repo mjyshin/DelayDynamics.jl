@@ -15,7 +15,7 @@ using Test
         vars = 1:2, Δt = 1,
         noise = Homoscedastic()
     )
-    dyn = Dynamics(prop, emb.encoder)
+    dyn = Dynamics(emb, prop)
     sys = DynamicalSystem(dyn, y_sss)
     sol = trajectory(sys, 4; trajectories = 12)
 

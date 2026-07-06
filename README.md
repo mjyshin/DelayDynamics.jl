@@ -1,4 +1,4 @@
-# DelayForecasts
+# DelayDynamics
 
 [![Build Status](https://github.com/mjyshin/DelayForecasts.jl/actions/workflows/CI.yml/badge.svg?branch=main)](https://github.com/mjyshin/DelayForecasts.jl/actions/workflows/CI.yml?query=branch%3Amain)
 
@@ -12,7 +12,7 @@ Once you have installed [Julia](https://julialang.org/) (e.g., using [`juliaup`]
 1. Pressing `]` to get to the Pkg REPL (and, optionally, activating your project-specific Julia environment)
 2. Using the `dev` command (instead of `add` for registered packages)
 
-```
+```julia
 (myenv) pkg> dev /path/to/DelayDynamics
 ```
 
@@ -66,13 +66,13 @@ $$\Delta\mathbf z(t) = \mathbf g(\mathbf z(t)) + \Delta\mathbf w(\mathbf z(t)).$
 
 ## 3&ensp;Implementation
 
-As Julia matrices are column-major, we assume that the time series $\mathbf y_{1:N}$ are stored in the form of a data matrix $Y \in \mathbb R^{M \times N}$, where each *column* is a sample in time. While it is possible to keep working in this form, we strongly advise wrapping the data in a `StateSpaceSet` from [`DynamicalSystems.jl`](https://github.com/JuliaDynamics/DynamicalSystems.jl) to reduce ambiguitity:
+As Julia matrices are column-major, we will assume that the time series $\mathbf y_{1:N}$ are stored in the form of a data matrix $Y \in \mathbb R^{M \times N}$, where each *column* is a sample in time. While it is possible to keep working in this form, we strongly advise wrapping the data in a `StateSpaceSet` from [`DynamicalSystems.jl`](https://github.com/JuliaDynamics/DynamicalSystems.jl) to reduce ambiguitity:
 
 ```julia
 y = StateSpaceSet(Y')    # note the transpose
 ```
 
-Now it is clear that `y` is a time series of length $N$, where each element is $M$-dimensional.
+Now, it is clear that `y` is a time series of length $N$, where each element is $M$-dimensional.
 
 ### 3.1&ensp;Training the encoder
 
@@ -130,13 +130,13 @@ sol = trajectories(sys, h; trajectories=n_traj)
 Instead of using the `DynamicalSystems.jl` API, we can instead solve our method with the `Problem` and `Solution` structures familiar in [`OrdinaryDiffEq.jl`](https://github.com/SciML/OrdinaryDiffEq.jl) and the greater SciML ecosystem. In the end, they result in the same solution.
 
 ```julia
-disc_prob = DiscreteProblem(dyn, y, (0, h); z0=z)
+prob_disc = DiscreteProblem(dyn, y, (0, h); z0=z)
 ```
 
 ```julia
-ens_prob = EnsembleProblem(disc_prob; trajectories=n_traj)
+prob_ens = EnsembleProblem(prob_disc; trajectories=n_traj)
 ```
 
 ```julia
-sol = solve(ens_prob)
+sol = solve(prob_ens)
 ```

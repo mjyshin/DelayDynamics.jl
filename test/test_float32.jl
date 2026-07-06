@@ -36,7 +36,7 @@ using AbstractGPs: ColVecs
                     emb, y_sss; prop_mode = JointMode(), extend_phase = true, asinh = true,
                     vars = 1:2, Δt = 1, noise = noise, corr = corr
                 )
-                dyn = Dynamics(prop, emb.encoder)
+                dyn = Dynamics(emb, prop)
                 sol = solve(DiscreteProblem(dyn, y_sss, 4))
                 @test eltype(Matrix(sol.y)) == Float32
                 @test all(isfinite, Matrix(sol.y))
@@ -93,7 +93,7 @@ using AbstractGPs: ColVecs
                         emb2.z, y2_sss; prop_mode = DeltaMode(), vars = 1:2, Δt = 1,
                         noise = noise, corr = corr, kernel = kernel
                     )
-                    dyn = Dynamics(prop, emb2.encoder)
+                    dyn = Dynamics(emb2, prop)
                     sol = solve(DiscreteProblem(dyn, y2_sss, 4))
                     @test eltype(Matrix(sol.y)) == Float32
                     @test all(isfinite, Matrix(sol.y))

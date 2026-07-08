@@ -9,7 +9,13 @@ function _indep_mean(fgp::FiniteMOGP)
     stack(mean(m(ColVecs(fgp.X))) for m in fgp.gp.models; dims = 1)
 end
 function _indep_var(fgp::FiniteMOGP)
-    stack(var(m(ColVecs(fgp.X))) for m in fgp.gp.models; dims = 1)
+    # AbstractGPs computes posterior var as diag(K) - diag(A'A); this can dip
+    # slightly below zero from floating-point roundoff (worse in Float32),
+    # which would otherwise blow up sqrt() downstream in std()/marginals().
+    stack(begin
+        v = var(m(ColVecs(fgp.X)))
+        max.(zero(eltype(v)), v)
+    end for m in fgp.gp.models; dims = 1)
 end
 function _indep_rand(rng::Random.AbstractRNG, fgp::FiniteMOGP)
     stack(rand(rng, m(ColVecs(fgp.X))) for m in fgp.gp.models; dims = 1)

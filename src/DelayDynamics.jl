@@ -21,6 +21,7 @@ export indim, outdim                                 # exposed here because Stat
 using OrdinaryDiffEq                      # provides FunctionMap solver for DiscreteProblem
 using ProgressMeter
 using Random
+using Logging
 import AbstractGPs: ColVecs, RowVecs    # import before @reexport to allow constructor extension in utils.jl
 @reexport using AbstractGPs             # to expose kernel types and `Kernel`
 using SciMLBase
@@ -68,6 +69,9 @@ export save_gp, load_gp
 # utils.jl needs the MultiOutput specs above in scope (for `_resolve_corr`); the
 # HeteroscedasticGPs submodule above is self-contained and doesn't need utils.jl.
 include("utils.jl")
+
+include("logging.jl")
+export quietly, @quietly
 
 ## Stage 1: encoding ##
 

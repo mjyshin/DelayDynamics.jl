@@ -127,7 +127,23 @@ function optimize_loss(
             G .= grad
             return F !== nothing ? val : nothing
         elseif F !== nothing
-            return loss_packed(x)
+            # Value-only query — this is exactly the path LineSearches.jl's BackTracking
+            # uses for its trial steps (`make_ϕ_dϕ`'s `ϕ(α)` → `NLSolversBase.value!` →
+            # `only_fg!`'s `make_f`), never Zygote/AD (that only runs in the G!==nothing
+            # branch above, at the initial point and at line-search-accepted iterates).
+            # A transient ill-conditioned trial point here is expected/routine during
+            # backtracking, not a reason to abort the whole optimization — catching it
+            # here and returning Inf lets BackTracking simply shrink the step and keep
+            # searching, instead of the exception propagating out to `_fit_with_jitter`
+            # and forcing a full restart from θ_init at coarser jitter. Safe to catch
+            # inside this closure (unlike the G!==nothing branch) precisely because no
+            # AD runs on this path.
+            return try
+                loss_packed(x)
+            catch e
+                e isa LinearAlgebra.PosDefException || rethrow(e)
+                eltype(x)(Inf)
+            end
         end
     end
 
@@ -145,7 +161,7 @@ throw `PosDefException`) or the jitter exceeds `δ_max`. Non-Cholesky exceptions
 are re-thrown immediately.
 """
 function _fit_with_jitter(builder, δ_start::Real, δ_max::Real)
-    # `oftype(δ_max, ...)` (not `float(...)`/a bare `1.0e-12` literal) so that when the
+    # `oftype(δ_max, ...)` (not `float(...)`/a bare `1.0e-9` literal) so that when the
     # caller has already narrowed δ_max to the working precision (e.g. Float32), δ stays
     # in that precision throughout instead of silently promoting to Float64.
     δ = oftype(δ_max, δ_start)
@@ -154,8 +170,10 @@ function _fit_with_jitter(builder, δ_start::Real, δ_max::Real)
             return builder(δ), δ
         catch e
             e isa LinearAlgebra.PosDefException || rethrow(e)
-            # Multiply by 10 each retry; treat exact zero as unset → 1e-12.
-            δ = δ > 0 ? δ * 10 : oftype(δ_max, 1.0e-12)
+            # Multiply by 10 each retry; treat exact zero as unset → 1e-9 (matches the
+            # `δ_start` default below and AbstractGPs.jl's own convention for a jitter
+            # value chosen "to avoid numerical issues", e.g. `SamplePlot`'s `gp(x, 1e-9)`).
+            δ = δ > 0 ? δ * 10 : oftype(δ_max, 1.0e-9)
         end
     end
     error("Cholesky decomposition failed at all jitter levels up to δ_max=$δ_max")

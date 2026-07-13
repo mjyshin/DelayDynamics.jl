@@ -228,7 +228,7 @@ DataDynamics(emb::Embedding, p::ExtendedDataValuePropagator) = ExtendedDataDynam
     DataDynamics(y, d, τ=1; delay=1:dimension(y), reducer_delay=nothing, reducer_phase=PCAReducer(),
                  prop_mode=JointMode(), extend_phase=false, vars=nothing, corr=nothing,
                  vars_corr=nothing, asinh=false, Δt=1, noise=ImprovedMLHGP(), θ_init=NamedTuple(),
-                 kernel=SEKernel(), δ=1e-12, δ_max=1e-3, optimizer=nothing, backend=nothing,
+                 kernel=SEKernel(), δ=1e-9, δ_max=1e-3, optimizer=nothing, backend=nothing,
                  iterations=1_000, g_tol=1e-6, show_trace=false)
 
 One-shot constructor: fits an [`Embedding`](@ref), trains a data [`Propagator`](@ref), and
@@ -271,7 +271,7 @@ function DataDynamics(
         noise::NoiseModel = ImprovedMLHGP(),
         θ_init::NamedTuple = NamedTuple(),
         kernel::Kernel = SEKernel(),
-        δ::Real = 1.0e-12,
+        δ::Real = 1.0e-9,
         δ_max::Real = 1.0e-3,
         optimizer = nothing,
         backend = nothing,
@@ -289,7 +289,7 @@ end
     PhaseDynamics(y, d, τ=1; delay=1:dimension(y), reducer_delay=nothing, reducer_phase=PCAReducer(),
                   prop_mode=JointMode(), prop_space=PhaseSpace(), vars=nothing, corr=nothing,
                   vars_corr=nothing, asinh=false, Δt=1, noise=ImprovedMLHGP(), θ_init=NamedTuple(),
-                  kernel=SEKernel(), δ=1e-12, δ_max=1e-3, optimizer=nothing, backend=nothing,
+                  kernel=SEKernel(), δ=1e-9, δ_max=1e-3, optimizer=nothing, backend=nothing,
                   iterations=1_000, g_tol=1e-6, show_trace=false)
 
 One-shot constructor: fits an [`Embedding`](@ref), trains a phase [`Propagator`](@ref) and
@@ -334,7 +334,7 @@ function PhaseDynamics(
         noise::NoiseModel = ImprovedMLHGP(),
         θ_init::NamedTuple = NamedTuple(),
         kernel::Kernel = SEKernel(),
-        δ::Real = 1.0e-12,
+        δ::Real = 1.0e-9,
         δ_max::Real = 1.0e-3,
         optimizer = nothing,
         backend = nothing,
@@ -354,7 +354,7 @@ end
     Dynamics(y, d, τ=1; prop_space=DataSpace(), delay=1:dimension(y), reducer_delay=nothing,
              reducer_phase=PCAReducer(), prop_mode=JointMode(), vars=nothing, corr=nothing,
              vars_corr=nothing, asinh=false, Δt=1, noise=ImprovedMLHGP(), θ_init=NamedTuple(),
-             kernel=SEKernel(), δ=1e-12, δ_max=1e-3, optimizer=nothing, backend=nothing,
+             kernel=SEKernel(), δ=1e-9, δ_max=1e-3, optimizer=nothing, backend=nothing,
              iterations=1_000, g_tol=1e-6, show_trace=false)
 
 Unified from-data constructor. `prop_space=DataSpace()` (default) dispatches to
@@ -400,7 +400,7 @@ function Dynamics(
         noise::NoiseModel = ImprovedMLHGP(),
         θ_init::NamedTuple = NamedTuple(),
         kernel::Kernel = SEKernel(),
-        δ::Real = 1.0e-12,
+        δ::Real = 1.0e-9,
         δ_max::Real = 1.0e-3,
         optimizer = nothing,
         backend = nothing,

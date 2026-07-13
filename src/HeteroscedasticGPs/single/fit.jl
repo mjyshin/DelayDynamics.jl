@@ -3,7 +3,7 @@
 const θ_default = (σ = 1, l = 1, ϵ = 1.0e-1)
 
 """
-    fit(::Type{AbstractHomoscedasticGP}, X, y; θ_init=NamedTuple(), kernel=SEKernel(), δ=1e-12, δ_max=1e-3, kwargs...)
+    fit(::Type{AbstractHomoscedasticGP}, X, y; θ_init=NamedTuple(), kernel=SEKernel(), δ=1e-9, δ_max=1e-3, kwargs...)
 
 Train a single-output homoscedastic GP on inputs `X` and targets `y` (`n`).
 Returns a [`SOHomoscedasticGP`](@ref).
@@ -20,7 +20,7 @@ function fit(
         y::AbstractVector{<:Real};
         θ_init::NamedTuple = NamedTuple(),
         kernel::Kernel = SEKernel(),
-        δ::Real = 1.0e-12,
+        δ::Real = 1.0e-9,
         δ_max::Real = 1.0e-3,
         kwargs...
 )
@@ -53,7 +53,16 @@ function fit(
     θ_opt = first(
         _fit_with_jitter(δ, δ_max) do δ_curr
         J = θ -> loss(kernel, θ, X, ỹ, δ_curr)
-        θ = first(optimize_loss(J, θ_init; kwargs...))
+        θ, result = optimize_loss(J, θ_init; kwargs...)
+        # `optimize_loss`'s inner `fg!` now absorbs transient Cholesky failures at
+        # line-search trial points (returns Inf instead of throwing — see core.jl), so
+        # `Optim.optimize` can return normally even when it never found a usable point:
+        # e.g. every step direction from θ_init leads only into infeasible territory, so
+        # `LineSearches.LineSearchException` fires, `Optim.jl` catches it internally, and
+        # LBFGS just stops. Without this check that non-finite/failed result would be
+        # accepted silently as if it were a good fit. Route it into the same jitter-escalation
+        # path as an explicit Cholesky failure instead.
+        isfinite(result.minimum) || throw(LinearAlgebra.PosDefException(0))
         (θ..., ϵ = sqrt(θ.ϵ^2 + δ_curr))    # absorb jitter into noise
     end
     )
@@ -72,7 +81,7 @@ end
 
 """
     fit(::Type{AbstractMLHGP}, X, y; max_iter=20, tol=1e-4, θ_init=NamedTuple(),
-        kernel=SEKernel(), δ=1e-12, δ_max=1e-3, kwargs...)
+        kernel=SEKernel(), δ=1e-9, δ_max=1e-3, kwargs...)
 
 Train a AbstractMLHGP (Kersting et al. 2007) via the EM-like loop in Algorithm 1.
 Returns a [`SOMLHGP`](@ref).
@@ -99,7 +108,7 @@ function fit(
         tol::Real = 1.0e-4,
         θ_init::NamedTuple = NamedTuple(),
         kernel::Kernel = SEKernel(),
-        δ::Real = 1.0e-12,
+        δ::Real = 1.0e-9,
         δ_max::Real = 1.0e-3,
         kwargs...
 )
@@ -181,7 +190,7 @@ end
 
 """
     fit(::Type{AbstractImprovedMLHGP}, X, y; v=1, θ_init=NamedTuple(), kernel=SEKernel(),
-        δ=1e-12, δ_max=1e-3, kwargs...)
+        δ=1e-9, δ_max=1e-3, kwargs...)
 
 Train an improved-AbstractMLHGP heteroscedastic GP (Zhang & Ni 2020) on inputs `X` and
 targets `y` (`n`). Returns a [`SOImprovedMLHGP`](@ref).
@@ -203,7 +212,7 @@ function fit(
         v::Int = 1,
         θ_init::NamedTuple = NamedTuple(),
         kernel::Kernel = SEKernel(),
-        δ::Real = 1.0e-12,
+        δ::Real = 1.0e-9,
         δ_max::Real = 1.0e-3,
         kwargs...
 )

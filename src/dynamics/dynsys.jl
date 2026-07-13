@@ -130,8 +130,8 @@ Shared IC-building logic for [`DynamicalSystem`](@ref)/[`DiscreteProblem`](@ref)
   override of the encoder-derived phase — see [`_normalize_z0`](@ref).
 """
 function _dynamics_initial_state(dyn::Dynamics, y0, z0, filter_phase::Bool)
-    filter_phase && !(dyn isa PhaseDynamics) && throw(
-        ArgumentError("filter_phase only applies to PhaseDynamics, got $(typeof(dyn))")
+    filter_phase && !(dyn isa PhaseDynamics) && @warn(
+        "filter_phase=true only applies to PhaseDynamics, got $(typeof(dyn)) — ignoring."
     )
     F = eltype(dyn)
     if _z0_is_primary(dyn, filter_phase)

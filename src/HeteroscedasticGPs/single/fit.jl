@@ -69,7 +69,12 @@ function fit(
 
     θ_opt = (θ_opt..., σ = θ_opt.σ * s_eff, ϵ = θ_opt.ϵ * s_eff, m = m_y)
 
-    ρ_post = build_post(kernel, θ_opt, X, y, 0)
+    ρ_post, δ_used = _fit_with_jitter(zero(T), δ_max) do δ_curr
+        build_post(kernel, θ_opt, X, y, δ_curr)
+    end
+    if δ_used > 0
+        θ_opt = (θ_opt..., ϵ = sqrt(θ_opt.ϵ^2 + δ_used))
+    end
     lml = -loss(kernel, θ_opt, X, y, 0)
 
     Xt = Matrix{T}(X_mat)

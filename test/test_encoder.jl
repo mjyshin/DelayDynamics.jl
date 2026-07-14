@@ -1,4 +1,5 @@
 using DelayDynamics
+using Logging
 using Random
 using Statistics
 using Test
@@ -78,4 +79,187 @@ using Test
             reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.95))
         @test emb_nodelay.encoder.std_delay isa DelayDynamics.NoStage
     end
+end
+
+@testset "vars_delay / vars_phase partial reduction" begin
+    Random.seed!(11)
+    n_vars2, N2 = 5, 150
+    y2 = randn(N2, n_vars2)   # N2×n_vars2, samples × features
+    d2 = 4
+
+    @testset "vars_delay proper subset" begin
+        # delay-embed vars 1:3, but only reduce var 1 and 3 — var 2 stays as d2 raw rows
+        emb = Embedding(StateSpaceSet(y2), d2, 1;
+            delay = 1:3, reducer_delay = PCAReducer(n_components = 1), vars_delay = [1, 3],
+            reducer_phase = nothing)
+        dr = emb.encoder.reducer_delay
+        @test dr isa DelayDynamics.DelayReducer
+        @test dr.delay == [1, 2, 3]
+        @test dr.vars == [1, 3]
+        @test outdim(emb.encoder) == sum(dr.outdims) + d2 * (3 - 2) + (n_vars2 - 3)
+
+        Z = predict(emb.encoder, StateSpaceSet(y2))
+        @test maximum(abs.(Matrix(Z) .- Matrix(emb.z))) < 1.0e-8
+
+        # step path must match too — exercises the new d-row passthrough branch in
+        # apply_delay_reducer_step! (var 2), not just its batch counterpart.
+        enc = emb.encoder
+        Y2mat = Matrix(y2')
+        w = delay_window(enc.d, enc.τ)
+        Yw = Y2mat[:, (end - w + 1):end]
+        z = Vector{eltype(enc)}(undef, outdim(enc))
+        predict_step!(z, enc, Yw; cache = make_step_cache(enc))
+        @test z ≈ Vector(Z[end]) atol = 1.0e-8
+    end
+
+    @testset "vars_phase contiguous/prefix subset (zero-copy path)" begin
+        emb = Embedding(StateSpaceSet(y2), d2, 1;
+            delay = 1:5, reducer_delay = nothing,
+            reducer_phase = PCAReducer(pratio = 0.5), vars_phase = 1:3)
+        pr = emb.encoder.reducer_phase
+        @test pr isa DelayDynamics.PhaseReducer
+        @test length(pr.sel_ranges) == 1
+
+        Z = predict(emb.encoder, StateSpaceSet(y2))
+        @test maximum(abs.(Matrix(Z) .- Matrix(emb.z))) < 1.0e-8
+    end
+
+    @testset "vars_phase fragmented subset (gather path)" begin
+        emb = Embedding(StateSpaceSet(y2), d2, 1;
+            delay = 1:5, reducer_delay = nothing,
+            reducer_phase = PCAReducer(pratio = 0.5), vars_phase = [1, 3])
+        pr = emb.encoder.reducer_phase
+        @test length(pr.sel_ranges) > 1
+
+        step_cache = make_step_cache(emb.encoder)
+        @test length(step_cache.z_phase_sel) > 0   # gather buffer actually sized
+
+        Z = predict(emb.encoder, StateSpaceSet(y2))
+        @test maximum(abs.(Matrix(Z) .- Matrix(emb.z))) < 1.0e-8
+
+        # step path exercises apply_phase_reducer_step!'s gather branch directly (the
+        # batch predict(...) above only drives the predict!/apply_phase_reducer! side).
+        enc = emb.encoder
+        Y2mat = Matrix(y2')
+        w = delay_window(enc.d, enc.τ)
+        Yw = Y2mat[:, (end - w + 1):end]
+        z = Vector{eltype(enc)}(undef, outdim(enc))
+        predict_step!(z, enc, Yw; cache = step_cache)
+        @test z ≈ Vector(Z[end]) atol = 1.0e-8
+    end
+
+    @testset "vars_phase middle chunk (contiguous sel, fragmented rest)" begin
+        emb = Embedding(StateSpaceSet(y2), d2, 1;
+            delay = 1:5, reducer_delay = nothing,
+            reducer_phase = PCAReducer(pratio = 0.5), vars_phase = 2:2)
+        pr = emb.encoder.reducer_phase
+        @test length(pr.sel_ranges) == 1     # var 2 alone
+        @test length(pr.rest_ranges) == 2    # {1} and {3,4,5} (contiguous) → 2 runs
+
+        step_cache = make_step_cache(emb.encoder)
+        @test length(step_cache.z_phase_sel) == 0   # no gather buffer needed
+    end
+
+    @testset "vars_delay + vars_phase interaction" begin
+        # delay-embed vars 1:3; only var 2 gets reduced (to 1 dim). vars_phase selects
+        # [1,3] — index-contiguous once var 2 is excluded, but row-noncontiguous since
+        # var 2's (differently-sized) span sits between them.
+        emb = Embedding(StateSpaceSet(y2), d2, 1;
+            delay = 1:3, reducer_delay = PCAReducer(n_components = 1), vars_delay = [2],
+            reducer_phase = PCAReducer(pratio = 0.5), vars_phase = [1, 3])
+        dr = emb.encoder.reducer_delay
+        @test dr.vars == [2]
+        pr = emb.encoder.reducer_phase
+        @test length(pr.sel_ranges) == 2
+
+        Z = predict(emb.encoder, StateSpaceSet(y2))
+        @test maximum(abs.(Matrix(Z) .- Matrix(emb.z))) < 1.0e-8
+    end
+
+    @testset "vars_phase order-independence" begin
+        emb1 = Embedding(StateSpaceSet(y2), d2, 1;
+            delay = 1:5, reducer_delay = nothing,
+            reducer_phase = PCAReducer(pratio = 0.5), vars_phase = [3, 1, 2])
+        emb2 = Embedding(StateSpaceSet(y2), d2, 1;
+            delay = 1:5, reducer_delay = nothing,
+            reducer_phase = PCAReducer(pratio = 0.5), vars_phase = 1:3)
+        @test emb1.encoder.reducer_phase.sel_ranges == emb2.encoder.reducer_phase.sel_ranges
+        @test emb1.encoder.reducer_phase.rest_ranges == emb2.encoder.reducer_phase.rest_ranges
+        @test Matrix(emb1.z) ≈ Matrix(emb2.z)
+    end
+
+    @testset "default behavior unchanged (no vars_delay/vars_phase given)" begin
+        emb_new = Embedding(StateSpaceSet(y2), d2, 1;
+            delay = 1:5, reducer_delay = PCAReducer(), reducer_phase = PCAReducer(pratio = 0.9))
+        emb_old = Embedding(StateSpaceSet(y2), d2, 1;
+            delay = 1:5, reducer_delay = PCAReducer(), vars_delay = 1:5,
+            reducer_phase = PCAReducer(pratio = 0.9), vars_phase = 1:5)
+        @test emb_new.encoder.reducer_delay.vars == emb_old.encoder.reducer_delay.vars
+        @test Matrix(emb_new.z) ≈ Matrix(emb_old.z)
+    end
+
+    @testset "validation errors" begin
+        @test_throws ArgumentError Embedding(StateSpaceSet(y2), d2, 1;
+            delay = 1:3, reducer_delay = PCAReducer(), vars_delay = [4])
+        @test_throws ArgumentError Embedding(StateSpaceSet(y2), d2, 1;
+            reducer_phase = PCAReducer(), vars_phase = [n_vars2 + 1])
+        @test_throws ArgumentError Embedding(StateSpaceSet(y2), d2, 1;
+            reducer_delay = nothing, vars_delay = [1])
+        @test_throws ArgumentError Embedding(StateSpaceSet(y2), d2, 1;
+            reducer_phase = nothing, vars_phase = [1])
+    end
+
+    @testset "degenerate width-1 reducer guards" begin
+        # d=1: every delayed variable's block is 1 row — nothing for reducer_delay to reduce.
+        emb = @test_logs (:warn, r"reducer_delay") Embedding(StateSpaceSet(y2), 1, 1;
+            delay = 1:3, reducer_delay = PCAReducer(), reducer_phase = nothing)
+        @test emb.encoder.reducer_delay isa DelayDynamics.NoStage
+
+        # vars_phase isolating a single undelayed variable pools only 1 row — nothing to
+        # reduce.
+        emb2 = @test_logs (:warn, r"reducer_phase") Embedding(StateSpaceSet(y2), d2, 1;
+            delay = 1:2, reducer_delay = nothing,
+            reducer_phase = PCAReducer(pratio = 0.5), vars_phase = [3])
+        @test emb2.encoder.reducer_phase isa DelayDynamics.NoStage
+    end
+
+    @testset "explicit empty vars_phase skips silently (no warning)" begin
+        # Unlike the 1-row degenerate case just above, an explicitly empty selection is
+        # a deliberate "reduce nothing" request — matches the existing `delay=nothing`/
+        # `vars_delay=[]` precedent of a quiet skip, not a `@warn`.
+        emb = @test_logs min_level = Logging.Warn Embedding(StateSpaceSet(y2), d2, 1;
+            delay = 1:5, reducer_delay = nothing,
+            reducer_phase = PCAReducer(pratio = 0.5), vars_phase = Int[])
+        @test emb.encoder.reducer_phase isa DelayDynamics.NoStage
+    end
+
+    @testset "predict_step! zero-copy path is (near-)allocation-free" begin
+        # Regression guard for a type-instability bug found in review: deriving the
+        # phase-reducer output width from `size(predict(...), 1)` (an `Any`-typed
+        # return) instead of the cached `PhaseReducer.outdim::Int` field poisoned every
+        # downstream view/range with dynamic dispatch, even on the default "reduce
+        # everything" config that should be a plain contiguous view + one predict call.
+        # The measured cost before the fix was ~816 B/call; only the `predict` call's
+        # own unavoidable output allocation should remain now (well under half that).
+        emb = Embedding(StateSpaceSet(y2), d2, 1;
+            delay = 1:5, reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.5))
+        enc = emb.encoder
+        @test length(enc.reducer_phase.sel_ranges) == 1
+        Y2mat = Matrix(y2')
+        w = delay_window(enc.d, enc.τ)
+        Yw = Y2mat[:, (end - w + 1):end]
+        z = Vector{eltype(enc)}(undef, outdim(enc))
+        cache = make_step_cache(enc)
+        predict_step!(z, enc, Yw; cache = cache)   # warm up / compile
+        bytes = @allocated predict_step!(z, enc, Yw; cache = cache)
+        @test bytes < 800
+    end
+end
+
+@testset "Dynamics accepts a plain Vector y" begin
+    Random.seed!(7)
+    yv = randn(60)
+    dyn = DataDynamics(yv, 3, 1; reducer_phase = PCAReducer(pratio = 0.5), iterations = 2)
+    @test dyn isa DelayDynamics.DataDynamics
+    @test DelayDynamics.indim(dyn.embedding.encoder) == 1
 end

@@ -161,6 +161,15 @@ function _pca_kw(spec::Reducer)
 end
 
 # Output dimension for UMAP/DMap: explicit n_components, else a preliminary PCA estimate.
+#
+# NOTE: an earlier version of this replaced the `fit(PCA, ...)` call below with a
+# hand-rolled `eigvals`/`svdvals`-only cutoff to avoid computing the (here, discarded)
+# projection matrix. Reverted after adversarial review: for this domain's typical block
+# sizes (small `d`, larger `n`), the covariance-matrix formation both versions perform
+# dominates the cost — the eigenvector computation this was meant to skip is not the
+# bottleneck — so the rewrite bought no measurable speedup while adding real fragility
+# (it silently re-derives `MultivariateStats`'s unexported cumulative-variance cutoff
+# semantics, which could diverge on a future MultivariateStats release). Not worth it.
 function _reducer_nc(spec::Reducer, B)
     spec.n_components === nothing ?
     size(MultivariateStats.fit(MultivariateStats.PCA, B; pratio = spec.pratio), 2) :
@@ -181,35 +190,78 @@ end
 function _fit_delay_reducer(
         X::AbstractMatrix{T},
         delay::Vector{Int},
+        vars::Vector{Int},
         dim_data::Int,
         d::Int,
         spec::Reducer
 ) where {T <: AbstractFloat}
-    isempty(delay) && return _NO, copy(X)
-    blocks = _extract_delay_blocks(X, delay, dim_data, d)
+    if isempty(vars)
+        return _NO, copy(X)
+    end
+    if d ≤ 1
+        @warn "reducer_delay needs a delay window d > 1 to reduce (got d=$d); skipping — " *
+              "delayed variables are kept at their raw (unreduced) value."
+        return _NO, copy(X)
+    end
+    blocks = _extract_delay_blocks(X, delay, vars, dim_data, d)
     reducers = [_fit_one_reducer(spec, B) for B in blocks]
-    dr = DelayReducer(T, delay, reducers)
+    dr = DelayReducer(T, delay, vars, reducers)
     Z_out = _apply_delay_reducer_alloc(dr, X, d, dim_data)
     return dr, Z_out
 end
 
-function _fit_phase_reducer(Z_in::AbstractMatrix{T}, spec::Reducer) where {T <:
-                                                                           AbstractFloat}
-    reducer = _fit_one_reducer(spec, Z_in)
-    pr = PhaseReducer(T, reducer)
-    Z = Matrix{T}(MultivariateStats.predict(reducer, Z_in))
+"""
+    _fit_phase_reducer(Z_in, spec, sel_ranges, rest_ranges) -> (PhaseReducer or NoStage, Z)
+
+Fit `spec` on the rows of `Z_in` named by `sel_ranges` (gathered into one contiguous block
+only when fragmented across >1 run — a single run is fed directly as a view, no copy) and
+reassemble `Z = vcat(reduced_block, passthrough rows named by rest_ranges in order)`. Skips
+fitting (returns `NoStage`, `Z_in` unchanged) when the pooled selection has 0 rows — an
+explicit `vars_phase=[]`, silently, matching the `delay=nothing`/`vars_delay=[]` precedent
+elsewhere — or exactly 1 row, with a `@warn` in that case since reducing a single row to
+fewer dimensions is meaningless and, unlike an empty selection, isn't something the caller
+deliberately asked for.
+"""
+function _fit_phase_reducer(
+        Z_in::AbstractMatrix{T}, spec::Reducer,
+        sel_ranges::Vector{UnitRange{Int}}, rest_ranges::Vector{UnitRange{Int}}
+) where {T <: AbstractFloat}
+    nsel = sum(length, sel_ranges; init = 0)
+    if nsel == 0
+        return _NO, copy(Z_in)
+    end
+    if nsel == 1
+        @warn "reducer_phase needs more than 1 pooled row to reduce (got 1); skipping — " *
+              "the selected variable is kept at its raw (unreduced) value."
+        return _NO, copy(Z_in)
+    end
+    n = size(Z_in, 2)
+    Zsel = length(sel_ranges) == 1 ? view(Z_in, only(sel_ranges), :) :
+           _gather_ranges!(Matrix{T}(undef, nsel, n), Z_in, sel_ranges)
+    reducer = _fit_one_reducer(spec, Zsel)
+    pr = PhaseReducer(T, reducer, sel_ranges, rest_ranges)
+
+    outdim_r = pr.outdim
+    rrows = outdim_r + sum(length, rest_ranges; init = 0)
+    Z = Matrix{T}(undef, rrows, n)
+    copyto!(view(Z, 1:outdim_r, :), MultivariateStats.predict(reducer, Zsel))
+    _gather_ranges!(view(Z, (outdim_r + 1):rrows, :), Z_in, rest_ranges)
     return pr, Z
 end
 
 function _extract_delay_blocks(
-        X::AbstractMatrix{T}, delay::Vector{Int}, dim_data::Int, d::Int
+        X::AbstractMatrix{T}, delay::Vector{Int}, vars::Vector{Int}, dim_data::Int, d::Int
 ) where {T}
-    blocks = Vector{Matrix{T}}(undef, length(delay))
+    blocks = Vector{Matrix{T}}(undef, length(vars))
     row = 1
     vi = 1
-    for i in 1:dim_data
+    ri = 1
+    @inbounds for i in 1:dim_data
         if vi ≤ length(delay) && delay[vi] == i
-            blocks[vi] = Matrix{T}(view(X, row:(row + d - 1), :))
+            if ri ≤ length(vars) && vars[ri] == i
+                blocks[ri] = Matrix{T}(view(X, row:(row + d - 1), :))
+                ri += 1
+            end
             row += d
             vi += 1
         else
@@ -235,6 +287,24 @@ function _normalise_delay(delay, dim_data::Int)
     all(1 .≤ out .≤ dim_data) ||
         throw(ArgumentError("each delay index must satisfy 1 ≤ v ≤ $dim_data, got $out"))
     return out
+end
+
+"""
+    _normalise_vars(vars, base_vec, var_name, base_name) -> Vector{Int}
+
+Normalize a `vars_delay`/`vars_phase` selector: `nothing` means "everything in
+`base_vec`" (today's all-or-nothing default, preserved exactly); otherwise sorts,
+dedupes, and requires the result to be a subset of `base_vec` (`vars_delay ⊆ delay`,
+`vars_phase ⊆ 1:dim_data`). `var_name`/`base_name` are only used for the error message.
+"""
+function _normalise_vars(
+        vars, base_vec::Vector{Int}, var_name::AbstractString, base_name::AbstractString
+)
+    isnothing(vars) && return copy(base_vec)
+    v = vars isa Int ? [vars] : sort(unique(Int.(vars)))
+    issubset(v, base_vec) ||
+        throw(ArgumentError("$var_name must be a subset of $base_name, got $v"))
+    return v
 end
 
 ## Core fit entry point ##
@@ -267,8 +337,18 @@ The pipeline applies these stages in order:
   each delay block. `nothing` skips reduction; [`PCAReducer`](@ref), [`UMAPReducer`](@ref),
   [`DMapReducer`](@ref) select the method. Each spec bundles its own hyperparameters
   (`n_components`, `pratio`, `n_neighbors`, `kernel`, extra `kwargs`).
-- `reducer_phase::Union{Nothing,Reducer}=PCAReducer()`: global reduction from the
-  concatenated representation to phase space. Same spec types as `reducer_delay`.
+- `vars_delay::Union{Nothing,Int,AbstractVector{Int}}=nothing`: which of the `delay`-embedded
+  variables actually get reduced by `reducer_delay`. `nothing` (default) reduces every
+  variable in `delay` — today's all-or-nothing behavior. Must be a subset of `delay`; the
+  rest of `delay` stays as raw `d`-row delay windows. Requires `reducer_delay` to be given.
+- `reducer_phase::Union{Nothing,Reducer}=PCAReducer()`: reduction pooling the rows named by
+  `vars_phase` (default: everything) into phase space. Same spec types as `reducer_delay`.
+- `vars_phase::Union{Nothing,Int,AbstractVector{Int}}=nothing`: which *original* `1:dim_data`
+  variables get pooled into the single `reducer_phase` call. `nothing` (default) pools
+  every variable — today's "one global reducer" behavior. Variables not selected pass
+  through unchanged at whatever width they already have (1 row if never delayed, `d` rows
+  if delayed-but-not-reduced, or the `reducer_delay` outdim if delayed-and-reduced).
+  Requires `reducer_phase` to be given.
 """
 function _fit_embedding(
         Y::AbstractMatrix{T},
@@ -277,14 +357,24 @@ function _fit_embedding(
         delay::Union{Nothing, Int, AbstractVector{Int}} = 1:size(Y, 1),
         asinh::Bool = false,
         reducer_delay::Union{Nothing, Reducer} = nothing,
-        reducer_phase::Union{Nothing, Reducer} = PCAReducer()
+        vars_delay::Union{Nothing, Int, AbstractVector{Int}} = nothing,
+        reducer_phase::Union{Nothing, Reducer} = PCAReducer(),
+        vars_phase::Union{Nothing, Int, AbstractVector{Int}} = nothing
 ) where {T <: AbstractFloat}
     dim_data = size(Y, 1)
     N = size(Y, 2)
     n = N - (d - 1) * τ
     n > 0 || throw(ArgumentError("Y must have more than (d-1)τ = $((d - 1) * τ) columns"))
 
+    vars_delay !== nothing && isnothing(reducer_delay) && throw(
+        ArgumentError("vars_delay was given but reducer_delay is `nothing` — nothing to reduce")
+    )
+    vars_phase !== nothing && isnothing(reducer_phase) && throw(
+        ArgumentError("vars_phase was given but reducer_phase is `nothing` — nothing to reduce")
+    )
+
     delay_vec = _normalise_delay(delay, dim_data)
+    vars_delay_vec = _normalise_vars(vars_delay, delay_vec, "vars_delay", "delay")
 
     s0, Y_std = _fit_std(Y)
     a0 = asinh ? _ASINH : _NO
@@ -295,17 +385,27 @@ function _fit_embedding(
     delay_embed!(X, Y_std, d, τ, delay_vec)
 
     r0, Z_delay = isnothing(reducer_delay) ? (_NO, copy(X)) :
-                  _fit_delay_reducer(X, delay_vec, dim_data, d, reducer_delay)
+                  _fit_delay_reducer(X, delay_vec, vars_delay_vec, dim_data, d, reducer_delay)
 
     # Standardize between the delay reducer and the phase reducer, but only when it
     # earns its keep: a delay reduction actually happened (`r0` is a real reducer, not
-    # NoStage — which also covers the empty-`delay` case) AND a phase reducer follows
-    # (otherwise the mandatory `std_phase` below already standardizes this data).
+    # NoStage — which also covers the empty-`vars_delay` and `d≤1` cases) AND a phase
+    # reducer follows (otherwise the mandatory `std_phase` below already standardizes this
+    # data).
     s1, Z_delay = (r0 isa DelayReducer && !isnothing(reducer_phase)) ?
                   _fit_std(Z_delay) : (_NO, Z_delay)
 
-    r1, Z_phase = isnothing(reducer_phase) ? (_NO, copy(Z_delay)) :
-                  _fit_phase_reducer(Z_delay, reducer_phase)
+    r1, Z_phase = if isnothing(reducer_phase)
+        (_NO, copy(Z_delay))
+    else
+        r0_vars = r0 isa DelayReducer ? r0.vars : Int[]
+        r0_outdims = r0 isa DelayReducer ? r0.outdims : Int[]
+        vars_phase_vec = _normalise_vars(vars_phase, collect(1:dim_data), "vars_phase", "1:dim_data")
+        spans = _var_row_spans(dim_data, delay_vec, r0_vars, r0_outdims, d)
+        sel_ranges = _merge_var_ranges(spans, vars_phase_vec)
+        rest_ranges = _merge_var_ranges(spans, sort(setdiff(1:dim_data, vars_phase_vec)))
+        _fit_phase_reducer(Z_delay, reducer_phase, sel_ranges, rest_ranges)
+    end
 
     s2, Z_final = _fit_std(Z_phase)
 

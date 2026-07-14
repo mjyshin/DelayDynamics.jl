@@ -225,9 +225,10 @@ DataDynamics(emb::Embedding, p::ExtendedDataValuePropagator) = ExtendedDataDynam
 ## From-data convenience constructors ##
 
 """
-    DataDynamics(y, d, τ=1; delay=1:dimension(y), reducer_delay=nothing, reducer_phase=PCAReducer(),
-                 prop_mode=JointMode(), extend_phase=false, vars=nothing, corr=nothing,
-                 vars_corr=nothing, asinh=false, Δt=1, noise=ImprovedMLHGP(), θ_init=NamedTuple(),
+    DataDynamics(y, d, τ=1; delay=1:dimension(y), reducer_delay=nothing, vars_delay=nothing,
+                 reducer_phase=PCAReducer(), vars_phase=nothing, prop_mode=JointMode(),
+                 extend_phase=false, vars=nothing, corr=nothing, vars_corr=nothing,
+                 asinh=false, Δt=1, noise=ImprovedMLHGP(), θ_init=NamedTuple(),
                  kernel=SEKernel(), δ=1e-9, δ_max=1e-3, optimizer=nothing, backend=nothing,
                  iterations=1_000, g_tol=1e-6, show_trace=false)
 
@@ -237,7 +238,8 @@ composes them into a [`DataDynamics`](@ref) (or [`ExtendedDataDynamics`](@ref) w
 
 Every keyword is a direct pass-through, under its own name/type/default, to the
 underlying call it feeds:
-- `delay`, `reducer_delay`, `reducer_phase` → `Embedding(y, d, τ; ...)`.
+- `delay`, `reducer_delay`, `vars_delay`, `reducer_phase`, `vars_phase` →
+  `Embedding(y, d, τ; ...)`.
 - `prop_mode`, `extend_phase`, `vars`, `corr`, `vars_corr`, `Δt`, `noise`, `θ_init`,
   `kernel`, `δ`, `δ_max`, `optimizer`, `backend`, `iterations`, `g_tol`, `show_trace` →
   `Propagator(emb, y; ...)`.
@@ -252,15 +254,20 @@ divergent `kernel`/`noise` choices).
 
 `delay`'s default mirrors [`_fit_embedding`](@ref)'s: `1:dimension(y)`, i.e. "delay-embed
 every row". Pass `nothing` (or an empty vector) to skip delay embedding entirely — a real,
-distinct choice, not "use the default".
+distinct choice, not "use the default". `vars_delay`/`vars_phase` likewise mirror
+`_fit_embedding`'s defaults — `nothing` reduces every `delay`-embedded/every original
+variable respectively (today's all-or-nothing behavior); see its docstring for the
+subset-selection semantics.
 """
 function DataDynamics(
-        y::_Input,
+        y::_Target,
         d::Int,
         τ::Int = 1;
         delay::Union{Nothing, Int, AbstractVector{Int}} = 1:dimension(y),
         reducer_delay::Union{Nothing, Reducer} = nothing,
+        vars_delay::Union{Nothing, Int, AbstractVector{Int}} = nothing,
         reducer_phase::Union{Nothing, Reducer} = PCAReducer(),
+        vars_phase::Union{Nothing, Int, AbstractVector{Int}} = nothing,
         prop_mode::PropMode = JointMode(),
         extend_phase::Bool = false,
         vars::Union{Int, AbstractVector{Int}, Nothing} = nothing,
@@ -279,15 +286,16 @@ function DataDynamics(
         g_tol::Real = 1.0e-6,
         show_trace::Bool = false
 )
-    emb = Embedding(y, d, τ; delay, asinh, reducer_delay, reducer_phase)
+    emb = Embedding(y, d, τ; delay, asinh, reducer_delay, vars_delay, reducer_phase, vars_phase)
     prop = Propagator(emb, y; prop_mode, extend_phase, vars, corr, vars_corr, asinh,
         Δt, noise, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
     return Dynamics(emb, prop)
 end
 
 """
-    PhaseDynamics(y, d, τ=1; delay=1:dimension(y), reducer_delay=nothing, reducer_phase=PCAReducer(),
-                  prop_mode=JointMode(), prop_space=PhaseSpace(), vars=nothing, corr=nothing,
+    PhaseDynamics(y, d, τ=1; delay=1:dimension(y), reducer_delay=nothing, vars_delay=nothing,
+                  reducer_phase=PCAReducer(), vars_phase=nothing, prop_mode=JointMode(),
+                  prop_space=PhaseSpace(), vars=nothing, corr=nothing,
                   vars_corr=nothing, asinh=false, Δt=1, noise=ImprovedMLHGP(), θ_init=NamedTuple(),
                   kernel=SEKernel(), δ=1e-9, δ_max=1e-3, optimizer=nothing, backend=nothing,
                   iterations=1_000, g_tol=1e-6, show_trace=false)
@@ -295,7 +303,8 @@ end
 One-shot constructor: fits an [`Embedding`](@ref), trains a phase [`Propagator`](@ref) and
 a [`Decoder`](@ref), and composes them into a [`PhaseDynamics`](@ref).
 
-- `delay`, `reducer_delay`, `reducer_phase` → `Embedding(y, d, τ; ...)`.
+- `delay`, `reducer_delay`, `vars_delay`, `reducer_phase`, `vars_phase` →
+  `Embedding(y, d, τ; ...)`.
 - `prop_mode` → `Propagator(emb; ...)` (the phase propagator; it has no `y` target).
 - `vars` → `Decoder(emb, y; vars, ...)` — which ambient data indices the decoder reads
   out (the phase `Propagator` has no analogous notion of `vars`; it always propagates the
@@ -316,14 +325,18 @@ a [`Decoder`](@ref), and composes them into a [`PhaseDynamics`](@ref).
 `noise`" relationship, not a mirrored/derived default).
 
 `delay`'s default mirrors [`_fit_embedding`](@ref)'s, as in [`DataDynamics`](@ref).
+`vars_delay`/`vars_phase` likewise mirror `_fit_embedding`'s defaults — see
+[`DataDynamics`](@ref)'s docstring.
 """
 function PhaseDynamics(
-        y::_Input,
+        y::_Target,
         d::Int,
         τ::Int = 1;
         delay::Union{Nothing, Int, AbstractVector{Int}} = 1:dimension(y),
         reducer_delay::Union{Nothing, Reducer} = nothing,
+        vars_delay::Union{Nothing, Int, AbstractVector{Int}} = nothing,
         reducer_phase::Union{Nothing, Reducer} = PCAReducer(),
+        vars_phase::Union{Nothing, Int, AbstractVector{Int}} = nothing,
         prop_mode::PropMode = JointMode(),
         prop_space::PhaseSpace = PhaseSpace(),
         vars::Union{AbstractVector{Int}, Nothing} = nothing,
@@ -342,7 +355,7 @@ function PhaseDynamics(
         g_tol::Real = 1.0e-6,
         show_trace::Bool = false
 )
-    emb = Embedding(y, d, τ; delay, asinh, reducer_delay, reducer_phase)
+    emb = Embedding(y, d, τ; delay, asinh, reducer_delay, vars_delay, reducer_phase, vars_phase)
     prop = Propagator(emb; prop_mode, corr = prop_space.corr, vars_corr = prop_space.vars_corr,
         Δt, noise, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
     dec = Decoder(emb, y; vars, noise, corr, vars_corr, asinh, θ_init, kernel, δ, δ_max,
@@ -352,7 +365,8 @@ end
 
 """
     Dynamics(y, d, τ=1; prop_space=DataSpace(), delay=1:dimension(y), reducer_delay=nothing,
-             reducer_phase=PCAReducer(), prop_mode=JointMode(), vars=nothing, corr=nothing,
+             vars_delay=nothing, reducer_phase=PCAReducer(), vars_phase=nothing,
+             prop_mode=JointMode(), vars=nothing, corr=nothing,
              vars_corr=nothing, asinh=false, Δt=1, noise=ImprovedMLHGP(), θ_init=NamedTuple(),
              kernel=SEKernel(), δ=1e-9, δ_max=1e-3, optimizer=nothing, backend=nothing,
              iterations=1_000, g_tol=1e-6, show_trace=false)
@@ -384,13 +398,15 @@ each one does. Caveats from flattening both branches into one signature:
   keyword rather than doing something silent.
 """
 function Dynamics(
-        y::_Input,
+        y::_Target,
         d::Int,
         τ::Int = 1;
         prop_space::PropSpace = DataSpace(),
         delay::Union{Nothing, Int, AbstractVector{Int}} = 1:dimension(y),
         reducer_delay::Union{Nothing, Reducer} = nothing,
+        vars_delay::Union{Nothing, Int, AbstractVector{Int}} = nothing,
         reducer_phase::Union{Nothing, Reducer} = PCAReducer(),
+        vars_phase::Union{Nothing, Int, AbstractVector{Int}} = nothing,
         prop_mode::PropMode = JointMode(),
         vars::Union{Int, AbstractVector{Int}, Nothing} = nothing,
         corr::Union{Nothing, Bool, MultiOutput} = nothing,
@@ -409,12 +425,14 @@ function Dynamics(
         show_trace::Bool = false
 )
     if prop_space isa DataSpace
-        return DataDynamics(y, d, τ; delay, reducer_delay, reducer_phase, prop_mode,
-            extend_phase = prop_space.extend_phase, vars, corr, vars_corr, asinh, Δt,
-            noise, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
+        return DataDynamics(y, d, τ; delay, reducer_delay, vars_delay, reducer_phase,
+            vars_phase, prop_mode, extend_phase = prop_space.extend_phase, vars, corr,
+            vars_corr, asinh, Δt, noise, θ_init, kernel, δ, δ_max, optimizer, backend,
+            iterations, g_tol, show_trace)
     else
-        return PhaseDynamics(y, d, τ; delay, reducer_delay, reducer_phase, prop_mode,
-            prop_space = prop_space::PhaseSpace, vars, corr, vars_corr, asinh, Δt, noise,
-            θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
+        return PhaseDynamics(y, d, τ; delay, reducer_delay, vars_delay, reducer_phase,
+            vars_phase, prop_mode, prop_space = prop_space::PhaseSpace, vars, corr,
+            vars_corr, asinh, Δt, noise, θ_init, kernel, δ, δ_max, optimizer, backend,
+            iterations, g_tol, show_trace)
     end
 end

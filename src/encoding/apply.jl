@@ -160,14 +160,15 @@ end
     apply_delay_reducer!(Z_out, dr, Z_in, d, dim_data_total)
 
 Apply per-variable reduction to the delay-embedded matrix `Z_in`. Each `d`-row block
-that belongs to a row in `dr.delay` is reduced via the corresponding reducer; rows
-for variables outside `dr.delay` pass through unchanged.
+belonging to a variable in `dr.delay` either gets reduced via the corresponding reducer
+(when that variable is also in `dr.vars`) or passes through unchanged as raw `d` rows;
+rows for variables outside `dr.delay` pass through unchanged as a single row.
 
 Layout (rows of `Z_in`):
   [var₁'s d rows] [pass-through rows] [var₂'s d rows] …
 
 Layout (rows of `Z_out`):
-  [var₁'s outdim₁ rows] [pass-through rows] [var₂'s outdim₂ rows] …
+  [var₁'s outdim₁-or-d rows] [pass-through rows] [var₂'s outdim₂-or-d rows] …
 """
 function apply_delay_reducer!(
         Z_out::AbstractMatrix{T},
@@ -179,14 +180,22 @@ function apply_delay_reducer!(
     in_row = 1
     out_row = 1
     vi = 1
+    ri = 1
     @inbounds for i in 1:dim_data_total
         if vi ≤ length(dr.delay) && dr.delay[vi] == i
             d_block = view(Z_in, in_row:(in_row + d - 1), :)
-            outdim_k = dr.outdims[vi]
-            reduced = MultivariateStats.predict(dr.reducers[vi], d_block)
-            copyto!(view(Z_out, out_row:(out_row + outdim_k - 1), :), reduced)
+            if ri ≤ length(dr.vars) && dr.vars[ri] == i
+                outdim_k = dr.outdims[ri]
+                reduced = MultivariateStats.predict(dr.reducers[ri], d_block)
+                copyto!(view(Z_out, out_row:(out_row + outdim_k - 1), :), reduced)
+                out_row += outdim_k
+                ri += 1
+            else
+                # delayed but not reduced: d-row pass-through
+                copyto!(view(Z_out, out_row:(out_row + d - 1), :), d_block)
+                out_row += d
+            end
             in_row += d
-            out_row += outdim_k
             vi += 1
         else
             # 1-row pass-through
@@ -216,14 +225,21 @@ function apply_delay_reducer_step!(
     in_row = 1
     out_row = 1
     vi = 1
+    ri = 1
     @inbounds for i in 1:dim_data_total
         if vi ≤ length(dr.delay) && dr.delay[vi] == i
             block = view(z_in, in_row:(in_row + d - 1))     # length d
-            outdim_k = dr.outdims[vi]
-            reduced = MultivariateStats.predict(dr.reducers[vi], block)
-            copyto!(view(z_out, out_row:(out_row + outdim_k - 1)), reduced)
+            if ri ≤ length(dr.vars) && dr.vars[ri] == i
+                outdim_k = dr.outdims[ri]
+                reduced = MultivariateStats.predict(dr.reducers[ri], block)
+                copyto!(view(z_out, out_row:(out_row + outdim_k - 1)), reduced)
+                out_row += outdim_k
+                ri += 1
+            else
+                copyto!(view(z_out, out_row:(out_row + d - 1)), block)
+                out_row += d
+            end
             in_row += d
-            out_row += outdim_k
             vi += 1
         else
             z_out[out_row] = z_in[in_row]
@@ -239,27 +255,89 @@ function apply_delay_reducer_step!(
     z_out === z_in ? z_out : copyto!(z_out, z_in)
 end
 
+## Contiguous-range gather/scatter primitive ##
+
+"""
+    _gather_ranges!(dest, src, ranges)
+
+Copy the rows (matrix) or entries (vector) of `src` named by `ranges` — a list of maximal
+contiguous runs — into `dest` sequentially, one `copyto!` per run (never touches `dest`
+element-by-element). Shared by the fit-time pooling of `reducer_phase`'s selected rows and
+the apply-time gather/scatter in `apply_phase_reducer!`/`apply_phase_reducer_step!`.
+"""
+function _gather_ranges!(
+        dest::AbstractMatrix, src::AbstractMatrix, ranges::Vector{UnitRange{Int}}
+)
+    row = 1
+    @inbounds for r in ranges
+        w = length(r)
+        copyto!(view(dest, row:(row + w - 1), :), view(src, r, :))
+        row += w
+    end
+    return dest
+end
+
+function _gather_ranges!(
+        dest::AbstractVector, src::AbstractVector, ranges::Vector{UnitRange{Int}}
+)
+    row = 1
+    @inbounds for r in ranges
+        w = length(r)
+        copyto!(view(dest, row:(row + w - 1)), view(src, r))
+        row += w
+    end
+    return dest
+end
+
 ## PhaseReducer apply ##
 
+"""
+    apply_phase_reducer!(Z_out, pr, Z_in, scratch)
+
+Reduce the pooled rows named by `pr.sel_ranges` and write `vcat(reduced,
+passthrough rows named by pr.rest_ranges)` into `Z_out`. When `pr.sel_ranges` is a single
+contiguous run (the default — everything pooled, or any prefix/suffix/contiguous subset),
+that run is fed to `predict` directly as a view, with zero gather cost; only a fragmented
+selection (>1 run) uses `scratch` to gather into one contiguous block first. The
+passthrough side never needs `scratch`, fragmented or not — it's always written straight
+from `Z_in` into `Z_out`.
+"""
 function apply_phase_reducer!(
-        Z_out::AbstractMatrix{T}, pr::PhaseReducer{T, R}, Z_in::AbstractMatrix
+        Z_out::AbstractMatrix{T}, pr::PhaseReducer{T, R}, Z_in::AbstractMatrix,
+        scratch::AbstractMatrix{T}
 ) where {T, R}
-    copyto!(Z_out, MultivariateStats.predict(pr.reducer, Z_in))
+    Zsel = length(pr.sel_ranges) == 1 ? view(Z_in, only(pr.sel_ranges), :) :
+           _gather_ranges!(scratch, Z_in, pr.sel_ranges)
+    # `predict`'s return type isn't inferrable — read the output width from the typed
+    # `pr.outdim` field (not `size(reduced, 1)`) so the view/range bounds below stay
+    # concretely `Int`-typed; only the `copyto!` source itself touches the `Any` value.
+    outdim_r = pr.outdim
+    copyto!(view(Z_out, 1:outdim_r, :), MultivariateStats.predict(pr.reducer, Zsel))
+    _gather_ranges!(view(Z_out, (outdim_r + 1):size(Z_out, 1), :), Z_in, pr.rest_ranges)
     return Z_out
 end
 
-function apply_phase_reducer!(Z_out::AbstractMatrix, ::NoStage, Z_in::AbstractMatrix)
+function apply_phase_reducer!(
+        Z_out::AbstractMatrix, ::NoStage, Z_in::AbstractMatrix, ::AbstractMatrix
+)
     Z_out === Z_in ? Z_out : copyto!(Z_out, Z_in)
 end
 
 function apply_phase_reducer_step!(
-        z_out::AbstractVector{T}, pr::PhaseReducer{T, R}, z_in::AbstractVector
+        z_out::AbstractVector{T}, pr::PhaseReducer{T, R}, z_in::AbstractVector,
+        scratch::AbstractVector{T}
 ) where {T, R}
+    zsel = length(pr.sel_ranges) == 1 ? view(z_in, only(pr.sel_ranges)) :
+           _gather_ranges!(scratch, z_in, pr.sel_ranges)
     # Reducer's `predict` accepts a vector for single-point inference (returns vector).
-    copyto!(z_out, MultivariateStats.predict(pr.reducer, z_in))
+    # Same `pr.outdim`-not-`length(reduced)` reasoning as the batch method above.
+    outdim_r = pr.outdim
+    copyto!(view(z_out, 1:outdim_r), MultivariateStats.predict(pr.reducer, zsel))
+    _gather_ranges!(view(z_out, (outdim_r + 1):length(z_out)), z_in, pr.rest_ranges)
     return z_out
 end
 
-function apply_phase_reducer_step!(z_out::AbstractVector, ::NoStage, z_in::AbstractVector)
+function apply_phase_reducer_step!(
+        z_out::AbstractVector, ::NoStage, z_in::AbstractVector, ::AbstractVector)
     z_out === z_in ? z_out : copyto!(z_out, z_in)
 end

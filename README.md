@@ -84,7 +84,7 @@ enc = emb.encoder
 z = emb.z
 ```
 
-The delay interval `τ` is optional, with a default value of 1. The default dimensionality reduction technique applied is PCA (`reducer_phase=PCAReducer()`). We can change the it to diffusion maps by feeding the keyword argument `reducer_phase=DMapReducer()` or to UMAP with `reducer_phase=UMAPReducer()`. To turn off dimensionality reduction entirely, we can set `reducer_phase=false`.
+The delay interval `τ` is optional, with a default value of 1. The default dimensionality reduction technique applied is PCA (`reducer_phase=PCAReducer()`). We can change the it to diffusion maps by feeding the keyword argument `reducer_phase=DMapReducer()` or to UMAP with `reducer_phase=UMAPReducer()`. To turn off dimensionality reduction entirely, we can set `reducer_phase=nothing`.
 
 The output `emb` is an `Embedding` with an `.encoder` and `.z` fields. The latter, the time series $\mathbf z_{1:n}$ in phase space, is effectively the result of applying the encoder `enc` on the training data `y`:
 

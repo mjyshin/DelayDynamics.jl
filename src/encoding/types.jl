@@ -33,28 +33,34 @@ const _ASINH = AsinhStage()
 """
     DelayReducer{T, R}
 
-A per-variable dimensionality reducer applied to selected input rows after delay
-embedding. `delay` enumerates the input rows that are reduced; `reducers` holds one
-fitted reducer per entry of `delay`, all of identical concrete type `R`. The shared `R`
-lets Julia generate one specialized inner loop for the whole sweep.
+A per-variable dimensionality reducer applied to a subset of input rows after delay
+embedding. `delay` enumerates every row that was delay-embedded (`d` rows each); `vars`
+(⊆ `delay`) enumerates the subset actually reduced — one fitted reducer per entry of
+`vars`, all of identical concrete type `R` so Julia can generate one specialized inner
+loop for the whole sweep. Delayed variables in `delay` but not in `vars` pass through as
+raw `d`-row blocks (see [`apply_delay_reducer!`](@ref)).
 
 `R` will typically be `PCA{T}`, `DiffusionMap{T}`, or `UMAP.UMAPResult`.
 """
 struct DelayReducer{T <: AbstractFloat, R}
     delay::Vector{Int}
+    vars::Vector{Int}
     reducers::Vector{R}
     outdims::Vector{Int}    # outdim of each reducer, cached for layout math
 
-    function DelayReducer{T, R}(delay::Vector{Int}, reducers::Vector{R}) where {T, R}
-        length(delay) == length(reducers) ||
-            throw(DimensionMismatch("delay and reducers must have equal length"))
+    function DelayReducer{T, R}(
+            delay::Vector{Int}, vars::Vector{Int}, reducers::Vector{R}) where {T, R}
+        length(vars) == length(reducers) ||
+            throw(DimensionMismatch("vars and reducers must have equal length"))
+        issubset(vars, delay) ||
+            throw(ArgumentError("vars must be a subset of delay"))
         outdims = Int[_reducer_outdim(r) for r in reducers]
-        return new{T, R}(delay, reducers, outdims)
+        return new{T, R}(delay, vars, reducers, outdims)
     end
 end
-function DelayReducer(::Type{T}, delay::Vector{Int}, reducers::Vector{R}) where {
-        T <: AbstractFloat, R}
-    DelayReducer{T, R}(delay, reducers)
+function DelayReducer(::Type{T}, delay::Vector{Int}, vars::Vector{Int},
+        reducers::Vector{R}) where {T <: AbstractFloat, R}
+    DelayReducer{T, R}(delay, vars, reducers)
 end
 
 ## PhaseReducer ##
@@ -62,17 +68,33 @@ end
 """
     PhaseReducer{T, R}
 
-A global (post-concatenation) dimensionality reducer. Wraps a single fitted reducer of
-concrete type `R`. The wrapper exists for symmetry with `DelayReducer` and to give the
-encoder a single type to dispatch against.
+A dimensionality reducer applied to a pooled subset of rows of the post-delay-reduction
+matrix. `sel_ranges` are the row ranges (into that matrix) pooled and fed to the single
+fitted `reducer`; `rest_ranges` are the complementary row ranges that pass through
+unchanged. `outdim` caches `reducer`'s output width — `MultivariateStats.predict`'s return
+type isn't inferrable, so every consumer of its output size must read `outdim` (a plain
+`Int` field) rather than `size(predict(...), 1)`, or the resulting `Any` poisons the
+downstream view/range arithmetic in `apply_phase_reducer!`/`apply_phase_reducer_step!`
+with dynamic dispatch on every call (same reasoning as `DelayReducer.outdims`). Output
+layout is `vcat(predict(reducer, ...), passthrough rows in original variable order)` — see
+[`apply_phase_reducer!`](@ref). When every variable is selected (the default),
+`rest_ranges` is empty and `sel_ranges` is the single full-width range, recovering the
+original "one global reducer" behavior with no extra bookkeeping cost.
 """
 struct PhaseReducer{T <: AbstractFloat, R}
     reducer::R
+    sel_ranges::Vector{UnitRange{Int}}
+    rest_ranges::Vector{UnitRange{Int}}
+    outdim::Int
 
-    PhaseReducer{T, R}(reducer::R) where {T, R} = new{T, R}(reducer)
+    function PhaseReducer{T, R}(reducer::R, sel_ranges::Vector{UnitRange{Int}},
+            rest_ranges::Vector{UnitRange{Int}}) where {T, R}
+        new{T, R}(reducer, sel_ranges, rest_ranges, _reducer_outdim(reducer))
+    end
 end
-function PhaseReducer(::Type{T}, reducer::R) where {T <: AbstractFloat, R}
-    PhaseReducer{T, R}(reducer)
+function PhaseReducer(::Type{T}, reducer::R, sel_ranges::Vector{UnitRange{Int}},
+        rest_ranges::Vector{UnitRange{Int}}) where {T <: AbstractFloat, R}
+    PhaseReducer{T, R}(reducer, sel_ranges, rest_ranges)
 end
 
 ## Reducer outdim ##
@@ -206,6 +228,71 @@ Number of input time points needed to produce ONE delay-embedded column. This is
 minimum buffer width consumed by `predict_step!`.
 """
 delay_window(d::Int, τ::Int) = (d - 1) * τ + 1
+
+"""
+    _var_row_spans(dim_data, delay, vars, outdims, d) -> Vector{UnitRange{Int}}
+
+Row span (into the matrix produced by the `reducer_delay` stage) contributed by each
+original variable `1:dim_data`: width `1` if not in `delay` (never delayed), `d` if in
+`delay` but not in `vars` (delayed, not reduced), or `outdims[k]` if in `vars` (delayed
+and reduced, `k` its position in `vars`). Pass `vars = outdims = Int[]` when there is no
+`reducer_delay` stage — every delayed variable then gets width `d`.
+
+Used once at fit time to translate a `vars_phase` selection (indices into `1:dim_data`)
+into row ranges of the pre-`reducer_phase` matrix.
+"""
+function _var_row_spans(
+        dim_data::Int, delay::Vector{Int}, vars::Vector{Int}, outdims::Vector{Int}, d::Int
+)
+    spans = Vector{UnitRange{Int}}(undef, dim_data)
+    row = 1
+    vi = 1
+    ri = 1
+    @inbounds for i in 1:dim_data
+        if vi ≤ length(delay) && delay[vi] == i
+            if ri ≤ length(vars) && vars[ri] == i
+                w = outdims[ri]
+                ri += 1
+            else
+                w = d
+            end
+            spans[i] = row:(row + w - 1)
+            row += w
+            vi += 1
+        else
+            spans[i] = row:row
+            row += 1
+        end
+    end
+    return spans
+end
+
+"""
+    _merge_var_ranges(spans, var_idxs) -> Vector{UnitRange{Int}}
+
+Fold `spans[var_idxs]` (in original-variable order) into maximal contiguous row ranges.
+Since `spans` is built by a single forward walk over `1:dim_data`, two variables adjacent
+in *index* (`var_idxs[k+1] == var_idxs[k] + 1`) always have row-adjacent spans — so this
+reduces to merging consecutive-integer runs of `var_idxs`, independent of the widths in
+`spans`. `var_idxs` must be sorted and unique (as produced by `_normalise_vars`).
+"""
+function _merge_var_ranges(spans::Vector{UnitRange{Int}}, var_idxs::Vector{Int})
+    isempty(var_idxs) && return UnitRange{Int}[]
+    ranges = UnitRange{Int}[]
+    start = spans[var_idxs[1]].start
+    stop = spans[var_idxs[1]].stop
+    @inbounds for k in 2:length(var_idxs)
+        if var_idxs[k] == var_idxs[k - 1] + 1
+            stop = spans[var_idxs[k]].stop
+        else
+            push!(ranges, start:stop)
+            start = spans[var_idxs[k]].start
+            stop = spans[var_idxs[k]].stop
+        end
+    end
+    push!(ranges, start:stop)
+    return ranges
+end
 
 ## UMAP usage detection ##
 

@@ -2,6 +2,17 @@ using DelayDynamics
 using Random
 using Test
 
+# Shared by the three "DynamicalSystem(prob_disc) bridge" testsets below (one per Dynamics
+# variant: Data/Extended/Phase) — the bridge assertions are identical across variants; only
+# the `dyn`/`prob_disc` construction (in each enclosing testset) differs.
+function _test_dynamicalsystem_bridge(prob_disc)
+    sys = DynamicalSystem(prob_disc)
+    @test sys isa DelayDynamicalSystem
+    sol = trajectory(sys, 3; trajectories = 2)
+    @test sol isa EnsembleDelaySolution && sol isa DelaySolution
+    @test all(isfinite, Array(sol.y))
+end
+
 @testset "DiscreteProblem + EnsembleProblem (SciML path)" begin
     Random.seed!(20260525)
 
@@ -56,11 +67,7 @@ using Test
     end
 
     @testset "DynamicalSystem(prob_disc) bridge" begin
-        prob_disc = DiscreteProblem(dyn, y, 3)
-        sys = DynamicalSystem(prob_disc)
-        @test sys isa DelayDynamicalSystem
-        sol = trajectory(sys, 3; trajectories = 2)
-        @test sol isa EnsembleDelaySolution && sol isa DelaySolution
+        _test_dynamicalsystem_bridge(DiscreteProblem(dyn, y, 3))
     end
 
     @testset "aggregator is a solve-time choice, not a DiscreteProblem kwarg" begin
@@ -125,11 +132,7 @@ end
     end
 
     @testset "DynamicalSystem(prob_disc) bridge" begin
-        sys = DynamicalSystem(DiscreteProblem(dyn, y, 3))
-        @test sys isa DelayDynamicalSystem
-        sol = trajectory(sys, 3; trajectories = 2)
-        @test sol isa EnsembleDelaySolution
-        @test all(isfinite, Array(sol.y))
+        _test_dynamicalsystem_bridge(DiscreteProblem(dyn, y, 3))
     end
 
     @testset "Propagator(emb, y; extend_phase=true) wrapper rolls out the same as the bare form" begin
@@ -255,11 +258,7 @@ end
     end
 
     @testset "DynamicalSystem(prob_disc) bridge" begin
-        sys = DynamicalSystem(DiscreteProblem(dyn, y, (0, 3); filter_phase = true))
-        @test sys isa DelayDynamicalSystem
-        sol = trajectory(sys, 3; trajectories = 2)
-        @test sol isa EnsembleDelaySolution
-        @test all(isfinite, Array(sol.y))
+        _test_dynamicalsystem_bridge(DiscreteProblem(dyn, y, (0, 3); filter_phase = true))
     end
 
     @testset "from-data: Dynamics(y, d, τ; prop_space=PhaseSpace())" begin
@@ -273,5 +272,44 @@ end
         sol2_u = solve(DiscreteProblem(
             dyn2, nothing, (0, 5); z0 = dyn2.embedding.z[(end - 4):end], filter_phase = false))
         @test all(isfinite, Matrix(sol2_u.y))
+    end
+end
+
+@testset "Dynamics/DynamicalSystem/DiscreteProblem argument validation" begin
+    Random.seed!(20260525)
+
+    N = 80
+    t = range(0, 4π, length = N)
+    y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N)))
+
+    emb = Embedding(y, 3; reducer_phase = PCAReducer(pratio = 0.99))
+    prop = Propagator(
+        emb.z, y; prop_mode = DeltaMode(), vars = 1:2, Δt = 1, noise = Homoscedastic())
+    dyn = Dynamics(emb, prop)
+
+    @testset "trajectories must be ≥ 1" begin
+        @test_throws ArgumentError DynamicalSystem(dyn, y; trajectories = 0)
+        sys = DynamicalSystem(dyn, y)
+        @test_throws ArgumentError reinit!(sys; trajectories = 0)
+    end
+
+    @testset "horizon must be non-negative" begin
+        sys = DynamicalSystem(dyn, y)
+        @test_throws ArgumentError trajectory(sys, -1)
+    end
+
+    @testset "z0 row-count mismatch raises DimensionMismatch" begin
+        @test_throws DimensionMismatch DiscreteProblem(
+            dyn, y, 3; z0 = zeros(size(dyn, 2) + 1))
+    end
+
+    @testset "Dynamics(embedding, propagator) rejects a dimension-incompatible pair" begin
+        # propagator built to output more variables (Do=3) than the embedding's ambient
+        # input dim (Di=2) — DataDynamics's constructor must reject this combination
+        # rather than silently truncating or erroring somewhere deep in a step function.
+        y3 = StateSpaceSet(hcat(Matrix(y), sin.(t .+ 1) .+ 0.05randn(N)))
+        prop3 = Propagator(
+            emb.z, y3; prop_mode = DeltaMode(), vars = 1:3, Δt = 1, noise = Homoscedastic())
+        @test_throws ArgumentError Dynamics(emb, prop3)
     end
 end

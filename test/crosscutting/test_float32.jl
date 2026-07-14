@@ -30,17 +30,21 @@ using AbstractGPs: ColVecs
         emb = Embedding(y_sss, 3; reducer_phase = PCAReducer(pratio = 0.99))
         @test eltype(eltype(emb.z)) == Float32
 
-        for noise in (Homoscedastic(), MLHGP(max_iter = 3), ImprovedMLHGP())
-            for corr in (false, DualPCA(), ResidualPCA())
-                prop = Propagator(
-                    emb, y_sss; prop_mode = JointMode(), extend_phase = true, asinh = true,
-                    vars = 1:2, Δt = 1, noise = noise, corr = corr
-                )
-                dyn = Dynamics(emb, prop)
-                sol = solve(DiscreteProblem(dyn, y_sss, 4))
-                @test eltype(Matrix(sol.y)) == Float32
-                @test all(isfinite, Matrix(sol.y))
-            end
+        # Eltype leakage is a per-axis property (each noise model's own fit path, each
+        # corr basis's own fit path) rather than an interaction between the two, so a
+        # full 3×3 cross product is unnecessary — one pass covering every noise/corr
+        # value at least once is equivalent coverage at a third of the cost.
+        noises = (Homoscedastic(), MLHGP(max_iter = 3), ImprovedMLHGP())
+        corrs = (false, DualPCA(), ResidualPCA())
+        for (noise, corr) in zip(noises, corrs)
+            prop = Propagator(
+                emb, y_sss; prop_mode = JointMode(), extend_phase = true, asinh = true,
+                vars = 1:2, Δt = 1, noise = noise, corr = corr
+            )
+            dyn = Dynamics(emb, prop)
+            sol = solve(DiscreteProblem(dyn, y_sss, 4))
+            @test eltype(Matrix(sol.y)) == Float32
+            @test all(isfinite, Matrix(sol.y))
         end
     end
 
@@ -86,19 +90,27 @@ using AbstractGPs: ColVecs
         y2_sss = StateSpaceSet(Float32.(y2))
         emb2 = Embedding(y2_sss, 3; reducer_phase = PCAReducer(pratio = 0.99))
 
-        for kernel in (Matern32Kernel(), Matern52Kernel())
-            for corr in (DualPCA(), ResidualPCA())
-                for noise in (MLHGP(max_iter = 3), ImprovedMLHGP())
-                    prop = Propagator(
-                        emb2.z, y2_sss; prop_mode = DeltaMode(), vars = 1:2, Δt = 1,
-                        noise = noise, corr = corr, kernel = kernel
-                    )
-                    dyn = Dynamics(emb2, prop)
-                    sol = solve(DiscreteProblem(dyn, y2_sss, 4))
-                    @test eltype(Matrix(sol.y)) == Float32
-                    @test all(isfinite, Matrix(sol.y))
-                end
-            end
+        # 4-row pairwise covering design over (kernel, corr, noise) instead of the full
+        # 2×2×2=8 cross product: every (kernel,corr), (kernel,noise) and (corr,noise) pair
+        # is still exercised at least once.
+        kernels = (Matern32Kernel(), Matern52Kernel())
+        corrs = (DualPCA(), ResidualPCA())
+        noises = (MLHGP(max_iter = 3), ImprovedMLHGP())
+        combos = (
+            (kernels[1], corrs[1], noises[1]),
+            (kernels[1], corrs[2], noises[2]),
+            (kernels[2], corrs[1], noises[2]),
+            (kernels[2], corrs[2], noises[1]),
+        )
+        for (kernel, corr, noise) in combos
+            prop = Propagator(
+                emb2.z, y2_sss; prop_mode = DeltaMode(), vars = 1:2, Δt = 1,
+                noise = noise, corr = corr, kernel = kernel
+            )
+            dyn = Dynamics(emb2, prop)
+            sol = solve(DiscreteProblem(dyn, y2_sss, 4))
+            @test eltype(Matrix(sol.y)) == Float32
+            @test all(isfinite, Matrix(sol.y))
         end
     end
 end

@@ -299,9 +299,9 @@ end
 # UMAP's spectral init isn't thread-safe; forecast loops must downgrade to serial
 # execution when the encoder uses a UMAP reducer anywhere in the pipeline.
 _stage_uses_umap(::NoStage) = false
-_stage_uses_umap(::DelayReducer{T, <:UMAP.UMAPResult}) where {T} = true
+_stage_uses_umap(::DelayReducer{T, <:UMAP.UMAPResult}) where {T <: AbstractFloat} = true
 _stage_uses_umap(::DelayReducer) = false
-_stage_uses_umap(::PhaseReducer{T, <:UMAP.UMAPResult}) where {T} = true
+_stage_uses_umap(::PhaseReducer{T, <:UMAP.UMAPResult}) where {T <: AbstractFloat} = true
 _stage_uses_umap(::PhaseReducer) = false
 
 """
@@ -320,8 +320,8 @@ end
 # loaded after encoder.jl.
 
 _reducer_outdim(c::ConsensusUMAP) = outdim(c)
-_stage_uses_umap(::DelayReducer{T, <:ConsensusUMAP}) where {T} = true
-_stage_uses_umap(::PhaseReducer{T, <:ConsensusUMAP}) where {T} = true
+_stage_uses_umap(::DelayReducer{T, <:ConsensusUMAP}) where {T <: AbstractFloat} = true
+_stage_uses_umap(::PhaseReducer{T, <:ConsensusUMAP}) where {T <: AbstractFloat} = true
 
 ## Support predict() on a raw (non-Consensus) UMAP result ##
 #

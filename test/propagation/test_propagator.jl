@@ -298,6 +298,31 @@ using Test
         @test std(wb_identical) ≈ std(mm_identical) ≈ 2.0
     end
 
+    @testset "constructor validation" begin
+        # Propagator(z, y; ...) always derives a disjoint vars_indep/vars_corr and a
+        # sorted/deduped Δt internally, so these invariants can only be violated by calling
+        # the 5-arg positional constructor directly — still worth guarding since it's
+        # public API. (The vars/D consistency check is not independently reachable this
+        # way: vars is always re-derived as sort(union(vars_indep, vars_corr)) before it
+        # gets there, so it can never be unsorted/mismatched at that point.)
+        pd_i1 = DataDeltaPropagator(z_sss, y_sss; Δt = [1], noise = Homoscedastic())
+        pd_c1 = DataDeltaPropagator(
+            z_sss, y_sss; Δt = [1], corr = true, noise = Homoscedastic())
+        pd_i2 = DataDeltaPropagator(z_sss, y_sss; Δt = [1, 2], noise = Homoscedastic())
+        gi1, gc1 = pd_i1.gps_indep, pd_c1.gps_corr   # length-1 (K=1)
+        gi2 = pd_i2.gps_indep                        # length-2 (K=2)
+
+        @test_throws ArgumentError DataDeltaPropagator(nothing, nothing, Int[], Int[], [1])
+        @test_throws ArgumentError DataDeltaPropagator(
+            gi1, gc1, [1, 2], [2, 3, 4], [1])              # vars_indep/vars_corr overlap
+        @test_throws DimensionMismatch DataDeltaPropagator(
+            gi1, nothing, collect(1:D), Int[], [1, 2])     # K=2 but only 1 gps_indep
+        @test_throws ArgumentError DataDeltaPropagator(
+            gi2, nothing, collect(1:D), Int[], [2, 1])     # unsorted Δt
+        @test_throws ArgumentError DataDeltaPropagator(
+            gi2, nothing, collect(1:D), Int[], [1, 1])     # duplicate Δt
+    end
+
     @testset "var()/mean_and_var() aggregator consistency" begin
         Δt2 = [1, 2]
         pd = DataDeltaPropagator(z_sss, y_sss; Δt = Δt2, noise = Homoscedastic())

@@ -81,6 +81,55 @@ using Test
     end
 end
 
+@testset "UMAP / DiffusionMap phase reducers" begin
+    # Everything above only ever exercises PCAReducer. These are smoke tests confirming
+    # the UMAP/DiffusionMap dispatch branches in the encoder (_fit_one_reducer, uses_umap,
+    # and predict/predict_step's non-linear out-of-sample path) actually work end-to-end.
+    # Internal correctness of ConsensusUMAP/DiffusionMap themselves is covered in
+    # test/subpkg/test_consensus_umap.jl and test/subpkg/test_diffusion_maps.jl.
+    Random.seed!(13)
+    n_vars3, N3 = 3, 60
+    y3 = randn(N3, n_vars3)
+
+    @testset "UMAPReducer" begin
+        emb = Embedding(StateSpaceSet(y3), 3, 1;
+            reducer_phase = UMAPReducer(n_components = 2, n_neighbors = 8))
+        @test outdim(emb.encoder) == 2
+        @test dimension(emb.z) == 2
+        @test uses_umap(emb.encoder)
+
+        Z = predict(emb.encoder, StateSpaceSet(y3))
+        @test dimension(Z) == 2
+        @test length(Z) == length(emb.z)
+        @test all(isfinite, Matrix(Z))
+
+        enc = emb.encoder
+        Y3 = Matrix(y3')
+        z_step = predict_step(enc, Y3)
+        @test length(z_step) == outdim(enc)
+        @test all(isfinite, z_step)
+    end
+
+    @testset "DMapReducer" begin
+        emb = Embedding(StateSpaceSet(y3), 3, 1;
+            reducer_phase = DMapReducer(n_components = 2, n_neighbors = 8))
+        @test outdim(emb.encoder) == 2
+        @test dimension(emb.z) == 2
+        @test !uses_umap(emb.encoder)
+
+        Z = predict(emb.encoder, StateSpaceSet(y3))
+        @test dimension(Z) == 2
+        @test length(Z) == length(emb.z)
+        @test all(isfinite, Matrix(Z))
+
+        enc = emb.encoder
+        Y3 = Matrix(y3')
+        z_step = predict_step(enc, Y3)
+        @test length(z_step) == outdim(enc)
+        @test all(isfinite, z_step)
+    end
+end
+
 @testset "vars_delay / vars_phase partial reduction" begin
     Random.seed!(11)
     n_vars2, N2 = 5, 150

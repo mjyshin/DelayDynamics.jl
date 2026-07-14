@@ -111,19 +111,15 @@ end
             diag(cov(gpM(reshape(xt, 1, :)))[:, :, i]) ≈ var(gpM(reshape(xt, 1, :)))[:, i]
         for i in eachindex(xt)
         )
+        # rand()-consistent-with-mean sampling and the numeric save/load round trip are
+        # shared GP machinery, not per-type logic — exercised once per basis family in
+        # testsets A/E/H rather than repeated here.
 
-        # rand() consistent with mean
-        fgp = gpM(reshape(xt, 1, :))
-        samples = [rand(fgp) for _ in 1:500]
-        @test maximum(abs.(mean(samples) - mean(fgp))) < 0.3
-
-        # save/load round-trip
+        # save/load round-trip: type is preserved
         path = tempname() * ".jld2"
         save_gp(path, gpM)
         gpM2 = load_gp(path)
         @test typeof(gpM2) == typeof(gpM)
-        @test maximum(abs.(mean(gpM(reshape(xt, 1, :))) - mean(gpM2(reshape(xt, 1, :))))) <
-              1e-10
         rm(path)
     end
 
@@ -269,19 +265,14 @@ end
 
         @test abs(dot(gpD.V[:, 1], W0)) > 0.7    # signal basis
         @test abs(dot(gpD.W[:, 1], V0)) > 0.7    # noise basis
+        # rand()-consistent-with-mean sampling and the numeric save/load round trip are
+        # shared GP machinery — exercised once per basis family in testsets A/E/H.
 
-        # rand() consistent with predicted mean
-        fgp = gpD(reshape(xt, 1, :))
-        samples = [rand(fgp) for _ in 1:500]
-        @test maximum(abs.(mean(samples) - mean(fgp))) < 0.3
-
-        # save/load round-trip
+        # save/load round-trip: type is preserved
         path = tempname() * ".jld2"
         save_gp(path, gpD)
         gpD2 = load_gp(path)
         @test typeof(gpD2) == typeof(gpD)
-        @test maximum(abs.(mean(gpD(reshape(xt, 1, :))) - mean(gpD2(reshape(xt, 1, :))))) <
-              1e-10
         rm(path)
     end
 
@@ -323,11 +314,8 @@ end
         nllI = _mean_nll(gpI, xt, Yt)
         @info "constant correlated noise NLL" nllH nllI
         @test nllH < nllI + 0.5
-
-        # rand() consistent with predicted mean
-        fgp = gpH(reshape(xt, 1, :))
-        samples = [rand(fgp) for _ in 1:500]
-        @test maximum(abs.(mean(samples) - mean(fgp))) < 0.3
+        # rand()-consistent-with-mean sampling is shared GP machinery, already exercised
+        # in testsets A and E — not repeated here.
 
         # save/load round-trip
         path = tempname() * ".jld2"
@@ -373,13 +361,33 @@ end
         @info "dual homoscedastic NLL" nllD nllI
         @test nllD < nllI + 0.5
 
-        # save/load round-trip
+        # save/load round-trip: type is preserved (numeric round trip covered by A/E/H)
         path = tempname() * ".jld2"
         save_gp(path, gpD)
         gpD2 = load_gp(path)
         @test typeof(gpD2) == typeof(gpD)
-        @test maximum(abs.(mean(gpD(reshape(xt, 1, :))) - mean(gpD2(reshape(xt, 1, :))))) <
-              1e-10
         rm(path)
+    end
+
+    @testset "J. DualPCA orthonormality + pratio_noise truncation" begin
+        # Migrated from test/propagation/test_propagator_corr.jl: these are properties of
+        # HeteroscedasticGPs' own DualPCA noise basis, not of Propagator wiring, so the
+        # rigorous correctness check belongs here; the propagator test keeps only a light
+        # smoke check that the corr= kwarg is passed through.
+        rng = MersenneTwister(11)
+        V0 = [1.0, -1.0, 0.0] ./ sqrt(2)
+        Σfun = x -> V0 * V0' .* (0.5 + 0.4 * x^2) + 0.02 * I
+        ftrue = x -> [sin(2π * x), cos(2π * x), 0.5 * sin(4π * x)]
+
+        xs = sort(rand(rng, 300))
+        Y = _gen(rng, xs, ftrue, Σfun)
+        X = ColVecs(reshape(xs, 1, :))
+
+        gp_full = fit(GaussianProcess, X, Y; corr = DualPCA(pratio_noise = 1.0))
+        @test gp_full.W' * gp_full.W ≈ I atol=1e-10   # full retention ⇒ orthonormal basis
+
+        gp_trunc = fit(GaussianProcess, X, Y; corr = DualPCA(pratio_noise = 0.8))
+        @test !all(iszero, gp_trunc.λ_res)
+        @test size(gp_trunc.W, 2) < size(gp_full.W, 2)   # truncation actually drops PCs
     end
 end

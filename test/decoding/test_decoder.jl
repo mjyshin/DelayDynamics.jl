@@ -1,0 +1,79 @@
+using DelayDynamics
+using Random
+using Test
+
+@testset "Decoder" begin
+    Random.seed!(7)
+    n_vars, N = 2, 60
+    y = randn(N, n_vars)   # N×M: samples × features
+
+    emb = Embedding(StateSpaceSet(y), 2, 1; reducer_phase = PCAReducer(pratio = 0.99))
+    z = emb.z                                          # StateSpaceSet (n × P)
+    n = length(emb.z)
+    Yt = StateSpaceSet(y[(end - n + 1):end, :])        # aligned N×M slice → SSS
+
+    dec = Decoder(z, Yt; noise = Homoscedastic())
+    @test dec isa Decoder
+    @test indim(dec) == outdim(emb.encoder)
+    @test outdim(dec) == n_vars
+
+    @testset "rand produces n_vars outputs" begin
+        z_last = z[end]              # SVector{P, T}: last point
+        fd_single = dec(Vector(z_last))              # pin → FiniteDecoder (1-point batch)
+        y_sample = rand(fd_single)                   # → StateSpaceSet{D, T}, 1 point
+        @test length(y_sample) == 1
+        @test dimension(y_sample) == n_vars
+        @test all(isfinite, y_sample[1])
+
+        # Batch: last 3 points (P×3 column-major)
+        Z_batch = ColVecs(transpose(Matrix(z)[(end - 2):end, :]))
+        fd_batch = dec(Z_batch)
+        Y_batch = rand(fd_batch)                     # → StateSpaceSet{D, T}, 3 points
+        @test length(Y_batch) == 3
+        @test dimension(Y_batch) == n_vars
+    end
+
+    @testset "mean/var/std/mean_and_var/mean_and_std on a plain (non-transformed) FiniteDecoder" begin
+        # `rand` is exercised above; the direct-computation moment accessors (as opposed
+        # to TransformedFiniteDecoder's Monte-Carlo path, covered in test_asinh.jl) are
+        # otherwise never called on a base Decoder anywhere in the suite.
+        Z_batch = ColVecs(transpose(Matrix(z)[(end - 2):end, :]))
+        fd = dec(Z_batch)
+
+        μ = mean(fd)
+        @test length(μ) == 3
+        @test dimension(μ) == n_vars
+        @test all(isfinite, Matrix(μ))
+
+        σ2 = var(fd)
+        @test dimension(σ2) == n_vars
+        @test all(Matrix(σ2) .> 0)
+
+        σ = std(fd)
+        @test Matrix(σ) ≈ sqrt.(Matrix(σ2))
+
+        μ2, σ2_2 = mean_and_var(fd)
+        @test Matrix(μ2) ≈ Matrix(μ)
+        @test Matrix(σ2_2) ≈ Matrix(σ2)
+
+        μ3, σ3 = mean_and_std(fd)
+        @test Matrix(μ3) ≈ Matrix(μ)
+        @test Matrix(σ3) ≈ Matrix(σ)
+    end
+
+    @testset "constructor validation" begin
+        # Decoder(z, y; ...) always derives disjoint/sorted/positive vars_indep/vars_corr
+        # internally, so these invariants can only be violated by calling the low-level
+        # positional Decoder(gp_indep, gp_corr, vars_indep, vars_corr) constructor
+        # directly — still worth guarding since it's public API.
+        dec_corr = Decoder(z, Yt; noise = Homoscedastic(), corr = true)
+        @test dec_corr.gp_corr !== nothing
+        gp_i, gp_c = dec.gp_indep, dec_corr.gp_corr   # both outdim == n_vars == 2
+
+        @test_throws ArgumentError Decoder(nothing, nothing, Int[], Int[])
+        @test_throws ArgumentError Decoder(gp_i, gp_c, [1, 2], [2, 3])   # not disjoint
+        @test_throws ArgumentError Decoder(gp_i, nothing, [0, 1], Int[])   # non-positive
+        @test_throws ArgumentError Decoder(gp_i, nothing, [2, 1], Int[])   # unsorted
+        @test_throws DimensionMismatch Decoder(gp_i, nothing, [1], Int[])   # length mismatch
+    end
+end

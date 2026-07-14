@@ -38,18 +38,26 @@ function fit(
     n_consensus ≥ 1 || throw(ArgumentError("n_consensus must be ≥ 1"))
     n_median ≥ 1 || throw(ArgumentError("n_median must be ≥ 1"))
 
+    # Materialize to a plain Matrix: UMAP.jl's `transform` requires future queries to have
+    # the *exact* concrete type of the fitted `result.data` (see `_match_umap_dtype` in
+    # predict.jl). Fitting directly on whatever AbstractMatrix the caller passed in (often
+    # a SubArray view from the encoder's zero-copy predict path) would bake that view's
+    # specific type into every future `predict` call, most of which pass a different
+    # concrete array type and would then fail to dispatch into `UMAP.transform` at all.
+    Xm = Matrix(X)
+
     # Fast path: a single fit. `umap.embedding` IS the converged training embedding —
     # UMAP.fit runs hundreds of SGD epochs (move_ref=true); transform runs 30 at lr/4
     # with the reference frozen. No benefit to running transform n_median times here;
     # n_median is stored and applied at predict time only.
     if n_consensus == 1
-        u = UMAP.fit(X, n_components; kwargs...)
+        u = UMAP.fit(Xm, n_components; kwargs...)
         T = eltype(u.embedding[1])
         return ConsensusUMAP{T}(u, 1, n_median, zeros(T, length(u.embedding)))
     end
 
     # (1) Run n_consensus independent fits
-    umaps = [UMAP.fit(X, n_components; kwargs...) for _ in 1:n_consensus]
+    umaps = [UMAP.fit(Xm, n_components; kwargs...) for _ in 1:n_consensus]
 
     # The element type we'll use for the consensus + stability outputs is whatever
     # UMAP picks for its embedding (currently always Float64 due to spectral init).

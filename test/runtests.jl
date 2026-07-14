@@ -4,19 +4,44 @@ using Test
 using Random
 Random.seed!(20260525)
 
+# Layout mirrors src/'s modular structure: subpkg/ owns internal-math correctness of the
+# three standalone subpackages (ConsensusUMAPs, DiffusionMaps, HeteroscedasticGPs);
+# encoding/decoding/propagation/dynamics/evaluation test only wiring/shapes/dispatch for
+# the corresponding src/ stage; crosscutting/ exercises one orthogonal concern (a target
+# transform, a numeric dtype) through the whole pipeline end-to-end.
 @testset "DelayDynamics" begin
-    include("test_diffusion_maps.jl")
-    include("test_consensus_umap.jl")
-    include("test_heteroscedastic_gps.jl")
-    include("test_corr_het_gps.jl")
-    include("test_float32.jl")
-    include("test_predictor.jl")
-    include("test_propagator.jl")
-    include("test_pca_propagator.jl")
-    include("test_encoder.jl")
-    include("test_decoder.jl")
-    include("test_asinh.jl")
-    include("test_trajectory.jl")
-    include("test_problem.jl")
-    include("test_wis.jl")
+    @testset "Subpackages" begin
+        include("subpkg/test_diffusion_maps.jl")
+        include("subpkg/test_consensus_umap.jl")
+        include("subpkg/test_heteroscedastic_gps.jl")
+        include("subpkg/test_corr_het_gps.jl")
+        include("subpkg/test_gaussian_process.jl")
+    end
+
+    @testset "Encoding" begin
+        include("encoding/test_encoder.jl")
+    end
+
+    @testset "Decoding" begin
+        include("decoding/test_decoder.jl")
+    end
+
+    @testset "Propagation" begin
+        include("propagation/test_propagator.jl")
+        include("propagation/test_propagator_corr.jl")
+    end
+
+    @testset "Dynamics" begin
+        include("dynamics/test_dynsys.jl")
+        include("dynamics/test_sciml.jl")
+    end
+
+    @testset "Evaluation" begin
+        include("evaluation/test_wis.jl")
+    end
+
+    @testset "Cross-cutting" begin
+        include("crosscutting/test_asinh.jl")
+        include("crosscutting/test_float32.jl")
+    end
 end

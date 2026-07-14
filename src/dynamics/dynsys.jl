@@ -130,9 +130,6 @@ Shared IC-building logic for [`DynamicalSystem`](@ref)/[`DiscreteProblem`](@ref)
   override of the encoder-derived phase — see [`_normalize_z0`](@ref).
 """
 function _dynamics_initial_state(dyn::Dynamics, y0, z0, filter_phase::Bool)
-    filter_phase && !(dyn isa PhaseDynamics) && @warn(
-        "filter_phase=true only applies to PhaseDynamics, got $(typeof(dyn)) — ignoring."
-    )
     F = eltype(dyn)
     if _z0_is_primary(dyn, filter_phase)
         z0 === nothing && throw(ArgumentError(
@@ -173,16 +170,16 @@ function _dynamics_initial_state(dyn::Dynamics, y0, z0, filter_phase::Bool)
 end
 
 """
-    DynamicalSystem(dyn::Dynamics, y0=nothing; z0=nothing, filter_phase=false,
+    DynamicalSystem(dyn::Dynamics, y0=nothing; z0=nothing, filter_phase=true,
                     trajectories=1, aggregator=Mixture(), yt=nothing, rng=Random.default_rng())
 
 Build a stateful [`DelayDynamicalSystem`](@ref) from an immutable model spec plus IC data.
 Exactly one of `y0`/`z0` is required, depending on the model and `filter_phase` — see
 [`_dynamics_initial_state`](@ref) for the full contract. In short: `y0` (a real
 ambient-data window, `I × n_hist`, or a `StateSpaceSet` in samples × dims) is required for
-`DataDynamics`/`ExtendedDataDynamics` and for `PhaseDynamics` with `filter_phase=true`; `z0`
-(a phase-space window or vector) is required for `PhaseDynamics` with `filter_phase=false`
-(the default). `filter_phase` is fixed here, at construction time, since it determines the
+`DataDynamics`/`ExtendedDataDynamics` and for `PhaseDynamics` with `filter_phase=true`
+(the default); `z0` (a phase-space window or vector) is required for `PhaseDynamics` with
+`filter_phase=false`. `filter_phase` is fixed here, at construction time, since it determines the
 per-trajectory state shape (`Y_buf` window vs. `y_last` scalar), unlike `aggregator` which
 is a genuine solve-time choice — see [`PhaseDynamics`](@ref)'s docstring.
 
@@ -195,7 +192,7 @@ function DynamicalSystemsBase.DynamicalSystem(
         dyn::Dynamics,
         y0 = nothing;
         z0 = nothing,
-        filter_phase::Bool = false,
+        filter_phase::Bool = true,
         trajectories::Int = 1,
         aggregator::AbstractAggregator = Mixture(),
         yt = nothing,
@@ -218,7 +215,7 @@ function _normalize_phase_y0(y0, ::Type{F}) where {F}
     return vec(Matrix{F}(_to_colmajor(y0))[:, end])
 end
 
-function _build_system(dyn, u0, ic, trajectories, agg, yt, rng, filter_phase::Bool = false)
+function _build_system(dyn, u0, ic, trajectories, agg, yt, rng, filter_phase::Bool = true)
     trajectories ≥ 1 || throw(ArgumentError("trajectories must be ≥ 1, got $trajectories"))
     u_vec = _build_u_vec(ic, u0, dyn, trajectories)
     p_vec = [make_step_params(dyn; aggregator = agg, yt = yt, filter_phase = filter_phase)

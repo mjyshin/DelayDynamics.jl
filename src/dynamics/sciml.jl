@@ -51,11 +51,11 @@ struct DelayStepParams{
 end
 
 """
-    make_step_params(dyn; aggregator=Mixture(), yt=nothing, filter_phase=false) -> DelayStepParams
+    make_step_params(dyn; aggregator=Mixture(), yt=nothing, filter_phase=true) -> DelayStepParams
 """
 function make_step_params(
         dyn::Dynamics; aggregator::AbstractAggregator = Mixture(), yt = nothing,
-        filter_phase::Bool = false
+        filter_phase::Bool = true
 )
     return DelayStepParams(
         dyn, aggregator, _normalize_yt(yt, eltype(dyn)), filter_phase, _make_cache(dyn))
@@ -84,15 +84,15 @@ end
 ## DiscreteProblem ##
 
 """
-    DiscreteProblem(dyn::Dynamics, y0, tspan; z0=nothing, filter_phase=false, yt=nothing)
+    DiscreteProblem(dyn::Dynamics, y0, tspan; z0=nothing, filter_phase=true, yt=nothing)
 
 Build a standard `SciMLBase.DiscreteProblem` for one trajectory of the delay dynamics.
 Exactly one of `y0`/`z0` is required, depending on the model and `filter_phase` — see
 [`_dynamics_initial_state`](@ref) for the full contract. In short: `y0` (a real
 ambient-data history `(I × n)`, or a `StateSpaceSet` in samples × dims) is required for
-`DataDynamics`/`ExtendedDataDynamics` and for `PhaseDynamics` with `filter_phase=true`; `z0`
-(a phase-space window or vector) is required for `PhaseDynamics` with `filter_phase=false`
-(the default) — pass `y0=nothing` explicitly in that case, e.g.
+`DataDynamics`/`ExtendedDataDynamics` and for `PhaseDynamics` with `filter_phase=true`
+(the default); `z0` (a phase-space window or vector) is required for `PhaseDynamics` with
+`filter_phase=false` — pass `y0=nothing` explicitly in that case, e.g.
 `DiscreteProblem(dyn, nothing, (0, 5); z0=z0_window)`. `filter_phase` is fixed here, at
 construction time, since it changes the required state shape — not a solve-time choice like
 `aggregator`, see [`PhaseDynamics`](@ref)'s docstring.
@@ -109,7 +109,7 @@ function SciMLBase.DiscreteProblem(
         y0,
         tspan::Tuple{<:Integer, <:Integer};
         z0 = nothing,
-        filter_phase::Bool = false,
+        filter_phase::Bool = true,
         yt = nothing
 )
     u0, _ = _dynamics_initial_state(dyn, y0, z0, filter_phase)

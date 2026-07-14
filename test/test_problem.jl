@@ -194,7 +194,7 @@ end
     end
 
     @testset "DiscreteProblem + solve — unfiltered (z0 required)" begin
-        prob = DiscreteProblem(dyn, nothing, (0, 5); z0 = z0_window)
+        prob = DiscreteProblem(dyn, nothing, (0, 5); z0 = z0_window, filter_phase = false)
         @test prob isa DiscreteProblem
         sol = solve(prob)
         @test sol isa DiscreteDelaySolution && sol isa DelaySolution
@@ -208,13 +208,13 @@ end
         @test_throws ArgumentError DiscreteProblem(dyn, nothing, (0, 5))
     end
 
-    @testset "filter_phase only applies to PhaseDynamics" begin
+    @testset "filter_phase is a no-op (not an error) for non-PhaseDynamics" begin
         prop_data = Propagator(
             emb, y; prop_mode = DeltaMode(), vars = 1:2, Δt = 1, noise = Homoscedastic())
         dyn_data = Dynamics(emb, prop_data)
         @test dyn_data isa DataDynamics
-        @test_throws ArgumentError DiscreteProblem(dyn_data, y, (0, 5); filter_phase = true)
-        @test_throws ArgumentError DynamicalSystem(dyn_data, y; filter_phase = true)
+        @test DiscreteProblem(dyn_data, y, (0, 5); filter_phase = true) isa DiscreteProblem
+        @test DynamicalSystem(dyn_data, y; filter_phase = true) isa DelayDynamicalSystem
     end
 
     @testset "z0 no longer broadcasts a single point across multiple lags" begin
@@ -233,7 +233,7 @@ end
         @test all(isfinite, Array(sol_f.y))
 
         prob_ens_u = EnsembleProblem(
-            DiscreteProblem(dyn, nothing, (0, 4); z0 = z0_window))
+            DiscreteProblem(dyn, nothing, (0, 4); z0 = z0_window, filter_phase = false))
         sol_u = solve(prob_ens_u; trajectories = 3)
         @test sol_u isa EnsembleDelaySolution && sol_u isa DelaySolution
         @test length(sol_u) == 3
@@ -247,7 +247,7 @@ end
         @test sol_f isa EnsembleDelaySolution
         @test all(isfinite, Array(sol_f.y))
 
-        sys_u = DynamicalSystem(dyn, nothing; z0 = z0_window)
+        sys_u = DynamicalSystem(dyn, nothing; z0 = z0_window, filter_phase = false)
         @test sys_u isa DelayDynamicalSystem
         sol_u = trajectory(sys_u, 3; trajectories = 2)
         @test sol_u isa EnsembleDelaySolution
@@ -271,7 +271,7 @@ end
         sol2_f = solve(DiscreteProblem(dyn2, y, (0, 5); filter_phase = true))
         @test all(isfinite, Matrix(sol2_f.y))
         sol2_u = solve(DiscreteProblem(
-            dyn2, nothing, (0, 5); z0 = dyn2.embedding.z[(end - 4):end]))
+            dyn2, nothing, (0, 5); z0 = dyn2.embedding.z[(end - 4):end], filter_phase = false))
         @test all(isfinite, Matrix(sol2_u.y))
     end
 end

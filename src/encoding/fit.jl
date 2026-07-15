@@ -340,7 +340,8 @@ The pipeline applies these stages in order:
 - `vars_delay::Union{Nothing,Int,AbstractVector{Int}}=nothing`: which of the `delay`-embedded
   variables actually get reduced by `reducer_delay`. `nothing` (default) reduces every
   variable in `delay` — today's all-or-nothing behavior. Must be a subset of `delay`; the
-  rest of `delay` stays as raw `d`-row delay windows. Requires `reducer_delay` to be given.
+  rest of `delay` stays as raw `d`-row delay windows. Ignored (with a `@warn`) if
+  `reducer_delay` is `nothing`.
 - `reducer_phase::Union{Nothing,Reducer}=PCAReducer()`: reduction pooling the rows named by
   `vars_phase` (default: everything) into phase space. Same spec types as `reducer_delay`.
 - `vars_phase::Union{Nothing,Int,AbstractVector{Int}}=nothing`: which *original* `1:dim_data`
@@ -348,7 +349,7 @@ The pipeline applies these stages in order:
   every variable — today's "one global reducer" behavior. Variables not selected pass
   through unchanged at whatever width they already have (1 row if never delayed, `d` rows
   if delayed-but-not-reduced, or the `reducer_delay` outdim if delayed-and-reduced).
-  Requires `reducer_phase` to be given.
+  Ignored (with a `@warn`) if `reducer_phase` is `nothing`.
 """
 function _fit_embedding(
         Y::AbstractMatrix{T},
@@ -366,12 +367,10 @@ function _fit_embedding(
     n = N - (d - 1) * τ
     n > 0 || throw(ArgumentError("Y must have more than (d-1)τ = $((d - 1) * τ) columns"))
 
-    vars_delay !== nothing && isnothing(reducer_delay) && throw(
-        ArgumentError("vars_delay was given but reducer_delay is `nothing` — nothing to reduce")
-    )
-    vars_phase !== nothing && isnothing(reducer_phase) && throw(
-        ArgumentError("vars_phase was given but reducer_phase is `nothing` — nothing to reduce")
-    )
+    vars_delay !== nothing && isnothing(reducer_delay) && @warn "vars_delay was given but " *
+        "reducer_delay is `nothing` — ignoring vars_delay, nothing to reduce."
+    vars_phase !== nothing && isnothing(reducer_phase) && @warn "vars_phase was given but " *
+        "reducer_phase is `nothing` — ignoring vars_phase, nothing to reduce."
 
     delay_vec = _normalise_delay(delay, dim_data)
     vars_delay_vec = _normalise_vars(vars_delay, delay_vec, "vars_delay", "delay")

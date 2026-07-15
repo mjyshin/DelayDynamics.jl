@@ -252,10 +252,16 @@ end
             delay = 1:3, reducer_delay = PCAReducer(), vars_delay = [4])
         @test_throws ArgumentError Embedding(StateSpaceSet(y2), d2, 1;
             reducer_phase = PCAReducer(), vars_phase = [n_vars2 + 1])
-        @test_throws ArgumentError Embedding(StateSpaceSet(y2), d2, 1;
-            reducer_delay = nothing, vars_delay = [1])
-        @test_throws ArgumentError Embedding(StateSpaceSet(y2), d2, 1;
+    end
+
+    @testset "vars given without a reducer: warns and ignores, doesn't error" begin
+        emb = @test_logs (:warn, r"vars_delay") Embedding(StateSpaceSet(y2), d2, 1;
+            reducer_delay = nothing, vars_delay = [1], reducer_phase = nothing)
+        @test emb.encoder.reducer_delay isa DelayDynamics.NoStage
+
+        emb2 = @test_logs (:warn, r"vars_phase") Embedding(StateSpaceSet(y2), d2, 1;
             reducer_phase = nothing, vars_phase = [1])
+        @test emb2.encoder.reducer_phase isa DelayDynamics.NoStage
     end
 
     @testset "degenerate width-1 reducer guards" begin

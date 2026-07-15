@@ -240,6 +240,12 @@ corresponding equation from that paper. Bandwidth selection follows BGH (Berry, 
   (Berry & Harlim 2016, Table 1).
 - `t::Int=1`: diffusion time.
 - `maxiter::Int=300`, `tol::Real=0.0`: ARPACK parameters.
+
+Points with `≥k0-1` exact duplicates among their neighbors (e.g. from delay-embedding
+periodic/quasi-periodic data) get a pilot bandwidth `ρ0` of exactly 0; rather than
+erroring, this is floored to the smallest genuinely nonzero `ρ0` in the data (with a
+`@warn` reporting how many points were affected) so such points simply embed
+(near-)identically to their duplicates.
 """
 function fit(
         ::Type{VariableBwDiffusionMap},
@@ -289,11 +295,29 @@ function fit(
         end
         ρ0[i] = sqrt(s / (k0 - 1))
     end
-    all(>(zero(T)), ρ0) || throw(
-        ArgumentError(
-        "Some pilot bandwidths ρ0 are zero — data may contain duplicate points."
-    )
-    )
+
+    # A point with ≥k0-1 exact-duplicate neighbors (distance 0) gets ρ0=0 — nonsensical
+    # as a local bandwidth, but not fatal: floor it to the smallest genuinely nonzero
+    # ρ0 found elsewhere in the data (not a smaller/arbitrary placeholder — ρ0 is later
+    # raised to the BGH-estimated dimension d, so an unnecessarily small floor risks
+    # underflowing ρ0^d to exactly 0 in Float32, trading this clear error for a much
+    # more confusing NaN/Inf cascade downstream).
+    n_dup = count(iszero, ρ0)
+    if n_dup > 0
+        ρ0_pos = filter(>(zero(T)), ρ0)
+        isempty(ρ0_pos) && throw(ArgumentError(
+            "All pilot bandwidths ρ0 are zero — every point has ≥k0-1=$(k0 - 1) exact " *
+            "duplicates among its neighbors, leaving no nonzero scale to fall back to. " *
+            "The data has fewer than k0=$k0 mutually-distinct points."
+        ))
+        ρ0_floor = minimum(ρ0_pos)
+        @warn "$n_dup / $n pilot bandwidths ($(round(100n_dup / n; digits = 1))%) are " *
+              "zero (points with ≥$(k0 - 1) exact duplicates among their k0=$k0 " *
+              "nearest neighbors) — flooring to $ρ0_floor (the smallest genuinely " *
+              "nonzero pilot bandwidth) so the fit can proceed; affected points will " *
+              "embed (near-)identically to their duplicates."
+        ρ0 = max.(ρ0, ρ0_floor)
+    end
 
     # Step 3: Pre-kernel normalized distances (+ self-distances for BGH)
     # dt_ij = ‖xᵢ-xⱼ‖² / (ρ₀(xᵢ)·ρ₀(xⱼ)).  Self-distances dt_ii = 0 are appended
@@ -356,7 +380,10 @@ function fit(
     all(>(zero(T)), q0) || throw(
         ArgumentError(
         "Some pilot density values q0 are non-positive. " *
-        "Try a larger k0 or more data points."
+        "Try a larger k0 or more data points. If the data has many duplicate/" *
+        "near-duplicate points, this can also happen when the (auto-estimated or " *
+        "user-supplied) intrinsic dimension d is large enough that ρ0^d underflows " *
+        "to 0 — try a smaller d."
     )
     )
 
@@ -369,7 +396,10 @@ function fit(
 
     all(>(zero(T)), ρ) || throw(
         ArgumentError(
-        "Some bandwidth values ρ are non-positive after normalization."
+        "Some bandwidth values ρ are non-positive after normalization. If the data " *
+        "has many duplicate/near-duplicate points, this can happen when the " *
+        "(auto-estimated or user-supplied) intrinsic dimension d is large enough " *
+        "that the pilot density q0 over/underflows — try a smaller d."
     )
     )
 
@@ -442,7 +472,10 @@ function fit(
 
     all(>(zero(T)), P) || throw(
         ArgumentError(
-        "Some entries of P = ρ²·rowsum(K̃) are non-positive. Data may be degenerate."
+        "Some entries of P = ρ²·rowsum(K̃) are non-positive. Data may be degenerate " *
+        "— if it has many duplicate/near-duplicate points, this can happen when the " *
+        "(auto-estimated or user-supplied) intrinsic dimension d is large enough " *
+        "that ρ over/underflows — try a smaller d."
     )
     )
 

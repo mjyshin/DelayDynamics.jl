@@ -109,6 +109,21 @@ using Test
         @test all(isfinite, predict(m))
     end
 
+    @testset "VariableBwDiffusionMap — duplicate points: warns and floors instead of erroring" begin
+        Xd = copy(X)
+        Xd[:, 1:6] .= X[:, 1]    # 6 exact duplicates ⇒ ≥ k0-1 dupes for k0=4
+        m = @test_logs (:warn, r"pilot bandwidth") match_mode=:any fit(
+            VariableBwDiffusionMap, Xd, 2; n_neighbors = 15, k0 = 4)
+        @test all(isfinite, predict(m))
+        @test all(isfinite, predict(m, Xd[:, 1:1]))    # out-of-sample duplicate query
+    end
+
+    @testset "VariableBwDiffusionMap — all-duplicate data still errors clearly" begin
+        Xall = repeat(X[:, 1], 1, 20)    # every column identical ⇒ no nonzero ρ0 anywhere
+        @test_throws ArgumentError fit(
+            VariableBwDiffusionMap, Xall, 2; n_neighbors = 10, k0 = 4)
+    end
+
     @testset "VariableBwDiffusionMap — Float32" begin
         X32 = Float32.(X)
         m32 = fit(VariableBwDiffusionMap, X32, 2; n_neighbors = 15)

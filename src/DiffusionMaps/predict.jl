@@ -119,7 +119,11 @@ function predict(
             s += T(d_all[r_nb])^2
         end
         ρ0_new = sqrt(s / (k0 - 1))
-        ρ0_new > zero(T) || (ρ0_new = eps(T))
+        # An out-of-sample duplicate of training points floors to the same scale fit
+        # used for in-sample duplicates (minimum(m.ρ0) *is* that fit-time floor, once
+        # applied — see the ρ0 floor in `fit(::Type{VariableBwDiffusionMap}, ...)`),
+        # not an arbitrary smaller eps(T).
+        ρ0_new > zero(T) || (ρ0_new = minimum(m.ρ0))
 
         # 2. Pilot density & Normalized Bandwidth for x̃
         q0_new = one(T) # self-contribution exp(0) = 1

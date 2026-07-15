@@ -57,13 +57,19 @@ outdim(::SOHomoscedasticGP) = 1
 ## Callable (JuliaGPs style) ##
 
 """
-    (gp::SOHomoscedasticGP)(vecs::AbstractVector{<:AbstractVector}) -> FiniteGP
+    (gp::SOHomoscedasticGP)(vecs::AbstractVector{<:AbstractVector}, δ::Real = false) -> FiniteGP
 
 Evaluate the predictive distribution at the query inputs `vecs` (e.g. `ColVecs(X)` or
 `RowVecs(X)`). Returns an `AbstractGPs.FiniteGP` with homoscedastic noise `θ.ϵ²` so that
 `mean`, `var`, `rand`, `marginals`, `logpdf`, etc. all work via AbstractGPs.
+
+An optional trailing `δ` (default `false`, i.e. no jitter) adds uniform jitter to the noise
+variance before constructing the `FiniteGP` — used by `_indep_rand`/`_dec_gp_rand` to retry
+sampling with escalating jitter on `PosDefException`. Defaults to `false` (not `0`/`0.0`) so
+it never silently promotes a `Float32`-precision GP's arithmetic to `Float64`.
 """
-(gp::SOHomoscedasticGP)(X::AbstractVector{<:AbstractVector}) = gp.ρ(X, gp.θ.ϵ^2)
+(gp::SOHomoscedasticGP)(X::AbstractVector{<:AbstractVector}, δ::Real = false) =
+    gp.ρ(X, gp.θ.ϵ^2 + eltype(gp)(δ))
 
 ## AbstractMLHGP ##
 
@@ -109,18 +115,23 @@ outdim(::SOMLHGP) = 1
 ## Callable (JuliaGPs style) ##
 
 """
-    (gp::SOMLHGP)(X::AbstractVector{<:AbstractVector}) -> FiniteGP
+    (gp::SOMLHGP)(X::AbstractVector{<:AbstractVector}, δ::Real = false) -> FiniteGP
 
 Evaluate the predictive distribution at `X` (e.g. `ColVecs(X_mat)` or `RowVecs(X_mat)`).
 The het noise `ϵ²` at each query point is `exp(μ_log_noise(x))` predicted by the
 noise GP, used as diagonal noise for the signal posterior.
+
+An optional trailing `δ` (default `false`, i.e. no jitter) adds uniform jitter to the noise
+diagonal before constructing the `FiniteGP` — used by `_indep_rand`/`_dec_gp_rand` to retry
+sampling with escalating jitter on `PosDefException`. Defaults to `false` (not `0`/`0.0`) so
+it never silently promotes a `Float32`-precision GP's arithmetic to `Float64`.
 """
-function (gp::SOMLHGP)(X::AbstractVector{<:AbstractVector})
+function (gp::SOMLHGP)(X::AbstractVector{<:AbstractVector}, δ::Real = false)
     # Re-evaluating a kernel at new query points re-runs `kappa`, which for some kernels
     # (e.g. Matern32Kernel's bare `sqrt(3)`) doesn't preserve the input eltype — cast back
     # to the GP's own precision rather than trust whatever the kernel happened to return.
     ϵ² = eltype(gp).(max.(0, exp.(mean(gp.noise.ρ(X)))))
-    return gp.signal.ρ(X, Diagonal(ϵ²))
+    return gp.signal.ρ(X, Diagonal(ϵ² .+ eltype(gp)(δ)))
 end
 
 ## Improved AbstractMLHGP ##
@@ -179,19 +190,24 @@ outdim(::SOImprovedMLHGP) = 1
 ## Callable (JuliaGPs style) ##
 
 """
-    (gp::SOImprovedMLHGP)(X::AbstractVector{<:AbstractVector}) -> FiniteGP
+    (gp::SOImprovedMLHGP)(X::AbstractVector{<:AbstractVector}, δ::Real = false) -> FiniteGP
 
 Evaluate the predictive distribution at `X` (e.g. `ColVecs(X_mat)` or `RowVecs(X_mat)`).
 The het noise `ϵ²` at each query point is predicted by the noise GP using the
 [`correction_factor`](@ref), then used as diagonal noise for the signal posterior.
+
+An optional trailing `δ` (default `false`, i.e. no jitter) adds uniform jitter to the noise
+diagonal before constructing the `FiniteGP` — used by `_indep_rand`/`_dec_gp_rand` to retry
+sampling with escalating jitter on `PosDefException`. Defaults to `false` (not `0`/`0.0`) so
+it never silently promotes a `Float32`-precision GP's arithmetic to `Float64`.
 """
-function (gp::SOImprovedMLHGP)(X::AbstractVector{<:AbstractVector})
+function (gp::SOImprovedMLHGP)(X::AbstractVector{<:AbstractVector}, δ::Real = false)
     s_v = eltype(gp)(correction_factor(gp.v))
     # Re-evaluating a kernel at new query points re-runs `kappa`, which for some kernels
     # (e.g. Matern32Kernel's bare `sqrt(3)`) doesn't preserve the input eltype — cast back
     # to the GP's own precision rather than trust whatever the kernel happened to return.
     ϵ² = eltype(gp).(moment_to_noise_var(mean(gp.noise.ρ(X)), gp.v, s_v))
-    return gp.signal.ρ(X, Diagonal(ϵ²))
+    return gp.signal.ρ(X, Diagonal(ϵ² .+ eltype(gp)(δ)))
 end
 
 ## SO union alias ##

@@ -9,6 +9,18 @@
 # SOGaussianProcess is a Union alias for the three SO concrete types.
 # These two methods complete the interface for ALL SO subtypes:
 
+# Floor-safe drop-in replacement for `AbstractGPs.marginals`: the direct variance formula
+# `diag(K) - diag(A'A)` can dip fractionally negative from roundoff (same fact `_indep_var`
+# already guards against for the MO case, multi/predict.jl) — bare `marginals` does not floor
+# this before `sqrt`, risking `DomainError` for the same root cause `_indep_rand` guards
+# against for joint/Cholesky sampling (heteroscedastic noise clamped to exactly 0
+# out-of-distribution, see `moment_to_noise_var`).
+function _safe_marginals(fx)
+    μ, σ² = AbstractGPs.mean_and_var(fx)
+    T = eltype(σ²)
+    return Normal.(μ, sqrt.(max.(zero(T), σ²)))
+end
+
 """
     (gp::SOGaussianProcess)(x::AbstractVector{<:Real}) -> Normal
 
@@ -16,7 +28,7 @@ Evaluate the predictive distribution at a single input point `x`, returning a
 `Distributions.Normal(μ, σ)`. Enables `mean(gp(x))`, `var(gp(x))`, `rand(gp(x))`.
 """
 function (gp::SOGaussianProcess)(x::AbstractVector{<:Real})
-    first(marginals(gp(ColVecs(reshape(x, :, 1)))))
+    first(_safe_marginals(gp(ColVecs(reshape(x, :, 1)))))
 end
 
 """
@@ -44,13 +56,13 @@ end
 # because `SO*GP{T, 1}` is more specific than the Union type.
 
 function (gp::SOHomoscedasticGP{T, 1})(x::Real) where {T}
-    first(marginals(gp(ColVecs(reshape([float(x)], 1, 1)))))
+    first(_safe_marginals(gp(ColVecs(reshape([float(x)], 1, 1)))))
 end
 function (gp::SOMLHGP{T, 1})(x::Real) where {T}
-    first(marginals(gp(ColVecs(reshape([float(x)], 1, 1)))))
+    first(_safe_marginals(gp(ColVecs(reshape([float(x)], 1, 1)))))
 end
 function (gp::SOImprovedMLHGP{T, 1})(x::Real) where {T}
-    first(marginals(gp(ColVecs(reshape([float(x)], 1, 1)))))
+    first(_safe_marginals(gp(ColVecs(reshape([float(x)], 1, 1)))))
 end
 
 function (gp::SOHomoscedasticGP{T, 1})(X::AbstractVector{<:Real}) where {T}
@@ -82,5 +94,5 @@ Marginal predictive distributions at multiple input points. Returns the vector o
 per-point marginal `Normal` distributions from the GP posterior.
 """
 function Distributions.Normal(gp::SOGaussianProcess, X::AbstractVector{<:AbstractVector})
-    marginals(gp(X))
+    _safe_marginals(gp(X))
 end

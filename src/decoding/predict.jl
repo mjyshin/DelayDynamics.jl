@@ -22,16 +22,38 @@ _dec_finite_gp(gp::SOGaussianProcess, X::AbstractMatrix) = gp(ColVecs(X))
 _dec_fgp_mean(fgp::FiniteMOGP) = mean(fgp)
 _dec_fgp_mean(fgp) = reshape(mean(fgp), 1, :)
 _dec_fgp_var(fgp::FiniteMOGP) = var(fgp)
-_dec_fgp_var(fgp) = reshape(var(fgp), 1, :)
+# SO fallback: `var(fgp)` (a direct diagonal formula, no Cholesky) can dip fractionally
+# negative from floating-point roundoff — same fact `_indep_var` already guards against for
+# the MO case (multi/predict.jl) — so floor it here too; otherwise this silently returns a
+# negative variance to the user (not even a crash) and `_dec_fgp_std` below would risk
+# `DomainError` from `sqrt`.
+function _dec_fgp_var(fgp)
+    v = var(fgp)
+    return reshape(max.(zero(eltype(v)), v), 1, :)
+end
 _dec_fgp_std(fgp::FiniteMOGP) = std(fgp)
-_dec_fgp_std(fgp) = reshape(sqrt.(var(fgp)), 1, :)
+_dec_fgp_std(fgp) = sqrt.(_dec_fgp_var(fgp))    # reuse the now-floored var; same 1×N shape
 _dec_fgp_rand(rng, fgp::FiniteMOGP) = rand(rng, fgp)
 _dec_fgp_rand(rng, fgp) = reshape(rand(rng, fgp), 1, :)
 
 _dec_gp_mean(gp, X) = _dec_fgp_mean(_dec_finite_gp(gp, X))
 _dec_gp_var(gp, X) = _dec_fgp_var(_dec_finite_gp(gp, X))
 _dec_gp_std(gp, X) = _dec_fgp_std(_dec_finite_gp(gp, X))
-_dec_gp_rand(rng, gp, X) = _dec_fgp_rand(rng, _dec_finite_gp(gp, X))
+_dec_gp_rand(rng, gp::MOGaussianProcess, X) = _dec_fgp_rand(rng, _dec_finite_gp(gp, X))
+# SO fallback: jitter must be injected BEFORE `FiniteGP` construction (can't post-hoc patch
+# an already-built `fgp`'s noise diagonal), so retry lives here instead of in
+# `_dec_fgp_rand` — same reasoning as `_indep_rand` (multi/predict.jl). Split by type here
+# (rather than dispatching on `fgp`'s type like `_dec_fgp_var`/`_dec_fgp_std` do) exactly
+# mirroring `_dec_finite_gp`'s existing MO/SO split above.
+function _dec_gp_rand(rng, gp::SOGaussianProcess, X)
+    T = eltype(gp)
+    δ_max = T(HeteroscedasticGPs.default_sample_δmax)
+    samp, δ_used = HeteroscedasticGPs._fit_with_jitter(zero(T), δ_max) do δ_curr
+        rand(rng, gp(ColVecs(X), δ_curr))
+    end
+    δ_used > 0 && @debug "GP sample required jitter to avoid PosDefException" δ_used
+    return reshape(samp, 1, :)
+end
 
 # m is untyped: its concrete type depends on MO/SO dispatch resolved at runtime.
 function _dec_fill!(M::AbstractMatrix, gp_vars::Vector{Int}, all_vars::Vector{Int}, m)

@@ -159,6 +159,11 @@ end
 Call `builder(δ)` with increasing jitter until it succeeds (Cholesky doesn't
 throw `PosDefException`) or the jitter exceeds `δ_max`. Non-Cholesky exceptions
 are re-thrown immediately.
+
+Originally written for retrying a Cholesky-dependent GP *fit*; `builder` is generic (its
+try/catch wraps the entire call, not just a posterior construction), so it is equally used
+to retry a Cholesky-dependent posterior *sample* — `builder(δ) = rand(rng, gp(X, δ))` — see
+`_indep_rand` in `multi/predict.jl` and `_dec_gp_rand` in `decoding/predict.jl`.
 """
 function _fit_with_jitter(builder, δ_start::Real, δ_max::Real)
     # `oftype(δ_max, ...)` (not `float(...)`/a bare `1.0e-9` literal) so that when the
@@ -176,5 +181,39 @@ function _fit_with_jitter(builder, δ_start::Real, δ_max::Real)
             δ = δ > 0 ? δ * 10 : oftype(δ_max, 1.0e-9)
         end
     end
-    error("Cholesky decomposition failed at all jitter levels up to δ_max=$δ_max")
+    error("Cholesky decomposition failed at all jitter levels up to δ_max=$δ_max. " *
+          "δ_max is a user-configurable keyword on `fit`/`Propagator`/`PhaseValuePropagator`/" *
+          "`JointPhasePropagator` (default 1e-3) — consider passing a larger δ_max if this persists.")
 end
+
+"""
+    default_sample_δmax
+
+Maximum jitter when retrying a Cholesky-dependent GP *sample* (as opposed to a *fit*) that
+throws `PosDefException` — e.g. a heteroscedastic GP queried outside its training manifold,
+where predicted noise variance clamps to exactly zero (see [`moment_to_noise_var`](@ref))
+while the posterior covariance is a hair negative from floating-point roundoff. Reuses the
+fit-time `δ_max` default (`1e-3`): both bound the same kind of additive diagonal loading
+needed to recover positive-definiteness, on the same standardized-target scale established
+at fit time — this applies uniformly whether the query is a single point (N=1, the common
+autoregressive-rollout case) or a larger N-point batch (e.g. `Decoder`/PCA-family batch
+sampling), since it is the loading magnitude that matters, not the matrix size.
+"""
+const default_sample_δmax = 1.0e-3
+
+"""
+    default_epistemic_δmax
+
+Smaller jitter ceiling for retrying *pure-epistemic* (deliberately near-zero-noise) signal
+draws — see the `ResidualPCA*`/`DualPCA*` `rand` methods in `multi/predict.jl`, which sample
+`gp.signal[d].ρ(X, jitter)` with a baseline `jitter=1e-10` specifically to avoid injecting
+aleatoric noise into what's documented as a noise-free draw. Contamination in the drawn
+sample scales as `sqrt(jitter)`, not `jitter`, so this ceiling (`1e-6`) bounds worst-case
+injected noise *std* to `~1e-3`, versus `~0.032` if [`default_sample_δmax`](@ref) were reused
+— about a 31x reduction, not the "orders of magnitude" the raw variance numbers might
+suggest. Tradeoff: for large, ill-conditioned N-point batches this ceiling may be exhausted
+(and `_fit_with_jitter` will `error(...)`) where the general ceiling would have succeeded;
+this is accepted as the better failure mode (a loud error) versus silently contaminating an
+epistemic-only draw.
+"""
+const default_epistemic_δmax = 1.0e-6

@@ -18,7 +18,18 @@ function _indep_var(fgp::FiniteMOGP)
     end for m in fgp.gp.models; dims = 1)
 end
 function _indep_rand(rng::Random.AbstractRNG, fgp::FiniteMOGP)
-    stack(rand(rng, m(ColVecs(fgp.X))) for m in fgp.gp.models; dims = 1)
+    T = eltype(fgp.X)
+    δ_max = T(default_sample_δmax)
+    stack(
+        begin
+            samp, δ_used = _fit_with_jitter(zero(T), δ_max) do δ_curr
+                rand(rng, m(ColVecs(fgp.X), δ_curr))
+            end
+            δ_used > 0 && @debug "GP sample required jitter to avoid PosDefException" δ_used
+            samp
+        end
+        for m in fgp.gp.models; dims = 1
+    )
 end
 
 function Statistics.mean(fgp::FiniteMOGP{
@@ -204,8 +215,12 @@ function Random.rand(
     # (samples the correct joint distribution across outputs)
     f̃ = Array{T}(undef, D, N)
     for d in 1:D
-        # Pure epistemic signal trajectory (tiny noise ≈ zero → no aleatoric contribution)
-        f̃[d, :] = rand(rng, gp.signal[d].ρ(X, T(1e-10)))
+        # Pure epistemic signal trajectory (tiny noise ≈ zero → no aleatoric contribution).
+        # δ_start=1e-10 preserves today's exact value/behavior in the common case; escalate
+        # only on Cholesky failure (same mechanism as _indep_rand).
+        f̃[d, :] = first(_fit_with_jitter(T(1e-10), T(default_epistemic_δmax)) do δ_curr
+            rand(rng, gp.signal[d].ρ(X, δ_curr))
+        end)
     end
 
     # Shared latent noise: z_{k,n} ~ N(0, σ²_{z,k}(x*_n))
@@ -311,7 +326,11 @@ function Random.rand(
 
     f̃ = Array{T}(undef, D, N)
     for d in 1:D
-        f̃[d, :] = rand(rng, gp.signal[d].ρ(X, T(1e-10)))
+        # δ_start=1e-10 preserves today's exact value/behavior in the common case;
+        # escalate only on Cholesky failure (same mechanism as _indep_rand).
+        f̃[d, :] = first(_fit_with_jitter(T(1e-10), T(default_epistemic_δmax)) do δ_curr
+            rand(rng, gp.signal[d].ρ(X, δ_curr))
+        end)
     end
 
     z = randn(rng, T, K, N) .* sqrt.(σ²_z)
@@ -405,7 +424,11 @@ function Random.rand(
 
     f̃ = Array{T}(undef, D, N)
     for d in 1:D
-        f̃[d, :] = rand(rng, gp.signal[d].ρ(X, T(1e-10)))
+        # δ_start=1e-10 preserves today's exact value/behavior in the common case;
+        # escalate only on Cholesky failure (same mechanism as _indep_rand).
+        f̃[d, :] = first(_fit_with_jitter(T(1e-10), T(default_epistemic_δmax)) do δ_curr
+            rand(rng, gp.signal[d].ρ(X, δ_curr))
+        end)
     end
 
     z = randn(rng, T, K, N) .* sqrt.(gp.λ_pc)
@@ -518,10 +541,14 @@ function Random.rand(
         for k in 1:K_ϵ; dims = 1
     )  # K_ϵ × N
 
-    # Epistemic latent signal samples (noiseless posterior, tiny jitter for stability)
+    # Epistemic latent signal samples (noiseless posterior, tiny jitter for stability).
+    # δ_start=1e-10 preserves today's exact value/behavior in the common case; escalate
+    # only on Cholesky failure (same mechanism as _indep_rand).
     t̃ = Array{T}(undef, K_f, N)
     for k in 1:K_f
-        t̃[k, :] = rand(rng, gp.signal[k].ρ(X, T(1e-10)))
+        t̃[k, :] = first(_fit_with_jitter(T(1e-10), T(default_epistemic_δmax)) do δ_curr
+            rand(rng, gp.signal[k].ρ(X, δ_curr))
+        end)
     end
     f̃ = gp.V * t̃  # D × N — epistemic component
 
@@ -624,7 +651,11 @@ function Random.rand(
 
     t̃ = Array{T}(undef, K_f, N)
     for k in 1:K_f
-        t̃[k, :] = rand(rng, gp.signal[k].ρ(X, T(1e-10)))
+        # δ_start=1e-10 preserves today's exact value/behavior in the common case;
+        # escalate only on Cholesky failure (same mechanism as _indep_rand).
+        t̃[k, :] = first(_fit_with_jitter(T(1e-10), T(default_epistemic_δmax)) do δ_curr
+            rand(rng, gp.signal[k].ρ(X, δ_curr))
+        end)
     end
     f̃ = gp.V * t̃
 
@@ -718,7 +749,11 @@ function Random.rand(
 
     t̃ = Array{T}(undef, K_f, N)
     for k in 1:K_f
-        t̃[k, :] = rand(rng, gp.signal[k].ρ(X, T(1e-10)))
+        # δ_start=1e-10 preserves today's exact value/behavior in the common case;
+        # escalate only on Cholesky failure (same mechanism as _indep_rand).
+        t̃[k, :] = first(_fit_with_jitter(T(1e-10), T(default_epistemic_δmax)) do δ_curr
+            rand(rng, gp.signal[k].ρ(X, δ_curr))
+        end)
     end
     f̃ = gp.V * t̃
 

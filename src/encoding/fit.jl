@@ -90,46 +90,59 @@ Supertype for dimensionality-reduction specs: [`PCAReducer`](@ref),
 abstract type Reducer end
 
 """
-    PCAReducer(; n_components=nothing, pratio=0.9, kwargs=NamedTuple())
+    PCAReducer(; n_components=nothing, pratio=0.9, min_components=2, kwargs=NamedTuple())
 
 PCA reduction. `n_components` sets the output dimension (`maxoutdim`); when it is
-`nothing`, `pratio` (explained-variance ratio) selects it. Extra `kwargs` are
+`nothing`, `pratio` (explained-variance ratio) selects it. Either way, the output is
+floored to at least `min_components` dimensions (with a `@warn`) — pass
+`min_components=1` to allow a 1-D (or lower-than-default) output. Extra `kwargs` are
 forwarded to `MultivariateStats.fit(PCA, …)`.
 """
 struct PCAReducer <: Reducer
     n_components::Union{Nothing, Int}
     pratio::Float64
+    min_components::Int
     kwargs::NamedTuple
 end
 function PCAReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Real = 0.9,
-        kwargs::NamedTuple = NamedTuple())
-    PCAReducer(n_components, Float64(pratio), kwargs)
+        min_components::Int = 2, kwargs::NamedTuple = NamedTuple())
+    min_components ≥ 1 ||
+        throw(ArgumentError("min_components must be ≥ 1, got $min_components"))
+    PCAReducer(n_components, Float64(pratio), min_components, kwargs)
 end
 
 """
-    UMAPReducer(; n_components=nothing, pratio=0.9, n_neighbors=32, kwargs=NamedTuple())
+    UMAPReducer(; n_components=nothing, pratio=0.9, n_neighbors=32, min_components=2,
+                kwargs=NamedTuple())
 
 Consensus-UMAP reduction. When `n_components` is `nothing`, the output dimension is
-estimated from a preliminary PCA at variance ratio `pratio`. Extra `kwargs` are
+estimated from a preliminary PCA at variance ratio `pratio`. Either way, the output is
+floored to at least `min_components` dimensions (with a `@warn`) — pass
+`min_components=1` to allow a 1-D (or lower-than-default) output. Extra `kwargs` are
 forwarded to `fit(ConsensusUMAP, …)`.
 """
 struct UMAPReducer <: Reducer
     n_components::Union{Nothing, Int}
     pratio::Float64
     n_neighbors::Int
+    min_components::Int
     kwargs::NamedTuple
 end
 function UMAPReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Real = 0.9,
-        n_neighbors::Int = 32, kwargs::NamedTuple = NamedTuple())
-    UMAPReducer(n_components, Float64(pratio), n_neighbors, kwargs)
+        n_neighbors::Int = 32, min_components::Int = 2, kwargs::NamedTuple = NamedTuple())
+    min_components ≥ 1 ||
+        throw(ArgumentError("min_components must be ≥ 1, got $min_components"))
+    UMAPReducer(n_components, Float64(pratio), n_neighbors, min_components, kwargs)
 end
 
 """
     DMapReducer(; n_components=nothing, pratio=0.9, n_neighbors=32,
-                kernel=VariableBandwidth(), kwargs=NamedTuple())
+                kernel=VariableBandwidth(), min_components=2, kwargs=NamedTuple())
 
 Diffusion-map reduction. When `n_components` is `nothing`, the output dimension is
-estimated from a preliminary PCA at variance ratio `pratio`. `kernel` selects the
+estimated from a preliminary PCA at variance ratio `pratio`. Either way, the output is
+floored to at least `min_components` dimensions (with a `@warn`) — pass
+`min_components=1` to allow a 1-D (or lower-than-default) output. `kernel` selects the
 diffusion kernel ([`DiffusionKernel`](@ref)). Extra `kwargs` are forwarded to
 `fit(DiffusionMap, …)`.
 """
@@ -138,12 +151,15 @@ struct DMapReducer <: Reducer
     pratio::Float64
     n_neighbors::Int
     kernel::DiffusionKernel
+    min_components::Int
     kwargs::NamedTuple
 end
 function DMapReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Real = 0.9,
         n_neighbors::Int = 32, kernel::DiffusionKernel = VariableBandwidth(),
-        kwargs::NamedTuple = NamedTuple())
-    DMapReducer(n_components, Float64(pratio), n_neighbors, kernel, kwargs)
+        min_components::Int = 2, kwargs::NamedTuple = NamedTuple())
+    min_components ≥ 1 ||
+        throw(ArgumentError("min_components must be ≥ 1, got $min_components"))
+    DMapReducer(n_components, Float64(pratio), n_neighbors, kernel, min_components, kwargs)
 end
 
 # PCA keyword bundle. When `n_components` is set it is authoritative (`maxoutdim`);
@@ -160,7 +176,26 @@ function _pca_kw(spec::Reducer)
     return kw
 end
 
+# Floor a selected component count `nc` to `spec.min_components`, @warn'ing when it kicks in.
+# `available` is the input dimension (size(B, 1)); the floor can't exceed it. Returns the
+# (possibly raised) count — equal to `nc` when no flooring was needed. Shared by
+# _reducer_nc (UMAP/DMap) and _fit_one_reducer(::PCAReducer) so the warn/clamp logic and
+# message text stay in one place.
+function _floor_nc(spec::Reducer, nc::Int, available::Int)
+    nc ≥ spec.min_components && return nc
+    cap = min(spec.min_components, available)
+    @warn "$(nameof(typeof(spec))) selected $nc component(s) " *
+          "(min_components=$(spec.min_components)); flooring to $cap" *
+          (cap < spec.min_components ?
+           " — the requested min_components exceeds the available $available input " *
+           "dimension(s)." :
+           " — pass min_components=1 to allow a lower-dimensional (even 1-D) output.")
+    return cap
+end
+
 # Output dimension for UMAP/DMap: explicit n_components, else a preliminary PCA estimate.
+# Either way, floored to spec.min_components (@warn'd) — see _fit_one_reducer(::PCAReducer)
+# below for why this can't just be folded into the `fit(PCA; pratio=...)` call above.
 #
 # NOTE: an earlier version of this replaced the `fit(PCA, ...)` call below with a
 # hand-rolled `eigvals`/`svdvals`-only cutoff to avoid computing the (here, discarded)
@@ -171,13 +206,32 @@ end
 # (it silently re-derives `MultivariateStats`'s unexported cumulative-variance cutoff
 # semantics, which could diverge on a future MultivariateStats release). Not worth it.
 function _reducer_nc(spec::Reducer, B)
-    spec.n_components === nothing ?
-    size(MultivariateStats.fit(MultivariateStats.PCA, B; pratio = spec.pratio), 2) :
-    spec.n_components
+    nc = spec.n_components === nothing ?
+         size(MultivariateStats.fit(MultivariateStats.PCA, B; pratio = spec.pratio), 2) :
+         spec.n_components
+    return _floor_nc(spec, nc, size(B, 1))
 end
 
-# Fit one reducer on a data block.
-_fit_one_reducer(spec::PCAReducer, B) = MultivariateStats.fit(PCA, B; _pca_kw(spec)...)
+# Fit one reducer on a data block. `fit(PCA; maxoutdim=k, pratio=p)` (both given) caps at
+# min(k, pratio-selected-count) — a ceiling, not a floor — so min_components can't be
+# enforced within a single fit call; fit once (as `_pca_kw` already would), and only if the
+# result undershoots the floor, refit with `maxoutdim` forced. The refit both strips any
+# caller-supplied `pratio` out of `spec.kwargs` (via a public-API NamedTuple comprehension —
+# not an unexported Base internal) *and* pins `pratio = 1.0`, so neither a `kwargs.pratio`
+# nor MultivariateStats' default `pratio = 0.99` variance cutoff can re-cap the output back
+# below the floor — the refit yields exactly `cap` components up to the block's numerical
+# rank (a genuinely rank-deficient block can still deliver fewer; PCA cannot manufacture
+# components past its rank). Mirrors the VBDM pilot-bandwidth floor precedent
+# (DiffusionMaps/fit.jl): detect degenerate, refit with a @warn, pay the retry cost only
+# when it's actually needed.
+function _fit_one_reducer(spec::PCAReducer, B)
+    M = MultivariateStats.fit(PCA, B; _pca_kw(spec)...)
+    p = size(M, 2)
+    cap = _floor_nc(spec, p, size(B, 1))
+    cap == p && return M
+    kw = NamedTuple(k => v for (k, v) in pairs(spec.kwargs) if k !== :pratio)
+    return MultivariateStats.fit(PCA, B; kw..., maxoutdim = cap, pratio = 1.0)
+end
 function _fit_one_reducer(spec::UMAPReducer, B)
     MultivariateStats.fit(ConsensusUMAP, B, _reducer_nc(spec, B);
         n_neighbors = spec.n_neighbors, spec.kwargs...)

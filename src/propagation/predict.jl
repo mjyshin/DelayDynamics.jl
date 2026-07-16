@@ -55,7 +55,8 @@ _propmode(::PhaseValuePropagator) = ValueMode
 # _fill_normals!: places D_gp Normals into the right rows of a D×K out matrix.
 # _collect_normals: builds the full D×K Normal matrix from a propagator.
 
-_gp_marginals(gp::SOGaussianProcess, z::AbstractVector) = [gp(z)]
+_gp_marginals(gp::SOGaussianProcess, z::AbstractVector) =
+    [only(HeteroscedasticGPs._safe_marginals(gp(ColVecs(reshape(z, :, 1)))))]
 _gp_marginals(gp::MOGaussianProcess, z::AbstractVector) = marginals(gp(z))
 
 function _fill_normals!(
@@ -124,7 +125,7 @@ end
 # Sampling via marginal Normals loses cross-dimension correlation for PCA GPs.
 # For Mixture, sample jointly from each GP using its native rand.
 
-_gp_sample(rng, gp::SOGaussianProcess, z) = [rand(rng, gp(z))]
+_gp_sample(rng, gp::SOGaussianProcess, z) = [only(rand(rng, gp(ColVecs(reshape(z, :, 1)))))]
 _gp_sample(rng, gp::MOGaussianProcess, z) = vec(rand(rng, gp(z)))
 
 function _sample_at_lag(rng, prop, zs::AbstractMatrix, k::Int)

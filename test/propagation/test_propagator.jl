@@ -33,6 +33,34 @@ using Test
         @test all(Matrix(σ²) .> 0)
     end
 
+    @testset "P=1 scalar propagator (SO GP P=1 dispatch)" begin
+        # D=1 output var collapses vars_indep's group fit to a bare SOGaussianProcess
+        # (HeteroscedasticGPs/multi/fit.jl's size(Y_mat,1)==1 fallback), and P=1 phase
+        # dim makes that GP's indim==1 — the exact combination that used to trip the
+        # SOHomoscedasticGP{T,1} shadow dispatch (gp(vector) returning a raw FiniteGP
+        # instead of a Normal) and crash with a Vector{Float64}→Float64 convert error.
+        P1, D1, N1 = 1, 1, 80
+        z1_sss = StateSpaceSet(randn(N1, P1))
+        y1_sss = StateSpaceSet(randn(N1, D1))
+        Δt1 = [1]
+
+        pd1 = DataDeltaPropagator(z1_sss, y1_sss; Δt = Δt1, noise = Homoscedastic())
+        @test isempty(pd1.vars_corr)
+        @test pd1.vars_indep == [1]
+
+        Z1_past = randn(P1, length(Δt1))
+        Y1_past = randn(D1, length(Δt1))
+        fp1 = pd1(ColVecs(Z1_past))
+        out = rand(fp1, ColVecs(Y1_past))
+        @test length(out) == 1
+        @test dimension(out) == D1
+        @test all(isfinite, out[1])
+
+        μ, σ² = mean_and_var(fp1, ColVecs(Y1_past))
+        @test all(isfinite, Matrix(μ))
+        @test all(Matrix(σ²) .> 0)
+    end
+
     @testset "DataValuePropagator — pure indep" begin
         pv = DataValuePropagator(z_sss, y_sss; Δt, noise = Homoscedastic())
         @test pv isa DataValuePropagator

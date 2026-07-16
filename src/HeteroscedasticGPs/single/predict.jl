@@ -83,9 +83,13 @@ end
 """
     Distributions.Normal(gp::SOGaussianProcess, x::AbstractVector{<:Real}) -> Normal
 
-Marginal predictive distribution at a single input `x`. Equivalent to `gp(x)`.
+Marginal predictive distribution at a single input `x`. Always treats `x` as one
+point (unlike `gp(x)`, which for P=1 GPs treats a length-N vector as N separate
+scalar query points — see the P=1 convenience callables below).
 """
-Distributions.Normal(gp::SOGaussianProcess, x::AbstractVector{<:Real}) = gp(x)
+function Distributions.Normal(gp::SOGaussianProcess, x::AbstractVector{<:Real})
+    only(_safe_marginals(gp(ColVecs(reshape(x, :, 1)))))
+end
 
 """
     Distributions.Normal(gp::SOGaussianProcess, X::AbstractVector{<:AbstractVector}) -> Vector{Normal}

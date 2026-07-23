@@ -68,33 +68,41 @@ end
 """
     PhaseReducer{T, R}
 
-A dimensionality reducer applied to a pooled subset of rows of the post-delay-reduction
-matrix. `sel_ranges` are the row ranges (into that matrix) pooled and fed to the single
-fitted `reducer`; `rest_ranges` are the complementary row ranges that pass through
-unchanged. `outdim` caches `reducer`'s output width — `MultivariateStats.predict`'s return
-type isn't inferrable, so every consumer of its output size must read `outdim` (a plain
-`Int` field) rather than `size(predict(...), 1)`, or the resulting `Any` poisons the
-downstream view/range arithmetic in `apply_phase_reducer!`/`apply_phase_reducer_step!`
-with dynamic dispatch on every call (same reasoning as `DelayReducer.outdims`). Output
-layout is `vcat(predict(reducer, ...), passthrough rows in original variable order)` — see
-[`apply_phase_reducer!`](@ref). When every variable is selected (the default),
-`rest_ranges` is empty and `sel_ranges` is the single full-width range, recovering the
-original "one global reducer" behavior with no extra bookkeeping cost.
+Dimensionality reduction applied to one or more independently-pooled, disjoint subsets
+("groups") of rows of the post-delay-reduction matrix. `sel_ranges[k]` are the row ranges
+(into that matrix) pooled and fed to `reducers[k]`; `rest_ranges` are the row ranges
+(shared across all groups) that pass through unchanged — the complement of every group's
+union. `outdims[k]` caches `reducers[k]`'s output width and `outdim` the total output
+width — `MultivariateStats.predict`'s return type isn't inferrable, so every consumer of
+its output size must read these `Int` fields rather than `size(predict(...), 1)`, or the
+resulting `Any` poisons the downstream view/range arithmetic in
+`apply_phase_reducer!`/`apply_phase_reducer_step!` with dynamic dispatch on every call
+(same reasoning as `DelayReducer.outdims`). Output layout is `vcat(predict(reducers[1],
+...), ..., predict(reducers[end], ...), passthrough rows in original variable order)` —
+see [`apply_phase_reducer!`](@ref). The common single-group case (the default: every
+variable pooled into one reducer) is `sel_ranges = [[full_width_range]]`,
+`reducers = [reducer]`, `rest_ranges = []` — structurally the same cost as before, with
+one extra `Vector` nesting level.
 """
 struct PhaseReducer{T <: AbstractFloat, R}
-    reducer::R
-    sel_ranges::Vector{UnitRange{Int}}
+    sel_ranges::Vector{Vector{UnitRange{Int}}}
+    reducers::Vector{R}
+    outdims::Vector{Int}
     rest_ranges::Vector{UnitRange{Int}}
     outdim::Int
 
-    function PhaseReducer{T, R}(reducer::R, sel_ranges::Vector{UnitRange{Int}},
+    function PhaseReducer{T, R}(sel_ranges::Vector{Vector{UnitRange{Int}}}, reducers::Vector{R},
             rest_ranges::Vector{UnitRange{Int}}) where {T, R}
-        new{T, R}(reducer, sel_ranges, rest_ranges, _reducer_outdim(reducer))
+        length(sel_ranges) == length(reducers) ||
+            throw(DimensionMismatch("sel_ranges and reducers must have equal length"))
+        outdims = Int[_reducer_outdim(r) for r in reducers]
+        outdim = sum(outdims; init = 0) + sum(length, rest_ranges; init = 0)
+        new{T, R}(sel_ranges, reducers, outdims, rest_ranges, outdim)
     end
 end
-function PhaseReducer(::Type{T}, reducer::R, sel_ranges::Vector{UnitRange{Int}},
-        rest_ranges::Vector{UnitRange{Int}}) where {T <: AbstractFloat, R}
-    PhaseReducer{T, R}(reducer, sel_ranges, rest_ranges)
+function PhaseReducer(::Type{T}, sel_ranges::Vector{Vector{UnitRange{Int}}},
+        reducers::Vector{R}, rest_ranges::Vector{UnitRange{Int}}) where {T <: AbstractFloat, R}
+    PhaseReducer{T, R}(sel_ranges, reducers, rest_ranges)
 end
 
 ## Reducer outdim ##
@@ -301,8 +309,8 @@ end
 _stage_uses_umap(::NoStage) = false
 _stage_uses_umap(::DelayReducer{T, <:UMAP.UMAPResult}) where {T <: AbstractFloat} = true
 _stage_uses_umap(::DelayReducer) = false
-_stage_uses_umap(::PhaseReducer{T, <:UMAP.UMAPResult}) where {T <: AbstractFloat} = true
-_stage_uses_umap(::PhaseReducer) = false
+_stage_uses_umap(pr::PhaseReducer) =
+    any(r -> r isa UMAP.UMAPResult || r isa ConsensusUMAP, pr.reducers)
 
 """
     uses_umap(enc::Encoder) -> Bool
@@ -321,7 +329,6 @@ end
 
 _reducer_outdim(c::ConsensusUMAP) = outdim(c)
 _stage_uses_umap(::DelayReducer{T, <:ConsensusUMAP}) where {T <: AbstractFloat} = true
-_stage_uses_umap(::PhaseReducer{T, <:ConsensusUMAP}) where {T <: AbstractFloat} = true
 
 ## Support predict() on a raw (non-Consensus) UMAP result ##
 #

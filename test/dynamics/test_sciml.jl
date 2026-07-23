@@ -20,7 +20,7 @@ end
     t = range(0, 4π, length = N)
     y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N)))   # N×M → SSS
 
-    emb = Embedding(y, 3; reducer_phase = PCAReducer(pratio = 0.99))
+    emb = Embedding(y, 3; reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99))
     prop = Propagator(
         emb.z, y; prop_mode = DeltaMode(), vars = 1:2, Δt = 1,
         noise = Homoscedastic()
@@ -105,7 +105,7 @@ end
     t = range(0, 4π, length = N)
     y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N)))
 
-    emb = Embedding(y, 3; reducer_phase = PCAReducer(pratio = 0.99))
+    emb = Embedding(y, 3; reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99))
     prop = Propagator(
         emb.z, y; prop_mode = DeltaMode(), extend_phase = true, vars = 1:2, Δt = 1,
         noise = Homoscedastic()
@@ -174,7 +174,7 @@ end
     t = range(0, 4π, length = N)
     y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N)))
 
-    emb = Embedding(y, 3; reducer_phase = PCAReducer(pratio = 0.99))
+    emb = Embedding(y, 3; reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99))
     prop = Propagator(emb; prop_mode = DeltaMode(), Δt = 1, noise = Homoscedastic())
     dec = Decoder(emb, y; vars = 1:2, noise = Homoscedastic())
     dyn = Dynamics(emb, prop, dec)
@@ -263,7 +263,7 @@ end
 
     @testset "from-data: Dynamics(y, d, τ; prop_space=PhaseSpace())" begin
         dyn2 = Dynamics(
-            y, 3, 1; prop_space = PhaseSpace(),
+            y, 3, 1; prop_space = PhaseSpace(), reducer_delay = nothing,
             reducer_phase = PCAReducer(pratio = 0.99), noise = Homoscedastic()
         )
         @test dyn2 isa PhaseDynamics
@@ -282,7 +282,7 @@ end
     t = range(0, 4π, length = N)
     y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N)))
 
-    emb = Embedding(y, 3; reducer_phase = PCAReducer(pratio = 0.99))
+    emb = Embedding(y, 3; reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99))
     prop = Propagator(
         emb.z, y; prop_mode = DeltaMode(), vars = 1:2, Δt = 1, noise = Homoscedastic())
     dyn = Dynamics(emb, prop)

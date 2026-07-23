@@ -294,11 +294,14 @@ end
 """
     apply_phase_reducer!(Z_out, pr, Z_in, scratch)
 
-Reduce the pooled rows named by `pr.sel_ranges` and write `vcat(reduced,
-passthrough rows named by pr.rest_ranges)` into `Z_out`. When `pr.sel_ranges` is a single
-contiguous run (the default — everything pooled, or any prefix/suffix/contiguous subset),
-that run is fed to `predict` directly as a view, with zero gather cost; only a fragmented
-selection (>1 run) uses `scratch` to gather into one contiguous block first. The
+Reduce the pooled rows named by each of `pr.sel_ranges`'s groups (independently, with each
+group's own fitted reducer) and write `vcat(reduced_group_1, ..., reduced_group_n,
+passthrough rows named by pr.rest_ranges)` into `Z_out`. When a group's `sel_ranges[k]` is
+a single contiguous run (the common case — a whole group pooled, or any
+prefix/suffix/contiguous subset), that run is fed to `predict` directly as a view, with
+zero gather cost; only a fragmented selection (>1 run) uses (part of) `scratch` to gather
+into one contiguous block first. Groups share one `scratch` buffer sequentially (sized by
+`_phase_gather_width`, the sum of every fragmented group's own gather need). The
 passthrough side never needs `scratch`, fragmented or not — it's always written straight
 from `Z_in` into `Z_out`.
 """
@@ -306,14 +309,23 @@ function apply_phase_reducer!(
         Z_out::AbstractMatrix{T}, pr::PhaseReducer{T, R}, Z_in::AbstractMatrix,
         scratch::AbstractMatrix{T}
 ) where {T, R}
-    Zsel = length(pr.sel_ranges) == 1 ? view(Z_in, only(pr.sel_ranges), :) :
-           _gather_ranges!(scratch, Z_in, pr.sel_ranges)
-    # `predict`'s return type isn't inferrable — read the output width from the typed
-    # `pr.outdim` field (not `size(reduced, 1)`) so the view/range bounds below stay
-    # concretely `Int`-typed; only the `copyto!` source itself touches the `Any` value.
-    outdim_r = pr.outdim
-    copyto!(view(Z_out, 1:outdim_r, :), MultivariateStats.predict(pr.reducer, Zsel))
-    _gather_ranges!(view(Z_out, (outdim_r + 1):size(Z_out, 1), :), Z_in, pr.rest_ranges)
+    out_row = 1
+    gather_row = 1
+    @inbounds for k in eachindex(pr.reducers)
+        sr = pr.sel_ranges[k]
+        gw = length(sr) > 1 ? sum(length, sr; init = 0) : 0
+        Zsel = gw == 0 ? view(Z_in, only(sr), :) :
+               _gather_ranges!(view(scratch, gather_row:(gather_row + gw - 1), :), Z_in, sr)
+        gather_row += gw
+        # `predict`'s return type isn't inferrable — read the output width from the typed
+        # `pr.outdims` field (not `size(reduced, 1)`) so the view/range bounds below stay
+        # concretely `Int`-typed; only the `copyto!` source itself touches the `Any` value.
+        od = pr.outdims[k]
+        copyto!(view(Z_out, out_row:(out_row + od - 1), :),
+            MultivariateStats.predict(pr.reducers[k], Zsel))
+        out_row += od
+    end
+    _gather_ranges!(view(Z_out, out_row:size(Z_out, 1), :), Z_in, pr.rest_ranges)
     return Z_out
 end
 
@@ -327,13 +339,22 @@ function apply_phase_reducer_step!(
         z_out::AbstractVector{T}, pr::PhaseReducer{T, R}, z_in::AbstractVector,
         scratch::AbstractVector{T}
 ) where {T, R}
-    zsel = length(pr.sel_ranges) == 1 ? view(z_in, only(pr.sel_ranges)) :
-           _gather_ranges!(scratch, z_in, pr.sel_ranges)
-    # Reducer's `predict` accepts a vector for single-point inference (returns vector).
-    # Same `pr.outdim`-not-`length(reduced)` reasoning as the batch method above.
-    outdim_r = pr.outdim
-    copyto!(view(z_out, 1:outdim_r), MultivariateStats.predict(pr.reducer, zsel))
-    _gather_ranges!(view(z_out, (outdim_r + 1):length(z_out)), z_in, pr.rest_ranges)
+    out_row = 1
+    gather_row = 1
+    @inbounds for k in eachindex(pr.reducers)
+        sr = pr.sel_ranges[k]
+        gw = length(sr) > 1 ? sum(length, sr; init = 0) : 0
+        # Reducer's `predict` accepts a vector for single-point inference (returns vector).
+        # Same `pr.outdims`-not-`length(reduced)` reasoning as the batch method above.
+        zsel = gw == 0 ? view(z_in, only(sr)) :
+               _gather_ranges!(view(scratch, gather_row:(gather_row + gw - 1)), z_in, sr)
+        gather_row += gw
+        od = pr.outdims[k]
+        copyto!(view(z_out, out_row:(out_row + od - 1)),
+            MultivariateStats.predict(pr.reducers[k], zsel))
+        out_row += od
+    end
+    _gather_ranges!(view(z_out, out_row:length(z_out)), z_in, pr.rest_ranges)
     return z_out
 end
 

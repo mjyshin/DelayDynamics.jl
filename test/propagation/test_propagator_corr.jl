@@ -126,6 +126,51 @@ using Test
         @test Matrix(σ) ≈ sqrt.(Matrix(σ2))
     end
 
+    @testset "aggregator default flip: Mixture vs MomentMatching cross-dim correlation" begin
+        # Regression guard for the aggregator default change (Mixture() -> MomentMatching()):
+        # Mixture samples jointly per lag, preserving the fitted cross-dimension correlation
+        # (dims 1,2 correlate at ρ≈0.9 in y-space, inherited through the DualPCA noise
+        # basis); MomentMatching collapses to independent per-dimension marginals, discarding
+        # it. A test that would actually fail if the default were silently reverted to
+        # Mixture(), not just a type/length check.
+        prop = DataValuePropagator(
+            z_sss, y_sss; Δt = 1, corr = true, noise = Homoscedastic())
+        fp = prop(z_raw[:, end])
+
+        n_samples = 3000
+        function _draw(agg)
+            S = Matrix{Float64}(undef, n_samples, 3)
+            for i in 1:n_samples
+                S[i, :] = rand(fp; aggregator = agg)[1]
+            end
+            return S
+        end
+        function _draw_default()
+            S = Matrix{Float64}(undef, n_samples, 3)
+            for i in 1:n_samples
+                S[i, :] = rand(fp)[1]
+            end
+            return S
+        end
+
+        Random.seed!(101)
+        cov_mix = cov(_draw(Mixture()))
+        Random.seed!(101)
+        cov_mm = cov(_draw(MomentMatching()))
+        Random.seed!(101)
+        cov_default = cov(_draw_default())
+
+        corr12(Σ) = Σ[1, 2] / sqrt(Σ[1, 1] * Σ[2, 2])
+
+        @test abs(corr12(cov_mix)) > 0.3      # Mixture preserves substantial correlation
+        @test abs(corr12(cov_mm)) < 0.15      # MomentMatching discards it
+
+        # The default (no aggregator kwarg) must behave like MomentMatching, not Mixture —
+        # confirms the flip is actually wired in, not just that MomentMatching itself works.
+        @test cov_default ≈ cov_mm
+        @test !isapprox(cov_default, cov_mix; rtol = 0.2)
+    end
+
     @testset "PhaseValuePropagator corr=true" begin
         prop = PhaseValuePropagator(z_sss; Δt = 1, corr = true, noise = Homoscedastic())
         @test prop isa PhaseValuePropagator

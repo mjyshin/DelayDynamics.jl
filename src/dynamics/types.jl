@@ -225,8 +225,8 @@ DataDynamics(emb::Embedding, p::ExtendedDataValuePropagator) = ExtendedDataDynam
 ## From-data convenience constructors ##
 
 """
-    DataDynamics(y, d, τ=1; delay=1:dimension(y), reducer_delay=nothing, vars_delay=nothing,
-                 reducer_phase=PCAReducer(), vars_phase=nothing, prop_mode=JointMode(),
+    DataDynamics(y, d, τ=1; delay=1:dimension(y), reducer_delay=PCAReducer(), vars_delay=nothing,
+                 reducer_phase=nothing, vars_phase=nothing, prop_mode=JointMode(),
                  extend_phase=false, vars=nothing, corr=nothing, vars_corr=nothing,
                  asinh=false, Δt=1, noise=ImprovedMLHGP(), θ_init=NamedTuple(),
                  kernel=Matern52Kernel(), δ=1e-9, δ_max=1e-3, optimizer=nothing, backend=nothing,
@@ -264,10 +264,10 @@ function DataDynamics(
         d::Int,
         τ::Int = 1;
         delay::Union{Nothing, Int, AbstractVector{Int}} = 1:dimension(y),
-        reducer_delay::Union{Nothing, Reducer} = nothing,
+        reducer_delay::Union{Nothing, Reducer} = PCAReducer(),
         vars_delay::Union{Nothing, Int, AbstractVector{Int}} = nothing,
-        reducer_phase::Union{Nothing, Reducer} = PCAReducer(),
-        vars_phase::Union{Nothing, Int, AbstractVector{Int}} = nothing,
+        reducer_phase::Union{Nothing, Reducer, AbstractVector} = nothing,
+        vars_phase::Union{Nothing, Int, AbstractVector} = nothing,
         prop_mode::PropMode = JointMode(),
         extend_phase::Bool = false,
         vars::Union{Int, AbstractVector{Int}, Nothing} = nothing,
@@ -293,8 +293,8 @@ function DataDynamics(
 end
 
 """
-    PhaseDynamics(y, d, τ=1; delay=1:dimension(y), reducer_delay=nothing, vars_delay=nothing,
-                  reducer_phase=PCAReducer(), vars_phase=nothing, prop_mode=JointMode(),
+    PhaseDynamics(y, d, τ=1; delay=1:dimension(y), reducer_delay=PCAReducer(), vars_delay=nothing,
+                  reducer_phase=nothing, vars_phase=nothing, prop_mode=JointMode(),
                   prop_space=PhaseSpace(), vars=nothing, corr=nothing,
                   vars_corr=nothing, asinh=false, Δt=1, noise=ImprovedMLHGP(), θ_init=NamedTuple(),
                   kernel=Matern52Kernel(), δ=1e-9, δ_max=1e-3, optimizer=nothing, backend=nothing,
@@ -333,10 +333,10 @@ function PhaseDynamics(
         d::Int,
         τ::Int = 1;
         delay::Union{Nothing, Int, AbstractVector{Int}} = 1:dimension(y),
-        reducer_delay::Union{Nothing, Reducer} = nothing,
+        reducer_delay::Union{Nothing, Reducer} = PCAReducer(),
         vars_delay::Union{Nothing, Int, AbstractVector{Int}} = nothing,
-        reducer_phase::Union{Nothing, Reducer} = PCAReducer(),
-        vars_phase::Union{Nothing, Int, AbstractVector{Int}} = nothing,
+        reducer_phase::Union{Nothing, Reducer, AbstractVector} = nothing,
+        vars_phase::Union{Nothing, Int, AbstractVector} = nothing,
         prop_mode::PropMode = JointMode(),
         prop_space::PhaseSpace = PhaseSpace(),
         vars::Union{AbstractVector{Int}, Nothing} = nothing,
@@ -364,8 +364,8 @@ function PhaseDynamics(
 end
 
 """
-    Dynamics(y, d, τ=1; prop_space=DataSpace(), delay=1:dimension(y), reducer_delay=nothing,
-             vars_delay=nothing, reducer_phase=PCAReducer(), vars_phase=nothing,
+    Dynamics(y, d, τ=1; prop_space=DataSpace(), delay=1:dimension(y), reducer_delay=PCAReducer(),
+             vars_delay=nothing, reducer_phase=nothing, vars_phase=nothing,
              prop_mode=JointMode(), vars=nothing, corr=nothing,
              vars_corr=nothing, asinh=false, Δt=1, noise=ImprovedMLHGP(), θ_init=NamedTuple(),
              kernel=Matern52Kernel(), δ=1e-9, δ_max=1e-3, optimizer=nothing, backend=nothing,
@@ -403,10 +403,10 @@ function Dynamics(
         τ::Int = 1;
         prop_space::PropSpace = DataSpace(),
         delay::Union{Nothing, Int, AbstractVector{Int}} = 1:dimension(y),
-        reducer_delay::Union{Nothing, Reducer} = nothing,
+        reducer_delay::Union{Nothing, Reducer} = PCAReducer(),
         vars_delay::Union{Nothing, Int, AbstractVector{Int}} = nothing,
-        reducer_phase::Union{Nothing, Reducer} = PCAReducer(),
-        vars_phase::Union{Nothing, Int, AbstractVector{Int}} = nothing,
+        reducer_phase::Union{Nothing, Reducer, AbstractVector} = nothing,
+        vars_phase::Union{Nothing, Int, AbstractVector} = nothing,
         prop_mode::PropMode = JointMode(),
         vars::Union{Int, AbstractVector{Int}, Nothing} = nothing,
         corr::Union{Nothing, Bool, MultiOutput} = nothing,

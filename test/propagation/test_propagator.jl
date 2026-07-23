@@ -187,7 +187,7 @@ using Test
     end
 
     @testset "extend_phase=true — input standardization is fit fresh on y, not on emb" begin
-        emb = Embedding(y_sss, 2, 1; reducer_phase = PCAReducer(pratio = 0.99))
+        emb = Embedding(y_sss, 2, 1; reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99))
         z = emb.z
         n = length(z)
         Yt = StateSpaceSet(Matrix(y_sss)[(end - n + 1):end, :])

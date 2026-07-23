@@ -80,12 +80,17 @@ function _after_reducer_rows(::NoStage, dim_data::Int, delay::Vector{Int}, d::In
     delay_rows(dim_data, delay, d)
 end
 
-# Number of rows `reducer_phase` needs gathered into scratch before `predict` — 0 unless
-# `sel_ranges` is fragmented across >1 run (a single contiguous run, including "reduce
-# everything", is fed as a direct view with no gather at all).
+# Number of rows `reducer_phase` needs gathered into scratch before `predict` — summed
+# across every group, 0 for a group whose `sel_ranges[k]` is a single contiguous run (a
+# single contiguous run, including "reduce everything", is fed as a direct view with no
+# gather at all; only a fragmented group's own rows need gathering).
 _phase_gather_width(::NoStage) = 0
 function _phase_gather_width(pr::PhaseReducer)
-    length(pr.sel_ranges) > 1 ? sum(length, pr.sel_ranges; init = 0) : 0
+    w = 0
+    for sr in pr.sel_ranges
+        length(sr) > 1 && (w += sum(length, sr; init = 0))
+    end
+    return w
 end
 
 ## predict! — full batch ##

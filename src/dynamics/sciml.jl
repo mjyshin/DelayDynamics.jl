@@ -5,9 +5,9 @@
 #
 #     prob_disc = DiscreteProblem(dyn, y0, (0, 30))                     # → SciMLBase.DiscreteProblem
 #     prob_ens  = EnsembleProblem(prob_disc)                            # → SciMLBase.EnsembleProblem
-#     sol       = solve(prob_ens, Mixture(); trajectories=100)  # → SciMLBase.EnsembleSolution
+#     sol       = solve(prob_ens, MomentMatching(); trajectories=100)  # → SciMLBase.EnsembleSolution
 #
-#     sys       = DynamicalSystem(prob_disc; aggregator=Mixture())  # → DelayDynamicalSystem
+#     sys       = DynamicalSystem(prob_disc; aggregator=MomentMatching())  # → DelayDynamicalSystem
 #     sol       = trajectory(sys, 50; trajectories=200)
 #
 # `prob_disc.p` carries a `DelayStepParams` with the model, runtime options, and
@@ -51,10 +51,10 @@ struct DelayStepParams{
 end
 
 """
-    make_step_params(dyn; aggregator=Mixture(), yt=nothing, filter_phase=true) -> DelayStepParams
+    make_step_params(dyn; aggregator=MomentMatching(), yt=nothing, filter_phase=true) -> DelayStepParams
 """
 function make_step_params(
-        dyn::Dynamics; aggregator::AbstractAggregator = Mixture(), yt = nothing,
+        dyn::Dynamics; aggregator::AbstractAggregator = MomentMatching(), yt = nothing,
         filter_phase::Bool = true
 )
     return DelayStepParams(
@@ -161,7 +161,7 @@ end
 ## DynamicalSystem(prob) ##
 
 """
-    DynamicalSystem(prob::DiscreteProblem; aggregator=Mixture(), rng=Random.default_rng()) -> DelayDynamicalSystem
+    DynamicalSystem(prob::DiscreteProblem; aggregator=MomentMatching(), rng=Random.default_rng()) -> DelayDynamicalSystem
 
 Promote a delay-dynamics `DiscreteProblem` (one whose `p` is a
 [`DelayStepParams`](@ref)) into a [`DelayDynamicalSystem`](@ref) for the
@@ -171,7 +171,7 @@ the DynamicalSystems.jl convention.
 """
 function DynamicalSystemsBase.DynamicalSystem(
         prob::_DelayDiscreteProblem;
-        aggregator::AbstractAggregator = Mixture(),
+        aggregator::AbstractAggregator = MomentMatching(),
         rng::Random.AbstractRNG = Random.default_rng()
 )
     dyn = prob.p.dynamics
@@ -189,14 +189,14 @@ end
 ## solve overrides ##
 
 """
-    solve(prob::DiscreteProblem, aggregator=Mixture(), ...; saveat=nothing) -> DiscreteDelaySolution
+    solve(prob::DiscreteProblem, aggregator=MomentMatching(), ...; saveat=nothing) -> DiscreteDelaySolution
 
 Single-trajectory solve. `aggregator` is an optional second positional
 argument (mirroring `solve(prob, Tsit5())`), choosing the lag-combination
 strategy. Returns a [`DiscreteDelaySolution`](@ref).
 """
 function SciMLBase.solve(
-        prob::_DelayDiscreteProblem, aggregator::AbstractAggregator = Mixture(), args...;
+        prob::_DelayDiscreteProblem, aggregator::AbstractAggregator = MomentMatching(), args...;
         saveat = nothing, kwargs...
 )
     sys = DynamicalSystem(prob; aggregator = aggregator)
@@ -210,7 +210,7 @@ function SciMLBase.solve(
 end
 
 """
-    solve(prob::EnsembleProblem, aggregator=Mixture(), ...; trajectories=1, saveat=nothing) -> EnsembleDelaySolution
+    solve(prob::EnsembleProblem, aggregator=MomentMatching(), ...; trajectories=1, saveat=nothing) -> EnsembleDelaySolution
 
 Ensemble solve returning an [`EnsembleDelaySolution`](@ref). Delegates to
 `DynamicalSystem` + `trajectory` internally — bypasses the SciML ODE loop
@@ -223,7 +223,7 @@ zero-copy [`DelaySolution`](@ref) view of trajectory `k`. `sol.elapsedTime`
 reports total wall-clock seconds.
 """
 function SciMLBase.solve(
-        prob::EnsembleProblem{<:_DelayDiscreteProblem}, aggregator::AbstractAggregator = Mixture(), args...;
+        prob::EnsembleProblem{<:_DelayDiscreteProblem}, aggregator::AbstractAggregator = MomentMatching(), args...;
         trajectories::Int = 1,
         saveat = nothing,
         kwargs...

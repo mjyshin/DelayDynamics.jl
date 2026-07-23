@@ -171,7 +171,7 @@ end
 
 """
     DynamicalSystem(dyn::Dynamics, y0=nothing; z0=nothing, filter_phase=true,
-                    trajectories=1, aggregator=Mixture(), yt=nothing, rng=Random.default_rng())
+                    trajectories=1, aggregator=MomentMatching(), yt=nothing, rng=Random.default_rng())
 
 Build a stateful [`DelayDynamicalSystem`](@ref) from an immutable model spec plus IC data.
 Exactly one of `y0`/`z0` is required, depending on the model and `filter_phase` — see
@@ -194,7 +194,7 @@ function DynamicalSystemsBase.DynamicalSystem(
         z0 = nothing,
         filter_phase::Bool = true,
         trajectories::Int = 1,
-        aggregator::AbstractAggregator = Mixture(),
+        aggregator::AbstractAggregator = MomentMatching(),
         yt = nothing,
         rng::Random.AbstractRNG = Random.default_rng()
 )

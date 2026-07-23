@@ -55,6 +55,10 @@ Mutable system carrying one or more independent stochastic realizations of a
 - `f`        — the immutable model spec (named `f` following SciML convention)
 - `u0`       — canonical IC state (ComponentArray; reference used by `initial_state`)
 - `u::Vector`    — current rolling buffers, one per active sample
+- `u_next::Vector` — scratch buffers `step!` writes the next tick into, same shape as
+                   `u`, one per active sample. Persistent and reused (ping-ponged with
+                   `u` by reference swap every tick) rather than freshly allocated —
+                   avoids an `O(trajectories)` heap allocation on every discrete step.
 - `p::Vector`    — per-sample step parameters (caches, aggregator, yt overlay)
 - `rng`          — RNG used for stochastic draws
 - `t::Int`       — step counter (resets to 0 on `reinit!`)
@@ -65,6 +69,7 @@ mutable struct DelayDynamicalSystem{D <: Dynamics, U, P, I}
     f::D
     u0::U
     u::Vector{U}
+    u_next::Vector{U}
     p::Vector{P}
     rng::Random.AbstractRNG
     t::Int
@@ -218,9 +223,10 @@ end
 function _build_system(dyn, u0, ic, trajectories, agg, yt, rng, filter_phase::Bool = true)
     trajectories ≥ 1 || throw(ArgumentError("trajectories must be ≥ 1, got $trajectories"))
     u_vec = _build_u_vec(ic, u0, dyn, trajectories)
+    u_next_vec = [copy(u) for u in u_vec]
     p_vec = [make_step_params(dyn; aggregator = agg, yt = yt, filter_phase = filter_phase)
              for _ in 1:trajectories]
-    return DelayDynamicalSystem(dyn, u0, u_vec, p_vec, rng, 0, ic)
+    return DelayDynamicalSystem(dyn, u0, u_vec, u_next_vec, p_vec, rng, 0, ic)
 end
 
 # Per-trajectory IC builders
@@ -301,10 +307,9 @@ _apply_step!(du, u, p, t, ::PhaseDynamics) = phase_step!(du, u, p, t)
 function step!(sys::DelayDynamicalSystem)
     t_next = sys.t + 1
     @inbounds for k in eachindex(sys.u)
-        u_next = copy(sys.u[k])
-        _apply_step!(u_next, sys.u[k], sys.p[k], t_next, sys.f)
-        sys.u[k] = u_next
+        _apply_step!(sys.u_next[k], sys.u[k], sys.p[k], t_next, sys.f)
     end
+    sys.u, sys.u_next = sys.u_next, sys.u
     sys.t = t_next
     return sys
 end
@@ -335,6 +340,7 @@ function reinit!(
 )
     trajectories ≥ 1 || throw(ArgumentError("trajectories must be ≥ 1, got $trajectories"))
     sys.u = _build_u_vec(sys._ic, sys.u0, sys.f, trajectories)
+    sys.u_next = [copy(u) for u in sys.u]
     sys.p = [make_step_params_like(sys.p[1]) for _ in 1:trajectories]
     sys.rng = rng
     sys.t = 0

@@ -547,6 +547,11 @@ function _fit_mo_dispatch(
         Y_mat::AbstractMatrix{<:Real};
         kwargs...
 )
-    size(Y_mat, 1) == 1 && return _fit_so(noise, X_col, vec(Y_mat); kwargs...)
+    if size(Y_mat, 1) == 1
+        coupling isa Independent || @warn "$(nameof(typeof(coupling))) coupling requested " *
+            "but output has only 1 variable — correlation is undefined for a single " *
+            "output; fitting an independent single-output GP instead."
+        return _fit_so(noise, X_col, vec(Y_mat); kwargs...)
+    end
     return _fit_coupled(coupling, noise, X_col, Y_mat; kwargs...)
 end

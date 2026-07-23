@@ -206,6 +206,107 @@ using Test
         @test std_s.mean != emb.encoder.std_data.mean || length(z) == N
     end
 
+    @testset "extend_phase=true — partial variable reduction (no duplication)" begin
+        # Regression test for: a variable never touched by reducer_delay/reducer_phase used
+        # to get prepended a second time (once via its raw passthrough presence inside
+        # emb.z, once via the unconditionally-prepended Y_std block).
+        Random.seed!(12)
+        n_vars3, N3 = 5, 150
+        y3 = randn(N3, n_vars3)
+        d3 = 4
+
+        # Same fixture shape as test_encoder.jl's "vars_delay proper subset": vars 1 and 3
+        # are PCA-reduced (1 dim each), var 2 stays as d3 raw rows (delayed, unreduced),
+        # vars 4/5 are never delayed at all (1 raw row each) — unreduced = [2,4,5].
+        emb_partial = Embedding(StateSpaceSet(y3), d3, 1;
+            delay = 1:3, reducer_delay = PCAReducer(n_components = 1, min_components = 1),
+            vars_delay = [1, 3], reducer_phase = nothing)
+
+        @testset "_unreduced_vars / _reduced_vars — reducer_delay partial subset" begin
+            enc = emb_partial.encoder
+            @test DelayDynamics._unreduced_vars(enc) == [2, 4, 5]
+            @test DelayDynamics._reduced_vars(enc) == [1, 3]
+        end
+
+        @testset "_unreduced_vars / _reduced_vars — reducer_phase rest_ranges subset" begin
+            # No reducer_delay at all; reducer_phase only pools vars 1 and 3 — var 2 (in
+            # delay but unreduced) and vars 4/5 (never delayed) fall to rest_ranges.
+            emb_phase = Embedding(StateSpaceSet(y3), d3, 1;
+                delay = 1:3, reducer_delay = nothing,
+                reducer_phase = PCAReducer(pratio = 0.5), vars_phase = [1, 3])
+            enc = emb_phase.encoder
+            @test DelayDynamics._unreduced_vars(enc) == [2, 4, 5]
+            @test DelayDynamics._reduced_vars(enc) == [1, 3]
+        end
+
+        n3 = length(emb_partial.z)
+        Yt3 = StateSpaceSet(Matrix(y3)[(end - n3 + 1):end, :])
+
+        @testset "Propagator(emb, y; extend_phase=true) prepends only the reduced subset" begin
+            prop = Propagator(emb_partial, Yt3; prop_mode = JointMode(),
+                extend_phase = true, noise = Homoscedastic())
+            @test prop isa JointExtendedDataPropagator
+            @test DelayDynamics._vars_extend(prop) == [1, 3]
+            @test size(prop)[1] == 2 + outdim(emb_partial.encoder)
+            # Not duplicated: strictly less than the old (buggy) dim_data + outdim total.
+            @test size(prop)[1] < n_vars3 + outdim(emb_partial.encoder)
+        end
+
+        @testset "extend_phase=true + unrelated vars= (output selection) don't interfere" begin
+            prop = Propagator(emb_partial, Yt3; prop_mode = JointMode(),
+                extend_phase = true, vars = [2, 4], noise = Homoscedastic())
+            @test DelayDynamics._vars_extend(prop) == [1, 3]
+            @test prop.vars == [2, 4]
+        end
+
+        @testset "fully-unreduced embedding — extend_phase=true downgrades to a plain propagator" begin
+            emb_raw = Embedding(StateSpaceSet(y3), d3, 1;
+                delay = nothing, reducer_delay = nothing, reducer_phase = nothing)
+            @test DelayDynamics._reduced_vars(emb_raw.encoder) == Int[]
+
+            n_raw = length(emb_raw.z)
+            Yt_raw = StateSpaceSet(Matrix(y3)[(end - n_raw + 1):end, :])
+
+            prop = @test_logs (:warn, r"extend_phase=true has no effect") match_mode=:any Propagator(
+                emb_raw, Yt_raw; prop_mode = JointMode(), extend_phase = true,
+                noise = Homoscedastic())
+            @test prop isa JointDataPropagator
+            @test !(prop isa Union{
+                ExtendedDataDeltaPropagator, ExtendedDataValuePropagator,
+                JointExtendedDataPropagator})
+            @test DelayDynamics._vars_extend(prop) === nothing
+            @test size(prop)[1] == outdim(emb_raw.encoder)
+
+            dyn = Dynamics(emb_raw, prop)
+            @test dyn isa DataDynamics
+            @test !(dyn isa ExtendedDataDynamics)
+        end
+
+        @testset "fully-reduced embedding — exact backward-compat behavior" begin
+            emb_full = Embedding(y_sss, 2, 1;
+                reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99))
+            @test DelayDynamics._reduced_vars(emb_full.encoder) == collect(1:D)
+            n_full = length(emb_full.z)
+            Yt_full = StateSpaceSet(Matrix(y_sss)[(end - n_full + 1):end, :])
+            prop = Propagator(emb_full, Yt_full; prop_mode = JointMode(),
+                extend_phase = true, noise = Homoscedastic())
+            @test DelayDynamics._vars_extend(prop) == collect(1:D)
+            @test size(prop)[1] == D + outdim(emb_full.encoder)
+        end
+
+        @testset "constructor-level invariant: Extended*Propagator rejects empty vars_extend" begin
+            raw_prop = DataDeltaPropagator(z_sss, y_sss; Δt, noise = Homoscedastic())
+            std, _ = DelayDynamics._fit_std(Matrix(y_sss)')
+            @test_throws ArgumentError ExtendedDataDeltaPropagator(raw_prop, std, Int[])
+        end
+
+        @testset "fail-fast guard: _extended_data_propagator rejects empty vars_extend before fitting" begin
+            @test_throws ArgumentError DelayDynamics._extended_data_propagator(
+                z_sss, y_sss; prop_mode = JointMode(), vars_extend = Int[],
+                noise = Homoscedastic())
+        end
+    end
+
     @testset "Variable selection" begin
         pd = DataDeltaPropagator(z_sss, y_sss; Δt, vars = [1, 3], noise = Homoscedastic())
         @test pd.vars == [1, 3]

@@ -90,14 +90,18 @@ end
     ExtendedDataDynamics{F, Di, P, Do, K}
 
 Data dynamics where the propagator's input is the *concatenation* of standardized raw data
-and the phase coordinates (size `Di + P`). The standardized-data half is built by the
+and the phase coordinates (size `Pe = length(vars_extend) + P`, where `vars_extend`,
+always non-empty, is the subset of `1:Di` original variables the propagator was fit to
+prepend — see [`_vars_extend`](@ref)). The standardized-data half is built by the
 *propagator's own* fitted transform (see `_apply_input_transform!`/`_input_std` on the
 `ExtendedData*Propagator`), not by the embedding's encoder — the encoder here is used only
 for its normal job, producing the phase (`Z`) half. When the propagator was also fit with
 `asinh=true`, that half is `asinh`-warped too (`_input_asinh`), from the same fit used to
 warp the regression target. Use `Propagator(z, y; extend_phase=true)` (or the
 `Propagator(emb, y; extend_phase=true)` convenience wrapper) to build the compatible
-propagator.
+propagator; the latter can itself return a plain (non-extended) propagator instead when
+`emb`'s encoder reduced nothing, in which case `Dynamics(emb, propagator)` naturally
+builds a `DataDynamics`, not this type.
 """
 struct ExtendedDataDynamics{F <: AbstractFloat, Di, P, Do, K} <:
        AbstractDataDynamics{F, Di, P, Do, K}
@@ -108,11 +112,20 @@ struct ExtendedDataDynamics{F <: AbstractFloat, Di, P, Do, K} <:
             embedding::Embedding{F, Di, P},
             propagator::AbstractDataPropagator{F, Pe, Do, K}
     ) where {F, Di, P, Pe, Do, K}
-        Pe == Di + P || throw(
+        vars_extend = _vars_extend(propagator)
+        isnothing(vars_extend) && throw(ArgumentError(
+            "ExtendedDataDynamics requires an ExtendedData*Propagator/" *
+            "JointExtendedDataPropagator (optionally TransformedDataPropagator-wrapped); " *
+            "got $(typeof(propagator))"
+        ))
+        Pe == length(vars_extend) + P || throw(
             DimensionMismatch(
-            "propagator phase dim Pe=$Pe must equal indim + outdim = $(Di + P)"
+            "propagator phase dim Pe=$Pe must equal length(vars_extend) + outdim = " *
+            "$(length(vars_extend) + P)"
         )
         )
+        all(vars_extend .≤ Di) ||
+            throw(ArgumentError("propagator vars_extend exceed indim(embedding.encoder)=$Di"))
         Do ≤ Di ||
             throw(ArgumentError("propagator output Do=$Do must be ≤ indim(embedding.encoder)=$Di"))
         all(propagator.vars .≤ Di) ||

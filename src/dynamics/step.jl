@@ -8,6 +8,20 @@
 #   • `p::DelayStepParams` carries the dynamics, aggregator, data overlay, and
 #     per-trajectory scratch cache (thread-safe — freshly allocated per trajectory)
 
+## Lag-window indexing ##
+
+"""
+    _lag_columns(n, Δt) -> Vector{Int}
+
+Column indices into an `n`-column rolling buffer (last column = "now") at each time-lag in
+`Δt`: for lag `Δt[k]`, the column `Δt[k]-1` steps before "now" — the `k`-th per-lag GP was
+trained on pairs `(z(s), y(s+Δt[k]))`, so rolling forward from "now" needs the buffer
+column from `s = now - (Δt[k]-1)`. Shared by every step function that reads lagged history
+(`simple_data_step!`/`extended_data_step!`/`phase_step!`) so the index arithmetic lives in
+one place.
+"""
+_lag_columns(n::Int, Δt::AbstractVector{Int}) = n .- Δt .+ 1
+
 ## State builders ##
 
 """
@@ -71,16 +85,19 @@ function build_initial_state(dynamics::ExtendedDataDynamics{F, Di, P, Do, K},
     Y_buf = Matrix{F}(view(Y, :, (size(Y, 2) - n_y + 1):size(Y, 2)))
 
     Y_hist = view(Y, :, (size(Y, 2) - n_hist + 1):size(Y, 2))
-    Z_buf = Matrix{F}(undef, Di + P, n_z)
+    vars_extend = _vars_extend(dynamics.propagator)
+    Dr = length(vars_extend)
+    Z_buf = Matrix{F}(undef, Dr + P, n_z)
 
-    # Bottom Di+1:end rows: phase, via the encoder (Y → Z only, no `extend_phase` awareness).
-    predict!(view(Z_buf, (Di + 1):(Di + P), :), enc, Y_hist)
+    # Bottom Dr+1:end rows: phase, via the encoder (Y → Z only, no `extend_phase` awareness).
+    predict!(view(Z_buf, (Dr + 1):(Dr + P), :), enc, Y_hist)
 
-    # Top 1:Di rows: raw data run through the *propagator's own* input transform (not the
-    # encoder's) — standardized, and `asinh`-warped too if the propagator was fit that way.
+    # Top 1:Dr rows: the propagator's own reduced-variable subset (`vars_extend`), run
+    # through the *propagator's own* input transform (not the encoder's) — standardized,
+    # and `asinh`-warped too if the propagator was fit that way.
     _apply_input_transform!(
-        view(Z_buf, 1:Di, :), dynamics.propagator,
-        view(Y_hist, :, (size(Y_hist, 2) - n_z + 1):size(Y_hist, 2))
+        view(Z_buf, 1:Dr, :), dynamics.propagator,
+        view(Y_hist, vars_extend, (size(Y_hist, 2) - n_z + 1):size(Y_hist, 2))
     )
 
     return ComponentArray(Y_buf = Y_buf, Z_buf = Z_buf)
@@ -121,15 +138,14 @@ function simple_data_step!(du, u, p, t)
     enc = p.dynamics.embedding.encoder
     cache = p.cache
     Δt = prop.Δt
-    Δt_max = maximum(Δt)
 
     n_y = size(u.Y_buf, 2)
     n_z = size(u.Z_buf, 2)
 
-    # Past Y/Z values at the propagator's time lags (reverse chronological).
+    # Past Y/Z values at the propagator's time lags (see `_lag_columns`).
     # ColVecs wraps the view without copying — _to_colmajor(ColVecs) returns cv.X.
-    j_y = reverse(n_y .- (Δt_max .- Δt))
-    j_z = reverse(n_z .- (Δt_max .- Δt))
+    j_y = _lag_columns(n_y, Δt)
+    j_z = _lag_columns(n_z, Δt)
     Y_past = ColVecs(view(u.Y_buf, :, j_y))
     Z_past = ColVecs(view(u.Z_buf, :, j_z))
 
@@ -153,23 +169,24 @@ end
     extended_data_step!(du, u, p, t)
 
 In-place step for `ExtendedDataDynamics` — same as `simple_data_step!` but `Z_buf` carries
-the `(Di + P)`-dimensional extended phase: the bottom `P` rows come from the encoder (via
-`predict_step!`, Y → Z only); the top `Di` rows are the latest raw data column run through
-the *propagator's own* input transform (`_apply_input_transform!`), not the encoder's.
+the `(length(vars_extend) + P)`-dimensional extended phase: the bottom `P` rows come from
+the encoder (via `predict_step!`, Y → Z only); the top rows are the latest raw data column,
+restricted to the propagator's own `vars_extend` subset, run through the *propagator's own*
+input transform (`_apply_input_transform!`), not the encoder's.
 """
 function extended_data_step!(du, u, p, t)
     prop = p.dynamics.propagator
     enc = p.dynamics.embedding.encoder
     cache = p.cache
     Δt = prop.Δt
-    Δt_max = maximum(Δt)
-    Di = enc.dim_data
+    vars_extend = _vars_extend(prop)
+    Dr = length(vars_extend)
 
     n_y = size(u.Y_buf, 2)
     n_z = size(u.Z_buf, 2)
 
-    j_y = reverse(n_y .- (Δt_max .- Δt))
-    j_z = reverse(n_z .- (Δt_max .- Δt))
+    j_y = _lag_columns(n_y, Δt)
+    j_z = _lag_columns(n_z, Δt)
     Y_past = ColVecs(view(u.Y_buf, :, j_y))
     Z_past = ColVecs(view(u.Z_buf, :, j_z))
 
@@ -180,8 +197,8 @@ function extended_data_step!(du, u, p, t)
 
     w = delay_window(enc.d, enc.τ)
     Yw = view(du.Y_buf, :, (size(du.Y_buf, 2) - w + 1):size(du.Y_buf, 2))
-    predict_step!(view(cache.z_step, (Di + 1):length(cache.z_step)), enc, Yw; cache = cache.enc_cache)
-    _apply_input_transform!(view(cache.z_step, 1:Di), prop, view(Yw, :, size(Yw, 2)))
+    predict_step!(view(cache.z_step, (Dr + 1):length(cache.z_step)), enc, Yw; cache = cache.enc_cache)
+    _apply_input_transform!(view(cache.z_step, 1:Dr), prop, view(Yw, vars_extend, size(Yw, 2)))
 
     _shift_write_z!(du, u, cache.z_step)
 
@@ -205,10 +222,9 @@ function phase_step!(du, u, p, t)
     prop = p.dynamics.propagator
     dec = p.dynamics.decoder
     Δt = prop.Δt
-    Δt_max = maximum(Δt)
 
     n_z = size(u.Z_buf, 2)
-    j_z = reverse(n_z .- (Δt_max .- Δt))
+    j_z = _lag_columns(n_z, Δt)
     Z_past = ColVecs(view(u.Z_buf, :, j_z))
 
     # Propose the next phase point.

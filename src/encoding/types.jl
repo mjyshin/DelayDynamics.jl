@@ -302,6 +302,48 @@ function _merge_var_ranges(spans::Vector{UnitRange{Int}}, var_idxs::Vector{Int})
     return ranges
 end
 
+## Unreduced-variable detection (feeds Propagator's extend_phase de-duplication) ##
+
+_delay_reduced_vars(::NoStage) = Int[]
+_delay_reduced_vars(dr::DelayReducer) = dr.vars
+_delay_reduced_outdims(::NoStage) = Int[]
+_delay_reduced_outdims(dr::DelayReducer) = dr.outdims
+
+# A variable's post-reducer_delay row span (from `_var_row_spans`) is always either
+# wholly inside one `sel_ranges` group's selection or wholly inside one `rest_ranges`
+# element, never split across the two (`_fit_phase_reducer` builds both from the same
+# per-variable `spans`) — so full containment against `rest_ranges` is sufficient.
+_span_unreduced(::NoStage, ::UnitRange{Int}) = true
+function _span_unreduced(pr::PhaseReducer, span::UnitRange{Int})
+    any(r -> span.start ≥ r.start && span.stop ≤ r.stop, pr.rest_ranges)
+end
+
+"""
+    _unreduced_vars(enc::Encoder) -> Vector{Int}
+
+Original variable indices (subset of `1:enc.dim_data`) whose contribution to `enc`'s phase
+output `Z` is entirely raw/passthrough — never touched by `reducer_delay` nor
+`reducer_phase`. Used by `Propagator(emb, y; extend_phase=true)` (see
+[`_reduced_vars`](@ref) and its `vars_extend` mechanism, `propagation/types.jl`) to avoid
+prepending a variable that already appears raw inside `emb.z`.
+"""
+function _unreduced_vars(enc::Encoder)
+    dr_vars = _delay_reduced_vars(enc.reducer_delay)
+    dr_outdims = _delay_reduced_outdims(enc.reducer_delay)
+    spans = _var_row_spans(enc.dim_data, enc.delay, dr_vars, dr_outdims, enc.d)
+    return filter(
+        v -> v ∉ dr_vars && _span_unreduced(enc.reducer_phase, spans[v]), 1:enc.dim_data)
+end
+
+"""
+    _reduced_vars(enc::Encoder) -> Vector{Int}
+
+Complement of [`_unreduced_vars`](@ref) — the variable subset `Propagator(emb, y;
+extend_phase=true)` prepends (raw, standardized) alongside `emb.z` as its `vars_extend`
+(see `propagation/types.jl`'s `ExtendedData*Propagator`).
+"""
+_reduced_vars(enc::Encoder) = sort(setdiff(1:enc.dim_data, _unreduced_vars(enc)))
+
 ## UMAP usage detection ##
 
 # UMAP's spectral init isn't thread-safe; forecast loops must downgrade to serial

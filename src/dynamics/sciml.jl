@@ -76,7 +76,7 @@ end
 function _make_cache(dyn::Dynamics)
     F = eltype(dyn)
     z_len = dyn isa ExtendedDataDynamics ?
-            indim(dyn.embedding.encoder) + outdim(dyn.embedding.encoder) :
+            length(_vars_extend(dyn.propagator)) + outdim(dyn.embedding.encoder) :
             outdim(dyn.embedding.encoder)
     return DelayCache{F}(make_step_cache(dyn.embedding.encoder), Vector{F}(undef, z_len))
 end
@@ -180,7 +180,7 @@ function DynamicalSystemsBase.DynamicalSystem(
     p = make_step_params(dyn; aggregator = aggregator, yt = prob.p.yt,
         filter_phase = prob.p.filter_phase)
     return DelayDynamicalSystem(
-        dyn, prob.u0, [copy(prob.u0)],
+        dyn, prob.u0, [copy(prob.u0)], [copy(prob.u0)],
         [p],
         rng, 0, NoICSpec()
     )

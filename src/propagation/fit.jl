@@ -229,6 +229,7 @@ function _extended_data_propagator(
         z::_Input, y::_Target;
         prop_mode::PropMode,
         vars::Union{Int, AbstractVector{Int}, Nothing} = nothing,
+        vars_extend::Union{Nothing, AbstractVector{Int}} = nothing,
         corr::Union{Nothing, Bool, MultiOutput} = nothing,
         vars_corr::Union{Nothing, AbstractVector{Int}} = nothing,
         asinh::Bool = false,
@@ -246,10 +247,21 @@ function _extended_data_propagator(
 )
     Z = _to_colmajor(z)
     Y = _align_yz(Z, _targets_to_colmajor(y))
-    std, Y_std = _fit_std(Y)               # ONE fit, always — extend_phase always needs it
+    std, Y_std = _fit_std(Y)               # ONE fit, always, over ALL dim_data rows — kept
+                                            # full-width so `tr` below can still slice to
+                                            # any `vars`, independent of `vars_extend`.
     asinh && (Y_std .= Base.asinh.(Y_std)) # input block warps too, when asinh=true
     # (`Base.` needed above: the `asinh::Bool` kwarg shadows the function in this scope.)
-    Z_ext = vcat(Y_std, Z)
+
+    vars_extend = isnothing(vars_extend) ? collect(1:size(Y, 1)) :
+                  sort(unique(Int.(vars_extend)))
+    issubset(vars_extend, 1:size(Y, 1)) || throw(ArgumentError(
+        "vars_extend must be a subset of 1:$(size(Y, 1)), got $vars_extend"))
+    isempty(vars_extend) && throw(ArgumentError(
+        "vars_extend must be non-empty — an ExtendedData*Propagator always prepends at " *
+        "least one raw variable; use extend_phase=false for a plain propagator"))
+    Z_ext = vcat(view(Y_std, vars_extend, :), Z)
+    std_ext = _slice_std(std, vars_extend)  # what gets stored/replayed at rollout time
 
     all_vars = _resolve_vars(Y, vars)
     Yt = asinh ? Y_std : Y                  # target reuses the exact same matrix
@@ -262,15 +274,16 @@ function _extended_data_propagator(
             DataDeltaPropagator, DeltaMode(), Z_ext, Yt, all_vars; fit_kw...)
         value = _build_data_propagator(
             DataValuePropagator, ValueMode(), Z_ext, Yt, all_vars; fit_kw...)
-        joint = JointExtendedDataPropagator(ExtendedDataDeltaPropagator(delta, std),
-            ExtendedDataValuePropagator(value, std))
+        joint = JointExtendedDataPropagator(
+            ExtendedDataDeltaPropagator(delta, std_ext, vars_extend),
+            ExtendedDataValuePropagator(value, std_ext, vars_extend))
         return isnothing(tr) ? joint : TransformedDataPropagator(joint, tr)
     end
     PropType = prop_mode isa DeltaMode ? DataDeltaPropagator : DataValuePropagator
     WrapType = prop_mode isa DeltaMode ? ExtendedDataDeltaPropagator :
                ExtendedDataValuePropagator
     raw = _build_data_propagator(PropType, prop_mode, Z_ext, Yt, all_vars; fit_kw...)
-    wrapped = WrapType(raw, std)
+    wrapped = WrapType(raw, std_ext, vars_extend)
     return isnothing(tr) ? wrapped : TransformedDataPropagator(wrapped, tr)
 end
 
@@ -279,6 +292,11 @@ end
 
 Standalone convenience constructor equivalent to `Propagator(z, y; prop_mode=JointMode(),
 extend_phase=true, kwargs...)`. See [`Propagator`](@ref) for the `extend_phase` mechanism.
+Note: the `Propagator(emb::Embedding, y; ...)` method of the same name/family
+(`JointExtendedDataPropagator(emb, y; ...)`, `propagation/fit.jl`) can return a plain
+`JointDataPropagator` instead when `emb`'s encoder reduced nothing — this bare `(z, y)`
+method has no such downgrade (no `Embedding` in scope to check against) and always returns
+a genuinely extended propagator.
 """
 function JointExtendedDataPropagator(z::_Input, y::_Target; kwargs...)
     Propagator(z, y; prop_mode = JointMode(), extend_phase = true, kwargs...)
@@ -365,9 +383,18 @@ below) — `y`'s statistics are computed exactly once regardless of how many of
 [`JointExtendedDataPropagator`](@ref) instead of the usual concrete type; the fitted
 transform travels with the returned propagator (its `.std` field, reachable through
 wrapping via `TransformedDataPropagator` too) so rollout (`ExtendedDataDynamics`) can
-replay the exact same standardization+warp. `Propagator(emb, y; extend_phase=true, …)` is a
-convenience wrapper around this (`Propagator(emb.z, y; extend_phase=true, …)`) — the `emb`
-it was fit from plays no further role.
+replay the exact same standardization+warp.
+
+`Propagator(emb::Embedding, y; extend_phase=true, …)` behaves differently from this bare
+`(z, y)` method: since `emb.encoder` records which original variables `emb.z` already
+carries raw/unreduced (never touched by `reducer_delay` nor `reducer_phase`), it only
+prepends the subset that was actually reduced — prepending an already-raw variable would
+just duplicate it in the GP's input. If *every* variable is unreduced (`emb.z` is entirely
+raw already), `extend_phase=true` is a no-op: a `@warn` fires and a plain (non-extended)
+propagator is returned instead, exactly as if `extend_phase=false` had been passed — so
+this method's caller should not assume the return type is always an `Extended*` one. This
+bare `(z, y)` method (no `Embedding` in scope, "reduced" is undefined) always prepends every
+row of `y`, unconditionally, regardless of what produced `z`.
 
 `asinh::Bool=false` fits the GP(s) against `asinh(zscore(y))` instead of raw `y` — a
 variance-stabilizing "warped GP" target transform (see the module docs / `Decoder`'s
@@ -459,11 +486,20 @@ end
     Propagator(emb::Embedding, y; prop_mode=JointMode(), extend_phase=false, corr=false,
                asinh=nothing, …)
 
-Convenience wrapper around `Propagator(emb.z, y; ...)` — fits a data propagator using the
-phase coordinates from `emb` and training data `y`. `emb` contributes only `emb.z`; nothing
-about how `emb` was fit (its own standardization, its own `asinh`, …) feeds into how the
-returned propagator standardizes or transforms `y` — see [`Propagator`](@ref)'s `z, y`
-method for what `extend_phase`/`asinh` actually do.
+Convenience wrapper fitting a data propagator using the phase coordinates from `emb` and
+training data `y`. Nothing about how `emb` was fit (its own standardization, its own
+`asinh`, …) feeds into how the returned propagator standardizes or transforms `y` — see
+[`Propagator`](@ref)'s `z, y` method for what `extend_phase`/`asinh` actually do.
+
+`extend_phase=true` here is not a blind forward to the `(z, y)` method: `emb.encoder`
+records which original variables `emb.z` already carries raw/unreduced (untouched by
+`reducer_delay`/`reducer_phase`), and only *that* subset — never the full `y` — is
+prepended, so an already-raw variable is never duplicated between `emb.z` and the extended
+input block. If `emb`'s encoder reduced nothing at all, `extend_phase=true` would have
+nothing left to prepend; in that case it's downgraded to `extend_phase=false` (with a
+`@warn`), returning a plain (non-extended) propagator instead of a degenerate
+`Extended*Propagator` with an empty input block — so this method's return type is not
+guaranteed to be an `Extended*` one just because `extend_phase=true` was requested.
 
 The one thing `emb` *does* set as a default: `asinh::Union{Nothing,Bool}=nothing`, left at
 its default, mirrors `has_asinh(emb.encoder)` — fitting `emb` with `asinh=true` means the
@@ -497,8 +533,22 @@ function Propagator(
     asinh_target = isnothing(asinh) ? has_asinh(emb.encoder) : asinh
     gp_kw = _gp_kw(;
         θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
-    return Propagator(emb.z, y;
-        prop_mode, extend_phase, vars, corr, vars_corr, asinh = asinh_target, Δt, noise, gp_kw...)
+
+    plain() = Propagator(emb.z, y;
+        prop_mode, extend_phase = false, vars, corr, vars_corr,
+        asinh = asinh_target, Δt, noise, gp_kw...)
+
+    extend_phase || return plain()
+
+    vars_extend = _reduced_vars(emb.encoder)
+    if isempty(vars_extend)
+        @warn "extend_phase=true has no effect for this Embedding: every input " *
+              "variable already appears unreduced in the phase representation `emb.z` " *
+              "— returning a plain (non-extended) propagator instead."
+        return plain()
+    end
+    return _extended_data_propagator(emb.z, y;
+        prop_mode, vars, vars_extend, corr, vars_corr, asinh = asinh_target, Δt, noise, gp_kw...)
 end
 
 function Propagator(emb::Embedding; corr::Union{Nothing, Bool, MultiOutput} = nothing,

@@ -13,6 +13,11 @@ Returns a [`SOHomoscedasticGP`](@ref).
 
 `δ` is the initial jitter added to the diagonal of the kernel matrix; if Cholesky
 factorization fails, the jitter is bumped up by 10× until success or `δ > δ_max`.
+
+Note: this low-level entry point defaults to `SEKernel()`. The higher-level
+`Propagator`/`Decoder`/`Dynamics` constructors default to `Matern52Kernel()` instead
+(better reflects that real dynamics are only finitely differentiable) — pass `kernel=`
+explicitly here if you want that default too.
 """
 function fit(
         ::Type{AbstractHomoscedasticGP},
@@ -104,6 +109,11 @@ Algorithm per iteration:
 6. Convergence: `‖log.(g̃²_new) − log.(g̃²_prev)‖ / (‖log.(g̃²_prev)‖ + ϵ) < tol`.
 
 Stops after `max_iter` iterations regardless of convergence.
+
+Note: this low-level entry point defaults to `SEKernel()`. The higher-level
+`Propagator`/`Decoder`/`Dynamics` constructors default to `Matern52Kernel()` instead
+(better reflects that real dynamics are only finitely differentiable) — pass `kernel=`
+explicitly here if you want that default too.
 """
 function fit(
         ::Type{AbstractMLHGP},
@@ -209,6 +219,11 @@ Algorithm:
 3. Fit a noise GP `gp_2` on `(X, z)` (homoscedastic, models the absolute `v`-th moment).
 4. Recover per-point noise stds `ϵᵢ = (max(0, μ_2(xᵢ)) · s_v)^(1/v)`.
 5. Refit the signal GP with the recovered diagonal noise to get the final posterior.
+
+Note: this low-level entry point defaults to `SEKernel()`. The higher-level
+`Propagator`/`Decoder`/`Dynamics` constructors default to `Matern52Kernel()` instead
+(better reflects that real dynamics are only finitely differentiable) — pass `kernel=`
+explicitly here if you want that default too.
 """
 function fit(
         ::Type{AbstractImprovedMLHGP},

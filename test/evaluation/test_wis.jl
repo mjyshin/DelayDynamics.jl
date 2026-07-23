@@ -9,7 +9,7 @@ using Test
     y = hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N))   # N×M
 
     y_sss = StateSpaceSet(y)
-    emb = Embedding(y_sss, 3; reducer_phase = PCAReducer(pratio = 0.99))
+    emb = Embedding(y_sss, 3; reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99))
     prop = Propagator(
         emb.z, y_sss; prop_mode = DeltaMode(),
         vars = 1:2, Δt = 1,

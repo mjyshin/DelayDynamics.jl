@@ -27,7 +27,7 @@ using AbstractGPs: ColVecs
                                                          0.05f0 .* randn(Float32, N))
         y_sss = StateSpaceSet(Float32.(y))
 
-        emb = Embedding(y_sss, 3; reducer_phase = PCAReducer(pratio = 0.99))
+        emb = Embedding(y_sss, 3; reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99))
         @test eltype(eltype(emb.z)) == Float32
 
         # Eltype leakage is a per-axis property (each noise model's own fit path, each
@@ -54,7 +54,7 @@ using AbstractGPs: ColVecs
         y = hcat(sin.(t) .+ 0.05f0 .* randn(Float32, N), cos.(t) .+
                                                          0.05f0 .* randn(Float32, N))
         y_sss = StateSpaceSet(Float32.(y))
-        emb = Embedding(y_sss, 3; reducer_phase = PCAReducer(pratio = 0.99))
+        emb = Embedding(y_sss, 3; reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99))
 
         dec = Decoder(emb.z, y_sss; asinh = true, vars = 1:2)
         zq = emb.z[1]
@@ -88,7 +88,7 @@ using AbstractGPs: ColVecs
         y2 = hcat(sin.(t) .+ 0.05f0 .* randn(Float32, N), cos.(t) .+
                                                           0.05f0 .* randn(Float32, N))
         y2_sss = StateSpaceSet(Float32.(y2))
-        emb2 = Embedding(y2_sss, 3; reducer_phase = PCAReducer(pratio = 0.99))
+        emb2 = Embedding(y2_sss, 3; reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99))
 
         # 4-row pairwise covering design over (kernel, corr, noise) instead of the full
         # 2×2×2=8 cross product: every (kernel,corr), (kernel,noise) and (corr,noise) pair

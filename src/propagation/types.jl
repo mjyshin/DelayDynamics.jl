@@ -212,15 +212,35 @@ end
     ExtendedDataDeltaPropagator{T, Pe, Do, K}
 
 Wrapper around a [`DataDeltaPropagator`](@ref) trained on extended phase input
-`vcat(Y_std, Z)` (size `Pe = Di + P`). Always uses independent GPs. `std` is the
-propagator's own `ZScoreTransform`, fit on its own `y` — it (not the `Embedding`) owns the
-standardization used to build `Y_std` at both training and rollout time, so this type
-carries no dependency on any `Embedding`/`Encoder`.
+`vcat(Y_std, Z)` (size `Pe = length(vars_extend) + P`). Always uses independent GPs. `std`
+is the propagator's own `ZScoreTransform`, fit on its own `y` (sliced to `vars_extend`) —
+it (not the `Embedding`) owns the standardization used to build `Y_std` at both training
+and rollout time, so this type carries no dependency on any `Embedding`/`Encoder`.
+`vars_extend` (original variable indices, into the `y` this propagator was fit from) is
+always non-empty — an `ExtendedData*Propagator` always prepends at least one raw variable;
+see `Propagator(emb, y; extend_phase=true)`, which downgrades to a plain (non-extended)
+propagator instead of ever constructing one of these with nothing to prepend.
 """
 struct ExtendedDataDeltaPropagator{T <: AbstractFloat, Pe, Do, K} <:
        AbstractDataPropagator{T, Pe, Do, K}
     prop::DataDeltaPropagator{T, Pe, Do, K}
     std::ZScoreTransform{T, Vector{T}}
+    vars_extend::Vector{Int}
+
+    function ExtendedDataDeltaPropagator{T, Pe, Do, K}(
+            prop::DataDeltaPropagator{T, Pe, Do, K},
+            std::ZScoreTransform{T, Vector{T}},
+            vars_extend::AbstractVector{Int}
+    ) where {T, Pe, Do, K}
+        _check_vars_extend(vars_extend, std, Pe)
+        return new{T, Pe, Do, K}(prop, std, Vector{Int}(vars_extend))
+    end
+end
+function ExtendedDataDeltaPropagator(
+        prop::DataDeltaPropagator{T, Pe, Do, K}, std::ZScoreTransform{T, Vector{T}},
+        vars_extend::AbstractVector{Int}
+) where {T, Pe, Do, K}
+    ExtendedDataDeltaPropagator{T, Pe, Do, K}(prop, std, vars_extend)
 end
 
 """
@@ -232,13 +252,51 @@ struct ExtendedDataValuePropagator{T <: AbstractFloat, Pe, Do, K} <:
        AbstractDataPropagator{T, Pe, Do, K}
     prop::DataValuePropagator{T, Pe, Do, K}
     std::ZScoreTransform{T, Vector{T}}
+    vars_extend::Vector{Int}
+
+    function ExtendedDataValuePropagator{T, Pe, Do, K}(
+            prop::DataValuePropagator{T, Pe, Do, K},
+            std::ZScoreTransform{T, Vector{T}},
+            vars_extend::AbstractVector{Int}
+    ) where {T, Pe, Do, K}
+        _check_vars_extend(vars_extend, std, Pe)
+        return new{T, Pe, Do, K}(prop, std, Vector{Int}(vars_extend))
+    end
+end
+function ExtendedDataValuePropagator(
+        prop::DataValuePropagator{T, Pe, Do, K}, std::ZScoreTransform{T, Vector{T}},
+        vars_extend::AbstractVector{Int}
+) where {T, Pe, Do, K}
+    ExtendedDataValuePropagator{T, Pe, Do, K}(prop, std, vars_extend)
+end
+
+# Shared validation for both Extended*Propagator inner constructors — a hard invariant at
+# the type's only construction boundary, not merely upheld by convention at the one caller
+# (`Propagator(emb, y; extend_phase=true)`, `propagation/fit.jl`): "Extended* implies ≥1
+# prepended row" can never be violated regardless of what constructs one of these.
+function _check_vars_extend(
+        vars_extend::AbstractVector{Int}, std::ZScoreTransform, Pe::Int)
+    isempty(vars_extend) && throw(ArgumentError(
+        "vars_extend must be non-empty — an Extended*Propagator always prepends at " *
+        "least one raw variable; use extend_phase=false for a plain propagator"))
+    issorted(vars_extend) && allunique(vars_extend) && all(vars_extend .> 0) ||
+        throw(ArgumentError("vars_extend must be sorted, unique, positive indices"))
+    length(vars_extend) == length(std.mean) || throw(DimensionMismatch(
+        "vars_extend has length $(length(vars_extend)) but std is fit to " *
+        "$(length(std.mean)) rows"))
+    length(vars_extend) ≤ Pe || throw(DimensionMismatch(
+        "vars_extend has length $(length(vars_extend)), exceeding the propagator's own " *
+        "input dim Pe=$Pe"))
+    return nothing
 end
 
 function Base.getproperty(p::ExtendedDataDeltaPropagator, s::Symbol)
-    s === :prop || s === :std ? getfield(p, s) : getproperty(getfield(p, :prop), s)
+    s === :prop || s === :std || s === :vars_extend ? getfield(p, s) :
+        getproperty(getfield(p, :prop), s)
 end
 function Base.getproperty(p::ExtendedDataValuePropagator, s::Symbol)
-    s === :prop || s === :std ? getfield(p, s) : getproperty(getfield(p, :prop), s)
+    s === :prop || s === :std || s === :vars_extend ? getfield(p, s) :
+        getproperty(getfield(p, :prop), s)
 end
 
 """
@@ -251,6 +309,19 @@ instance) and [`TransformedDataPropagator`](@ref).
 """
 _input_std(p::ExtendedDataDeltaPropagator) = p.std
 _input_std(p::ExtendedDataValuePropagator) = p.std
+
+"""
+    _vars_extend(p) -> Union{Nothing, Vector{Int}}
+
+Original variable indices (into the `y` a propagator was fit from) that an
+`ExtendedData*Propagator` prepends as its raw input block — `nothing` for any non-extended
+propagator. Always non-empty when not `nothing` (see [`ExtendedDataDeltaPropagator`](@ref)).
+Used by [`ExtendedDataDynamics`](@ref) (`dynamics/types.jl`) and rollout
+(`dynamics/step.jl`, `dynamics/sciml.jl`) to know which rows to slice out of raw data.
+"""
+_vars_extend(::AbstractDataPropagator) = nothing
+_vars_extend(p::ExtendedDataDeltaPropagator) = p.vars_extend
+_vars_extend(p::ExtendedDataValuePropagator) = p.vars_extend
 
 ## Joint extended data propagator ##
 
@@ -273,6 +344,8 @@ struct JointExtendedDataPropagator{T <: AbstractFloat, Pe, Do, K} <:
             throw(ArgumentError("Invalid joint extended propagator vars."))
         Δt == sort(union(delta.Δt, value.Δt)) ||
             throw(ArgumentError("Invalid joint extended propagator time lags."))
+        delta.vars_extend == value.vars_extend ||
+            throw(ArgumentError("Invalid joint extended propagator: delta/value vars_extend differ."))
         return new{T, Pe, Do, K}(delta, value, Vector{Int}(vars), Vector{Int}(Δt))
     end
 end
@@ -286,6 +359,7 @@ function JointExtendedDataPropagator(delta::ExtendedDataDeltaPropagator, value::
 end
 
 _input_std(p::JointExtendedDataPropagator) = p.delta.std
+_vars_extend(p::JointExtendedDataPropagator) = p.delta.vars_extend
 
 ## TransformedDataPropagator ##
 
@@ -322,6 +396,7 @@ end
 Base.size(tp::TransformedDataPropagator) = size(tp.prop)
 
 _input_std(p::TransformedDataPropagator) = _input_std(p.prop)
+_vars_extend(p::TransformedDataPropagator) = _vars_extend(p.prop)
 
 """
     _input_asinh(p) -> Bool

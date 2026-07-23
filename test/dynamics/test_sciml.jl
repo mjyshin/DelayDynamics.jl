@@ -20,7 +20,7 @@ end
     t = range(0, 4π, length = N)
     y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N)))   # N×M → SSS
 
-    emb = Embedding(y, 3; reducer_phase = PCAReducer(pratio = 0.99))
+    emb = Embedding(y, 3; reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99))
     prop = Propagator(
         emb.z, y; prop_mode = DeltaMode(), vars = 1:2, Δt = 1,
         noise = Homoscedastic()
@@ -105,7 +105,7 @@ end
     t = range(0, 4π, length = N)
     y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N)))
 
-    emb = Embedding(y, 3; reducer_phase = PCAReducer(pratio = 0.99))
+    emb = Embedding(y, 3; reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99))
     prop = Propagator(
         emb.z, y; prop_mode = DeltaMode(), extend_phase = true, vars = 1:2, Δt = 1,
         noise = Homoscedastic()
@@ -161,6 +161,68 @@ end
     end
 end
 
+@testset "ExtendedDataDynamics rollout — partially-reduced embedding (vars_extend fix)" begin
+    # Regression test for the extend_phase duplication fix: only var 1 is reduced by
+    # reducer_delay (var 2 stays as raw, delayed-but-unreduced) — vars_extend must be [1],
+    # not [1,2], and the whole rollout stack (build_initial_state/extended_data_step!/
+    # _make_cache) must agree on that width end-to-end (mismatched sizing would surface as
+    # a dimension error or a misaligned buffer, not just a numerically-wrong answer).
+    Random.seed!(20260525)
+    n_vars, N = 2, 80
+    t = range(0, 4π, length = N)
+    y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N)))
+
+    dyn = DataDynamics(y, 3; extend_phase = true, prop_mode = DeltaMode(),
+        reducer_delay = PCAReducer(), vars_delay = [1], reducer_phase = nothing,
+        Δt = 1, noise = Homoscedastic())
+    @test dyn isa ExtendedDataDynamics
+    @test DelayDynamics._vars_extend(dyn.propagator) == [1]
+    @test size(dyn.propagator)[1] == 1 + outdim(dyn.embedding.encoder)
+
+    sol = solve(DiscreteProblem(dyn, y, 5))
+    @test sol isa DiscreteDelaySolution && sol isa DelaySolution
+    @test all(isfinite, Matrix(sol.y))
+end
+
+@testset "ExtendedDataDynamics rejects a non-extended propagator" begin
+    Random.seed!(20260525)
+    n_vars, N = 2, 80
+    t = range(0, 4π, length = N)
+    y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N)))
+
+    emb = Embedding(y, 3; reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99))
+    plain_prop = Propagator(emb, y; prop_mode = DeltaMode(), noise = Homoscedastic())
+    @test_throws ArgumentError ExtendedDataDynamics(emb, plain_prop)
+end
+
+@testset "_lag_columns — per-lag rollout window indexing" begin
+    # Regression test for the Δt-indexing bug: the old `reverse(n .- (Δt_max .- Δt))`
+    # formula only coincidentally matched the correct per-lag column for CONTIGUOUS Δt
+    # (Δt = 1:Δt_max) — non-contiguous Δt fed the wrong historical column to a subset of
+    # the per-lag GPs, silently (no error, no NaN).
+    @test DelayDynamics._lag_columns(20, [1, 2, 3]) == [20, 19, 18]      # contiguous
+    @test DelayDynamics._lag_columns(20, [1, 2, 10]) == [20, 19, 11]     # non-contiguous
+    @test DelayDynamics._lag_columns(20, [1, 3]) == [20, 18]             # non-contiguous
+end
+
+@testset "DataDynamics rollout with non-contiguous Δt" begin
+    # End-to-end smoke test exercising the fixed _lag_columns through a real multi-lag
+    # rollout (simple_data_step!) — would previously have silently fed the wrong history
+    # column to the Δt=3 lag's GP without erroring or producing non-finite output.
+    Random.seed!(20260525)
+    n_vars, N = 2, 100
+    t = range(0, 4π, length = N)
+    y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N)))
+
+    emb = Embedding(y, 3; reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99))
+    prop = Propagator(emb.z, y; prop_mode = JointMode(), Δt = [1, 3], noise = Homoscedastic())
+    dyn = Dynamics(emb, prop)
+    @test dyn isa DataDynamics
+
+    sol = solve(DiscreteProblem(dyn, y, 6))
+    @test all(isfinite, Matrix(sol.y))
+end
+
 @testset "PhaseDynamics: filtered vs. unfiltered" begin
     # Both sampling strategies now live on the same PhaseDynamics object — filter_phase is
     # resolved at DiscreteProblem/DynamicalSystem construction time (it determines the
@@ -174,7 +236,7 @@ end
     t = range(0, 4π, length = N)
     y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N)))
 
-    emb = Embedding(y, 3; reducer_phase = PCAReducer(pratio = 0.99))
+    emb = Embedding(y, 3; reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99))
     prop = Propagator(emb; prop_mode = DeltaMode(), Δt = 1, noise = Homoscedastic())
     dec = Decoder(emb, y; vars = 1:2, noise = Homoscedastic())
     dyn = Dynamics(emb, prop, dec)
@@ -263,7 +325,7 @@ end
 
     @testset "from-data: Dynamics(y, d, τ; prop_space=PhaseSpace())" begin
         dyn2 = Dynamics(
-            y, 3, 1; prop_space = PhaseSpace(),
+            y, 3, 1; prop_space = PhaseSpace(), reducer_delay = nothing,
             reducer_phase = PCAReducer(pratio = 0.99), noise = Homoscedastic()
         )
         @test dyn2 isa PhaseDynamics
@@ -282,7 +344,7 @@ end
     t = range(0, 4π, length = N)
     y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N)))
 
-    emb = Embedding(y, 3; reducer_phase = PCAReducer(pratio = 0.99))
+    emb = Embedding(y, 3; reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99))
     prop = Propagator(
         emb.z, y; prop_mode = DeltaMode(), vars = 1:2, Δt = 1, noise = Homoscedastic())
     dyn = Dynamics(emb, prop)

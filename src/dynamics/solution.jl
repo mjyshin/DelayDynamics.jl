@@ -209,6 +209,7 @@ s(t)         # Vector{SVector{D,T}} — cross-trajectory slice at t
 s(t1:t2)     # EnsembleDataSolution view for time subset
 s.u          # Vector{StateSpaceSet{D,T}} — one StateSpaceSet per trajectory
 Array(s)     # (D × n_t × n_traj) — materialized copy
+mean(s)      # StateSpaceSet{D,T} — also var, std, median, quantile(s, q), mean_and_std, mean_and_var
 ```
 """
 struct EnsembleDataSolution{T <: AbstractFloat, D, R <: AbstractVector{<:Real},
@@ -606,80 +607,85 @@ struct DelayEnsembleStatistic{T <: AbstractFloat, D, P, R <: AbstractVector{<:Re
     vars::Vector{Int}
 end
 
+# y and z ensemble views share one reduction implementation: `mean(sol.y)`, `mean(sol.z)`,
+# and `mean(sol)` (which just combines the two) all bottom out here.
+const _EnsembleComponent = Union{EnsembleDataSolution, EnsemblePhaseSolution}
+
 # Reduce over traj dim (dim=3) and wrap as StateSpaceSet.
 # With (D, n_t, n_traj) layout, dropdims gives (D, n_t); SSS needs (n_t, D) → permute.
-function _stat_sss(arr3d::AbstractArray{T, 3}, f) where {T}
-    StateSpaceSet(permutedims(dropdims(f(arr3d; dims = 3), dims = 3), (2, 1)))
+_reduced_to_sss(a::AbstractArray) = StateSpaceSet(permutedims(dropdims(a, dims = 3), (2, 1)))
+_stat_sss(arr3d::AbstractArray{T, 3}, f) where {T} = _reduced_to_sss(f(arr3d; dims = 3))
+
+Statistics.mean(s::_EnsembleComponent) = _stat_sss(getfield(s, :_data), mean)
+Statistics.median(s::_EnsembleComponent) = _stat_sss(getfield(s, :_data), median)
+
+function Statistics.std(s::_EnsembleComponent; corrected::Bool = true)
+    _stat_sss(getfield(s, :_data), (a; dims) -> std(a; dims, corrected))
 end
 
+function Statistics.var(s::_EnsembleComponent; corrected::Bool = true)
+    _stat_sss(getfield(s, :_data), (a; dims) -> var(a; dims, corrected))
+end
+
+function StatsBase.mean_and_std(s::_EnsembleComponent; corrected::Bool = true)
+    m, sd = StatsBase.mean_and_std(getfield(s, :_data), 3; corrected)
+    (mean = _reduced_to_sss(m), std = _reduced_to_sss(sd))
+end
+
+function StatsBase.mean_and_var(s::_EnsembleComponent; corrected::Bool = true)
+    m, v = StatsBase.mean_and_var(getfield(s, :_data), 3; corrected)
+    (mean = _reduced_to_sss(m), var = _reduced_to_sss(v))
+end
+
+function Statistics.quantile(s::_EnsembleComponent, q::Real)
+    raw = getfield(s, :_data)
+    nd, n_t = size(raw, 1), size(raw, 2)
+    out = Matrix{eltype(raw)}(undef, n_t, nd)
+    for ti in 1:n_t, vi in 1:nd
+        out[ti, vi] = quantile(view(raw, vi, ti, :), q)   # (D, n_t, n_traj): vi first
+    end
+    return StateSpaceSet(out)
+end
+Statistics.quantile(s::_EnsembleComponent, qs::AbstractVector) = [quantile(s, q) for q in qs]
+
 function Statistics.mean(sol::EnsembleDelaySolution)
-    return DelayEnsembleStatistic(
-        _stat_sss(_ydata(sol), mean), _stat_sss(_zdata(sol), mean),
-        sol.t, sol.vars
-    )
+    DelayEnsembleStatistic(mean(sol.y), mean(sol.z), sol.t, sol.vars)
 end
 
 function Statistics.std(sol::EnsembleDelaySolution; corrected::Bool = true)
-    return DelayEnsembleStatistic(
-        _stat_sss(_ydata(sol), (a; dims) -> std(a; dims, corrected)),
-        _stat_sss(_zdata(sol), (a; dims) -> std(a; dims, corrected)),
-        sol.t, sol.vars
-    )
+    DelayEnsembleStatistic(std(sol.y; corrected), std(sol.z; corrected), sol.t, sol.vars)
 end
 
 function Statistics.var(sol::EnsembleDelaySolution; corrected::Bool = true)
-    return DelayEnsembleStatistic(
-        _stat_sss(_ydata(sol), (a; dims) -> var(a; dims, corrected)),
-        _stat_sss(_zdata(sol), (a; dims) -> var(a; dims, corrected)),
-        sol.t, sol.vars
-    )
+    DelayEnsembleStatistic(var(sol.y; corrected), var(sol.z; corrected), sol.t, sol.vars)
 end
 
 function Statistics.median(sol::EnsembleDelaySolution)
-    return DelayEnsembleStatistic(
-        _stat_sss(_ydata(sol), median), _stat_sss(_zdata(sol), median),
-        sol.t, sol.vars
-    )
+    DelayEnsembleStatistic(median(sol.y), median(sol.z), sol.t, sol.vars)
 end
 
 function StatsBase.mean_and_std(sol::EnsembleDelaySolution; corrected::Bool = true)
-    my, sy = StatsBase.mean_and_std(_ydata(sol), 3; corrected)
-    mz, sz = StatsBase.mean_and_std(_zdata(sol), 3; corrected)
+    my, sy = mean_and_std(sol.y; corrected)
+    mz, sz = mean_and_std(sol.z; corrected)
     t, vars = sol.t, sol.vars
-    # dropdims result is (D, n_t); permute to (n_t, D) for StateSpaceSet
-    _sss(a) = StateSpaceSet(permutedims(dropdims(a, dims = 3), (2, 1)))
     return (
-        mean = DelayEnsembleStatistic(_sss(my), _sss(mz), t, vars),
-        std = DelayEnsembleStatistic(_sss(sy), _sss(sz), t, vars)
+        mean = DelayEnsembleStatistic(my, mz, t, vars),
+        std = DelayEnsembleStatistic(sy, sz, t, vars)
     )
 end
 
 function StatsBase.mean_and_var(sol::EnsembleDelaySolution; corrected::Bool = true)
-    my, vy = StatsBase.mean_and_var(_ydata(sol), 3; corrected)
-    mz, vz = StatsBase.mean_and_var(_zdata(sol), 3; corrected)
+    my, vy = mean_and_var(sol.y; corrected)
+    mz, vz = mean_and_var(sol.z; corrected)
     t, vars = sol.t, sol.vars
-    _sss(a) = StateSpaceSet(permutedims(dropdims(a, dims = 3), (2, 1)))
     return (
-        mean = DelayEnsembleStatistic(_sss(my), _sss(mz), t, vars),
-        var = DelayEnsembleStatistic(_sss(vy), _sss(vz), t, vars)
+        mean = DelayEnsembleStatistic(my, mz, t, vars),
+        var = DelayEnsembleStatistic(vy, vz, t, vars)
     )
 end
 
-function Statistics.quantile(sol::EnsembleDelaySolution{T, D, P}, q::Real) where {T, D, P}
-    n_t = length(sol.t)
-    y_raw = _ydata(sol)
-    z_raw = _zdata(sol)
-    yq = Matrix{T}(undef, n_t, D)
-    zq = Matrix{T}(undef, n_t, P)
-    for ti in 1:n_t
-        for vi in 1:D
-            yq[ti, vi] = quantile(view(y_raw, vi, ti, :), q)   # (D, n_t, n_traj): vi first
-        end
-        for vi in 1:P
-            zq[ti, vi] = quantile(view(z_raw, vi, ti, :), q)
-        end
-    end
-    return DelayEnsembleStatistic(StateSpaceSet(yq), StateSpaceSet(zq), sol.t, sol.vars)
+function Statistics.quantile(sol::EnsembleDelaySolution, q::Real)
+    DelayEnsembleStatistic(quantile(sol.y, q), quantile(sol.z, q), sol.t, sol.vars)
 end
 
 function Statistics.quantile(sol::EnsembleDelaySolution, qs::AbstractVector)
@@ -764,34 +770,16 @@ function SciMLBase.EnsembleSummary(
         quantiles::AbstractVector = [0.05, 0.95]
 ) where {T, D, P, R}
     ql, qh = quantiles[1], quantiles[2]
-    y_raw = _ydata(sol)
-    z_raw = _zdata(sol)
+    y, z = sol.y, sol.z
 
-    # Per-element quantile along the trajectory dim (dim 3) of a (nd, n_t, n_traj) array.
-    function _qmat(arr3d, q)
-        nd, n_t = size(arr3d, 1), size(arr3d, 2)
-        out = Matrix{T}(undef, n_t, nd)
-        for ti in 1:n_t, vi in 1:nd
-
-            out[ti, vi] = quantile(view(arr3d, vi, ti, :), q)
-        end
-        return StateSpaceSet(out)
-    end
-
-    y = DelaySummaryStatistics{T, D}(
-        _stat_sss(y_raw, mean),
-        _stat_sss(y_raw, var),
-        _stat_sss(y_raw, median),
-        _qmat(y_raw, ql), _qmat(y_raw, qh)
+    ys = DelaySummaryStatistics{T, D}(
+        mean(y), var(y), median(y), quantile(y, ql), quantile(y, qh)
     )
-    z = DelaySummaryStatistics{T, P}(
-        _stat_sss(z_raw, mean),
-        _stat_sss(z_raw, var),
-        _stat_sss(z_raw, median),
-        _qmat(z_raw, ql), _qmat(z_raw, qh)
+    zs = DelaySummaryStatistics{T, P}(
+        mean(z), var(z), median(z), quantile(z, ql), quantile(z, qh)
     )
 
     return DelayEnsembleSummary{T, D, P, R}(
-        y, z, t, length(sol), sol.elapsedTime, sol.converged
+        ys, zs, t, length(sol), sol.elapsedTime, sol.converged
     )
 end

@@ -12,6 +12,13 @@
 
 ## Standardize (ZScoreTransform) ##
 
+"""
+    apply!(out::AbstractMatrix, stage, src::AbstractMatrix) -> out
+
+Write the result of applying an encoding `stage` (e.g. a `ZScoreTransform`, `NoStage`, or
+a reducer) to `src` (full batch, samples along columns) into pre-allocated `out`, and
+return it. See [`apply_step!`](@ref) for the single-column (rollout) analogue.
+"""
 function apply!(out::AbstractMatrix{T}, std::ZScoreTransform, src::AbstractMatrix) where {T}
     if out !== src
         copyto!(out, src)
@@ -20,6 +27,12 @@ function apply!(out::AbstractMatrix{T}, std::ZScoreTransform, src::AbstractMatri
     return out
 end
 
+"""
+    apply_step!(out::AbstractVector, stage, src::AbstractVector) -> out
+
+Single-column analogue of [`apply!`](@ref), used by `predict_step!`'s rollout hot path
+to avoid materializing single-column matrix views.
+"""
 function apply_step!(out::AbstractVector{T}, std::ZScoreTransform, src::AbstractVector) where {T}
     if out !== src
         copyto!(out, src)
@@ -60,7 +73,8 @@ end
 Fill `Z` (`delay_rows(I, delay, d) × n′`) with the delay-embedded representation of
 `Y` (`I × n`). For each input row:
 
-- if `i ∈ delay`: emits `d` rows at lags `0, τ, …, (d-1)τ` (earliest lag in the smallest row).
+- if `i ∈ delay`: emits `d` rows at lags `(d-1)τ, …, τ, 0` (the smallest row is oldest;
+  the largest row is most recent, lag 0).
 - otherwise: emits one row — the most recent `n′` values of `Y[i, :]`.
 
 `n′ = n - (d-1)τ` is the number of valid output columns.

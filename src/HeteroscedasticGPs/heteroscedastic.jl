@@ -28,9 +28,10 @@ end
 """
     correction_factor(v::Int) -> Float64
 
-Bias correction factor for the absolute-`v`-th moment of a centered Gaussian:
-`E[|X|ᵛ] = σᵛ · (2^(v/2) · Γ((v+1)/2)) / √π`. Used by the improved-AbstractMLHGP fit to
-back out a noise standard deviation from `mean(|residuals|ᵛ)`.
+Returns `s_v = √π / (2^(v/2) · Γ((v+1)/2))`, the reciprocal of the absolute-`v`-th-moment
+scale factor of a centered Gaussian (`E[|X|ᵛ] = σᵛ / s_v`). Used by the
+improved-AbstractMLHGP fit to back out a noise standard deviation via
+`σᵛ = s_v · mean(|residuals|ᵛ)`.
 """
 correction_factor(v::Int) = sqrt(π) / (2^(v / 2) * gamma((v + 1) / 2))
 

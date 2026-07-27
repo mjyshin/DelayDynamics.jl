@@ -21,7 +21,21 @@ Spec selecting the diffusion-map kernel, passed as `kernel=…` to
 `fit(DiffusionMap, …)`: [`VariableBandwidth`](@ref) (default) or [`FixedBandwidth`](@ref).
 """
 abstract type DiffusionKernel end
+
+"""
+    FixedBandwidth
+
+Selects the fixed-bandwidth diffusion-map kernel (Coifman & Lafon 2006). Pass as
+`kernel=FixedBandwidth()` to `fit(DiffusionMap, …)`.
+"""
 struct FixedBandwidth <: DiffusionKernel end
+
+"""
+    VariableBandwidth
+
+Selects the variable-bandwidth diffusion-map kernel (Berry & Harlim 2016), the default.
+Pass as `kernel=VariableBandwidth()` to `fit(DiffusionMap, …)`.
+"""
 struct VariableBandwidth <: DiffusionKernel end
 
 ## FixedBwDiffusionMap ##
@@ -111,11 +125,12 @@ Implementation follows the author's MATLAB reference code (VBDM.m in Diffusion-F
 
 # Fields
 - `X`: training data (`n_in × n`).
-- `λ`: top-`n_out` non-trivial eigenvalues of L̂, sorted descending ∈ (0,1).
+- `λ`: top-`n_out` non-trivial eigenvalues of L̂, sorted descending ∈ (-1,1).
 - `Ψ`: eigenvectors of L̂ at training points (`n × n_out`).
 - `ρ0`: pilot bandwidths `ρ₀(xᵢ)`. Stored for Nyström pilot density computation.
 - `ρ`: normalized bandwidth function `ρ(xᵢ) = q₀(xᵢ)^β / mean(q₀^β)`.
-- `q0`: pilot density `q₀(xᵢ)` at training points. Used in Nyström projection.
+- `q0`: pilot density `q₀(xᵢ)` at training points. Retained for diagnostics; not read by
+  `predict`, which recomputes an analogous quantity for new points from `ρ0`/`ϵ0`/`d`.
 - `q_α`: `q(xᵢ)^α` where `q(xᵢ) = Σⱼ K^S(xᵢ,xⱼ)/ρ(xᵢ)^d`. Cached for Nyström α-normalization.
 - `ρ_mean`: `mean(q₀^β)` before normalization; used to normalize `ρ(x̃)` for new points.
 - `ϵ0`: pilot bandwidth (from pre-kernel BGH); used in Nyström pilot density computation.

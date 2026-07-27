@@ -7,7 +7,8 @@
 # `AbstractGaussianAggregator` marks strategies that collapse the K per-lag
 # marginal Normals into a single Normal per output dimension. This differs
 # from `Mixture`, which samples natively/jointly from each GP to preserve
-# cross-dimension correlation (see sample.jl:85-88). All `_rand_*` methods
+# cross-dimension correlation (see predict.jl's joint GP sampler section, around
+# `_sample_at_lag`/`_gp_sample`). All `_rand_*` methods
 # dispatch on this shared abstract type. This avoids duplicating one method
 # per concrete collapsed-Gaussian strategy.
 

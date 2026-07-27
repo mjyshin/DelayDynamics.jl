@@ -99,8 +99,13 @@ function wis(
 
         s = @view x̂[v, t_idx, :]
         m = median(s)
-        l = quantile.(Ref(s), α ./ 2)
-        u = quantile.(Ref(s), 1 .- α ./ 2)
+        # A single vectorized quantile() call sorts s once and extracts all K=length(α)
+        # order statistics for l and u together, instead of 2K independent scalar
+        # quantile() calls each re-sorting s from scratch.
+        K = length(α)
+        qs = quantile(s, vcat(α ./ 2, 1 .- α ./ 2))
+        l = qs[1:K]
+        u = qs[(K + 1):end]
         out[t_idx, v] = wis_pointwise(x[t_idx][v], m, l, u, α, w)
     end
     return StateSpaceSet(out)

@@ -77,7 +77,7 @@ of the propagator, `K` = number of time-step lags. Carries the full
 [`Embedding`](@ref) (not just its encoder) so new ambient data can always be
 encoded into a phase point.
 
-Accepts either a [`DataPropagator`](@ref) or a [`JointDataPropagator`](@ref).
+Accepts either an [`AbstractDataPropagator`](@ref) or a [`JointDataPropagator`](@ref).
 """
 struct DataDynamics{F <: AbstractFloat, Di, P, Do, K} <:
        AbstractDataDynamics{F, Di, P, Do, K}
@@ -198,7 +198,7 @@ Base.size(::PhaseDynamics{F, Di, P, D, K}) where {F, Di, P, D, K} = (Di, P, D, K
 """
     _NonExtendedDynamics{F, Di, P, Do, K}
 
-Private dispatch [`Union`](@ref) of [`DataDynamics`](@ref) and [`PhaseDynamics`](@ref).
+Private dispatch union of [`DataDynamics`](@ref) and [`PhaseDynamics`](@ref).
 These are the two `Dynamics` subtypes whose `build_initial_state` builds a plain,
 non-extended `(Y_buf, Z_buf)` `ComponentArray` pair directly from the embedding's
 encoder. [`ExtendedDataDynamics`](@ref) is excluded. Its version also concatenates
@@ -220,9 +220,9 @@ propagator) or [`PhaseDynamics`](@ref) (3-arg form, phase propagator + decoder).
 [`Embedding`](@ref). This mirrors how `Propagator`/`Decoder` are themselves already
 fit from one (`Propagator(emb; ...)`, `Decoder(emb, y; ...)`).
 
-Pass an [`ExtendedDataPropagator`](@ref) or [`JointExtendedDataPropagator`](@ref) as
-`propagator` to get `ExtendedDataDynamics`. Any other `AbstractDataPropagator` gives
-`DataDynamics`.
+Pass an [`ExtendedDataDeltaPropagator`](@ref), [`ExtendedDataValuePropagator`](@ref), or
+[`JointExtendedDataPropagator`](@ref) as `propagator` to get `ExtendedDataDynamics`. Any
+other `AbstractDataPropagator` gives `DataDynamics`.
 """
 function Dynamics(embedding::Embedding, propagator::JointExtendedDataPropagator)
     ExtendedDataDynamics(embedding, propagator)

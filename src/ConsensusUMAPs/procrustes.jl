@@ -8,7 +8,22 @@ Spec selecting the consensus metric used by [`procrustes`](@ref) /
 [`ArithmeticMean`](@ref).
 """
 abstract type ConsensusMetric end
+
+"""
+    GeometricMedian
+
+Selects the Frobenius geometric median (via [`frobenius_median`](@ref)) as the consensus
+metric for [`procrustes`](@ref)/`fit(ConsensusUMAP, …)` — the default, robust to a single
+outlier run.
+"""
 struct GeometricMedian <: ConsensusMetric end
+
+"""
+    ArithmeticMean
+
+Selects the arithmetic mean as the consensus metric for
+[`procrustes`](@ref)/`fit(ConsensusUMAP, …)` — fastest, but not robust to outlier runs.
+"""
 struct ArithmeticMean <: ConsensusMetric end
 
 # Resolved lazily so `frobenius_median` (defined below) is in scope at call time.
@@ -55,11 +70,11 @@ embeddings must share the same shape.
 """
 function align(X_src::AbstractMatrix{T}, X_tgt::AbstractMatrix{T}) where {T <: Real}
     F = svd(X_tgt * X_src')
-    R = F.V * F.U'
+    R = F.U * F.V'
     if det(R) < 0
-        V = copy(F.V)
-        V[:, end] .*= -1
-        R = V * F.U'
+        U = copy(F.U)
+        U[:, end] .*= -1
+        R = U * F.V'
     end
     return R * X_src
 end

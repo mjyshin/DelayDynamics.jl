@@ -235,9 +235,17 @@ corresponding equation from that paper. Bandwidth selection follows BGH (Berry, 
 - `k0::Int=8`: k-NN count for pilot bandwidth (Berry 2016, Eq. 3.1).
 - `ϵ::Union{Nothing,Real}=nothing`: main kernel bandwidth. `nothing` runs BGH automatically.
 - `d::Union{Nothing,Real}=nothing`: intrinsic dimension. `nothing` infers from BGH.
-- `α::Real=0.5`: density normalization exponent.
-- `β::Real=-0.5`: bandwidth exponent (`ρ ∝ q₀^β`). β=-0.5 recovers Laplace-Beltrami
-  (Berry & Harlim 2016, Table 1).
+- `β::Real=-0.5`: bandwidth exponent (`ρ ∝ q₀^β`). Berry & Harlim (2016), Section 2, fix
+  `β=-1/2` in every example in the paper.
+- `α::Union{Nothing,Real}=nothing`: density normalization exponent. The limit operator
+  depends on `α`, `β`, and `d` together (Berry & Harlim 2016, Section 2, Eq. 8:
+  `c₁ = 2-2α+(d+2)β`; there is no "Table 1" in the paper — that citation was an earlier
+  error). With `β=-1/2`: `α=1/2-d/4` recovers the Laplace-Beltrami operator, `α=-d/4`
+  recovers the gradient-flow (Kolmogorov backward) operator. `nothing` (default) uses
+  `α=-d/4` (`d` = the auto-estimated or user-supplied intrinsic dimension), matching
+  Berry & Harlim's own gradient-flow default — the choice their reference MATLAB code
+  (`BuildModelVBDM.m`) uses for building forecast models, and the natural match for this
+  package. Pass `α=1/2-d/4` explicitly for the Laplace-Beltrami case instead.
 - `t::Int=1`: diffusion time.
 - `maxiter::Int=300`, `tol::Real=0.0`: ARPACK parameters.
 
@@ -255,7 +263,7 @@ function fit(
         k0::Int = 8,
         ϵ::Union{Nothing, Real} = nothing,
         d::Union{Nothing, Real} = nothing,
-        α::Real = 0.5,
+        α::Union{Nothing, Real} = nothing,
         β::Real = -0.5,
         t::Int = 1,
         maxiter::Int = 300,
@@ -274,7 +282,6 @@ function fit(
     t ≥ 0 || throw(ArgumentError("t must be nonneg, got $t"))
 
     X_mat = X isa Matrix{T} ? X : Matrix{T}(X)
-    α_T = T(α)
     β_T = T(β)
 
     tree = KDTree(X_mat)
@@ -349,6 +356,10 @@ function fit(
     ϵ0_T = T(ϵ0_F64)
 
     d_T > zero(T) || throw(ArgumentError("d must be positive, got $d_T"))
+
+    # α defaults to Berry & Harlim's own gradient-flow choice (Section 2: β=-1/2 with
+    # α=-d/4), keyed off the estimated/given intrinsic dimension d_T — see the docstring.
+    α_T = !isnothing(α) ? T(α) : T(-d_T / 4)
 
     # Step 5: Pilot density estimate
     # q₀(xᵢ) = (2πϵ₀)^{-d/2} · Σₗ exp(-dt_il/(2ϵ₀)) / (N·ρ₀(xᵢ)^d)
@@ -485,11 +496,11 @@ function fit(
     # Berry & Harlim (2016), Eq. (3.9) (symmetrized generator).
     # Eigenvalues of L̂ lie in (-1, 1] with the trivial eigenvalue ≈ 1.
     D_Pinvsqrt = Diagonal(one(T) ./ sqrt.(P))
-    L̂ = D_Pinvsqrt * K̃ * D_Pinvsqrt
-    # Subtract the diagonal correction (ρ_i^{-2} - 1 per point)
-    for i in 1:n
-        L̂[i, i] -= (one(T) / ρ[i]^2 - one(T))
-    end
+    # Subtract the diagonal correction (ρ_i^{-2} - 1 per point) in one shot. K̃ has no
+    # stored diagonal entries (no self-loops in the k-NN graph), so mutating L̂[i,i] in a
+    # loop would trigger a structural sparse-matrix insertion per point — O(n·nnz)
+    # overall. Subtracting a Diagonal once is O(nnz) and gives a bit-identical result.
+    L̂ = D_Pinvsqrt * K̃ * D_Pinvsqrt - Diagonal(one(T) ./ ρ .^ 2 .- one(T))
 
     # Step 13: Spectral decomposition
     # L̂ is symmetric; use ARPACK LR (largest real = closest to 1).

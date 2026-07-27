@@ -179,11 +179,11 @@ end
 ## ResidualPCA ##
 #
 # Direct multivariate generalization of IMLHGP (Zhang & Ni 2020).
-# PCA applies ONLY to the signal residuals R = Ỹ − μ̂(X), not to the raw data.
-# This gives a loading V ≈ eigenvectors of 𝔼[Σ̃(x)] (the noise covariance field).
-# Naive PCA on the raw outputs Y gives the wrong W from mixed signal+noise; this
-# approach avoids that failure. See the derivation in
-# docs/src/correlated_heteroscedastic_derivation.md §3.
+# PCA applies ONLY to the (LOO-corrected) signal residuals R = Ỹ − μ̂(X), not to the raw
+# data. This gives a loading W whose contamination is bounded by the signal GP's own
+# fitting error, not by the raw signal covariance. Naive PCA on the raw outputs Y gives
+# the wrong W from mixed signal+noise; this approach avoids that failure. See the
+# derivation in docs/src/correlated_heteroscedastic_derivation.md §1.
 
 """
     ResidualPCAImprovedMLHGP{T, P, D}
@@ -193,9 +193,9 @@ algorithm (Zhang & Ni 2020) to multivariate data. It does this by performing PCA
 **residuals** (not on the raw data). This decouples the noise structure from signal variance.
 
 The noise covariance at any query x is:
-`Σ(x) = diag(σ) [V diag(σ²_z(x)) Vᵀ + diag(λ_res) + diag(epistemic)] diag(σ)`
+`Σ(x) = diag(σ) [W diag(σ²_z(x)) Wᵀ + diag(λ_res) + diag(epistemic)] diag(σ)`
 
-where V (D×K) are the noise principal directions, σ²_{z,k}(x) are the input-dependent
+where W (D×K) are the noise principal directions, σ²_{z,k}(x) are the input-dependent
 noise variances per PC (from K noise-moment GPs), and epistemic is the signal posterior
 variance. The result is PSD by construction. No eigenvalue flooring is needed.
 
@@ -215,11 +215,11 @@ fit(GaussianProcess, X, Y; corr=ResidualPCA(pratio=0.95))        # retain 95% no
 ```
 
 # Limitations
-- V is fixed (from the marginal noise covariance). It cannot represent rotating noise
-  principal axes. It is exactly correct for factor-structured noise (fixed directions,
-  varying magnitudes).
+- W is fixed (from the LOO-corrected residual covariance). It cannot represent rotating
+  noise principal axes. It is exactly correct for factor-structured noise (fixed
+  directions, varying magnitudes).
 - Signal GPs are independent per output. Shared signal components leak into the residuals
-  and inflate the noise PCA. See the derivation doc §3 for details.
+  and inflate the noise PCA. See the derivation doc §1 for details.
 """
 struct ResidualPCAImprovedMLHGP{T <: AbstractFloat, P, D} <: AbstractHeteroscedasticGP{T}
     std::ZScoreTransform{T, Vector{T}}         # row-wise ZScore of Y
@@ -287,7 +287,7 @@ for per-PC noise estimation. It uses the same Residual-PCA architecture as
 [`ResidualPCAImprovedMLHGP`](@ref).
 
 The noise covariance at any query x is (same formula as the IMLHGP variant):
-`Σ(x) = diag(σ) [V diag(σ²_z(x)) Vᵀ + diag(λ_res) + diag(epistemic)] diag(σ)`
+`Σ(x) = diag(σ) [W diag(σ²_z(x)) Wᵀ + diag(λ_res) + diag(epistemic)] diag(σ)`
 
 The difference from [`ResidualPCAImprovedMLHGP`](@ref) is how σ²_z is estimated.
 Here it uses the AbstractMLHGP EM loop applied to each PC residual series.
@@ -368,7 +368,7 @@ of the Residual-PCA family — the per-PC noise variance is the PCA eigenvalue `
 
 Predictive covariance at x (de-standardized):
 ```
-Σ(x) = diag(σ) [V diag(λ_pc) Vᵀ + diag(λ_res) + diag(epistemic(x))] diag(σ)
+Σ(x) = diag(σ) [W diag(λ_pc) Wᵀ + diag(λ_res) + diag(epistemic(x))] diag(σ)
 ```
 The noise part is input-independent. Only `epistemic(x)` varies with x.
 
@@ -456,7 +456,7 @@ Two PCA decompositions:
 
 Total predictive covariance at x (de-standardized):
 ```
-Σ(x) = diag(σ) [V diag(σ²_epist(x)) Wᵀ + W diag(σ²_z(x)) Vᵀ + diag(λ_res)] diag(σ)
+Σ(x) = diag(σ) [V diag(σ²_epist(x)) Vᵀ + W diag(σ²_z(x)) Wᵀ + diag(λ_res)] diag(σ)
 ```
 The result is PSD by construction. σ²_epist is clamped to ≥ 0.
 
@@ -562,7 +562,7 @@ loop (Kersting et al. 2007) instead of the one-pass improved-AbstractMLHGP momen
 
 Total predictive covariance at x (de-standardized):
 ```
-Σ(x) = diag(σ) [V diag(σ²_epist(x)) Wᵀ + W diag(σ²_z(x)) Vᵀ + diag(λ_res)] diag(σ)
+Σ(x) = diag(σ) [V diag(σ²_epist(x)) Vᵀ + W diag(σ²_z(x)) Wᵀ + diag(λ_res)] diag(σ)
 ```
 where σ²_z is read from each PC's log-variance GP: `σ²_z,k(x) = max(0, exp(mean(noise[k].noise.ρ(x))))`.
 
@@ -651,7 +651,7 @@ The per-PC variances are the noise eigenvalues `λ_ϵ`.
 
 Predictive covariance at x (de-standardized):
 ```
-Σ(x) = diag(σ) [V diag(σ²_epist(x)) Wᵀ + W diag(λ_ϵ) Vᵀ + diag(λ_res)] diag(σ)
+Σ(x) = diag(σ) [V diag(σ²_epist(x)) Vᵀ + W diag(λ_ϵ) Wᵀ + diag(λ_res)] diag(σ)
 ```
 
 # Fields

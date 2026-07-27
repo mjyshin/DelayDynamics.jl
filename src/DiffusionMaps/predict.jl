@@ -126,7 +126,10 @@ function predict(
         ρ0_new > zero(T) || (ρ0_new = minimum(m.ρ0))
 
         # 2. Pilot density & Normalized Bandwidth for x̃
-        q0_new = one(T) # self-contribution exp(0) = 1
+        # No self-term here: x̃ is a new point, not one of the training points, so it
+        # has no self-distance to contribute (unlike the fit-time pilot density, where
+        # a training point's self-distance genuinely is 0).
+        q0_new = zero(T)
         for r_nb in 1:k
             j = nb_all[r_nb]
             d2 = T(d_all[r_nb])^2

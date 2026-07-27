@@ -2,81 +2,85 @@
 
 [![Build Status](https://github.com/mjyshin/DelayForecasts.jl/actions/workflows/CI.yml/badge.svg?branch=main)](https://github.com/mjyshin/DelayForecasts.jl/actions/workflows/CI.yml?query=branch%3Amain)
 
-This Julia package 
+This Julia package generates an ensemble of forecast trajectories from time-series data.
 
 
 ## 1&ensp;Installation
 
-Once you have installed [Julia](https://julialang.org/) (e.g., using [`juliaup`](https://github.com/JuliaLang/juliaup)), you can install this package from the Julia REPL by:
+First, install [Julia](https://julialang.org/). You can use [`juliaup`](https://github.com/JuliaLang/juliaup) to do this.
 
-1. Pressing `]` to get to the Pkg REPL (and, optionally, activating your project-specific Julia environment)
-2. Using the `dev` command (instead of `add` for registered packages)
+Then, install this package from the Julia REPL. Use one of these two methods.
+
+**Method 1:** Use the Pkg REPL.
+
+1. Press `]` to open the Pkg REPL. You can first activate your project-specific Julia environment.
+2. Run the `dev` command. Do not use `add`, because this package is not registered.
 
 ```julia
 (myenv) pkg> dev /path/to/DelayDynamics
 ```
 
-You can alternatively run the following short script directly from the Julia REPL:
+**Method 2:** Run this script directly from the Julia REPL.
 
 ```julia
 using Pkg
 Pkg.develop("/path/to/DelayDynamics")
 ```
 
-In both methods, *remember to replace the* `/path/to/` *with the actual path to this repository on your machine*! (You can drop the `/path/to/` if you place the package within `~/.julia/dev/`.) Also, you only have to do the above steps once (per project environment), after which you can use `using DelayDynamics` to load it, as with any other Julia package.
+For both methods, replace `/path/to/` with the actual path to this repository on your machine. If you place the package in `~/.julia/dev/`, you can drop the `/path/to/` prefix. You only need to do this once per project environment. After that, load the package with `using DelayDynamics`, the same as any other Julia package.
 
 
 ## 2&ensp;Background
 
-One of the main products of our package is an *ensemble of trajectories* that are consistent with the "geometry" inherent in the past data. This is done in two steps, **(1)** encoding into phase space and **(2)** propagation within phase space.
+This package produces an ensemble of trajectories that match the "geometry" in past data. It does this in two steps: **(1)** encode the data into phase space, and **(2)** propagate the data within phase space.
 
 ### 2.1&ensp;Encoding
 
 #### 2.1.1&ensp;Delay embedding
 
-Our method is centered around a process called **delay embedding**, based on [Takens' embedding theorem](https://link.springer.com/chapter/10.1007/BFb0091924). We start with an $M$-dimensional, uniformly-spaced time series of length $N$, $\mathbf y_{1:N} \coloneqq \{\mathbf y(t)\}_{t=1}^N$ in the "data space" $\mathcal D \subseteq \mathbb R^M$. We delay embed $\mathbf y_{1:N}$ via the algorithm
+This method centers on a process called **delay embedding**, based on [Takens' embedding theorem](https://link.springer.com/chapter/10.1007/BFb0091924). Start with an $M$-dimensional, uniformly-spaced time series of length $N$, $\mathbf y_{1:N} \coloneqq \{\mathbf y(t)\}_{t=1}^N$, in the "data space" $\mathcal D \subseteq \mathbb R^M$. Delay embed $\mathbf y_{1:N}$ with this algorithm:
 
 $$\mathbf x(t) \equiv \mathbf x[\mathbf y_{1:t}] = [\mathbf y(t-(d-1)\tau), \dots, \mathbf y(t-2\tau), \mathbf y(t-\tau), \mathbf y(t)] \in \mathcal D^d \subseteq \mathbb R^{Md},$$
 
-where $d$ is the delay dimension and $\tau$ is the delay interval. This results in a shorter (length $n < N$), $Md$-dimensional time series $\mathbf x_{1:n} \coloneqq \{\mathbf x(t+(d-1)\tau)\}_{t=1}^n$ in the "delay space".
+Here, $d$ is the delay dimension and $\tau$ is the delay interval. The result is a shorter time series, $\mathbf x_{1:n} \coloneqq \{\mathbf x(t+(d-1)\tau)\}_{t=1}^n$, of length $n < N$ and dimension $Md$, in the "delay space".
 
 #### 2.1.2&ensp;Dimensionality reduction
 
-We hypothesize that most of the $Md$ dimensions are correlated and attempt to model noise. We therefore train an unsupervised manifold learning model to reduce the dimensions of an arbitrary point in the delay space:
+Most of the $Md$ dimensions correlate with each other and likely represent noise. To reduce them, train an unsupervised manifold learning model. This model reduces the dimensions of any point in the delay space:
 
 $$\mathbf z(t) = \texttt{reduce}(\mathbf x(t) \vert \mathbf x_{1:n}) \in \mathcal P \subseteq \mathbb R^m$$
 
-This package implements principal component analysis (PCA), uniform manifold approximation and projection (UMAP) and diffusion maps.
+This package implements three reduction methods: principal component analysis (PCA), uniform manifold approximation and projection (UMAP), and diffusion maps.
 
 ### 2.2&ensp;Propagation
 
-The propagator 
+The propagator is:
 
 $$\begin{aligned}
 \hat y_i(t+1) \text{ and/or } \Delta\hat y_i(t) &= f_i(\mathbf z(t)) + \epsilon_i(\mathbf z(t)),\quad \text{for all } i=1, \dots, M, \\
 \hat{\mathbf z}(t) &= \texttt{encode}(\hat{\mathbf y}(t) \vert \hat{\mathbf y}_{1:t-1}, \mathbf x_{1:n}),
 \end{aligned}$$
 
-where the encoder runs **(1)** delay embedding $\hat{\mathbf x}(t) = \mathbf x[\hat{\mathbf y}_{1:t}]$ then **(2)** dimensionality reduction $\hat{\mathbf z}(t) = \texttt{reduce}(\hat{\mathbf x}(t) \vert \mathbf x_{1:n})$.
+Here, the encoder runs two steps: **(1)** delay embedding, $\hat{\mathbf x}(t) = \mathbf x[\hat{\mathbf y}_{1:t}]$, then **(2)** dimensionality reduction, $\hat{\mathbf z}(t) = \texttt{reduce}(\hat{\mathbf x}(t) \vert \mathbf x_{1:n})$.
 
-This algorithm samples trajectories from the stochastic dynamics in phase space
+This algorithm samples trajectories from the stochastic dynamics in phase space:
 
 $$\Delta\mathbf z(t) = \mathbf g(\mathbf z(t)) + \Delta\mathbf w(\mathbf z(t)).$$
 
 
 ## 3&ensp;Implementation
 
-As Julia matrices are column-major, we will assume that the time series $\mathbf y_{1:N}$ are stored in the form of a data matrix $Y \in \mathbb R^{M \times N}$, where each *column* is a sample in time. While it is possible to keep working in this form, we strongly advise wrapping the data in a `StateSpaceSet` from [`DynamicalSystems.jl`](https://github.com/JuliaDynamics/DynamicalSystems.jl) to reduce ambiguitity:
+Julia matrices are column-major. This package stores the time series $\mathbf y_{1:N}$ as a data matrix $Y \in \mathbb R^{M \times N}$, where each *column* is one sample in time. You can work directly with this matrix. We recommend that you instead wrap the data in a `StateSpaceSet` from [`DynamicalSystems.jl`](https://github.com/JuliaDynamics/DynamicalSystems.jl), because this reduces ambiguity:
 
 ```julia
 y = StateSpaceSet(Y')    # note the transpose
 ```
 
-Now, it is clear that `y` is a time series of length $N$, where each element is $M$-dimensional.
+Now `y` is clearly a time series of length $N$, where each element has dimension $M$.
 
 ### 3.1&ensp;Training the encoder
 
-To learn the embedding on to phase space, we simply feed the data into an `Embedding` constructor and specify the delay embedding hyperparameters $d$ and $\tau$:
+To learn the embedding into phase space, feed the data into an `Embedding` constructor. Specify the delay embedding hyperparameters $d$ and $\tau$:
 
 ```julia
 emb = Embedding(y, d, τ)
@@ -84,30 +88,40 @@ enc = emb.encoder
 z = emb.z
 ```
 
-The delay interval `τ` is optional, with a default value of 1. There are two dimensionality-reduction stages: `reducer_delay` reduces each delay-embedded variable independently (one fitted reducer per variable), and `reducer_phase` optionally pools variables together into a shared phase space afterward. By default, `reducer_delay=PCAReducer()` (per-variable PCA) and `reducer_phase=nothing` (no cross-variable pooling) — delay embedding is meant to go to *high* dimension for forecast accuracy, and keeping each variable's phase space separate by default tends to give more accurate forecasts than pooling everything into one global reduction. We can change `reducer_delay`/`reducer_phase` to diffusion maps (`DMapReducer()`) or UMAP (`UMAPReducer()`), or turn either stage off with `reducer_delay=nothing`/`reducer_phase=nothing`.
+The delay interval `τ` is optional. Its default value is 1.
 
-To pool specific variables together in `reducer_phase`, pass `vars_phase`. A flat vector or range — `vars_phase=[1,3]`, `vars_phase=1:3` — pools those variables into **one** group with one reducer. To pool multiple *independent* groups at once (e.g. variables 1–2 correlate, 3–4 correlate, 5 and 6 don't), nest the groups: `vars_phase=[[1,2],[3,4],[5],[6]]`, or the equivalent shorthand `vars_phase=[1:2, 3:4, 5, 6]` (bare integers become singleton groups). Pair each group with its own reducer via a matching `reducer_phase=[PCAReducer(pratio=0.9), PCAReducer(pratio=0.7)]`, or pass a single reducer spec to broadcast it across every group. Note the flat-vs-nested distinction is silent, not an error: `vars_phase=[5,6]` is one pooled group of two variables, not two independent singleton groups — write `vars_phase=[[5],[6]]` for that.
+There are two dimensionality-reduction stages. `reducer_delay` reduces each delay-embedded variable independently; it fits one reducer per variable. `reducer_phase` then optionally pools variables together into a shared phase space.
 
-The output `emb` is an `Embedding` with an `.encoder` and `.z` fields. The latter, the time series $\mathbf z_{1:n}$ in phase space, is effectively the result of applying the encoder `enc` on the training data `y`:
+By default, `reducer_delay=PCAReducer()` (per-variable PCA) and `reducer_phase=nothing` (no cross-variable pooling). Delay embedding is meant to reach *high* dimension for forecast accuracy. Keeping each variable's phase space separate by default tends to give more accurate forecasts than pooling everything into one global reduction. You can change `reducer_delay` and `reducer_phase` to diffusion maps (`DMapReducer()`) or UMAP (`UMAPReducer()`). You can also turn off either stage: set `reducer_delay=nothing` or `reducer_phase=nothing`.
+
+To pool specific variables together in `reducer_phase`, pass `vars_phase`. A flat vector or range, for example `vars_phase=[1,3]` or `vars_phase=1:3`, pools those variables into **one** group with one reducer.
+
+To pool multiple *independent* groups at once, nest the groups. For example, if variables 1–2 correlate, 3–4 correlate, and 5 and 6 do not correlate with anything, write `vars_phase=[[1,2],[3,4],[5],[6]]`. The shorthand `vars_phase=[1:2, 3:4, 5, 6]` means the same thing; bare integers become singleton groups.
+
+Pair each group with its own reducer. Pass a matching list, for example `reducer_phase=[PCAReducer(pratio=0.9), PCAReducer(pratio=0.7)]`. Or pass a single reducer spec to apply it to every group.
+
+**Caution:** the flat-vs-nested distinction is silent; it does not raise an error. `vars_phase=[5,6]` means one pooled group of two variables. It does not mean two independent singleton groups. To get two independent singleton groups, write `vars_phase=[[5],[6]]`.
+
+The output `emb` is an `Embedding` with `.encoder` and `.z` fields. The `.z` field holds the time series $\mathbf z_{1:n}$ in phase space. This is the result of applying the encoder `enc` to the training data `y`:
 
 ```julia
 z = predict(enc, y)
 ```
 
-which is a time series of length $n < N$ and each element is $m$-dimensional.
+The result is a time series of length $n < N$, where each element has dimension $m$.
 
-**NB:** UMAP is an inherently *stochastic* algorithm, which means every instance of `predict` will yield different results, even with a fixed encoder.
+**Caution:** UMAP is a *stochastic* algorithm. Each call to `predict` gives different results, even with a fixed encoder.
 
 ### 3.2&ensp;Training the propagator
 
-To train the propagator, we feed the phase-space time series `z` and their associated raw series `y` (if they are of different lengths, we take the final elements) to the `Propagator` constructor.
+To train the propagator, feed the phase-space time series `z` and the raw series `y` to the `Propagator` constructor. If `z` and `y` have different lengths, the constructor uses the final elements of the longer one.
 
 ```julia
 prop = Propagator(z, y)
 dyn = Dynamics(prop, enc)
 ```
 
-The dynamics are simply the composition of a propagator and an encoder.
+The dynamics are the composition of a propagator and an encoder:
 
 ```julia
 dyn = Dynamics(y, d, τ)
@@ -129,7 +143,7 @@ sol = trajectories(sys, h; trajectories=n_traj)
 
 ### 3.3&ensp;Solving via SciML API
 
-Instead of using the `DynamicalSystems.jl` API, we can instead solve our method with the `Problem` and `Solution` structures familiar in [`OrdinaryDiffEq.jl`](https://github.com/SciML/OrdinaryDiffEq.jl) and the greater SciML ecosystem. In the end, they result in the same solution.
+You can also solve this method with the `Problem` and `Solution` structures from [`OrdinaryDiffEq.jl`](https://github.com/SciML/OrdinaryDiffEq.jl) and the wider SciML ecosystem, instead of the `DynamicalSystems.jl` API. Both APIs give the same solution.
 
 ```julia
 prob_disc = DiscreteProblem(dyn, y, (0, h); z0=z)

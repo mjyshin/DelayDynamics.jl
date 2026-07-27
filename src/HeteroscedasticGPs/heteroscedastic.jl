@@ -3,10 +3,10 @@
 """
     AbstractHeteroscedasticGP{T<:AbstractFloat}
 
-Abstract family type for all heteroscedastic GPs — those with input-dependent noise.
-Concrete subtypes correspond to different noise-inference algorithms:
+Abstract family type for all heteroscedastic GPs. These are GPs with noise that depends
+on the input. Concrete subtypes correspond to different noise-inference algorithms:
 [`AbstractMLHGP`](@ref) (Kersting et al. 2007) and [`AbstractImprovedMLHGP`](@ref) (Zhang & Ni 2020).
-Each of these is itself abstract with `SO*` (concrete) and `MO*` (abstract) children.
+Each of these is itself abstract, with `SO*` (concrete) and `MO*` (abstract) children.
 
 The default algorithm via `fit(AbstractHeteroscedasticGP, ...)` is [`AbstractImprovedMLHGP`](@ref).
 """

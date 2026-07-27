@@ -22,8 +22,8 @@ _consensus_fn(::ArithmeticMean) = Statistics.mean
 
 Geometric median (L1 median, spatial median) of a collection of equal-length vectors in
 ℝⁿ, computed via the Weiszfeld algorithm. The geometric median minimises the sum of
-Euclidean distances ∑ ‖pᵢ − m‖₂ and has a breakdown point of 0.5 — it is robust to
-up to half the points being arbitrarily far outliers.
+Euclidean distances ∑ ‖pᵢ − m‖₂. It has a breakdown point of 0.5: it is robust to up
+to half the points being arbitrarily far outliers.
 
 Returns the median as a `Vector{T}` of the same length as each input vector.
 """
@@ -87,21 +87,21 @@ end
     procrustes(X; iterations=1_000, tol=1e-9, metric=GeometricMedian()) -> (consensus, stability)
 
 Generalized Procrustes analysis (Gower 1975, Goodall 1991) of a collection `X` of
-equal-shape embeddings. Each `X[i]` is centered and scale-normalized; the iteration
-aligns every embedding to a running reference and updates the reference to the
-*consensus* of the aligned embeddings until convergence. Scale is then restored via
-the **geometric mean of `σᵢ`** (Dryden–Mardia §7.2 — robust to a single outlier
-large-spread run, unlike the arithmetic `mean(σᵢ)`).
+equal-shape embeddings. Each `X[i]` is centered and scale-normalized. The iteration
+aligns every embedding to a running reference, then updates the reference to the
+*consensus* of the aligned embeddings, until convergence. Scale is then restored via
+the **geometric mean of `σᵢ`** (Dryden–Mardia §7.2). This is robust to a single
+outlier large-spread run, unlike the arithmetic `mean(σᵢ)`.
 
-Physical scale matters here: the consensus is consumed as the fixed reference
+Physical scale matters here. The consensus is consumed as the fixed reference
 embedding inside `UMAP.transform`'s SGD optimizer, whose gradient clip (±4) and
 membership-function `(a, b)` are calibrated to UMAP's natural coordinate spread.
 A unit-norm consensus would be dwarfed by the per-step updates and produce noise.
 
-- `metric = GeometricMedian()` (default, recommended): Frobenius geometric median —
-  robust to a single fit landing in a basin-swapped / mirrored solution (Fletcher
+- `metric = GeometricMedian()` (default, recommended): Frobenius geometric median.
+  Robust to a single fit landing in a basin-swapped or mirrored solution (Fletcher
   et al. 2009).
-- `metric = ArithmeticMean()`: arithmetic mean — fastest, but breakdown 0; only safe
+- `metric = ArithmeticMean()`: arithmetic mean. Fastest, but breakdown 0. Only safe
   when all fits land in the same basin.
 
 Returns:

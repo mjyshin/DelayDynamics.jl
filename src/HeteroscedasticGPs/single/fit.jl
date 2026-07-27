@@ -11,13 +11,14 @@ Returns a [`SOHomoscedasticGP`](@ref).
 `X` can be `ColVecs(M)` (column-major, P×n), `RowVecs(M)` (row-major, n×P), or a plain
 `AbstractMatrix` (column-major assumed, with an ambiguity warning).
 
-`δ` is the initial jitter added to the diagonal of the kernel matrix; if Cholesky
-factorization fails, the jitter is bumped up by 10× until success or `δ > δ_max`.
+`δ` is the initial jitter added to the diagonal of the kernel matrix. If Cholesky
+factorization fails, the jitter increases by 10× each retry, until it succeeds or
+`δ > δ_max`.
 
 Note: this low-level entry point defaults to `SEKernel()`. The higher-level
-`Propagator`/`Decoder`/`Dynamics` constructors default to `Matern52Kernel()` instead
-(better reflects that real dynamics are only finitely differentiable) — pass `kernel=`
-explicitly here if you want that default too.
+`Propagator`/`Decoder`/`Dynamics` constructors default to `Matern52Kernel()` instead.
+This better reflects that real dynamics are only finitely differentiable. Pass
+`kernel=` explicitly here if you want that default too.
 """
 function fit(
         ::Type{AbstractHomoscedasticGP},
@@ -93,7 +94,7 @@ end
     fit(::Type{AbstractMLHGP}, X, y; max_iter=20, tol=1e-4, θ_init=NamedTuple(),
         kernel=SEKernel(), δ=1e-9, δ_max=1e-3, kwargs...)
 
-Train a AbstractMLHGP (Kersting et al. 2007) via the EM-like loop in Algorithm 1.
+Train an AbstractMLHGP (Kersting et al. 2007) using the EM-like loop in Algorithm 1.
 Returns a [`SOMLHGP`](@ref).
 
 `X` can be `ColVecs(M)`, `RowVecs(M)`, or a plain `AbstractMatrix` (column-major
@@ -111,9 +112,9 @@ Algorithm per iteration:
 Stops after `max_iter` iterations regardless of convergence.
 
 Note: this low-level entry point defaults to `SEKernel()`. The higher-level
-`Propagator`/`Decoder`/`Dynamics` constructors default to `Matern52Kernel()` instead
-(better reflects that real dynamics are only finitely differentiable) — pass `kernel=`
-explicitly here if you want that default too.
+`Propagator`/`Decoder`/`Dynamics` constructors default to `Matern52Kernel()` instead.
+This better reflects that real dynamics are only finitely differentiable. Pass
+`kernel=` explicitly here if you want that default too.
 """
 function fit(
         ::Type{AbstractMLHGP},
@@ -150,15 +151,15 @@ function fit(
         g̃²_prev = g̃²
 
         # Step 1-2: predictive variance at training points
-        # Use AbstractGPs directly for latent-only σ²_f; then add per-point ϵ²
-        # explicitly so the formula is correct regardless of θ_f.ϵ being scalar
-        # or vector. Explicit T-typed jitter — AbstractGPs' bare `gp_1.ρ(X)` defaults to
-        # a hardcoded `Float64` `1e-18`, which would silently promote σ²_f (and everything
-        # downstream) to Float64 even when fitting in Float32. That guards against
-        # AbstractGPs' own default, but re-evaluating the KERNEL itself at these query
+        # Use AbstractGPs directly for latent-only σ²_f. Then add per-point ϵ² explicitly
+        # so the formula is correct regardless of θ_f.ϵ being scalar or vector.
+        # Use an explicit T-typed jitter. AbstractGPs' bare `gp_1.ρ(X)` defaults to a
+        # hardcoded `Float64` `1e-18`, which would silently promote σ²_f (and everything
+        # downstream) to Float64, even when fitting in Float32. That guards against
+        # AbstractGPs' own default. But re-evaluating the KERNEL itself at these query
         # points can independently leak Float64 too (e.g. Matern32Kernel's bare `sqrt(3)`
-        # doesn't preserve input eltype) — so μ_y/σ²_f are force-cast back to T as well,
-        # otherwise `z` below would silently go Float64 and the gp_2 fit two lines down
+        # does not preserve input eltype). So μ_y/σ²_f are force-cast back to T as well.
+        # Otherwise `z` below would silently go Float64, and the gp_2 fit two lines down
         # would break the `SOMLHGP(::SOHomoscedasticGP{T,P}, ::SOHomoscedasticGP{T,P})`
         # same-T requirement.
         μ_y, σ²_f = AbstractGPs.mean_and_var(gp_1.ρ(X, T(1.0e-18)))
@@ -177,7 +178,7 @@ function fit(
 
         # Step 5: refit signal with diagonal het noise
         θ_f = (gp_1.θ..., ϵ = g̃²)
-        # Try δ=0 first; only absorb jitter into ϵ if Cholesky required it.
+        # Try δ=0 first. Only absorb jitter into ϵ if Cholesky required it.
         ρ_f, δ_used = _fit_with_jitter(zero(T), δ_max) do δ_curr
             build_het_post(kernel, θ_f, X, y, δ_curr)
         end
@@ -221,9 +222,9 @@ Algorithm:
 5. Refit the signal GP with the recovered diagonal noise to get the final posterior.
 
 Note: this low-level entry point defaults to `SEKernel()`. The higher-level
-`Propagator`/`Decoder`/`Dynamics` constructors default to `Matern52Kernel()` instead
-(better reflects that real dynamics are only finitely differentiable) — pass `kernel=`
-explicitly here if you want that default too.
+`Propagator`/`Decoder`/`Dynamics` constructors default to `Matern52Kernel()` instead.
+This better reflects that real dynamics are only finitely differentiable. Pass
+`kernel=` explicitly here if you want that default too.
 """
 function fit(
         ::Type{AbstractImprovedMLHGP},
@@ -248,10 +249,11 @@ function fit(
 
     # Step 2: pseudo-targets zᵢ ≔ |rᵢ|ᵛ
     # `T.(...)`: gp_1's kernel may not preserve T when re-evaluated at these query points
-    # (e.g. Matern32Kernel's bare `sqrt(3)` always evaluates in Float64) — without this,
-    # z could silently become Float64 and gp_2 below would be fit at the wrong precision,
-    # breaking the `SOImprovedMLHGP(::SOHomoscedasticGP{T,P}, ::SOHomoscedasticGP{T,P})`
-    # same-T requirement.
+    # (e.g. Matern32Kernel's bare `sqrt(3)` always evaluates in Float64). Without this
+    # cast, z could silently become Float64, and gp_2 below would be fit at the wrong
+    # precision. That would break the
+    # `SOImprovedMLHGP(::SOHomoscedasticGP{T,P}, ::SOHomoscedasticGP{T,P})` same-T
+    # requirement.
     μ_y = T.(mean(gp_1.ρ(X)))
     r = y .- μ_y
     z = abs.(r) .^ v
@@ -266,7 +268,7 @@ function fit(
 
     # Step 5: refit signal with diagonal het noise
     θ_f = (gp_1.θ..., ϵ = ϵ)
-    # Try δ=0 first; only absorb jitter into ϵ if Cholesky required it.
+    # Try δ=0 first. Only absorb jitter into ϵ if Cholesky required it.
     ρ_f, δ_used = _fit_with_jitter(zero(T), δ_max) do δ_curr
         build_het_post(kernel, θ_f, X, y, δ_curr)
     end

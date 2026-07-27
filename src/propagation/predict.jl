@@ -1,21 +1,20 @@
 ## Gaussian aggregators ##
 #
-# Combine the K per-lag predictive Normals into one distribution, dispatched
+# Combine the K per-lag predictive Normals into one distribution. Dispatch happens
 # on the aggregator strategy type (see propagation/specs.jl).
 #
 # `_aggregate_mean`/`_aggregate_variance` return raw scalars — no Normal or
-# MixtureModel object is constructed — for use in the var()/mean()/
-# mean_and_var() hot path (called once per output dimension per timestep
-# across a trajectory ensemble). `_aggregate_normal` builds the actual
-# distribution object needed by rand() to draw a sample, and is defined in
-# terms of the same two scalar helpers so the μ/σ² formulas exist in exactly
-# one place each.
+# MixtureModel object is constructed. This is for the var()/mean()/mean_and_var() hot
+# path (called once per output dimension per timestep across a trajectory ensemble).
+# `_aggregate_normal` builds the actual distribution object needed by rand() to draw a
+# sample. It is defined in terms of the same two scalar helpers, so the μ/σ² formulas
+# exist in exactly one place each.
 
 _aggregate_mean(𝒩::AbstractVector{<:Normal{<:Real}}) = mean(mean.(𝒩))
 
-# Mixture's true mean/variance are mathematically identical to
-# MomentMatching's (law-of-total-variance identity for a uniform-weight
-# Gaussian mixture) — hence the shared method below.
+# Mixture's true mean/variance are mathematically identical to MomentMatching's
+# (law-of-total-variance identity for a uniform-weight Gaussian mixture). Hence the
+# shared method below.
 function _aggregate_variance(::Union{Mixture, MomentMatching}, 𝒩::AbstractVector{<:Normal{<:Real}})
     μs = mean.(𝒩);
     μ̄ = mean(μs)
@@ -253,7 +252,7 @@ function Statistics.mean(
         𝒩 = _collect_normals(fp.prop, fp.zs)
     end
     sel, sel_idx = _resolve_sel(prop.vars, vars)
-    # mean formula is aggregator-invariant; kwarg kept for API symmetry with var/rand
+    # mean formula is aggregator-invariant. kwarg kept for API symmetry with var/rand
     out = [_aggregate_mean(view(𝒩, ii, :)) for ii in sel_idx]
     return StateSpaceSet(reshape(T.(out), 1, length(sel)); warn = false)
 end
@@ -437,8 +436,8 @@ end
 ## FiniteDataPropagator — JointExtendedDataPropagator ##
 #
 # ExtendedData* wrappers delegate gps_indep/gps_corr/vars_* via getproperty to their
-# inner DataDelta/ValuePropagator, so _sample_at_lag and _collect_normals work
-# on the ExtendedData sub-propagators without special-casing.
+# inner DataDelta/ValuePropagator. So _sample_at_lag and _collect_normals work on the
+# ExtendedData sub-propagators without special-casing.
 
 function Base.rand(
         rng::Random.AbstractRNG,
@@ -830,19 +829,19 @@ end
 ## TransformedDataPropagator / FiniteDataPropagator — ζ-space predictions inverted to
 ## native y units ##
 #
-# Same rationale as decoding/predict.jl's TransformedFiniteDecoder section: `rand` inverts
-# a single exact sample (deterministic map — exact, O(1), and the only method the
-# forecast/rollout machinery actually calls, see src/dynamics/{dynsys,step}.jl). A
-# warped Gaussian's mean/variance has no simple closed form, so — consistent with how
-# this package already reports ensemble uncertainty (`EnsembleDelaySolution`'s
-# `mean`/`var`/`std`, which are purely empirical) — `mean`/`var`/`std` are Monte Carlo
-# over that same exact `rand` path rather than a bespoke moment formula.
+# Same rationale as decoding/predict.jl's TransformedFiniteDecoder section. `rand` inverts
+# a single exact sample — a deterministic map: exact, O(1), and the only method the
+# forecast/rollout machinery actually calls (see src/dynamics/{dynsys,step}.jl). A warped
+# Gaussian's mean/variance has no simple closed form. So, consistent with how this package
+# already reports ensemble uncertainty (`EnsembleDelaySolution`'s `mean`/`var`/`std`, which
+# are purely empirical), `mean`/`var`/`std` are Monte Carlo over that same exact `rand`
+# path, rather than a bespoke moment formula.
 #
 # `TransformedDataPropagator` is generic over its inner propagator (delta/value/joint,
-# extended or not), so rebuilding a `FiniteDataPropagator` around the *inner*
-# (untransformed) propagator and delegating to it reuses whichever of the three existing
+# extended or not). So rebuilding a `FiniteDataPropagator` around the *inner*
+# (untransformed) propagator, and delegating to it, reuses whichever of the three existing
 # dispatch groups above (`_DataProp` / `JointDataPropagator` / `JointExtendedDataPropagator`)
-# actually applies, with zero duplication — including their `y`-required-vs-optional
+# actually applies, with zero duplication. This includes their `y`-required-vs-optional
 # `rand` conventions for `DeltaMode`/`JointMode`, which are inherited for free.
 
 const _TransformedFDP{T, P, D, K} = FiniteDataPropagator{
@@ -850,13 +849,14 @@ const _TransformedFDP{T, P, D, K} = FiniteDataPropagator{
 
 _inner_fp(fp::_TransformedFDP) = FiniteDataPropagator(fp.prop.prop, fp.zs)
 
-# Forward-transform the `y` history argument once (this is where the "raw AbstractMatrix
-# is ambiguous" warning would fire if `y` isn't already ColVecs/RowVecs/StateSpaceSet) —
-# callers that draw many samples (the Monte Carlo mean/var loop below) must call this
-# exactly once and reuse the result, not re-derive it per draw. Also wrapped in `ColVecs`
-# (not returned as a bare `Matrix`): `yζ` is handed to the *inner*, untransformed `rand`
-# below on every single draw, and that inner call does its own `_to_colmajor` internally —
-# a bare `Matrix` would silently re-trigger the same ambiguity warning on every draw.
+# Forward-transform the `y` history argument once. This is where the "raw AbstractMatrix
+# is ambiguous" warning would fire, if `y` isn't already ColVecs/RowVecs/StateSpaceSet.
+# Callers that draw many samples (the Monte Carlo mean/var loop below) must call this
+# exactly once and reuse the result, not re-derive it per draw. The result is also wrapped
+# in `ColVecs`, not returned as a bare `Matrix`: `yζ` is handed to the *inner*,
+# untransformed `rand` below on every single draw, and that inner call does its own
+# `_to_colmajor` internally. A bare `Matrix` would silently re-trigger the same ambiguity
+# warning on every draw.
 _forward_y(fp::_TransformedFDP, ::Nothing) = nothing
 function _forward_y(fp::_TransformedFDP, y::_Input)
     ColVecs(_apply_target_transform(fp.prop.std, _to_colmajor(y), fp.prop.vars))
@@ -923,8 +923,8 @@ end
                  rng=Random.default_rng())
 
 Monte Carlo mean/variance in native `y` units (see the module notes above for why this
-is Monte Carlo rather than closed-form). Increase `n_samples` for a tighter estimate;
-pass `rng` for a reproducible draw.
+is Monte Carlo rather than closed-form). Increase `n_samples` for a tighter estimate.
+Pass `rng` for a reproducible draw.
 """
 function StatsBase.mean_and_var(
         fp::_TransformedFDP, y::Union{Nothing, _Input} = nothing;

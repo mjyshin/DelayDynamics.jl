@@ -22,11 +22,11 @@ _dec_finite_gp(gp::SOGaussianProcess, X::AbstractMatrix) = gp(ColVecs(X))
 _dec_fgp_mean(fgp::FiniteMOGP) = mean(fgp)
 _dec_fgp_mean(fgp) = reshape(mean(fgp), 1, :)
 _dec_fgp_var(fgp::FiniteMOGP) = var(fgp)
-# SO fallback: `var(fgp)` (a direct diagonal formula, no Cholesky) can dip fractionally
-# negative from floating-point roundoff — same fact `_indep_var` already guards against for
-# the MO case (multi/predict.jl) — so floor it here too; otherwise this silently returns a
-# negative variance to the user (not even a crash) and `_dec_fgp_std` below would risk
-# `DomainError` from `sqrt`.
+# SO fallback: `var(fgp)` uses a direct diagonal formula, with no Cholesky factorization.
+# It can dip fractionally negative from floating-point roundoff. `_indep_var` already
+# guards against this for the MO case (multi/predict.jl), so floor it here too.
+# Otherwise this silently returns a negative variance to the user, with no crash, and
+# `_dec_fgp_std` below would risk a `DomainError` from `sqrt`.
 function _dec_fgp_var(fgp)
     v = var(fgp)
     return reshape(max.(zero(eltype(v)), v), 1, :)
@@ -40,11 +40,12 @@ _dec_gp_mean(gp, X) = _dec_fgp_mean(_dec_finite_gp(gp, X))
 _dec_gp_var(gp, X) = _dec_fgp_var(_dec_finite_gp(gp, X))
 _dec_gp_std(gp, X) = _dec_fgp_std(_dec_finite_gp(gp, X))
 _dec_gp_rand(rng, gp::MOGaussianProcess, X) = _dec_fgp_rand(rng, _dec_finite_gp(gp, X))
-# SO fallback: jitter must be injected BEFORE `FiniteGP` construction (can't post-hoc patch
-# an already-built `fgp`'s noise diagonal), so retry lives here instead of in
-# `_dec_fgp_rand` — same reasoning as `_indep_rand` (multi/predict.jl). Split by type here
-# (rather than dispatching on `fgp`'s type like `_dec_fgp_var`/`_dec_fgp_std` do) exactly
-# mirroring `_dec_finite_gp`'s existing MO/SO split above.
+# SO fallback: jitter must be injected BEFORE `FiniteGP` construction. You cannot
+# patch an already-built `fgp`'s noise diagonal after the fact. So the retry lives here
+# instead of in `_dec_fgp_rand` — same reasoning as `_indep_rand` (multi/predict.jl).
+# This splits by type here, rather than dispatching on `fgp`'s type like
+# `_dec_fgp_var`/`_dec_fgp_std` do, to mirror `_dec_finite_gp`'s existing MO/SO split
+# above.
 function _dec_gp_rand(rng, gp::SOGaussianProcess, X)
     T = eltype(gp)
     δ_max = T(HeteroscedasticGPs.default_sample_δmax)
@@ -186,14 +187,14 @@ end
 
 ## TransformedFiniteDecoder — ζ-space predictions inverted to native y units ##
 #
-# `rand` inverts a single exact sample (deterministic map — exact, O(1), and the only
-# method actually used by the forecast/rollout machinery, see
+# `rand` inverts a single exact sample. This is a deterministic map: exact, O(1), and
+# the only method actually used by the forecast/rollout machinery (see
 # src/dynamics/{dynsys,step}.jl). A warped Gaussian's mean/variance has no simple
-# closed form, so — consistent with how this package already reports ensemble
-# uncertainty (`EnsembleDelaySolution`'s `mean`/`var`/`std`, which are purely empirical,
-# not analytically propagated) — `mean`/`var`/`std` are computed via Monte Carlo over
-# this same exact `rand` path rather than a bespoke moment formula. This is off the
-# rollout hot path, so the extra draws are cheap relative to what they buy in simplicity.
+# closed form. This package already reports ensemble uncertainty this way —
+# `EnsembleDelaySolution`'s `mean`/`var`/`std` are purely empirical, not analytically
+# propagated. So `mean`/`var`/`std` here are computed via Monte Carlo over this same
+# exact `rand` path, rather than a bespoke moment formula. This is off the rollout hot
+# path, so the extra draws are cheap relative to what they buy in simplicity.
 
 function _dec_rand_mat(rng::Random.AbstractRNG, tfd::TransformedFiniteDecoder, idx)
     ζ = _dec_assemble_rand(rng, tfd.fd)[idx, :]
@@ -233,8 +234,8 @@ end
                  rng=Random.default_rng())
 
 Monte Carlo mean/variance in native `y` units (see the module notes above for why this
-is Monte Carlo rather than closed-form). Increase `n_samples` for a tighter estimate;
-pass `rng` for a reproducible draw.
+is Monte Carlo rather than closed-form). Increase `n_samples` for a tighter estimate.
+Pass `rng` for a reproducible draw.
 """
 function StatsBase.mean_and_var(
         tfd::TransformedFiniteDecoder; vars = tfd.vars,

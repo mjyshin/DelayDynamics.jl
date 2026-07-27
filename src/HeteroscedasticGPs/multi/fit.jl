@@ -30,7 +30,7 @@ function _fit_residual_pca_mo(
     X_mat = Matrix{T}(X_in.X)
 
     # Step 1: D independent signal GPs (homoscedastic).
-    # kwargs flows through to fit(AbstractHomoscedasticGP); v= is absorbed by our signature.
+    # kwargs flows through to fit(AbstractHomoscedasticGP). v= is absorbed by our signature.
     signal_init = [fit(AbstractHomoscedasticGP, X_in, Ỹ[d, :]; kwargs...) for d in 1:D]
     μ̂ = T.(stack(mean(gp.ρ(X_in)) for gp in signal_init; dims = 1))  # D×N
 
@@ -128,7 +128,7 @@ function _fit_residual_pca_mlhgp_mo(
 
     # Step 3: PC scores + AbstractMLHGP EM loop per PC (Kersting 2007, Algorithm 1 in Zhang & Ni 2020)
     # Each fit(AbstractMLHGP, ...) call runs the full iterative EM loop internally.
-    # All GPs inside fit(AbstractMLHGP,...) are HomoscedasticGPs; heteroscedasticity emerges from the loop.
+    # All GPs inside fit(AbstractMLHGP,...) are HomoscedasticGPs. Heteroscedasticity emerges from the loop.
     Z = W' * R  # K×N
     noise_gps = [fit(AbstractMLHGP, X_in, Z[k, :]; max_iter, tol, kwargs...) for k in 1:K]
 
@@ -161,7 +161,8 @@ function _fit_residual_pca_mlhgp_mo(
 end
 
 # Residual-PCA with a homoscedastic (input-constant) noise model. The per-PC noise variance
-# is the PCA eigenvalue (σ²_z,k = Var(W[:,k]ᵀR) = λ_pc[k]); no noise-moment GPs, no `v`.
+# is the PCA eigenvalue (σ²_z,k = Var(W[:,k]ᵀR) = λ_pc[k]). This model needs no noise-moment
+# GPs and no `v`.
 function _fit_residual_pca_hom_mo(
         X::_GPInput,
         Y::AbstractMatrix{<:Real};
@@ -258,7 +259,7 @@ function _fit_dual_pca_imlhgp_mo(
     λ_f = λ_f_all[1:K_f]
 
     # Step 3: latent signal projections (K_f × N)
-    T_lat = V' * Ỹ   # avoid shadowing eltype T; use T_lat for latent score matrix
+    T_lat = V' * Ỹ   # avoid shadowing eltype T. Use T_lat for latent score matrix
 
     # Step 4: K_f HomoscedasticGPs on rows of T_lat (initial latent signal fits)
     latent_init = [fit(AbstractHomoscedasticGP, X_in, T_lat[k, :]; kwargs...)
@@ -422,8 +423,8 @@ function _fit_dual_pca_mlhgp_mo(
     return DualPCAMLHGP{T, P, D}(std_t, V, W, λ_f, λ_ϵ, λ_res, signal_refit, noise_gps)
 end
 
-# DualPCA with a homoscedastic noise model. σ²_z,k = λ_ϵ[k] (constant), so the coupling term
-# ϵ²_T is constant and latent signal GPs carry constant scalar noise.
+# DualPCA with a homoscedastic noise model. σ²_z,k = λ_ϵ[k] is constant, so the coupling
+# term ϵ²_T is constant. Latent signal GPs carry constant scalar noise.
 function _fit_dual_pca_hom_mo(
         X::_GPInput,
         Y::AbstractMatrix{<:Real};

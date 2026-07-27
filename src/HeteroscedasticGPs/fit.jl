@@ -10,10 +10,10 @@
 #   The PCA variance thresholds live on the coupling spec itself:
 #   DualPCA(pratio_signal, pratio_noise), ResidualPCA(pratio).
 #
-# This file is just the two public entry points — a thin router. The SO noise-spec
-# dispatcher (`_fit_so`) lives in single/fit.jl; the MO coupling×noise dispatcher
-# (`_fit_mo_dispatch`) lives in multi/fit.jl. Must be included last: it depends on
-# every concrete type and every family-specific fit function defined above.
+# This file holds only the two public entry points — a thin router. The SO noise-spec
+# dispatcher (`_fit_so`) lives in single/fit.jl. The MO coupling×noise dispatcher
+# (`_fit_mo_dispatch`) lives in multi/fit.jl. This file must be included last: it
+# depends on every concrete type and every family-specific fit function defined above.
 
 """
     fit(::Type{GaussianProcess}, X, y::AbstractVector; noise=ImprovedMLHGP(), kwargs...)

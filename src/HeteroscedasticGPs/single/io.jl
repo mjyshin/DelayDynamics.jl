@@ -2,16 +2,16 @@
 #
 # `AbstractGPs.PosteriorGP` stores the training data plus a Cholesky factor of
 # the kernel matrix — bulky on disk. We round-trip a minimal payload `(θ, X, y,
-# kernel, T, P)` and reconstruct the posterior on load via `build_post` /
+# kernel, T, P)`. On load, we reconstruct the posterior via `build_post` /
 # `build_het_post`. JLD2 handles arbitrary Julia objects (NamedTuple, Kernel)
 # without a custom binary format.
 #
 # Persistence is path-based since `JLD2.jldsave` operates on file paths.
 #
 # The prefixed `_load_so_from_file`/`_load_imlhgp_from_file`/`_load_mlhgp_from_file`
-# helpers below are also called by `../multi/io.jl` to reconstruct each per-output
-# or per-PC sub-model of a multi-output GP — single-output persistence is the
-# building block multi-output persistence is built from.
+# helpers below are also called by `../multi/io.jl`. They reconstruct each per-output
+# or per-PC sub-model of a multi-output GP. Single-output persistence is the building
+# block multi-output persistence is built from.
 
 const _GP_FORMAT_VERSION = 1
 
@@ -128,9 +128,10 @@ function _load_so_from_file(T, P, f, prefix)
     SOHomoscedasticGP{T, P}(build_post(k, θ, ColVecs(X), y, 0), θ, T(lml), k, X, y)
 end
 
-# Like _load_so_from_file but uses build_het_post — for SOHomoscedasticGPs that were
-# refit with a vector θ.ϵ (heteroscedastic per-point noise), e.g. ResidualPCAImprovedMLHGP
-# signal GPs. build_post uses θ.ϵ^2 (scalar assumption) which fails on a vector.
+# Like _load_so_from_file, but uses build_het_post. Use this for SOHomoscedasticGPs
+# that were refit with a vector θ.ϵ (heteroscedastic per-point noise), e.g.
+# ResidualPCAImprovedMLHGP signal GPs. build_post uses θ.ϵ^2 (scalar assumption),
+# which fails on a vector.
 function _load_so_het_signal_from_file(T, P, f, prefix)
     θ = f["$(prefix)_θ"];
     X = f["$(prefix)_X"];

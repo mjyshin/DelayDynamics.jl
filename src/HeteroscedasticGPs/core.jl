@@ -13,15 +13,15 @@ Base.eltype(::GaussianProcess{T}) where {T} = T
 """
     AbstractHomoscedasticGP{T<:AbstractFloat}
 
-Abstract family type for all homoscedastic GPs — those with constant (non-input-
-dependent) noise. Concrete subtypes are [`SOHomoscedasticGP`](@ref) (single-output),
-[`AbstractMOHomoscedasticGP`](@ref) (multi-output, abstract parent of
-`IndependentHomoscedasticGP`), and the correlated-but-constant-noise
-`ResidualPCAHomoscedasticGP`/`DualPCAHomoscedasticGP` — hence this type lives here
-rather than in `single/`, alongside [`AbstractHeteroscedasticGP`](@ref) which has the
-same shared-by-MO-and-SO shape.
+Abstract family type for all homoscedastic GPs. These are GPs with constant noise that
+does not depend on the input. Concrete subtypes are [`SOHomoscedasticGP`](@ref)
+(single-output) and [`AbstractMOHomoscedasticGP`](@ref) (multi-output, abstract parent
+of `IndependentHomoscedasticGP`). The correlated-but-constant-noise
+`ResidualPCAHomoscedasticGP`/`DualPCAHomoscedasticGP` types are also subtypes. This type
+lives here, not in `single/`, alongside [`AbstractHeteroscedasticGP`](@ref) — both share
+the same MO-and-SO shape.
 
-Use `fit(AbstractHomoscedasticGP, X, y)` for SO or `fit(AbstractHomoscedasticGP, X, Y)` for MO.
+Use `fit(AbstractHomoscedasticGP, X, y)` for SO. Use `fit(AbstractHomoscedasticGP, X, Y)` for MO.
 """
 abstract type AbstractHomoscedasticGP{T <: AbstractFloat} <: GaussianProcess{T} end
 
@@ -91,18 +91,20 @@ const default_optimizer = LBFGS(;
 )
 const default_options = (iterations = 1_000, g_tol = 1.0e-6, show_trace = false)
 
-# Must stay reverse-mode (Zygote), NOT forward-mode (ForwardDiff): `loss` goes
-# through `logpdf` → `cholesky` on the n×n covariance matrix, and LAPACK/BLAS only
-# supports Float64/Float32/Complex, not `ForwardDiff.Dual`. Under `AutoForwardDiff()`,
-# `cholesky` silently falls back to a generic, unvectorized, non-BLAS Julia
-# implementation for *every* gradient evaluation, which is catastrophically slower
-# (measured: single Propagator() calls going from seconds to 100+s and 90+ GiB
-# allocated, sometimes not converging at all within 1000 LBFGS iterations).
-# Zygote instead differentiates `cholesky` via a ChainRules adjoint that factorizes
-# the plain Float64 matrix (LAPACK) and computes the gradient analytically, so it
-# never hits the Dual-typed fallback. Confirmed by catching a hung fit mid-run with
-# a live backtrace sitting inside `_chol!` reached via ForwardDiff's
-# `vector_mode_gradient!` — see git history around 2026-07-03 for the incident.
+# This must stay reverse-mode (Zygote). Do not use forward-mode (ForwardDiff).
+# `loss` goes through `logpdf`, then `cholesky`, on the n×n covariance matrix.
+# LAPACK/BLAS supports only Float64/Float32/Complex, not `ForwardDiff.Dual`.
+# Under `AutoForwardDiff()`, `cholesky` silently falls back to a generic,
+# unvectorized, non-BLAS Julia implementation for *every* gradient evaluation.
+# This is catastrophically slower. Measured effect: single Propagator() calls
+# went from seconds to 100+s, using 90+ GiB. Some runs did not converge at all
+# within 1000 LBFGS iterations.
+# Zygote differentiates `cholesky` differently: via a ChainRules adjoint that
+# factorizes the plain Float64 matrix (LAPACK) and computes the gradient
+# analytically. It never hits the Dual-typed fallback. We confirmed this by
+# catching a hung fit mid-run: the live backtrace sat inside `_chol!`, reached
+# through ForwardDiff's `vector_mode_gradient!` — see git history around
+# 2026-07-03 for the incident.
 const default_backend = AutoZygote()
 
 function optimize_loss(
@@ -127,17 +129,18 @@ function optimize_loss(
             G .= grad
             return F !== nothing ? val : nothing
         elseif F !== nothing
-            # Value-only query — this is exactly the path LineSearches.jl's BackTracking
+            # Value-only query. This is exactly the path LineSearches.jl's BackTracking
             # uses for its trial steps (`make_ϕ_dϕ`'s `ϕ(α)` → `NLSolversBase.value!` →
-            # `only_fg!`'s `make_f`), never Zygote/AD (that only runs in the G!==nothing
-            # branch above, at the initial point and at line-search-accepted iterates).
-            # A transient ill-conditioned trial point here is expected/routine during
-            # backtracking, not a reason to abort the whole optimization — catching it
-            # here and returning Inf lets BackTracking simply shrink the step and keep
-            # searching, instead of the exception propagating out to `_fit_with_jitter`
-            # and forcing a full restart from θ_init at coarser jitter. Safe to catch
-            # inside this closure (unlike the G!==nothing branch) precisely because no
-            # AD runs on this path.
+            # `only_fg!`'s `make_f`). It never runs Zygote/AD — AD only runs in the
+            # G!==nothing branch above, at the initial point and at line-search-accepted
+            # iterates.
+            # A transient ill-conditioned trial point here is expected and routine during
+            # backtracking. It is not a reason to abort the whole optimization. Catching
+            # it here and returning Inf lets BackTracking shrink the step and keep
+            # searching. Otherwise the exception would propagate out to
+            # `_fit_with_jitter` and force a full restart from θ_init at coarser jitter.
+            # It is safe to catch inside this closure, unlike the G!==nothing branch,
+            # because no AD runs on this path.
             return try
                 loss_packed(x)
             catch e
@@ -156,28 +159,30 @@ end
 """
     _fit_with_jitter(builder, δ_start, δ_max) -> (result, δ_used)
 
-Call `builder(δ)` with increasing jitter until it succeeds (Cholesky doesn't
+Call `builder(δ)` with increasing jitter until it succeeds (Cholesky does not
 throw `PosDefException`) or the jitter exceeds `δ_max`. Non-Cholesky exceptions
 are re-thrown immediately.
 
-Originally written for retrying a Cholesky-dependent GP *fit*; `builder` is generic (its
-try/catch wraps the entire call, not just a posterior construction), so it is equally used
-to retry a Cholesky-dependent posterior *sample* — `builder(δ) = rand(rng, gp(X, δ))` — see
-`_indep_rand` in `multi/predict.jl` and `_dec_gp_rand` in `decoding/predict.jl`.
+This was originally written for retrying a Cholesky-dependent GP *fit*. `builder`
+is generic: its try/catch wraps the entire call, not just a posterior construction.
+This lets it also retry a Cholesky-dependent posterior *sample* —
+`builder(δ) = rand(rng, gp(X, δ))`. See `_indep_rand` in `multi/predict.jl` and
+`_dec_gp_rand` in `decoding/predict.jl`.
 """
 function _fit_with_jitter(builder, δ_start::Real, δ_max::Real)
-    # `oftype(δ_max, ...)` (not `float(...)`/a bare `1.0e-9` literal) so that when the
-    # caller has already narrowed δ_max to the working precision (e.g. Float32), δ stays
-    # in that precision throughout instead of silently promoting to Float64.
+    # Use `oftype(δ_max, ...)`, not `float(...)` or a bare `1.0e-9` literal. If the
+    # caller already narrowed δ_max to the working precision (e.g. Float32), δ stays
+    # in that precision. Otherwise it silently promotes to Float64.
     δ = oftype(δ_max, δ_start)
     while δ ≤ δ_max
         try
             return builder(δ), δ
         catch e
             e isa LinearAlgebra.PosDefException || rethrow(e)
-            # Multiply by 10 each retry; treat exact zero as unset → 1e-9 (matches the
-            # `δ_start` default below and AbstractGPs.jl's own convention for a jitter
-            # value chosen "to avoid numerical issues", e.g. `SamplePlot`'s `gp(x, 1e-9)`).
+            # Multiply by 10 each retry. Treat exact zero as unset and use 1e-9 instead.
+            # This matches the `δ_start` default below and AbstractGPs.jl's own
+            # convention for a jitter value chosen "to avoid numerical issues" (e.g.
+            # `SamplePlot`'s `gp(x, 1e-9)`).
             δ = δ > 0 ? δ * 10 : oftype(δ_max, 1.0e-9)
         end
     end
@@ -189,31 +194,37 @@ end
 """
     default_sample_δmax
 
-Maximum jitter when retrying a Cholesky-dependent GP *sample* (as opposed to a *fit*) that
-throws `PosDefException` — e.g. a heteroscedastic GP queried outside its training manifold,
-where predicted noise variance clamps to exactly zero (see [`moment_to_noise_var`](@ref))
-while the posterior covariance is a hair negative from floating-point roundoff. Reuses the
-fit-time `δ_max` default (`1e-3`): both bound the same kind of additive diagonal loading
-needed to recover positive-definiteness, on the same standardized-target scale established
-at fit time — this applies uniformly whether the query is a single point (N=1, the common
-autoregressive-rollout case) or a larger N-point batch (e.g. `Decoder`/PCA-family batch
-sampling), since it is the loading magnitude that matters, not the matrix size.
+Maximum jitter when retrying a Cholesky-dependent GP *sample* (as opposed to a *fit*)
+that throws `PosDefException`. This can happen when a heteroscedastic GP is queried
+outside its training manifold: the predicted noise variance clamps to exactly zero
+(see [`moment_to_noise_var`](@ref)), while the posterior covariance is a hair negative
+from floating-point roundoff.
+
+This reuses the fit-time `δ_max` default (`1e-3`). Both bound the same kind of additive
+diagonal loading needed to recover positive-definiteness, on the same standardized-target
+scale established at fit time. This applies the same way whether the query is a single
+point (N=1, the common autoregressive-rollout case) or a larger N-point batch (e.g.
+`Decoder`/PCA-family batch sampling) — the loading magnitude is what matters, not the
+matrix size.
 """
 const default_sample_δmax = 1.0e-3
 
 """
     default_epistemic_δmax
 
-Smaller jitter ceiling for retrying *pure-epistemic* (deliberately near-zero-noise) signal
-draws — see the `ResidualPCA*`/`DualPCA*` `rand` methods in `multi/predict.jl`, which sample
-`gp.signal[d].ρ(X, jitter)` with a baseline `jitter=1e-10` specifically to avoid injecting
-aleatoric noise into what's documented as a noise-free draw. Contamination in the drawn
-sample scales as `sqrt(jitter)`, not `jitter`, so this ceiling (`1e-6`) bounds worst-case
-injected noise *std* to `~1e-3`, versus `~0.032` if [`default_sample_δmax`](@ref) were reused
-— about a 31x reduction, not the "orders of magnitude" the raw variance numbers might
-suggest. Tradeoff: for large, ill-conditioned N-point batches this ceiling may be exhausted
-(and `_fit_with_jitter` will `error(...)`) where the general ceiling would have succeeded;
-this is accepted as the better failure mode (a loud error) versus silently contaminating an
-epistemic-only draw.
+Smaller jitter ceiling for retrying *pure-epistemic* (deliberately near-zero-noise)
+signal draws. See the `ResidualPCA*`/`DualPCA*` `rand` methods in `multi/predict.jl`,
+which sample `gp.signal[d].ρ(X, jitter)` with a baseline `jitter=1e-10`. This baseline
+avoids injecting aleatoric noise into what is documented as a noise-free draw.
+
+Contamination in the drawn sample scales as `sqrt(jitter)`, not `jitter`. So this
+ceiling (`1e-6`) bounds worst-case injected noise *std* to `~1e-3`, versus `~0.032` if
+[`default_sample_δmax`](@ref) were reused — about a 31x reduction, not the "orders of
+magnitude" the raw variance numbers might suggest.
+
+Tradeoff: for large, ill-conditioned N-point batches, this ceiling may be exhausted
+(and `_fit_with_jitter` will `error(...)`) where the general ceiling would have
+succeeded. We accept this: a loud error is a better failure mode than silently
+contaminating an epistemic-only draw.
 """
 const default_epistemic_δmax = 1.0e-6

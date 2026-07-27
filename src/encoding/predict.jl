@@ -3,14 +3,14 @@
 """
     EncoderCache{T}
 
-Pre-allocated scratch buffers for `predict!` / `predict_step!`. Allocate once per Encoder
-and reuse across many calls — the entire point of this type is to keep the hot path
-allocation-free.
+Pre-allocated scratch buffers for `predict!` / `predict_step!`. Allocate once per
+Encoder and reuse across many calls. The entire point of this type is to keep the hot
+path allocation-free.
 
-The cache stores its buffers at the *largest* width seen so far; each call takes views
-sized to the actual width it needs. Growing is rare in practice (forecast loops use a
-fixed window width), so this monotonic-growth strategy keeps repeated calls allocation-
-free without forcing the user to size the cache up front.
+The cache stores its buffers at the *largest* width seen so far. Each call takes views
+sized to the actual width it needs. Growing is rare in practice, since forecast loops
+use a fixed window width. This monotonic-growth strategy keeps repeated calls
+allocation-free, without forcing the user to size the cache up front.
 
 """
 mutable struct EncoderCache{T <: AbstractFloat}
@@ -19,8 +19,8 @@ mutable struct EncoderCache{T <: AbstractFloat}
     X::Matrix{T}            # delay_rows × n′
     Z_delay::Matrix{T}      # n_after_reducer × n′
     Z_phase_sel::Matrix{T}  # phase_gather_width × n′ (0 rows unless reducer_phase's
-    #                         sel_ranges is fragmented across >1 run — the common
-    #                         contiguous case, including "reduce everything", needs none)
+    #                         sel_ranges is fragmented across >1 run. The common
+    #                         contiguous case, including "reduce everything", needs none.)
 
     # Step buffers (fixed width = (d-1)τ + 1)
     y_std::Matrix{T}        # dim_data × w
@@ -32,9 +32,9 @@ end
 """
     make_cache(enc::Encoder{T}, N::Int=0) -> EncoderCache{T}
 
-Build an encoder cache. The optional `N` pre-sizes the batch buffers; the cache will
-still grow on demand if a subsequent call passes a larger `N`. Pass `N=0` (the default)
-when you only need [`predict_step!`](@ref).
+Build an encoder cache. The optional `N` pre-sizes the batch buffers. The cache still
+grows on demand if a subsequent call passes a larger `N`. Pass `N=0` (the default) when
+you only need [`predict_step!`](@ref).
 """
 function make_cache(enc::Encoder{T}, N::Int = 0) where {T}
     d, τ = enc.d, enc.τ
@@ -69,8 +69,9 @@ function _after_reducer_rows(enc::Encoder)
     _after_reducer_rows(enc.reducer_delay, enc.dim_data, enc.delay, enc.d)
 end
 
-# `delay` is ignored here — `dr.delay`/`dr.vars` are self-contained and, unlike an
-# externally-threaded copy, can never drift out of sync with the reducer they describe.
+# `delay` is ignored here. `dr.delay`/`dr.vars` are self-contained. Unlike an
+# externally-threaded copy, they can never drift out of sync with the reducer they
+# describe.
 function _after_reducer_rows(dr::DelayReducer, dim_data::Int, ::Vector{Int}, d::Int)
     sum(dr.outdims; init = 0) + d * (length(dr.delay) - length(dr.vars)) +
         (dim_data - length(dr.delay))
@@ -80,10 +81,10 @@ function _after_reducer_rows(::NoStage, dim_data::Int, delay::Vector{Int}, d::In
     delay_rows(dim_data, delay, d)
 end
 
-# Number of rows `reducer_phase` needs gathered into scratch before `predict` — summed
-# across every group, 0 for a group whose `sel_ranges[k]` is a single contiguous run (a
-# single contiguous run, including "reduce everything", is fed as a direct view with no
-# gather at all; only a fragmented group's own rows need gathering).
+# Number of rows `reducer_phase` needs gathered into scratch before `predict`, summed
+# across every group. This is 0 for a group whose `sel_ranges[k]` is a single contiguous
+# run: a single contiguous run, including "reduce everything", is fed as a direct view
+# with no gather at all. Only a fragmented group's own rows need gathering.
 _phase_gather_width(::NoStage) = 0
 function _phase_gather_width(pr::PhaseReducer)
     w = 0
@@ -176,7 +177,7 @@ Encode `y` and return the phase embedding as a `StateSpaceSet` with
 
 Preferred inputs: `StateSpaceSet`, `ColVecs`, `RowVecs`, or
 `AbstractVector{<:AbstractVector}` (each element is one sample). A plain
-`AbstractMatrix` is accepted but interpreted as `(dims × samples)` and triggers
+`AbstractMatrix` is accepted. It is interpreted as `(dims × samples)` and triggers
 a warning. For repeated calls in tight loops, use [`predict!`](@ref) with a
 pre-allocated output matrix and [`EncoderCache`](@ref) to avoid allocation.
 """
@@ -208,8 +209,8 @@ end
 Encode the *single* most recent timestep represented by `Y_window` (`dim_data × ((d-1)τ+1)`).
 `z` is a length-`dim_phase` vector that receives the phase point. Returns `z`.
 
-This replaces the `predict(enc, Y_buf)[end]` pattern in tight forecast loops, which
-previously encoded an entire buffer just to discard everything except the last point.
+This replaces the `predict(enc, Y_buf)[end]` pattern in tight forecast loops. That
+pattern encoded an entire buffer just to discard everything except the last point.
 """
 function predict_step!(
         z::AbstractVector{T},
@@ -265,9 +266,9 @@ end
     predict_step(enc::Encoder, Y; cache=make_step_cache(enc)) -> Vector{T}
 
 Allocating single-step variant. If `Y` has more columns than `delay_window(enc.d,
-enc.τ)`, the most recent window is sliced off and encoded — handy for forecast
+enc.τ)`, the most recent window is sliced off and encoded. This is handy for forecast
 user code that has a longer history matrix on hand. Allocates a fresh cache by
-default; pass a reusable `EncoderCache` to avoid per-call allocation.
+default. Pass a reusable `EncoderCache` to avoid per-call allocation.
 
 Prefer [`predict_step!`](@ref) inside tight loops to also skip the output-vector
 allocation.
@@ -285,7 +286,7 @@ end
 
 ## Cache helpers ##
 
-# Grow batch buffers if needed. We never shrink — a single cache works across
+# Grow batch buffers if needed. We never shrink. A single cache works across
 # variable-width calls with monotonic growth.
 function _ensure_batch_cache!(
         cache::EncoderCache{T}, enc::Encoder{T}, N::Int, n::Int

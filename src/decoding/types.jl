@@ -15,9 +15,9 @@ abstract type AbstractDecoder{T <: AbstractFloat, P, D} end
     Decoder{T, P, D, GI, GP}
 
 Maps phase-space coordinates back to the original data variables.
-`gp_indep` is an independent MO/SO GP for `vars_indep` (or `nothing`);
+`gp_indep` is an independent MO/SO GP for `vars_indep` (or `nothing`).
 `gp_corr` is a correlated MO GP for `vars_corr` (or `nothing`). Exactly one or both
-may be present; `vars = sort(union(vars_indep, vars_corr))` is the full set of
+can be present. `vars = sort(union(vars_indep, vars_corr))` is the full set of
 ambient data indices.
 """
 struct Decoder{T <: AbstractFloat, P, D, GI, GP} <: AbstractDecoder{T, P, D}
@@ -141,10 +141,10 @@ end
 
 A [`Decoder`](@ref) fit against an `asinh`-warped target (`Decoder(z, y; asinh=true)` or
 `Propagator`'s analogous `asinh` kwarg — see that docstring for the "why"). Wraps the
-underlying `Decoder` (fit in transformed space) plus the `ZScoreTransform` needed to invert
-its predictions back to native `y` units (its mere presence signals the warp was used — no
-separate flag). All fields other than `dec`/`std` delegate transparently to the wrapped
-`Decoder`.
+underlying `Decoder` (fit in transformed space) plus the `ZScoreTransform` needed to
+invert its predictions back to native `y` units. Its mere presence signals that the
+warp was used, with no separate flag. All fields other than `dec`/`std` delegate
+transparently to the wrapped `Decoder`.
 """
 struct TransformedDecoder{T <: AbstractFloat, P, D, GI, GP} <: AbstractDecoder{T, P, D}
     dec::Decoder{T, P, D, GI, GP}

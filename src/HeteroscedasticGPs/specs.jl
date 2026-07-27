@@ -55,8 +55,8 @@ ImprovedMLHGP(; v::Int = 1) = ImprovedMLHGP(v)
     Heteroscedastic(; v=1)
 
 The recommended heteroscedastic noise model. A convenience alias constructor that
-returns an [`ImprovedMLHGP`](@ref) (it is *not* a distinct type — you cannot dispatch
-on `::Heteroscedastic`); this is the default `noise` everywhere.
+returns an [`ImprovedMLHGP`](@ref). It is *not* a distinct type — you cannot dispatch
+on `::Heteroscedastic`. This is the default `noise` everywhere.
 """
 Heteroscedastic(; v::Int = 1) = ImprovedMLHGP(v)
 

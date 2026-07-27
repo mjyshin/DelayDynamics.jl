@@ -9,12 +9,12 @@
 # SOGaussianProcess is a Union alias for the three SO concrete types.
 # These two methods complete the interface for ALL SO subtypes:
 
-# Floor-safe drop-in replacement for `AbstractGPs.marginals`: the direct variance formula
-# `diag(K) - diag(A'A)` can dip fractionally negative from roundoff (same fact `_indep_var`
-# already guards against for the MO case, multi/predict.jl) — bare `marginals` does not floor
-# this before `sqrt`, risking `DomainError` for the same root cause `_indep_rand` guards
-# against for joint/Cholesky sampling (heteroscedastic noise clamped to exactly 0
-# out-of-distribution, see `moment_to_noise_var`).
+# Floor-safe drop-in replacement for `AbstractGPs.marginals`. The direct variance formula
+# `diag(K) - diag(A'A)` can dip fractionally negative from roundoff. `_indep_var` already
+# guards against this same fact for the MO case (multi/predict.jl). Bare `marginals` does
+# not floor this before `sqrt`, which risks a `DomainError`. The root cause is the same one
+# `_indep_rand` guards against for joint/Cholesky sampling: heteroscedastic noise clamped
+# to exactly 0 out-of-distribution (see `moment_to_noise_var`).
 function _safe_marginals(fx)
     μ, σ² = AbstractGPs.mean_and_var(fx)
     T = eltype(σ²)
@@ -46,8 +46,8 @@ end
 
 ## P=1 convenience callables ##
 #
-# When the GP has a 1-dimensional input space (P=1), the types of arguments become
-# unambiguous and the user can omit the vector/ColVecs wrapping:
+# When the GP has a 1-dimensional input space (P=1), the argument types become
+# unambiguous. The user can omit the vector/ColVecs wrapping:
 #
 #   gp(0.5)          scalar input  → single point → Normal   (any-P needs gp([0.5]))
 #   gp([0.5, 1.0])   plain Vector  → N=2 points  → FiniteGP (any-P treats as P-dim point)
@@ -77,15 +77,15 @@ end
 
 ## Normal constructors on GPs ##
 #
-# These mirror the `gp(x) → Normal` callable but use explicit function syntax,
-# making the intent clear when passing inputs separately from the GP.
+# These mirror the `gp(x) → Normal` callable, but use explicit function syntax.
+# This makes the intent clear when passing inputs separately from the GP.
 
 """
     Distributions.Normal(gp::SOGaussianProcess, x::AbstractVector{<:Real}) -> Normal
 
 Marginal predictive distribution at a single input `x`. Always treats `x` as one
-point (unlike `gp(x)`, which for P=1 GPs treats a length-N vector as N separate
-scalar query points — see the P=1 convenience callables below).
+point. This differs from `gp(x)`: for P=1 GPs, `gp(x)` treats a length-N vector as
+N separate scalar query points — see the P=1 convenience callables below.
 """
 function Distributions.Normal(gp::SOGaussianProcess, x::AbstractVector{<:Real})
     only(_safe_marginals(gp(ColVecs(reshape(x, :, 1)))))

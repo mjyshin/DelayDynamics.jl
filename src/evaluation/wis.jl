@@ -66,7 +66,7 @@ end
     wis(x_true, x̂; sig=…, w=…) -> StateSpaceSet
 
 Compute WIS against ensemble forecast `x̂`. `x_true` is any `_Input` in T × Do
-orientation (preferably `StateSpaceSet{Do}` of length T); `x_true` may be shorter
+orientation (preferably `StateSpaceSet{Do}` of length T). `x_true` can be shorter
 than the forecast horizon.
 
 `x̂` is one of:
@@ -119,9 +119,9 @@ end
 """
     wis(x_true, x̂; sig=…, w=…) -> Vector{Float64}
 
-Single-variable variant. `x_true` is a length-T vector; `x̂` is the (n_t, n_traj)
+Single-variable variant. `x_true` is a length-T vector. `x̂` is the (n_t, n_traj)
 slice for one variable (e.g. `sol.y[v, :, :]` or `Array(sol.y)[v, :, :]`).
-`x_true` may be shorter than n_t. Returns a length-T `Vector{Float64}`.
+`x_true` can be shorter than n_t. Returns a length-T `Vector{Float64}`.
 """
 function wis(
         x_true::AbstractVector{<:Real},

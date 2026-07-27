@@ -11,9 +11,9 @@ end
 function _match_umap_dtype(u::UMAP.UMAPResult, X::AbstractMatrix)
     # UMAP.jl's `transform` requires `queries` to have the *exact* concrete type of
     # `result.data` (its own docstring: "the type of `result` must match exactly
-    # `result.data`"), not just a compatible eltype — so `u.data` must always be a plain
-    # `Matrix` (see the `Matrix(X)` fit-time fix in ConsensusUMAPs/fit.jl) for this
-    # `convert` to be reachable from any AbstractMatrix query, including the SubArray
+    # `result.data`"). A compatible eltype is not enough. So `u.data` must always be a
+    # plain `Matrix` (see the `Matrix(X)` fit-time fix in ConsensusUMAPs/fit.jl). This
+    # makes the `convert` reachable from any AbstractMatrix query, including the SubArray
     # views the encoder's default zero-copy predict path passes in.
     X isa typeof(u.data) ? X : convert(typeof(u.data), X)
 end

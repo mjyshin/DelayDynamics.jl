@@ -1,7 +1,7 @@
 ## Independent ##
 #
 # All delegate to the inner SO models. Each model returns a Vector{T} (length N)
-# for mean/var/rand; stack(...; dims=1) assembles these into a D×N matrix.
+# for mean/var/rand. stack(...; dims=1) assembles these into a D×N matrix.
 #
 # Shared helpers avoid repeating the stack logic across the three Independent types.
 
@@ -9,9 +9,9 @@ function _indep_mean(fgp::FiniteMOGP)
     stack(mean(m(ColVecs(fgp.X))) for m in fgp.gp.models; dims = 1)
 end
 function _indep_var(fgp::FiniteMOGP)
-    # AbstractGPs computes posterior var as diag(K) - diag(A'A); this can dip
-    # slightly below zero from floating-point roundoff (worse in Float32),
-    # which would otherwise blow up sqrt() downstream in std()/marginals().
+    # AbstractGPs computes posterior var as diag(K) - diag(A'A). This can dip
+    # slightly below zero from floating-point roundoff (worse in Float32).
+    # That would otherwise blow up sqrt() downstream in std()/marginals().
     stack(begin
         v = var(m(ColVecs(fgp.X)))
         max.(zero(eltype(v)), v)
@@ -92,8 +92,8 @@ function Random.rand(rng::Random.AbstractRNG,
     _indep_rand(rng, fgp)
 end
 
-# std, mean_and_var, mean_and_std are the same expression for all FiniteMOGP types;
-# they delegate to mean/var which dispatch correctly per concrete type.
+# std, mean_and_var, mean_and_std use the same expression for all FiniteMOGP types.
+# They delegate to mean/var, which dispatch correctly per concrete type.
 Statistics.std(fgp::FiniteMOGP) = sqrt.(Statistics.var(fgp))
 StatsBase.mean_and_var(fgp::FiniteMOGP) = (Statistics.mean(fgp), Statistics.var(fgp))
 StatsBase.mean_and_std(fgp::FiniteMOGP) = (Statistics.mean(fgp), Statistics.std(fgp))
@@ -216,8 +216,8 @@ function Random.rand(
     f̃ = Array{T}(undef, D, N)
     for d in 1:D
         # Pure epistemic signal trajectory (tiny noise ≈ zero → no aleatoric contribution).
-        # δ_start=1e-10 preserves today's exact value/behavior in the common case; escalate
-        # only on Cholesky failure (same mechanism as _indep_rand).
+        # δ_start=1e-10 preserves today's exact value and behavior in the common case.
+        # It escalates only on Cholesky failure (same mechanism as _indep_rand).
         f̃[d, :] = first(_fit_with_jitter(T(1e-10), T(default_epistemic_δmax)) do δ_curr
             rand(rng, gp.signal[d].ρ(X, δ_curr))
         end)
@@ -239,9 +239,9 @@ end
 ## ResidualPCAMLHGP — iterative AbstractMLHGP variant ##
 #
 # Same Residual-PCA architecture as ResidualPCAImprovedMLHGP.
-# Only Step 3 (PC noise estimation) differs: instead of the one-pass IMLHGP
+# Only Step 3 (PC noise estimation) differs. Instead of the one-pass IMLHGP
 # moment estimator, each PC uses the iterative AbstractMLHGP EM loop (Kersting 2007,
-# Algorithm 1 in Zhang & Ni 2020) to converge jointly on noise variance.
+# Algorithm 1 in Zhang & Ni 2020). This loop converges jointly on noise variance.
 #
 # Identical to _rpca_predict except the noise-to-variance conversion:
 #   IMLHGP: moment_to_noise_var(mean(gp.noise[k].ρ(X)), v, s_v)
@@ -326,8 +326,8 @@ function Random.rand(
 
     f̃ = Array{T}(undef, D, N)
     for d in 1:D
-        # δ_start=1e-10 preserves today's exact value/behavior in the common case;
-        # escalate only on Cholesky failure (same mechanism as _indep_rand).
+        # δ_start=1e-10 preserves today's exact value and behavior in the common case.
+        # It escalates only on Cholesky failure (same mechanism as _indep_rand).
         f̃[d, :] = first(_fit_with_jitter(T(1e-10), T(default_epistemic_δmax)) do δ_curr
             rand(rng, gp.signal[d].ρ(X, δ_curr))
         end)
@@ -342,12 +342,12 @@ end
 ## ResidualPCAHomoscedasticGP — correlated but input-constant noise ##
 #
 # The Residual-PCA architecture with a *homoscedastic* (input-independent) noise model.
-# Since the noise is constant, the per-PC variance is exactly the PCA eigenvalue
-# (σ²_z,k = Var(V[:,k]ᵀR) = λ_pc[k]) — no noise-moment GPs, no EM loop, no `v`. The noise
-# covariance Σ_noise = V diag(λ_pc) Vᵀ + diag(λ_res) is constant and equals the residual
-# sample covariance at pratio=1. Signal GPs carry a constant scalar noise, so they are
-# genuine SOHomoscedasticGPs (build_post). The value over Independent is the off-diagonal
-# cross-output noise correlation.
+# The noise is constant, so the per-PC variance is exactly the PCA eigenvalue
+# (σ²_z,k = Var(V[:,k]ᵀR) = λ_pc[k]). This model needs no noise-moment GPs, no EM loop, and
+# no `v`. The noise covariance Σ_noise = V diag(λ_pc) Vᵀ + diag(λ_res) is constant. It equals
+# the residual sample covariance at pratio=1. Signal GPs carry a constant scalar noise, so
+# they are genuine SOHomoscedasticGPs (build_post). The advantage over Independent is the
+# off-diagonal cross-output noise correlation.
 
 function _rpca_hom_predict(fgp::FiniteMOGP{
         T, P, D, <:ResidualPCAHomoscedasticGP}) where {T, P, D}
@@ -424,8 +424,8 @@ function Random.rand(
 
     f̃ = Array{T}(undef, D, N)
     for d in 1:D
-        # δ_start=1e-10 preserves today's exact value/behavior in the common case;
-        # escalate only on Cholesky failure (same mechanism as _indep_rand).
+        # δ_start=1e-10 preserves today's exact value and behavior in the common case.
+        # It escalates only on Cholesky failure (same mechanism as _indep_rand).
         f̃[d, :] = first(_fit_with_jitter(T(1e-10), T(default_epistemic_δmax)) do δ_curr
             rand(rng, gp.signal[d].ρ(X, δ_curr))
         end)
@@ -542,8 +542,8 @@ function Random.rand(
     )  # K_ϵ × N
 
     # Epistemic latent signal samples (noiseless posterior, tiny jitter for stability).
-    # δ_start=1e-10 preserves today's exact value/behavior in the common case; escalate
-    # only on Cholesky failure (same mechanism as _indep_rand).
+    # δ_start=1e-10 preserves today's exact value and behavior in the common case.
+    # It escalates only on Cholesky failure (same mechanism as _indep_rand).
     t̃ = Array{T}(undef, K_f, N)
     for k in 1:K_f
         t̃[k, :] = first(_fit_with_jitter(T(1e-10), T(default_epistemic_δmax)) do δ_curr
@@ -564,11 +564,11 @@ end
 
 ## DualPCAMLHGP — DualPCA architecture with iterative AbstractMLHGP noise ##
 #
-# Identical to DualPCAImprovedMLHGP except per-PC noise is estimated by the iterative
-# AbstractMLHGP EM loop (Kersting 2007) instead of the one-pass IMLHGP moment estimator — the
-# same relationship ResidualPCAMLHGP has to ResidualPCAImprovedMLHGP. σ²_z is recovered
-# from the log-variance GP (`noise[k].noise`) rather than a |Z|^v moment GP, so there is
-# no `v` field.
+# Identical to DualPCAImprovedMLHGP except for one difference: per-PC noise is estimated by
+# the iterative AbstractMLHGP EM loop (Kersting 2007) instead of the one-pass IMLHGP moment
+# estimator. This is the same relationship ResidualPCAMLHGP has to ResidualPCAImprovedMLHGP.
+# σ²_z is recovered from the log-variance GP (`noise[k].noise`) rather than a |Z|^v moment
+# GP. So there is no `v` field.
 
 function _dualmlhgp_predict(fgp::FiniteMOGP{T, P, D, <:DualPCAMLHGP}) where {T, P, D}
     gp = fgp.gp
@@ -651,8 +651,8 @@ function Random.rand(
 
     t̃ = Array{T}(undef, K_f, N)
     for k in 1:K_f
-        # δ_start=1e-10 preserves today's exact value/behavior in the common case;
-        # escalate only on Cholesky failure (same mechanism as _indep_rand).
+        # δ_start=1e-10 preserves today's exact value and behavior in the common case.
+        # It escalates only on Cholesky failure (same mechanism as _indep_rand).
         t̃[k, :] = first(_fit_with_jitter(T(1e-10), T(default_epistemic_δmax)) do δ_curr
             rand(rng, gp.signal[k].ρ(X, δ_curr))
         end)
@@ -668,9 +668,9 @@ end
 
 ## DualPCAHomoscedasticGP — correlated signal + correlated constant noise ##
 #
-# The DualPCA architecture with a homoscedastic noise model. σ²_z,k = λ_ϵ[k] (constant),
-# so the coupling term ϵ²_T is constant, latent signal GPs carry constant scalar noise, and
-# the noise covariance W diag(λ_ϵ) Vᵀ + diag(λ_res) is input-independent. Epistemic
+# The DualPCA architecture with a homoscedastic noise model. σ²_z,k = λ_ϵ[k] is constant,
+# so the coupling term ϵ²_T is constant. Latent signal GPs carry constant scalar noise.
+# The noise covariance W diag(λ_ϵ) Vᵀ + diag(λ_res) is input-independent. Epistemic
 # uncertainty V diag(σ²_epist(x)) Wᵀ (rank K_f) still varies with x.
 
 function _dual_hom_predict(fgp::FiniteMOGP{
@@ -749,8 +749,8 @@ function Random.rand(
 
     t̃ = Array{T}(undef, K_f, N)
     for k in 1:K_f
-        # δ_start=1e-10 preserves today's exact value/behavior in the common case;
-        # escalate only on Cholesky failure (same mechanism as _indep_rand).
+        # δ_start=1e-10 preserves today's exact value and behavior in the common case.
+        # It escalates only on Cholesky failure (same mechanism as _indep_rand).
         t̃[k, :] = first(_fit_with_jitter(T(1e-10), T(default_epistemic_δmax)) do δ_curr
             rand(rng, gp.signal[k].ρ(X, δ_curr))
         end)

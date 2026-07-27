@@ -28,9 +28,9 @@ function apply_step!(out::AbstractVector{T}, std::ZScoreTransform, src::Abstract
     return out
 end
 
-# NoStage in a standardization slot (e.g. `std_delay` when not applicable) — no-op.
+# NoStage in a standardization slot (e.g. `std_delay` when not applicable) is a no-op.
 # The generic reducer slots have their own `apply_delay_reducer!`/`apply_phase_reducer!`
-# NoStage methods; these cover the plain `apply!`/`apply_step!` std slot.
+# NoStage methods. These cover the plain `apply!`/`apply_step!` std slot.
 function apply!(out::AbstractMatrix, ::NoStage, src::AbstractMatrix)
     (out === src || copyto!(out, src); out)
 end
@@ -115,7 +115,7 @@ end
 """
     delay_embed_step!(z, Y_window, d, τ, delay)
 
-Single-column delay embedding for the hot path. `Y_window` must be `I × ((d-1)τ + 1)`;
+Single-column delay embedding for the hot path. `Y_window` must be `I × ((d-1)τ + 1)`.
 `z` is a length-`delay_rows(I, delay, d)` vector containing the delay-embedded column
 *for the most recent timestep*.
 """
@@ -161,8 +161,8 @@ end
 
 Apply per-variable reduction to the delay-embedded matrix `Z_in`. Each `d`-row block
 belonging to a variable in `dr.delay` either gets reduced via the corresponding reducer
-(when that variable is also in `dr.vars`) or passes through unchanged as raw `d` rows;
-rows for variables outside `dr.delay` pass through unchanged as a single row.
+(when that variable is also in `dr.vars`), or passes through unchanged as raw `d` rows.
+Rows for variables outside `dr.delay` pass through unchanged as a single row.
 
 Layout (rows of `Z_in`):
   [var₁'s d rows] [pass-through rows] [var₂'s d rows] …
@@ -207,7 +207,7 @@ function apply_delay_reducer!(
     return Z_out
 end
 
-# NoStage: no reduction — Z_in already has the right shape and is the desired output
+# NoStage: no reduction. Z_in already has the right shape and is the desired output.
 function apply_delay_reducer!(
         Z_out::AbstractMatrix, ::NoStage, Z_in::AbstractMatrix, ::Int, ::Int
 )
@@ -260,10 +260,11 @@ end
 """
     _gather_ranges!(dest, src, ranges)
 
-Copy the rows (matrix) or entries (vector) of `src` named by `ranges` — a list of maximal
-contiguous runs — into `dest` sequentially, one `copyto!` per run (never touches `dest`
-element-by-element). Shared by the fit-time pooling of `reducer_phase`'s selected rows and
-the apply-time gather/scatter in `apply_phase_reducer!`/`apply_phase_reducer_step!`.
+Copy the rows (matrix) or entries (vector) of `src` named by `ranges` (a list of maximal
+contiguous runs) into `dest` sequentially, one `copyto!` per run. This never touches
+`dest` element-by-element. Shared by the fit-time pooling of `reducer_phase`'s selected
+rows and the apply-time gather/scatter in
+`apply_phase_reducer!`/`apply_phase_reducer_step!`.
 """
 function _gather_ranges!(
         dest::AbstractMatrix, src::AbstractMatrix, ranges::Vector{UnitRange{Int}}
@@ -294,16 +295,17 @@ end
 """
     apply_phase_reducer!(Z_out, pr, Z_in, scratch)
 
-Reduce the pooled rows named by each of `pr.sel_ranges`'s groups (independently, with each
-group's own fitted reducer) and write `vcat(reduced_group_1, ..., reduced_group_n,
-passthrough rows named by pr.rest_ranges)` into `Z_out`. When a group's `sel_ranges[k]` is
-a single contiguous run (the common case — a whole group pooled, or any
-prefix/suffix/contiguous subset), that run is fed to `predict` directly as a view, with
-zero gather cost; only a fragmented selection (>1 run) uses (part of) `scratch` to gather
-into one contiguous block first. Groups share one `scratch` buffer sequentially (sized by
-`_phase_gather_width`, the sum of every fragmented group's own gather need). The
-passthrough side never needs `scratch`, fragmented or not — it's always written straight
-from `Z_in` into `Z_out`.
+Reduce the pooled rows named by each of `pr.sel_ranges`'s groups (independently, with
+each group's own fitted reducer). Write `vcat(reduced_group_1, ..., reduced_group_n,
+passthrough rows named by pr.rest_ranges)` into `Z_out`.
+
+When a group's `sel_ranges[k]` is a single contiguous run (the common case: a whole
+group pooled, or any prefix/suffix/contiguous subset), that run is fed to `predict`
+directly as a view, with zero gather cost. Only a fragmented selection (>1 run) uses
+(part of) `scratch` to gather into one contiguous block first. Groups share one
+`scratch` buffer sequentially, sized by `_phase_gather_width` (the sum of every
+fragmented group's own gather need). The passthrough side never needs `scratch`,
+fragmented or not. It is always written straight from `Z_in` into `Z_out`.
 """
 function apply_phase_reducer!(
         Z_out::AbstractMatrix{T}, pr::PhaseReducer{T, R}, Z_in::AbstractMatrix,
@@ -317,9 +319,10 @@ function apply_phase_reducer!(
         Zsel = gw == 0 ? view(Z_in, only(sr), :) :
                _gather_ranges!(view(scratch, gather_row:(gather_row + gw - 1), :), Z_in, sr)
         gather_row += gw
-        # `predict`'s return type isn't inferrable — read the output width from the typed
-        # `pr.outdims` field (not `size(reduced, 1)`) so the view/range bounds below stay
-        # concretely `Int`-typed; only the `copyto!` source itself touches the `Any` value.
+        # `predict`'s return type isn't inferrable. Read the output width from the typed
+        # `pr.outdims` field (not `size(reduced, 1)`), so the view/range bounds below
+        # stay concretely `Int`-typed. Only the `copyto!` source itself touches the `Any`
+        # value.
         od = pr.outdims[k]
         copyto!(view(Z_out, out_row:(out_row + od - 1), :),
             MultivariateStats.predict(pr.reducers[k], Zsel))

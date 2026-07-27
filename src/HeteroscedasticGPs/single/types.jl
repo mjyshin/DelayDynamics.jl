@@ -3,10 +3,10 @@
 """
     SOHomoscedasticGP{T, P}
 
-A single-output, homoscedastic Gaussian process predictor: GP signal with constant
-additive Gaussian noise of standard deviation `θ.ϵ`. Wraps an `AbstractGPs.PosteriorGP`
-plus the fitted hyperparameter `NamedTuple` and the log-marginal-likelihood at the
-optimum.
+A single-output, homoscedastic Gaussian process predictor. It has a GP signal with
+constant additive Gaussian noise of standard deviation `θ.ϵ`. It wraps an
+`AbstractGPs.PosteriorGP`, plus the fitted hyperparameter `NamedTuple` and the
+log-marginal-likelihood at the optimum.
 """
 struct SOHomoscedasticGP{T <: AbstractFloat, P} <: AbstractHomoscedasticGP{T}
     ρ::AbstractGPs.PosteriorGP
@@ -60,13 +60,13 @@ outdim(::SOHomoscedasticGP) = 1
     (gp::SOHomoscedasticGP)(vecs::AbstractVector{<:AbstractVector}, δ::Real = false) -> FiniteGP
 
 Evaluate the predictive distribution at the query inputs `vecs` (e.g. `ColVecs(X)` or
-`RowVecs(X)`). Returns an `AbstractGPs.FiniteGP` with homoscedastic noise `θ.ϵ²` so that
-`mean`, `var`, `rand`, `marginals`, `logpdf`, etc. all work via AbstractGPs.
+`RowVecs(X)`). Returns an `AbstractGPs.FiniteGP` with homoscedastic noise `θ.ϵ²`. This
+lets `mean`, `var`, `rand`, `marginals`, `logpdf`, etc. all work via AbstractGPs.
 
-An optional trailing `δ` (default `false`, i.e. no jitter) adds uniform jitter to the noise
-variance before constructing the `FiniteGP` — used by `_indep_rand`/`_dec_gp_rand` to retry
-sampling with escalating jitter on `PosDefException`. Defaults to `false` (not `0`/`0.0`) so
-it never silently promotes a `Float32`-precision GP's arithmetic to `Float64`.
+An optional trailing `δ` (default `false`, i.e. no jitter) adds uniform jitter to the
+noise variance before building the `FiniteGP`. `_indep_rand`/`_dec_gp_rand` use this to
+retry sampling with escalating jitter on `PosDefException`. The default is `false`, not
+`0`/`0.0`, so it never silently promotes a `Float32`-precision GP's arithmetic to `Float64`.
 """
 (gp::SOHomoscedasticGP)(X::AbstractVector{<:AbstractVector}, δ::Real = false) =
     gp.ρ(X, gp.θ.ϵ^2 + eltype(gp)(δ))
@@ -118,13 +118,13 @@ outdim(::SOMLHGP) = 1
     (gp::SOMLHGP)(X::AbstractVector{<:AbstractVector}, δ::Real = false) -> FiniteGP
 
 Evaluate the predictive distribution at `X` (e.g. `ColVecs(X_mat)` or `RowVecs(X_mat)`).
-The het noise `ϵ²` at each query point is `exp(μ_log_noise(x))` predicted by the
-noise GP, used as diagonal noise for the signal posterior.
+The noise GP predicts the het noise `ϵ²` at each query point as `exp(μ_log_noise(x))`.
+This value is used as diagonal noise for the signal posterior.
 
-An optional trailing `δ` (default `false`, i.e. no jitter) adds uniform jitter to the noise
-diagonal before constructing the `FiniteGP` — used by `_indep_rand`/`_dec_gp_rand` to retry
-sampling with escalating jitter on `PosDefException`. Defaults to `false` (not `0`/`0.0`) so
-it never silently promotes a `Float32`-precision GP's arithmetic to `Float64`.
+An optional trailing `δ` (default `false`, i.e. no jitter) adds uniform jitter to the
+noise diagonal before building the `FiniteGP`. `_indep_rand`/`_dec_gp_rand` use this to
+retry sampling with escalating jitter on `PosDefException`. The default is `false`, not
+`0`/`0.0`, so it never silently promotes a `Float32`-precision GP's arithmetic to `Float64`.
 """
 function (gp::SOMLHGP)(X::AbstractVector{<:AbstractVector}, δ::Real = false)
     # Re-evaluating a kernel at new query points re-runs `kappa`, which for some kernels
@@ -193,13 +193,14 @@ outdim(::SOImprovedMLHGP) = 1
     (gp::SOImprovedMLHGP)(X::AbstractVector{<:AbstractVector}, δ::Real = false) -> FiniteGP
 
 Evaluate the predictive distribution at `X` (e.g. `ColVecs(X_mat)` or `RowVecs(X_mat)`).
-The het noise `ϵ²` at each query point is predicted by the noise GP using the
-[`correction_factor`](@ref), then used as diagonal noise for the signal posterior.
+The noise GP predicts the het noise `ϵ²` at each query point, using the
+[`correction_factor`](@ref). This value is used as diagonal noise for the signal
+posterior.
 
-An optional trailing `δ` (default `false`, i.e. no jitter) adds uniform jitter to the noise
-diagonal before constructing the `FiniteGP` — used by `_indep_rand`/`_dec_gp_rand` to retry
-sampling with escalating jitter on `PosDefException`. Defaults to `false` (not `0`/`0.0`) so
-it never silently promotes a `Float32`-precision GP's arithmetic to `Float64`.
+An optional trailing `δ` (default `false`, i.e. no jitter) adds uniform jitter to the
+noise diagonal before building the `FiniteGP`. `_indep_rand`/`_dec_gp_rand` use this to
+retry sampling with escalating jitter on `PosDefException`. The default is `false`, not
+`0`/`0.0`, so it never silently promotes a `Float32`-precision GP's arithmetic to `Float64`.
 """
 function (gp::SOImprovedMLHGP)(X::AbstractVector{<:AbstractVector}, δ::Real = false)
     s_v = eltype(gp)(correction_factor(gp.v))

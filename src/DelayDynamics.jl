@@ -25,10 +25,10 @@ using Logging
 import AbstractGPs: ColVecs, RowVecs    # import before @reexport to allow constructor extension in utils.jl
 @reexport using AbstractGPs             # to expose kernel types and `Kernel`
 using SciMLBase
-# Re-export SciML problem types under DelayDynamics. We extend `DiscreteProblem`
-# and `solve` via *qualified* `SciMLBase.foo(...)` definitions in dynamics/sciml.jl
-# (no `import`, no shadowing — `using` already brings them into scope for calls
-# and re-export).
+# Re-export SciML problem types under DelayDynamics.
+# We extend `DiscreteProblem` and `solve` with qualified `SciMLBase.foo(...)`
+# definitions in dynamics/sciml.jl. We do not use `import`. `using` already
+# brings these into scope for calls and re-export, so there is no shadowing.
 export DiscreteProblem, EnsembleProblem, EnsembleSolution, EnsembleSummary, solve, remake
 @reexport using Statistics
 @reexport using StatsBase
@@ -66,8 +66,8 @@ export NoiseModel, Homoscedastic, MLHGP, ImprovedMLHGP, Heteroscedastic
 export MultiOutput, Independent, DualPCA, ResidualPCA
 export save_gp, load_gp
 
-# utils.jl needs the MultiOutput specs above in scope (for `_resolve_corr`); the
-# HeteroscedasticGPs submodule above is self-contained and doesn't need utils.jl.
+# utils.jl needs the MultiOutput specs above in scope (for `_resolve_corr`).
+# The HeteroscedasticGPs submodule above is self-contained. It does not need utils.jl.
 include("utils.jl")
 
 include("logging.jl")
@@ -148,9 +148,9 @@ export DelayDynamicalSystem
 # Note: `step!`, `trajectory`, `reinit!`, `current_state`, `current_time`,
 # `initial_state`, `initial_time`, `dimension`, `ParallelDynamicalSystem`,
 # `StateSpaceSet` are all re-exported via `@reexport using DynamicalSystemsBase`
-# at the top of this module. We extend them via `import` — DO NOT export again
-# from here (would create competing bindings and clash if users also
-# `using DynamicalSystems` separately).
+# at the top of this module. We extend them via `import`.
+# Do NOT export them again from here. That would create competing bindings.
+# It would also clash if users separately `using DynamicalSystems`.
 
 ## Stage 5: evaluation ##
 

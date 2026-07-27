@@ -3,11 +3,11 @@
 """
     ConsensusUMAP{T, U}
 
-A consensus UMAP model: an ensemble of UMAP fits, Procrustes-aligned and summarized
-into a single embedding. Wraps an underlying `UMAP.UMAPResult` whose `embedding`
-field has been replaced by the consensus; this lets `UMAP.transform` continue to
-work unchanged (it only consults `data`, `config`, `embedding`, `knns_dists` —
-all of which remain consistent after the swap; see notes in `predict`).
+A consensus UMAP model. It is an ensemble of UMAP fits, Procrustes-aligned and
+summarized into a single embedding. Wraps an underlying `UMAP.UMAPResult` whose
+`embedding` field has been replaced by the consensus. This lets `UMAP.transform`
+continue to work unchanged: it only consults `data`, `config`, `embedding`,
+`knns_dists`, all of which remain consistent after the swap (see notes in `predict`).
 
 # Type parameters
 - `T`: floating-point precision of the embedding.

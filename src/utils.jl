@@ -46,10 +46,11 @@ _to_colmajor(v::AbstractVector{<:AbstractVector}) = reduce(hcat, v)
 _to_colmajor(v::StateSpaceSet) = Matrix(ColVecs(v))
 
 # `dimension` (from StateSpaceSets, re-exported) already has methods for
-# `AbstractStateSpaceSet`/`AbstractVector{<:Real}`; these fill in the rest of `_Input`
-# (TYPE PIRACY, same rationale as the cross-type constructors above: neither `dimension`
-# nor `ColVecs`/`RowVecs`/`AbstractMatrix`/`AbstractVector{<:AbstractVector}` are ours).
-# `ColVecs`/`RowVecs` are themselves `AbstractVector{<:AbstractVector}`, so their own
+# `AbstractStateSpaceSet`/`AbstractVector{<:Real}`. These fill in the rest of `_Input`.
+# This is TYPE PIRACY, for the same reason as the cross-type constructors above: neither
+# `dimension` nor `ColVecs`/`RowVecs`/`AbstractMatrix`/`AbstractVector{<:AbstractVector}`
+# are ours.
+# `ColVecs`/`RowVecs` are themselves `AbstractVector{<:AbstractVector}`. Their own
 # methods below are picked over the generic one by ordinary dispatch specificity.
 dimension(v::ColVecs) = size(v.X, 1)
 dimension(v::RowVecs) = size(v.X, 2)
@@ -116,12 +117,12 @@ Base.:\(a::Number, X::StateSpaceSet) = StateSpaceSet(a .\ vec(X))
 ## StateSpaceSet broadcasting ##
 # TYPE PIRACY on DynamicalSystemsBase.StateSpaceSet.
 #
-# StateSpaceSet <: AbstractVector{V} inherits the default array broadcast style, under
-# which `f.(X)` applies `f` directly to each point `V` (e.g. an SVector) rather than to
-# each scalar entry — so e.g. `log.(X)` fails since `log(::SVector)` has no method. Give
-# StateSpaceSet its own style so broadcasting instead operates elementwise on the
-# underlying `Matrix`, then repackages the result as a `StateSpaceSet`. Rewriting the
-# whole (possibly fused) broadcast tree, rather than just its top node, is what lets this
+# StateSpaceSet <: AbstractVector{V} inherits the default array broadcast style. Under
+# this style, `f.(X)` applies `f` directly to each point `V` (e.g. an SVector), not to
+# each scalar entry. So e.g. `log.(X)` fails, since `log(::SVector)` has no method. Give
+# StateSpaceSet its own style instead, so broadcasting operates elementwise on the
+# underlying `Matrix`, then repackages the result as a `StateSpaceSet`. This rewrites the
+# whole (possibly fused) broadcast tree, not just its top node. That is what lets this
 # handle chained/mixed expressions like `log.(X) .+ 1` in one pass.
 
 struct StateSpaceSetStyle <: Broadcast.BroadcastStyle end
@@ -136,9 +137,9 @@ Base.copy(bc::Broadcast.Broadcasted{StateSpaceSetStyle}) = StateSpaceSet(copy(_u
 
 ## Lag-difference helpers ##
 #
-# Package-local n-lag difference for plain arrays (NOT a `Base.diff` extension —
-# that would be type piracy on both `Base.diff` and `AbstractArray{<:Real}`, which
-# risks invalidating unrelated compiled code that calls `Base.diff`).
+# Package-local n-lag difference for plain arrays. This is NOT a `Base.diff` extension.
+# That would be type piracy on both `Base.diff` and `AbstractArray{<:Real}`, which risks
+# invalidating unrelated compiled code that calls `Base.diff`.
 
 _lagdiff(A::AbstractVector{<:Real}, n::Integer = 1) = A[(1 + n):end] .- A[1:(end - n)]
 function _lagdiff(A::AbstractArray{<:Real}, n::Integer = 1; dims::Integer)
@@ -151,23 +152,26 @@ end
 #   * `corr::MultiOutput`  — *how* outputs couple (the strategy/spec)
 #   * `vars_corr`          — *which* variables couple (subset, or `nothing` = all)
 # into the `(vars_indep, vars_corr, coupling)` triple used by the Propagator /
-# Decoder constructors. The independent block is always fit with `Independent()`;
-# the coupled block with the returned `coupling` spec.
+# Decoder constructors. The independent block is always fit with `Independent()`.
+# The coupled block is fit with the returned `coupling` spec.
 #
-# NOTE: this file is included after HeteroscedasticGPs (see DelayDynamics.jl) so
-# the MultiOutput specs referenced below are already in scope.
+# NOTE: this file is included after HeteroscedasticGPs (see DelayDynamics.jl). This
+# ensures the MultiOutput specs referenced below are already in scope.
 
 """
     _resolve_corr(all_vars, corr, vars_corr) -> (vars_indep, vars_corr, coupling)
 
 Resolve which of `all_vars` are coupled. `corr` is `nothing` (unset), a `Bool`, or
-a coupling strategy ([`Independent`](@ref)/[`DualPCA`](@ref)/[`ResidualPCA`](@ref));
+a coupling strategy ([`Independent`](@ref)/[`DualPCA`](@ref)/[`ResidualPCA`](@ref)).
 `vars_corr` is either `nothing` (couple all variables) or an explicit subset of
-indices. When `corr` is left unset (`nothing`), it defaults to `false` if
-`vars_corr` is also unset, but to `true` if `vars_corr` is given explicitly —
-going out of your way to name a coupled subset implies you want it coupled. If
-the coupled set resolves to ≤1 variable it is moved to the independent block (a
-single output cannot be coupled with itself), and the coupling degrades to
+indices.
+
+When `corr` is left unset (`nothing`), it defaults to `false` if `vars_corr` is
+also unset. It defaults to `true` if `vars_corr` is given explicitly — naming a
+coupled subset implies you want it coupled.
+
+If the coupled set resolves to ≤1 variable, it is moved to the independent block
+(a single output cannot be coupled with itself). The coupling then degrades to
 `Independent()`.
 """
 function _resolve_corr(
@@ -192,12 +196,12 @@ end
 """
     _fit_std(Y) -> (std, Y_std)
 
-Fit a `ZScoreTransform` on `Y` (`dims × samples`, all rows) and return it alongside the
-standardized data. The one place any `ZScoreTransform` in this package is ever fit —
-`Embedding` (its `std_data` stage), `Decoder`/`Propagator`'s `asinh=true` target transform,
-and `Propagator`'s `extend_phase=true` input-block transform all go through this. Every
-narrower view (a subset of rows) is obtained by *slicing* an already-fit `std` via
-[`_slice_std`](@ref), never by fitting again.
+Fit a `ZScoreTransform` on `Y` (`dims × samples`, all rows). Return it alongside the
+standardized data. This is the one place any `ZScoreTransform` in this package is ever
+fit. `Embedding` (its `std_data` stage), `Decoder`/`Propagator`'s `asinh=true` target
+transform, and `Propagator`'s `extend_phase=true` input-block transform all go through
+this. Every narrower view (a subset of rows) is obtained by *slicing* an already-fit
+`std` via [`_slice_std`](@ref), never by fitting again.
 """
 function _fit_std(Y::AbstractMatrix{T}) where {T <: AbstractFloat}
     std = StatsBase.fit(ZScoreTransform, Y; dims = 2)
@@ -207,12 +211,12 @@ end
 """
     _slice_std(std, vars) -> ZScoreTransform
 
-Restrict an already-fit `std` to the rows `vars` — `mean`/`scale` are computed
-per-row-independently by `StatsBase.fit(ZScoreTransform, ...)`, so this gives numbers
-identical to fitting fresh on `Y[vars, :]` directly, at the cost of an array slice instead
-of a second pass over the data. This is how a `Propagator`'s `extend_phase` input-block
-`std` (fit on all `Di` rows) and its `asinh` target-transform `std` (needed only on `vars`
-rows) end up being *the same fit*, never two.
+Restrict an already-fit `std` to the rows `vars`. `mean`/`scale` are computed
+per-row-independently by `StatsBase.fit(ZScoreTransform, ...)`. So this gives numbers
+identical to fitting fresh on `Y[vars, :]` directly, at the cost of an array slice
+instead of a second pass over the data. This is how a `Propagator`'s `extend_phase`
+input-block `std` (fit on all `Di` rows) and its `asinh` target-transform `std` (needed
+only on `vars` rows) end up being *the same fit*, never two.
 """
 function _slice_std(std::ZScoreTransform{T}, vars::Vector{Int}) where {T}
     ZScoreTransform(length(vars), std.dims, std.mean[vars], std.scale[vars])
@@ -221,30 +225,34 @@ end
 ## Target-space "warped GP" transform ##
 #
 # Independent of any Embedding: Decoder/Propagator can self-fit this directly from their
-# own regression target `y`, so `Decoder(z, y; asinh=true)` / `Propagator(z, y; asinh=true)`
-# work standalone. `asinh(zscore(y))` stabilizes variance and (unlike log/Box-Cox) is
-# defined for zero/negative targets — necessary since DeltaMode targets are signed
-# increments. See "Warped Gaussian Processes" (Snelson, Ghahramani & Rasmussen 2003) for the
-# general idea of fitting a GP on a monotonically-warped target and inverting the warp on
-# the way back out.
+# own regression target `y`. This lets `Decoder(z, y; asinh=true)` / `Propagator(z, y;
+# asinh=true)` work standalone. `asinh(zscore(y))` stabilizes variance. Unlike log/Box-Cox,
+# it is also defined for zero/negative targets — necessary since DeltaMode targets are
+# signed increments. See "Warped Gaussian Processes" (Snelson, Ghahramani & Rasmussen
+# 2003) for the general idea: fit a GP on a monotonically-warped target, then invert the
+# warp on the way back out.
 #
-# There is deliberately no wrapper type here (no more `TargetTransform`) — a bare
+# There is deliberately no wrapper type here (no more `TargetTransform`). A bare
 # `ZScoreTransform`, stored under the field name `.std` on `TransformedDataPropagator`/
 # `TransformedDecoder`/`TransformedFiniteDecoder`, carries everything needed to invert a
-# sample; its mere presence on one of those types already signals "asinh was used."
+# sample. Its mere presence on one of those types already signals "asinh was used."
 
 """
     _asinh_target(Y, asinh) -> (Yt, std)
 
-The recipe behind every `asinh=true` target transform — `Decoder`, `Propagator` (plain or
-`extend_phase`) all call this. `asinh=false` is a no-op (`Yt === Y`, `std = nothing`).
-Otherwise, fits `std` on *all* rows of `Y` (via [`_fit_std`](@ref), not just the rows a
-particular caller cares about — cheap, and lets `extend_phase` reuse this same `std` for
-its full-`Di`-row input block) and returns the fully `asinh`-warped `Yt`. Downstream
-GP-fitting code only ever reads the rows it was told to (`vars_indep`/`vars_corr` ⊆ the
-caller's own `vars`), so warping extra rows nobody reads is harmless. Callers that need a
-`TargetTransform`-shaped result for inversion book-keeping slice `std` themselves via
-[`_slice_std`](@ref) — `std` here is always full-width, unsliced.
+The recipe behind every `asinh=true` target transform. `Decoder` and `Propagator` (plain
+or `extend_phase`) all call this. `asinh=false` is a no-op (`Yt === Y`, `std = nothing`).
+
+Otherwise, this fits `std` on *all* rows of `Y` via [`_fit_std`](@ref) — not just the
+rows a particular caller cares about. This is cheap, and it lets `extend_phase` reuse
+this same `std` for its full-`Di`-row input block. It then returns the fully
+`asinh`-warped `Yt`.
+
+Downstream GP-fitting code only ever reads the rows it was told to
+(`vars_indep`/`vars_corr` ⊆ the caller's own `vars`). So warping extra rows nobody reads
+is harmless. Callers that need a `TargetTransform`-shaped result for inversion
+book-keeping slice `std` themselves via [`_slice_std`](@ref) — `std` here is always
+full-width, unsliced.
 """
 function _asinh_target(Y::AbstractMatrix, asinh::Bool)
     asinh || return Y, nothing
@@ -256,11 +264,12 @@ end
 """
     _apply_target_transform(std, Y, vars) -> Yt
 
-Re-apply an *already-fit* `std` (typically [`_slice_std`](@ref)'d to `vars`) to a `Y` that
-may have more rows than `std` has statistics for: `vars` rows get `asinh(zscore(·))`,
-others pass through raw. Unlike [`_asinh_target`](@ref) (which fits), this never fits —
-its only use is `_forward_y` in `propagation/predict.jl`, re-warping a freshly-observed
-rollout `y` against the transform a `TransformedDataPropagator` was fit with.
+Re-apply an *already-fit* `std` (typically [`_slice_std`](@ref)'d to `vars`) to a `Y`
+that may have more rows than `std` has statistics for. `vars` rows get
+`asinh(zscore(·))`. Other rows pass through raw. Unlike [`_asinh_target`](@ref), which
+fits, this never fits. Its only use is `_forward_y` in `propagation/predict.jl`,
+re-warping a freshly-observed rollout `y` against the transform a
+`TransformedDataPropagator` was fit with.
 """
 function _apply_target_transform(std::ZScoreTransform, Y::AbstractMatrix, vars::Vector{Int})
     Yt = copy(Y)
@@ -272,11 +281,11 @@ end
     _inverse_sample(std, ζ, idx = eachindex(std.mean))
 
 Exact inverse of the `asinh(zscore(·))` warp for an already-sampled value `ζ` (vector or
-matrix): `sinh` then destandardize. `idx` gives the positions, within the `vars` `std` was
-fit/sliced to, that the rows/entries of `ζ` correspond to — needed because callers may
-query only a subset of a decoder's/propagator's output variables. Deterministic map —
-sampling commutes with it exactly, so this is applied to a single drawn sample, never to a
-distribution's moments.
+matrix): apply `sinh`, then destandardize. `idx` gives the positions, within the `vars`
+`std` was fit/sliced to, that the rows/entries of `ζ` correspond to. This is needed
+because callers may query only a subset of a decoder's/propagator's output variables.
+This is a deterministic map, and sampling commutes with it exactly. So it is applied to
+a single drawn sample, never to a distribution's moments.
 """
 function _inverse_sample(std::ZScoreTransform, ζ, idx = eachindex(std.mean))
     sinh.(ζ) .* std.scale[idx] .+ std.mean[idx]

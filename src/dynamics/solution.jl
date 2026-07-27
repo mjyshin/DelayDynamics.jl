@@ -199,7 +199,7 @@ DynamicalSystemsBase.StateSpaceSet(s::DiscretePhaseSolution) = s.u
     EnsembleDataSolution{T, D, R, A}
 
 Ensemble view of the data component (`y`) from an [`EnsembleDelaySolution`](@ref).
-Wraps the shared 3D backing array — trajectory/time subsets are zero-copy views.
+Wraps the shared 3D backing array. Trajectory and time subsets are zero-copy views.
 
 ```julia
 s[k]         # DiscreteDataSolution — trajectory k (enables chaining: s[k](ts))
@@ -461,7 +461,8 @@ struct EnsembleDelaySolution{T <: AbstractFloat, D, P, R <: AbstractVector{<:Rea
     converged::Bool
 end
 
-# Outer constructor: infer T, D, P, Ay, Az from arrays; u vector is no longer pre-built
+# Outer constructor: infer T, D, P, Ay, Az from arrays. The u vector is no longer
+# pre-built.
 function EnsembleDelaySolution(y::Ay, z::Az, t::R, vars::Vector{Int},
         elapsed::Float64 = 0.0, converged::Bool = true) where {
         T <: AbstractFloat, Ay <: AbstractArray{T, 3}, Az <: AbstractArray{T, 3},
@@ -493,11 +494,12 @@ Base.eltype(::EnsembleDelaySolution{T}) where {T} = T
 function Base.iterate(sol::EnsembleDelaySolution, state = 1)
     state > length(sol) ? nothing : (sol[state], state + 1)
 end
-# n_traj is the natural "length"; size(sol) removed to avoid (n_t, n_traj) confusion
+# n_traj is the natural "length". The package removes size(sol) to avoid
+# (n_t, n_traj) confusion.
 
-# Time-index lookup. For regular ranges, use closed-form arithmetic (avoids
-# floating-point equality failures for non-exact values like 0.3 in 0:0.1:1).
-# Falls back to approximate linear search for arbitrary AbstractVector axes.
+# Time-index lookup. For regular ranges, this uses closed-form arithmetic. This
+# avoids floating-point equality failures for non-exact values like 0.3 in 0:0.1:1.
+# For arbitrary AbstractVector axes, it falls back to approximate linear search.
 function _time_index(t_axis::AbstractRange, time)
     s = step(t_axis)
     i = round(Int, (time - first(t_axis)) / s) + 1
@@ -753,8 +755,8 @@ end
     EnsembleSummary(sol::EnsembleDelaySolution; quantiles=[0.05, 0.95])
         -> DelayEnsembleSummary
 
-Compute a full summary of the ensemble. Statistics for y and z are computed
-directly from the pre-allocated 3D arrays (one vectorised pass each).
+Compute a full summary of the ensemble. This function computes statistics for y and
+z directly from the pre-allocated 3D arrays. Each uses one vectorised pass.
 """
 function SciMLBase.EnsembleSummary(
         sol::EnsembleDelaySolution{T, D, P, R},

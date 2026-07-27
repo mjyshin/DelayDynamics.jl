@@ -7,9 +7,9 @@ A fitted encoder paired with its phase-space representation
 `z = predict(encoder, y)`. The element type is unified to `T` for type
 stability and to enable single-precision pipelines.
 
-`z` is a `StateSpaceSet` — an ordered collection of fixed-dimensional points
-where each "point" is a time sample. Index `embedding.z[t]` returns an
-`SVector{P, T}`; `embedding.z[:, j]` returns the `j`-th phase coordinate's
+`z` is a `StateSpaceSet` — an ordered collection of fixed-dimensional points,
+where each "point" is a time sample. Index `embedding.z[t]` to get an
+`SVector{P, T}`. Index `embedding.z[:, j]` to get the `j`-th phase coordinate's
 timeseries.
 
 # Type parameters
@@ -53,8 +53,8 @@ Fit the encoding pipeline on training data `y` and return an [`Embedding`](@ref)
 
 Preferred inputs: `StateSpaceSet`, `ColVecs`, `RowVecs`, or
 `AbstractVector{<:AbstractVector}` (each element is one sample). A plain
-`AbstractMatrix` is also accepted but interpreted as `(dims × samples)` and
-triggers a warning.
+`AbstractMatrix` is also accepted. It is interpreted as `(dims × samples)`
+and triggers a warning.
 
 See [`_fit_embedding`](@ref) for the full keyword reference.
 """
@@ -69,17 +69,17 @@ end
 ## Fitting helpers ##
 #
 # Each helper takes the data to fit on plus user options and returns a tuple
-# `(stage, out)`: `stage` is either a concrete fitted stage or `NoStage()`,
+# `(stage, out)`. `stage` is either a concrete fitted stage or `NoStage()`.
 # `out` is the data after applying that stage. This keeps fit and apply in sync.
 #
-# `_fit_std` itself lives in `utils.jl` — it's a plain numeric helper with no
+# `_fit_std` itself lives in `utils.jl`. It is a plain numeric helper with no
 # `Embedding`-specific coupling, shared with the propagator's `extend_phase` fitting.
 
 ## Reducer specs ##
 #
-# SciML/MLJ-style spec objects selecting the dimensionality-reduction stage,
-# each bundling its own hyperparameters. Passed as `reducer_delay=…` /
-# `reducer_phase=…`; pass `nothing` to skip the stage.
+# SciML/MLJ-style spec objects that select the dimensionality-reduction stage.
+# Each bundles its own hyperparameters. Pass as `reducer_delay=…` /
+# `reducer_phase=…`. Pass `nothing` to skip the stage.
 
 """
     Reducer
@@ -92,9 +92,9 @@ abstract type Reducer end
 """
     PCAReducer(; n_components=nothing, pratio=0.9, min_components=2, kwargs=NamedTuple())
 
-PCA reduction. `n_components` sets the output dimension (`maxoutdim`); when it is
-`nothing`, `pratio` (explained-variance ratio) selects it. Either way, the output is
-floored to at least `min_components` dimensions (with a `@warn`) — pass
+PCA reduction. `n_components` sets the output dimension (`maxoutdim`). When it is
+`nothing`, `pratio` (explained-variance ratio) selects it instead. Either way, the
+output is floored to at least `min_components` dimensions (with a `@warn`). Pass
 `min_components=1` to allow a 1-D (or lower-than-default) output. Extra `kwargs` are
 forwarded to `MultivariateStats.fit(PCA, …)`.
 """
@@ -117,7 +117,7 @@ end
 
 Consensus-UMAP reduction. When `n_components` is `nothing`, the output dimension is
 estimated from a preliminary PCA at variance ratio `pratio`. Either way, the output is
-floored to at least `min_components` dimensions (with a `@warn`) — pass
+floored to at least `min_components` dimensions (with a `@warn`). Pass
 `min_components=1` to allow a 1-D (or lower-than-default) output. Extra `kwargs` are
 forwarded to `fit(ConsensusUMAP, …)`.
 """
@@ -141,7 +141,7 @@ end
 
 Diffusion-map reduction. When `n_components` is `nothing`, the output dimension is
 estimated from a preliminary PCA at variance ratio `pratio`. Either way, the output is
-floored to at least `min_components` dimensions (with a `@warn`) — pass
+floored to at least `min_components` dimensions (with a `@warn`). Pass
 `min_components=1` to allow a 1-D (or lower-than-default) output. `kernel` selects the
 diffusion kernel ([`DiffusionKernel`](@ref)). Extra `kwargs` are forwarded to
 `fit(DiffusionMap, …)`.
@@ -162,8 +162,8 @@ function DMapReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Real
     DMapReducer(n_components, Float64(pratio), n_neighbors, kernel, min_components, kwargs)
 end
 
-# PCA keyword bundle. When `n_components` is set it is authoritative (`maxoutdim`);
-# only fall back to the `pratio` variance cutoff when it is not — otherwise
+# PCA keyword bundle. When `n_components` is set, it is authoritative (`maxoutdim`).
+# Fall back to the `pratio` variance cutoff only when it is not set. Otherwise
 # `fit(PCA; maxoutdim=k, pratio=0.9)` would cap at min(k, dims-for-0.9) and silently
 # undershoot the requested `k` (matches the UMAP/DMap `_reducer_nc` semantics).
 function _pca_kw(spec::Reducer)
@@ -176,11 +176,11 @@ function _pca_kw(spec::Reducer)
     return kw
 end
 
-# Floor a selected component count `nc` to `spec.min_components`, @warn'ing when it kicks in.
-# `available` is the input dimension (size(B, 1)); the floor can't exceed it. Returns the
-# (possibly raised) count — equal to `nc` when no flooring was needed. Shared by
-# _reducer_nc (UMAP/DMap) and _fit_one_reducer(::PCAReducer) so the warn/clamp logic and
-# message text stay in one place.
+# Floor a selected component count `nc` to `spec.min_components`, and `@warn` when it
+# kicks in. `available` is the input dimension (size(B, 1)); the floor can't exceed it.
+# Returns the (possibly raised) count, equal to `nc` when no flooring was needed. Shared
+# by _reducer_nc (UMAP/DMap) and _fit_one_reducer(::PCAReducer) so the warn/clamp logic
+# and message text stay in one place.
 function _floor_nc(spec::Reducer, nc::Int, available::Int)
     nc ≥ spec.min_components && return nc
     cap = min(spec.min_components, available)
@@ -194,17 +194,17 @@ function _floor_nc(spec::Reducer, nc::Int, available::Int)
 end
 
 # Output dimension for UMAP/DMap: explicit n_components, else a preliminary PCA estimate.
-# Either way, floored to spec.min_components (@warn'd) — see _fit_one_reducer(::PCAReducer)
+# Either way, floored to spec.min_components (@warn'd). See _fit_one_reducer(::PCAReducer)
 # below for why this can't just be folded into the `fit(PCA; pratio=...)` call above.
 #
-# NOTE: an earlier version of this replaced the `fit(PCA, ...)` call below with a
-# hand-rolled `eigvals`/`svdvals`-only cutoff to avoid computing the (here, discarded)
-# projection matrix. Reverted after adversarial review: for this domain's typical block
+# NOTE: an earlier version replaced the `fit(PCA, ...)` call below with a hand-rolled
+# `eigvals`/`svdvals`-only cutoff, to avoid computing the (here, discarded) projection
+# matrix. This was reverted after adversarial review. For this domain's typical block
 # sizes (small `d`, larger `n`), the covariance-matrix formation both versions perform
-# dominates the cost — the eigenvector computation this was meant to skip is not the
-# bottleneck — so the rewrite bought no measurable speedup while adding real fragility
-# (it silently re-derives `MultivariateStats`'s unexported cumulative-variance cutoff
-# semantics, which could diverge on a future MultivariateStats release). Not worth it.
+# dominates the cost. The eigenvector computation this was meant to skip is not the
+# bottleneck. So the rewrite bought no measurable speedup, while adding real fragility:
+# it silently re-derives `MultivariateStats`'s unexported cumulative-variance cutoff
+# semantics, which could diverge on a future MultivariateStats release. Not worth it.
 function _reducer_nc(spec::Reducer, B)
     nc = spec.n_components === nothing ?
          size(MultivariateStats.fit(MultivariateStats.PCA, B; pratio = spec.pratio), 2) :
@@ -213,17 +213,17 @@ function _reducer_nc(spec::Reducer, B)
 end
 
 # Fit one reducer on a data block. `fit(PCA; maxoutdim=k, pratio=p)` (both given) caps at
-# min(k, pratio-selected-count) — a ceiling, not a floor — so min_components can't be
-# enforced within a single fit call; fit once (as `_pca_kw` already would), and only if the
-# result undershoots the floor, refit with `maxoutdim` forced. The refit both strips any
-# caller-supplied `pratio` out of `spec.kwargs` (via a public-API NamedTuple comprehension —
-# not an unexported Base internal) *and* pins `pratio = 1.0`, so neither a `kwargs.pratio`
-# nor MultivariateStats' default `pratio = 0.99` variance cutoff can re-cap the output back
-# below the floor — the refit yields exactly `cap` components up to the block's numerical
-# rank (a genuinely rank-deficient block can still deliver fewer; PCA cannot manufacture
-# components past its rank). Mirrors the VBDM pilot-bandwidth floor precedent
-# (DiffusionMaps/fit.jl): detect degenerate, refit with a @warn, pay the retry cost only
-# when it's actually needed.
+# min(k, pratio-selected-count). This is a ceiling, not a floor, so min_components can't
+# be enforced within a single fit call. Fit once (as `_pca_kw` already would). Only if the
+# result undershoots the floor, refit with `maxoutdim` forced. The refit strips any
+# caller-supplied `pratio` out of `spec.kwargs` (via a public-API NamedTuple comprehension,
+# not an unexported Base internal), and pins `pratio = 1.0`. So neither a `kwargs.pratio`
+# nor MultivariateStats' default `pratio = 0.99` variance cutoff can re-cap the output
+# back below the floor. The refit yields exactly `cap` components, up to the block's
+# numerical rank (a genuinely rank-deficient block can still deliver fewer; PCA cannot
+# manufacture components past its rank). This mirrors the VBDM pilot-bandwidth floor
+# precedent (DiffusionMaps/fit.jl): detect degenerate, refit with a @warn, and pay the
+# retry cost only when it's actually needed.
 function _fit_one_reducer(spec::PCAReducer, B)
     M = MultivariateStats.fit(PCA, B; _pca_kw(spec)...)
     p = size(M, 2)
@@ -267,16 +267,17 @@ end
 """
     _fit_phase_reducer(Z_in, specs, groups_idx, spans, dim_data) -> (PhaseReducer or NoStage, Z)
 
-Fit `specs[k]` independently on the pooled rows of `Z_in` named by `groups_idx[k]` (via
-`spans`, gathered into one contiguous block only when fragmented across >1 run — a single
-run is fed directly as a view, no copy) for every group, and reassemble
-`Z = vcat(reduced_block_1, ..., reduced_block_n, passthrough rows in original variable
-order)`. Degeneracy is decided per group: a group whose pooled selection has 0 rows is
-dropped silently (matching the `vars_delay=[]` precedent elsewhere), or exactly 1 row with
-a `@warn` (reducing one row is meaningless and, unlike an empty selection, isn't something
-the caller deliberately asked for) — either way its variable(s) fall through into the
-shared `rest_ranges` instead of being lost. Returns `NoStage`/`Z_in` unchanged only if every
-group degenerates. `n_groups == 1` recovers exactly the old single-group behavior.
+Fit `specs[k]` independently on the pooled rows of `Z_in` named by `groups_idx[k]`, for
+every group. Rows are gathered (via `spans`) into one contiguous block only when
+fragmented across >1 run; a single run is fed directly as a view, with no copy. Then
+reassemble `Z = vcat(reduced_block_1, ..., reduced_block_n, passthrough rows in original
+variable order)`. Degeneracy is decided per group. A group whose pooled selection has 0
+rows is dropped silently (matching the `vars_delay=[]` precedent elsewhere). A group with
+exactly 1 row is dropped with a `@warn`, since reducing one row is meaningless and, unlike
+an empty selection, isn't something the caller deliberately asked for. Either way, its
+variable(s) fall through into the shared `rest_ranges` instead of being lost. Returns
+`NoStage`/`Z_in` unchanged only if every group degenerates. `n_groups == 1` recovers
+exactly the old single-group behavior.
 """
 function _fit_phase_reducer(
         Z_in::AbstractMatrix{T}, specs::Vector{<:Reducer},
@@ -366,10 +367,11 @@ end
 """
     _normalise_vars(vars, base_vec, var_name, base_name) -> Vector{Int}
 
-Normalize a `vars_delay`/`vars_phase` selector: `nothing` means "everything in
-`base_vec`" (today's all-or-nothing default, preserved exactly); otherwise sorts,
-dedupes, and requires the result to be a subset of `base_vec` (`vars_delay ⊆ delay`,
-`vars_phase ⊆ 1:dim_data`). `var_name`/`base_name` are only used for the error message.
+Normalize a `vars_delay`/`vars_phase` selector. `nothing` means "everything in
+`base_vec`" (today's all-or-nothing default, preserved exactly). Otherwise, this sorts
+and dedupes the input, and requires the result to be a subset of `base_vec` (`vars_delay
+⊆ delay`, `vars_phase ⊆ 1:dim_data`). `var_name`/`base_name` are only used for the error
+message.
 """
 function _normalise_vars(
         vars, base_vec::Vector{Int}, var_name::AbstractString, base_name::AbstractString
@@ -384,16 +386,17 @@ end
 """
     _is_multi_group(vars_phase) -> Bool
 
-`vars_phase` specifies multiple independent phase-pooling groups when it's a vector
+`vars_phase` specifies multiple independent phase-pooling groups when it is a vector
 containing at least one `AbstractVector` element (e.g. `[[1,2],[3,4]]` or the mixed
-shorthand `[1:2, 3:4, 5, 6]` — bare integers are singleton groups). A flat vector/range of
-integers (`[1,2,3]`, `1:3`) or a bare `Int` is always a *single* group, matching today's
-selection semantics exactly — this is what keeps `vars_phase=[1,3]` backward compatible.
+shorthand `[1:2, 3:4, 5, 6]`, where bare integers are singleton groups). A flat
+vector/range of integers (`[1,2,3]`, `1:3`) or a bare `Int` is always a *single* group.
+This matches today's selection semantics exactly, and is what keeps `vars_phase=[1,3]`
+backward compatible.
 
-Deliberately content-based, not `eltype`-based: `eltype([1:2, 3:4, 5, 6]) == Any` once
-scalars and ranges/vectors mix (their only common ancestor), so an `eltype(v) <:
-AbstractVector` check would misclassify that exact mixed-shorthand case as a single flat
-group.
+This check is deliberately content-based, not `eltype`-based. `eltype([1:2, 3:4, 5, 6])
+== Any` once scalars and ranges/vectors mix, since `Any` is their only common ancestor.
+So an `eltype(v) <: AbstractVector` check would misclassify that exact mixed-shorthand
+case as a single flat group.
 """
 _is_multi_group(::Any) = false
 _is_multi_group(v::AbstractVector) = !isempty(v) && any(x -> x isa AbstractVector, v)
@@ -432,9 +435,9 @@ end
 """
     _normalise_phase_reducers(reducer_phase, n_groups) -> Vector{<:Reducer}
 
-Pair `reducer_phase` with `n_groups` normalized [`_normalise_phase_groups`](@ref) groups. A
-scalar `Reducer` broadcasts — the same spec is independently fit per group; a
-`Vector{<:Reducer}` must match `n_groups` exactly and pairs positionally (for per-group
+Pair `reducer_phase` with `n_groups` normalized [`_normalise_phase_groups`](@ref) groups.
+A scalar `Reducer` broadcasts: the same spec is independently fit per group. A
+`Vector{<:Reducer}` must match `n_groups` exactly, and pairs positionally (for per-group
 hyperparameters, e.g. a different `pratio` per group).
 """
 _normalise_phase_reducers(spec::Reducer, n_groups::Int) = fill(spec, n_groups)
@@ -467,48 +470,58 @@ The pipeline applies these stages in order:
 ## Stage toggles
 - `delay`: which input row indices to delay-embed (default: all rows). Pass
   `nothing` or an empty vector to skip delay embedding entirely.
-- `asinh::Bool=false`: apply `asinh` to the z-scored raw data before delay embedding —
-  stabilizes variance and compresses heavy tails/outliers ahead of the (distance- or
-  covariance-based) delay-embedding and reduction stages. Purely an input-conditioning
-  choice; independent of any `asinh` used by [`Decoder`](@ref)/[`Propagator`](@ref) targets.
+- `asinh::Bool=false`: apply `asinh` to the z-scored raw data before delay embedding.
+  This stabilizes variance and compresses heavy tails/outliers ahead of the (distance- or
+  covariance-based) delay-embedding and reduction stages. It is purely an
+  input-conditioning choice, independent of any `asinh` used by
+  [`Decoder`](@ref)/[`Propagator`](@ref) targets.
 - `reducer_delay::Union{Nothing,Reducer}=PCAReducer()`: per-variable reduction applied to
-  each delay block. `nothing` skips reduction; [`PCAReducer`](@ref), [`UMAPReducer`](@ref),
-  [`DMapReducer`](@ref) select the method. Each spec bundles its own hyperparameters
-  (`n_components`, `pratio`, `n_neighbors`, `kernel`, extra `kwargs`). Defaults on:
-  delay-embedding intentionally goes to *high* dimension for forecast accuracy, and
-  per-variable reduction alone (leaving `reducer_phase=nothing`, i.e. no cross-variable
-  pooling) keeps each variable's phase space independent rather than mixed by one global
-  reducer — in practice this gives more accurate forecasts than pooling everything, and is
-  the main reason this reduction stage exists at all: purely to keep GP input dimension
-  practical, not to find the most compact representation. On smooth/autocorrelated data
-  (the typical case) this routinely triggers `PCAReducer`'s `min_components` floor `@warn`
-  (near-collinear delay lags collapse to 1 component, floored back up) — expected, not a
-  bug; pass `min_components=1` to allow the lower-dimensional output instead.
-- `vars_delay::Union{Nothing,Int,AbstractVector{Int}}=nothing`: which of the `delay`-embedded
-  variables actually get reduced by `reducer_delay`. `nothing` (default) reduces every
-  variable in `delay` — today's all-or-nothing behavior. Must be a subset of `delay`; the
-  rest of `delay` stays as raw `d`-row delay windows. Ignored (with a `@warn`) if
-  `reducer_delay` is `nothing`.
-- `reducer_phase::Union{Nothing,Reducer,AbstractVector}=nothing`: reduction pooling the rows
-  named by `vars_phase` into phase space. Same spec types as `reducer_delay`. A scalar spec
-  broadcasts across every group in a multi-group `vars_phase` (each group independently
-  fit); a `Vector{<:Reducer}` must match the group count and pairs positionally, for
-  per-group hyperparameters.
+  each delay block. `nothing` skips reduction. [`PCAReducer`](@ref), [`UMAPReducer`](@ref),
+  and [`DMapReducer`](@ref) select the method. Each spec bundles its own hyperparameters
+  (`n_components`, `pratio`, `n_neighbors`, `kernel`, extra `kwargs`).
+
+  This is on by default for two reasons. First, delay-embedding intentionally goes to a
+  *high* dimension for forecast accuracy. Second, per-variable reduction alone (leaving
+  `reducer_phase=nothing`, i.e. no cross-variable pooling) keeps each variable's phase
+  space independent, rather than mixed by one global reducer. In practice this gives more
+  accurate forecasts than pooling everything, and is the main reason this reduction stage
+  exists at all: purely to keep the GP input dimension practical, not to find the most
+  compact representation.
+
+  On smooth/autocorrelated data (the typical case), this routinely triggers
+  `PCAReducer`'s `min_components` floor `@warn` (near-collinear delay lags collapse to 1
+  component, then get floored back up). This is expected, not a bug. Pass
+  `min_components=1` to allow the lower-dimensional output instead.
+- `vars_delay::Union{Nothing,Int,AbstractVector{Int}}=nothing`: which of the
+  `delay`-embedded variables actually get reduced by `reducer_delay`. `nothing` (default)
+  reduces every variable in `delay` — today's all-or-nothing behavior. It must be a
+  subset of `delay`. The rest of `delay` stays as raw `d`-row delay windows. Ignored
+  (with a `@warn`) if `reducer_delay` is `nothing`.
+- `reducer_phase::Union{Nothing,Reducer,AbstractVector}=nothing`: reduction pooling the
+  rows named by `vars_phase` into phase space. Uses the same spec types as
+  `reducer_delay`. A scalar spec broadcasts across every group in a multi-group
+  `vars_phase` (each group independently fit). A `Vector{<:Reducer}` must match the group
+  count, and pairs positionally, for per-group hyperparameters.
 - `vars_phase::Union{Nothing,Int,AbstractVector}=nothing`: which *original* `1:dim_data`
   variables get pooled by `reducer_phase`. A flat `Int`/range/vector of integers —
-  `nothing` (default), `5`, `1:3`, `[1,3]` — is always **one** pooled group (`nothing` pools
-  every variable, matching today's "one global reducer" behavior; this is what keeps
-  `vars_phase=[1,3]` backward compatible). A vector containing any nested
-  `AbstractVector`/range element is read as **multiple independent, simultaneously-fit**
-  groups instead — e.g. `vars_phase=[1:2, 3:4, 5, 6]` pools `(1,2)` with one reducer,
-  `(3,4)` with another, and treats `5`/`6` as their own singleton groups (equivalent to
-  `[[1,2],[3,4],[5],[6]]`). **This distinction is silent, not an error**: `vars_phase=[5,6]`
-  is one pooled 2-variable group, not two singleton groups — wrap each as `vars_phase=
-  [[5],[6]]` to get two independent groups. Variables not claimed by any group pass through
-  unchanged at whatever width they already have (1 row if never delayed, `d` rows if
-  delayed-but-not-reduced, or the `reducer_delay` outdim if delayed-and-reduced). Groups
-  must be pairwise disjoint (`ArgumentError` otherwise) and each a subset of `1:dim_data`.
-  Ignored (with a `@warn`) if `reducer_phase` is `nothing`.
+  `nothing` (default), `5`, `1:3`, `[1,3]` — is always **one** pooled group. `nothing`
+  pools every variable, matching today's "one global reducer" behavior. This is what
+  keeps `vars_phase=[1,3]` backward compatible.
+
+  A vector containing any nested `AbstractVector`/range element is read as **multiple
+  independent, simultaneously-fit** groups instead. For example, `vars_phase=[1:2, 3:4,
+  5, 6]` pools `(1,2)` with one reducer, `(3,4)` with another, and treats `5`/`6` as
+  their own singleton groups (equivalent to `[[1,2],[3,4],[5],[6]]`).
+
+  **This distinction is silent, not an error.** `vars_phase=[5,6]` is one pooled
+  2-variable group, not two singleton groups. Wrap each as `vars_phase=[[5],[6]]` to get
+  two independent groups.
+
+  Variables not claimed by any group pass through unchanged, at whatever width they
+  already have (1 row if never delayed, `d` rows if delayed-but-not-reduced, or the
+  `reducer_delay` outdim if delayed-and-reduced). Groups must be pairwise disjoint
+  (`ArgumentError` otherwise) and each a subset of `1:dim_data`. Ignored (with a `@warn`)
+  if `reducer_phase` is `nothing`.
 """
 function _fit_embedding(
         Y::AbstractMatrix{T},
@@ -544,10 +557,10 @@ function _fit_embedding(
                   _fit_delay_reducer(X, delay_vec, vars_delay_vec, dim_data, d, reducer_delay)
 
     # Standardize between the delay reducer and the phase reducer, but only when it
-    # earns its keep: a delay reduction actually happened (`r0` is a real reducer, not
-    # NoStage — which also covers the empty-`vars_delay` and `d≤1` cases) AND a phase
-    # reducer follows (otherwise the mandatory `std_phase` below already standardizes this
-    # data).
+    # earns its keep. This requires a delay reduction to have actually happened (`r0` is
+    # a real reducer, not NoStage — which also covers the empty-`vars_delay` and `d≤1`
+    # cases) AND a phase reducer to follow. Otherwise the mandatory `std_phase` below
+    # already standardizes this data.
     s1, Z_delay = (r0 isa DelayReducer && !isnothing(reducer_phase)) ?
                   _fit_std(Z_delay) : (_NO, Z_delay)
 

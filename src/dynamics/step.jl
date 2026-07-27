@@ -13,12 +13,14 @@
 """
     _lag_columns(n, Δt) -> Vector{Int}
 
-Column indices into an `n`-column rolling buffer (last column = "now") at each time-lag in
-`Δt`: for lag `Δt[k]`, the column `Δt[k]-1` steps before "now" — the `k`-th per-lag GP was
-trained on pairs `(z(s), y(s+Δt[k]))`, so rolling forward from "now" needs the buffer
-column from `s = now - (Δt[k]-1)`. Shared by every step function that reads lagged history
-(`simple_data_step!`/`extended_data_step!`/`phase_step!`) so the index arithmetic lives in
-one place.
+Column indices into an `n`-column rolling buffer (last column = "now") at each
+time-lag in `Δt`. For lag `Δt[k]`, this is the column `Δt[k]-1` steps before "now".
+The `k`-th per-lag GP was trained on pairs `(z(s), y(s+Δt[k]))`. So, rolling forward
+from "now" needs the buffer column from `s = now - (Δt[k]-1)`.
+
+Shared by every step function that reads lagged history
+(`simple_data_step!`/`extended_data_step!`/`phase_step!`), so the index
+arithmetic lives in one place.
 """
 _lag_columns(n::Int, Δt::AbstractVector{Int}) = n .- Δt .+ 1
 
@@ -92,9 +94,9 @@ function build_initial_state(dynamics::ExtendedDataDynamics{F, Di, P, Do, K},
     # Bottom Dr+1:end rows: phase, via the encoder (Y → Z only, no `extend_phase` awareness).
     predict!(view(Z_buf, (Dr + 1):(Dr + P), :), enc, Y_hist)
 
-    # Top 1:Dr rows: the propagator's own reduced-variable subset (`vars_extend`), run
-    # through the *propagator's own* input transform (not the encoder's) — standardized,
-    # and `asinh`-warped too if the propagator was fit that way.
+    # Top 1:Dr rows: the propagator's own reduced-variable subset (`vars_extend`).
+    # Run through the *propagator's own* input transform (not the encoder's):
+    # standardized, and `asinh`-warped too if the propagator was fit that way.
     _apply_input_transform!(
         view(Z_buf, 1:Dr, :), dynamics.propagator,
         view(Y_hist, vars_extend, (size(Y_hist, 2) - n_z + 1):size(Y_hist, 2))
@@ -168,11 +170,12 @@ end
 """
     extended_data_step!(du, u, p, t)
 
-In-place step for `ExtendedDataDynamics` — same as `simple_data_step!` but `Z_buf` carries
-the `(length(vars_extend) + P)`-dimensional extended phase: the bottom `P` rows come from
-the encoder (via `predict_step!`, Y → Z only); the top rows are the latest raw data column,
-restricted to the propagator's own `vars_extend` subset, run through the *propagator's own*
-input transform (`_apply_input_transform!`), not the encoder's.
+In-place step for `ExtendedDataDynamics`. Same as `simple_data_step!`, but `Z_buf`
+carries the `(length(vars_extend) + P)`-dimensional extended phase. The bottom `P`
+rows come from the encoder (via `predict_step!`, Y → Z only). The top rows are the
+latest raw data column, restricted to the propagator's own `vars_extend` subset,
+run through the *propagator's own* input transform (`_apply_input_transform!`),
+not the encoder's.
 """
 function extended_data_step!(du, u, p, t)
     prop = p.dynamics.propagator
@@ -208,15 +211,21 @@ end
 """
     phase_step!(du, u, p, t)
 
-In-place step for `PhaseDynamics`. Proposes the next phase point via the phase propagator
-and decodes it into (a subset of) the ambient data. If `p.filter_phase` is `false` (the
-default), the proposal is committed directly and decoding is a decoupled side-computation
-purely for reporting `y` (`u`/`du` carry `Z_buf`+`y_last`). If `p.filter_phase` is `true`,
-the decoded value is written into `Y_buf` and the *re-encoded* window is committed instead
-— the proposal itself is discarded (`u`/`du` carry `Z_buf`+`Y_buf`, re-encoding via the
-shared `_shift_write_y!`/`_shift_write_z!` helpers, as in `simple_data_step!`). Which state
-shape `u`/`du` actually have is fixed at `DynamicalSystem`/`DiscreteProblem` construction
-time together with `filter_phase`, so the two always stay in sync.
+In-place step for `PhaseDynamics`. Proposes the next phase point via the phase
+propagator, and decodes it into (a subset of) the ambient data.
+
+If `p.filter_phase` is `false` (the default), the proposal is committed directly.
+Decoding is then a decoupled side-computation, done only to report `y` (`u`/`du`
+carry `Z_buf`+`y_last`).
+
+If `p.filter_phase` is `true`, the decoded value is written into `Y_buf`, and the
+*re-encoded* window is committed instead. The proposal itself is discarded
+(`u`/`du` carry `Z_buf`+`Y_buf`, re-encoding via the shared
+`_shift_write_y!`/`_shift_write_z!` helpers, as in `simple_data_step!`).
+
+The state shape `u`/`du` actually have is fixed, together with `filter_phase`, at
+`DynamicalSystem`/`DiscreteProblem` construction time. So the two always stay in
+sync.
 """
 function phase_step!(du, u, p, t)
     prop = p.dynamics.propagator
@@ -272,9 +281,12 @@ end
 """
     _shift_write_y!(du, u, p, t, vars, y_sv)
 
-Shift `Y_buf` left by one column, carry the previous last column forward as the default for
-the new one, write `y_sv` into rows `vars` of that new column, then apply any `yt` overlay.
-Shared tail of every step function that produces a new ambient-data sample each tick.
+Shift `Y_buf` left by one column. Carry the previous last column forward as the
+default for the new one. Write `y_sv` into rows `vars` of that new column. Then
+apply any `yt` overlay.
+
+Shared tail of every step function that produces a new ambient-data sample each
+tick.
 """
 function _shift_write_y!(du, u, p, t, vars, y_sv)
     @views du.Y_buf[:, 1:(end - 1)] .= u.Y_buf[:, 2:end]

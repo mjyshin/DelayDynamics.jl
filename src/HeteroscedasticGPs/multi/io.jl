@@ -1,9 +1,9 @@
 ## MO I/O — per-model loaders and save_gp methods ##
 #
 # Calls into ../single/io.jl's prefixed per-model helpers (_save_so_to_file,
-# _load_so_from_file, etc.) to persist each per-output or per-PC sub-model —
-# single-output persistence is the building block multi-output persistence is
-# built from.
+# _load_so_from_file, etc.) to persist each per-output or per-PC sub-model.
+# Single-output persistence is the building block that multi-output persistence
+# is built from.
 
 function _write_mo_header(f, kind, T, P, D)
     f["format"] = _GP_FORMAT_VERSION;
@@ -161,9 +161,9 @@ function _load_dual_pca_imlhgp_mo(T, P, f)
     D = f["D"]
     K_f = size(V, 2)
     K_ϵ = size(W, 2)
-    # Signal GPs were refit with build_het_post (vector θ.ϵ); use het-signal loader
+    # Signal GPs were refit with build_het_post (vector θ.ϵ). Use the het-signal loader.
     signal = [_load_so_het_signal_from_file(T, P, f, "tf$k") for k in 1:K_f]
-    # Noise GPs were fit as HomoscedasticGPs on |Z|^v; use standard loader
+    # Noise GPs were fit as HomoscedasticGPs on |Z|^v. Use the standard loader.
     noise = [_load_so_from_file(T, P, f, "n$k") for k in 1:K_ϵ]
     return DualPCAImprovedMLHGP{T, P, D}(std, V, W, λ_f, λ_ϵ, λ_res, signal, noise, v)
 end
@@ -199,7 +199,7 @@ function _load_dual_pca_mlhgp_mo(T, P, f)
     D = f["D"]
     K_f = size(V, 2)
     K_ϵ = size(W, 2)
-    # Signal GPs were refit with build_het_post (vector θ.ϵ); use het-signal loader
+    # Signal GPs were refit with build_het_post (vector θ.ϵ). Use the het-signal loader.
     signal = [_load_so_het_signal_from_file(T, P, f, "tf$k") for k in 1:K_f]
     # Noise GPs are SOMLHGPs
     noise = [_load_mlhgp_from_file(T, P, f, "n$k") for k in 1:K_ϵ]
@@ -228,7 +228,7 @@ function _load_residual_pca_hom_mo(T, P, f)
     λ_pc = f["λ_pc"];
     λ_res = f["λ_res"];
     D = f["D"]
-    # Signal GPs are genuine homoscedastic (scalar θ.ϵ); use standard build_post loader
+    # Signal GPs are genuine homoscedastic (scalar θ.ϵ). Use the standard build_post loader.
     signal = [_load_so_from_file(T, P, f, "tr$d") for d in 1:D]
     return ResidualPCAHomoscedasticGP{T, P, D}(std, W, λ_pc, λ_res, signal)
 end
@@ -259,7 +259,7 @@ function _load_dual_pca_hom_mo(T, P, f)
     λ_res = f["λ_res"];
     D = f["D"]
     K_f = size(V, 2)
-    # Signal GPs are genuine homoscedastic (scalar θ.ϵ); use standard build_post loader
+    # Signal GPs are genuine homoscedastic (scalar θ.ϵ). Use the standard build_post loader.
     signal = [_load_so_from_file(T, P, f, "tf$k") for k in 1:K_f]
     return DualPCAHomoscedasticGP{T, P, D}(std, V, W, λ_f, λ_ϵ, λ_res, signal)
 end

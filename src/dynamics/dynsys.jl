@@ -15,9 +15,9 @@
 #     sol[k]                                       # DelaySolution view of sample k
 #     length(sol) == trajectories
 #
-# Conceptually similar to `DynamicalSystemsBase.ParallelDynamicalSystem`, but
-# our state per copy is a rolling-buffer `ComponentArray` and each copy gets
-# its own stochastic draws (decoded GP samples).
+# This resembles `DynamicalSystemsBase.ParallelDynamicalSystem`. Each copy's state is
+# a rolling-buffer `ComponentArray`. Each copy also gets its own stochastic draws
+# (decoded GP samples).
 #
 # The DynamicalSystems-style interface is implemented:
 #
@@ -55,15 +55,16 @@ Mutable system carrying one or more independent stochastic realizations of a
 - `f`        — the immutable model spec (named `f` following SciML convention)
 - `u0`       — canonical IC state (ComponentArray; reference used by `initial_state`)
 - `u::Vector`    — current rolling buffers, one per active sample
-- `u_next::Vector` — scratch buffers `step!` writes the next tick into, same shape as
-                   `u`, one per active sample. Persistent and reused (ping-ponged with
-                   `u` by reference swap every tick) rather than freshly allocated —
-                   avoids an `O(trajectories)` heap allocation on every discrete step.
+- `u_next::Vector` — scratch buffers for `step!`'s next tick, same shape as `u`, one
+                   per active sample. `step!` reuses these buffers: it swaps `u` and
+                   `u_next` by reference each tick. This avoids an `O(trajectories)`
+                   heap allocation on every discrete step.
 - `p::Vector`    — per-sample step parameters (caches, aggregator, yt overlay)
 - `rng`          — RNG used for stochastic draws
 - `t::Int`       — step counter (resets to 0 on `reinit!`)
-- `_ic`          — IC resampling spec (`NoICSpec`, `DataICSpec`, or `PhaseICSpec`);
-                   when NaN dims are present, each trajectory gets an independent IC draw
+- `_ic`          — IC resampling spec (`NoICSpec`, `DataICSpec`, or `PhaseICSpec`).
+                   When NaN dims are present, each trajectory gets an independent IC
+                   draw.
 """
 mutable struct DelayDynamicalSystem{D <: Dynamics, U, P, I}
     f::D
@@ -88,12 +89,16 @@ _z0_to_colmajor(z0::StateSpaceSet) = _to_colmajor(z0)
 """
     _normalize_z0(dyn::Dynamics, z0) -> Matrix
 
-Normalize a `z0` override input to a `P × Δt_max` matrix. `z0 === nothing` means "no
-override" (an all-`NaN` matrix — every entry deferred to the encoder). Otherwise `z0` must
-be a `StateSpaceSet`/matrix/vector with exactly `P` rows and **at least `Δt_max` columns**
-(the last `Δt_max` are used) — a single point is only accepted when `Δt_max == 1`; it no
-longer broadcasts across multiple lags, since silently repeating one point across a real
-multi-lag history would fabricate a stationary IC the caller may not have intended.
+Normalize a `z0` override input to a `P × Δt_max` matrix.
+
+`z0 === nothing` means "no override". The function returns an all-`NaN` matrix in
+this case, so every entry defers to the encoder.
+
+Otherwise, `z0` must be a `StateSpaceSet`, matrix, or vector. It must have exactly
+`P` rows and **at least `Δt_max` columns** (the function uses the last `Δt_max`
+columns). A single point is only accepted when `Δt_max == 1`. It no longer
+broadcasts across multiple lags: repeating one point across a real multi-lag history
+would silently fabricate a stationary IC that the caller may not want.
 """
 function _normalize_z0(dyn::Dynamics{F, P}, z0) where {F, P}
     Δt_max = maximum(dyn.propagator.Δt)
@@ -123,16 +128,18 @@ _z0_is_primary(dyn::Dynamics, filter_phase::Bool) = dyn isa PhaseDynamics && !fi
 """
     _dynamics_initial_state(dyn::Dynamics, y0, z0, filter_phase) -> (u0, ic)
 
-Shared IC-building logic for [`DynamicalSystem`](@ref)/[`DiscreteProblem`](@ref), covering every
-`Dynamics` type. Exactly one of `y0`/`z0` is required, decided by [`_z0_is_primary`](@ref):
-- `z0` primary (`PhaseDynamics` with `filter_phase=false`): `z0` (a phase-space window or
-  vector) is required; `y0` is an optional override of the reported `y` (a `D`-length
-  vector; `NaN` entries are resampled from the decoder independently per trajectory,
-  defaulting entirely to decoding `z0`'s last column when `y0` is not given at all).
-- `y0` primary (everything else): `y0` (a real ambient-data window) is required — the
-  propagator conditions on real ambient data (and, for `PhaseDynamics` with
-  `filter_phase=true`, re-encodes it every step). `z0` is an optional `NaN`-sentinel
-  override of the encoder-derived phase — see [`_normalize_z0`](@ref).
+Shared IC-building logic for [`DynamicalSystem`](@ref) and [`DiscreteProblem`](@ref).
+It covers every `Dynamics` type. Exactly one of `y0`/`z0` is required.
+[`_z0_is_primary`](@ref) decides which one:
+- `z0` primary (`PhaseDynamics` with `filter_phase=false`): `z0` (a phase-space window
+  or vector) is required. `y0` is an optional override of the reported `y` (a
+  `D`-length vector). `NaN` entries in `y0` are resampled from the decoder,
+  independently per trajectory. If `y0` is not given at all, the function decodes
+  `z0`'s last column instead.
+- `y0` primary (everything else): `y0` (a real ambient-data window) is required. The
+  propagator conditions on real ambient data. For `PhaseDynamics` with
+  `filter_phase=true`, it also re-encodes the data every step. `z0` is an optional
+  `NaN`-sentinel override of the encoder-derived phase — see [`_normalize_z0`](@ref).
 """
 function _dynamics_initial_state(dyn::Dynamics, y0, z0, filter_phase::Bool)
     F = eltype(dyn)
@@ -178,20 +185,23 @@ end
     DynamicalSystem(dyn::Dynamics, y0=nothing; z0=nothing, filter_phase=true,
                     trajectories=1, aggregator=MomentMatching(), yt=nothing, rng=Random.default_rng())
 
-Build a stateful [`DelayDynamicalSystem`](@ref) from an immutable model spec plus IC data.
-Exactly one of `y0`/`z0` is required, depending on the model and `filter_phase` — see
-[`_dynamics_initial_state`](@ref) for the full contract. In short: `y0` (a real
-ambient-data window, `I × n_hist`, or a `StateSpaceSet` in samples × dims) is required for
-`DataDynamics`/`ExtendedDataDynamics` and for `PhaseDynamics` with `filter_phase=true`
-(the default); `z0` (a phase-space window or vector) is required for `PhaseDynamics` with
-`filter_phase=false`. `filter_phase` is fixed here, at construction time, since it determines the
-per-trajectory state shape (`Y_buf` window vs. `y_last` scalar), unlike `aggregator` which
-is a genuine solve-time choice — see [`PhaseDynamics`](@ref)'s docstring.
+Build a stateful [`DelayDynamicalSystem`](@ref) from an immutable model spec plus IC
+data. Exactly one of `y0`/`z0` is required. Which one depends on the model and
+`filter_phase` — see [`_dynamics_initial_state`](@ref) for the full contract.
 
-Non-`NaN` entries in `z0` override the encoder output; `NaN` entries (the default) use a
-fresh encoder call per trajectory — each trajectory gets an independent IC draw, which
-matters when the encoder is stochastic (e.g. ConsensusUMAP, whose `UMAP.transform` has SGD
-noise).
+In short: `y0` (a real ambient-data window, `I × n_hist`, or a `StateSpaceSet` in
+samples × dims) is required for `DataDynamics`/`ExtendedDataDynamics`, and for
+`PhaseDynamics` with `filter_phase=true` (the default). `z0` (a phase-space window or
+vector) is required for `PhaseDynamics` with `filter_phase=false`.
+
+`filter_phase` is fixed at construction time. It determines the per-trajectory state
+shape (`Y_buf` window vs. `y_last` scalar). `aggregator`, by contrast, is a genuine
+solve-time choice — see [`PhaseDynamics`](@ref)'s docstring.
+
+Non-`NaN` entries in `z0` override the encoder output. `NaN` entries (the default) use
+a fresh encoder call per trajectory, so each trajectory gets an independent IC draw.
+This matters when the encoder is stochastic — for example, ConsensusUMAP's
+`UMAP.transform` uses SGD and adds noise.
 """
 function DynamicalSystemsBase.DynamicalSystem(
         dyn::Dynamics,
@@ -212,8 +222,8 @@ function DynamicalSystemsBase.DynamicalSystem(dyn::Dynamics, y0::AbstractVector{
 end
 
 # Normalize a `y0` input (for unfiltered `PhaseDynamics`) to a `D`-length vector.
-# Multi-point inputs (StateSpaceSet, matrix, …) are reduced to their last observation —
-# the natural "most recent" data point.
+# The function reduces multi-point inputs (StateSpaceSet, matrix, …) to their last
+# observation — the most recent data point.
 function _normalize_phase_y0(y0, ::Type{F}) where {F}
     y0 isa Real && return F[y0]
     y0 isa AbstractVector{<:Real} && return Vector{F}(y0)
@@ -360,12 +370,12 @@ convention:
     state.z[k]    # trajectory k's current phase point (Vector{T})
     state.y[k]    # trajectory k's current data point  (Vector{T})
 
-Without any `step!(sys)` runs after a `trajectory(sys, h; trajectories=N)`
-call, `current_state(sys).z[k]` matches the last saved phase of trajectory
-`k` in the returned `EnsembleDelaySolution` object.
+If you don't call `step!(sys)` after `trajectory(sys, h; trajectories=N)`, then
+`current_state(sys).z[k]` matches the last saved phase of trajectory `k` in the
+returned `EnsembleDelaySolution` object.
 
-The construction is O(trajectories) (one collect per trajectory) — no
-quadratic per-trajectory iteration over the full state ensemble.
+Construction is O(trajectories): one collect per trajectory. It does not iterate
+quadratically over the full state ensemble.
 """
 function current_state(sys::DelayDynamicalSystem)
     n = length(sys)
@@ -424,7 +434,7 @@ function _state_snapshot(::AbstractDataDynamics{F, Di, P}, u) where {F, Di, P}
     )
 end
 # `u`'s shape (Y_buf-window vs. y_last-scalar) is fixed at construction time by
-# `filter_phase`, not by `dyn`'s type — see `PhaseDynamics`'s docstring.
+# `filter_phase`. It does not depend on `dyn`'s type — see `PhaseDynamics`'s docstring.
 function _state_snapshot(::PhaseDynamics, u)
     if hasproperty(u, :Y_buf)
         return (y = collect(u.Y_buf[:, end]), z = collect(u.Z_buf[:, end]))
@@ -439,16 +449,15 @@ end
     trajectory(sys::DelayDynamicalSystem, horizon::Integer; trajectories=length(sys),
                saveat=0:horizon) -> EnsembleDelaySolution
 
-Roll out `horizon` discrete steps starting from the IC. If `trajectories`
-differs from `length(sys)`, the system is reinitialized to that many
-independent realizations first.
+Roll out `horizon` discrete steps starting from the IC. If `trajectories` differs
+from `length(sys)`, the function first reinitializes the system to that many
+independent realizations.
 
 The returned [`EnsembleDelaySolution`](@ref) includes time index `0` (the IC) by
-default, so it has `horizon + 1` time points per trajectory.
+default. So it has `horizon + 1` time points per trajectory.
 
-This call **mutates** `sys`: after it returns, the system holds the latest
-state of every trajectory (so `current_state(sys).z[k]` matches
-`sol[k].z[end]`).
+This call **mutates** `sys`. After it returns, the system holds the latest state of
+every trajectory. So `current_state(sys).z[k]` matches `sol[k].z[end]`.
 """
 function trajectory(
         sys::DelayDynamicalSystem,
@@ -511,8 +520,9 @@ function _rollout!(
 end
 
 # `sys.u[k]`'s shape (Y_buf-window vs. y_last-scalar) is fixed at construction time by
-# `filter_phase`, not by `dynamics`'s type — checked once here via `hasproperty`, not
-# per-type dispatch — see `PhaseDynamics`'s docstring.
+# `filter_phase`. It does not depend on `dynamics`'s type. This function checks the
+# shape once via `hasproperty`, not through per-type dispatch — see `PhaseDynamics`'s
+# docstring.
 function _rollout!(
         sys::DelayDynamicalSystem,
         dynamics::PhaseDynamics{F, Di, P, D, K},

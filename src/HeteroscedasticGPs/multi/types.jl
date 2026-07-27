@@ -80,8 +80,7 @@ Random.rand(fgp::FiniteMOGP) = rand(Random.default_rng(), fgp)
 
 ## Callables for all MO family abstract types ##
 #
-# Defined here after FiniteMOGP exists; the abstract types themselves are defined
-# just above.
+# Defined here after FiniteMOGP exists. The abstract types are defined just above.
 
 (gp::AbstractMOHomoscedasticGP)(X::AbstractMatrix{<:Real}) = FiniteMOGP(gp, X)
 (gp::AbstractMOMLHGP)(X::AbstractMatrix{<:Real}) = FiniteMOGP(gp, X)
@@ -94,9 +93,9 @@ end
 (gp::AbstractMOMLHGP)(x::AbstractVector{<:Real}) = FiniteMOGP(gp, reshape(x, :, 1))
 (gp::AbstractMOImprovedMLHGP)(x::AbstractVector{<:Real}) = FiniteMOGP(gp, reshape(x, :, 1))
 
-# P=1 convenience: scalar → N=1 FiniteMOGP; plain Vector → N-point FiniteMOGP.
-# These shadow the generic AbstractVector method above for P=1 types, since
-# AbstractMOHomoscedasticGP{T,1} etc. are more specific dispatch targets.
+# P=1 convenience: scalar → N=1 FiniteMOGP. Plain Vector → N-point FiniteMOGP.
+# These shadow the generic AbstractVector method above for P=1 types.
+# AbstractMOHomoscedasticGP{T,1} etc. are more specific dispatch targets, so they take priority.
 function (gp::AbstractMOHomoscedasticGP{T, 1})(x::Real) where {T}
     FiniteMOGP(gp, reshape([float(x)], 1, 1))
 end
@@ -179,25 +178,26 @@ end
 
 ## ResidualPCA ##
 #
-# Direct multivariate generalization of IMLHGP (Zhang & Ni 2020). PCA is applied
-# ONLY to the signal residuals R = Ỹ − μ̂(X), not to the raw data. This gives a
-# loading V ≈ eigenvectors of 𝔼[Σ̃(x)] (the noise covariance field), directly
-# addressing the "wrong W from signal+noise PCA" failure of PCA applied naively
-# to the raw outputs Y. See derivation in docs/src/correlated_heteroscedastic_derivation.md §3.
+# Direct multivariate generalization of IMLHGP (Zhang & Ni 2020).
+# PCA applies ONLY to the signal residuals R = Ỹ − μ̂(X), not to the raw data.
+# This gives a loading V ≈ eigenvectors of 𝔼[Σ̃(x)] (the noise covariance field).
+# Naive PCA on the raw outputs Y gives the wrong W from mixed signal+noise; this
+# approach avoids that failure. See the derivation in
+# docs/src/correlated_heteroscedastic_derivation.md §3.
 
 """
     ResidualPCAImprovedMLHGP{T, P, D}
 
-Correlated heteroscedastic MO GP. Applies the Improved AbstractMLHGP noise-estimation
-algorithm (Zhang & Ni 2020) to multivariate data by performing PCA on the **residuals**
-(not on the raw data), decoupling the noise structure from signal variance.
+Correlated heteroscedastic MO GP. It applies the Improved AbstractMLHGP noise-estimation
+algorithm (Zhang & Ni 2020) to multivariate data. It does this by performing PCA on the
+**residuals** (not on the raw data). This decouples the noise structure from signal variance.
 
 The noise covariance at any query x is:
 `Σ(x) = diag(σ) [V diag(σ²_z(x)) Vᵀ + diag(λ_res) + diag(epistemic)] diag(σ)`
 
 where V (D×K) are the noise principal directions, σ²_{z,k}(x) are the input-dependent
 noise variances per PC (from K noise-moment GPs), and epistemic is the signal posterior
-variance. PSD by construction; no eigenvalue flooring needed.
+variance. The result is PSD by construction. No eigenvalue flooring is needed.
 
 # Fields (all noise quantities in *standardized* output space)
 - `std`   : `ZScoreTransform` fitted row-wise on Y (`scale=σ_d`, `mean=μ_d`)
@@ -215,10 +215,11 @@ fit(GaussianProcess, X, Y; corr=ResidualPCA(pratio=0.95))        # retain 95% no
 ```
 
 # Limitations
-- V is fixed (from marginal noise covariance): cannot represent rotating noise principal
-  axes. Exactly correct for factor-structured noise (fixed directions, varying magnitudes).
-- Signal GPs are independent per output: shared signal components leak into residuals
-  and inflate the noise PCA. See derivation doc §3 for details.
+- V is fixed (from the marginal noise covariance). It cannot represent rotating noise
+  principal axes. It is exactly correct for factor-structured noise (fixed directions,
+  varying magnitudes).
+- Signal GPs are independent per output. Shared signal components leak into the residuals
+  and inflate the noise PCA. See the derivation doc §3 for details.
 """
 struct ResidualPCAImprovedMLHGP{T <: AbstractFloat, P, D} <: AbstractHeteroscedasticGP{T}
     std::ZScoreTransform{T, Vector{T}}         # row-wise ZScore of Y
@@ -281,15 +282,15 @@ end
 """
     ResidualPCAMLHGP{T, P, D}
 
-Correlated heteroscedastic MO GP using the iterative AbstractMLHGP (Kersting et al. 2007)
-for per-PC noise estimation, within the same Residual-PCA architecture as
+Correlated heteroscedastic MO GP. It uses the iterative AbstractMLHGP (Kersting et al. 2007)
+for per-PC noise estimation. It uses the same Residual-PCA architecture as
 [`ResidualPCAImprovedMLHGP`](@ref).
 
 The noise covariance at any query x is (same formula as the IMLHGP variant):
 `Σ(x) = diag(σ) [V diag(σ²_z(x)) Vᵀ + diag(λ_res) + diag(epistemic)] diag(σ)`
 
-The difference from [`ResidualPCAImprovedMLHGP`](@ref) is how σ²_z is estimated:
-here via the AbstractMLHGP EM loop applied to each PC residual series.
+The difference from [`ResidualPCAImprovedMLHGP`](@ref) is how σ²_z is estimated.
+Here it uses the AbstractMLHGP EM loop applied to each PC residual series.
 
 # Fields
 - `std`   : `ZScoreTransform` fitted row-wise on Y
@@ -361,15 +362,15 @@ end
 """
     ResidualPCAHomoscedasticGP{T, P, D}
 
-Correlated **homoscedastic** MO GP: residual PCA captures cross-output noise correlation
-while the per-output noise magnitude is constant in the input. Simplest member of the
-Residual-PCA family — the per-PC noise variance is the PCA eigenvalue `λ_pc[k]`.
+Correlated **homoscedastic** MO GP. Residual PCA captures cross-output noise correlation.
+The per-output noise magnitude stays constant across inputs. This is the simplest member
+of the Residual-PCA family — the per-PC noise variance is the PCA eigenvalue `λ_pc[k]`.
 
 Predictive covariance at x (de-standardized):
 ```
 Σ(x) = diag(σ) [V diag(λ_pc) Vᵀ + diag(λ_res) + diag(epistemic(x))] diag(σ)
 ```
-The noise part is input-independent; only `epistemic(x)` varies with x.
+The noise part is input-independent. Only `epistemic(x)` varies with x.
 
 # Fields
 - `std`   : `ZScoreTransform` fitted row-wise on Y
@@ -437,8 +438,8 @@ end
 
 ## DualPCA ##
 #
-# Extends the Residual-PCA architecture by learning correlations in the SIGNAL
-# separately from noise. Uses two PCA decompositions: V (D×K_f) is the signal
+# Extends the Residual-PCA architecture. It learns correlations in the SIGNAL
+# separately from noise. It uses two PCA decompositions: V (D×K_f) is the signal
 # basis (PCA on smoothed posterior means F̄, not raw Y), and W (D×K_ϵ) is the
 # noise basis (PCA on residuals R, same as ResidualPCA).
 
@@ -446,8 +447,8 @@ end
     DualPCAImprovedMLHGP{T, P, D}
 
 Correlated heteroscedastic MO GP with separate signal and noise basis decompositions.
-Extends [`ResidualPCAImprovedMLHGP`](@ref) by learning signal correlations via a second PCA
-on the smoothed posterior means F̄, separating signal directions from noise directions.
+Extends [`ResidualPCAImprovedMLHGP`](@ref). It learns signal correlations via a second PCA
+on the smoothed posterior means F̄. This separates signal directions from noise directions.
 
 Two PCA decompositions:
 - **V** (D×K_f): signal basis from PCA of smoothed F̄ (noise-immune)
@@ -457,7 +458,7 @@ Total predictive covariance at x (de-standardized):
 ```
 Σ(x) = diag(σ) [V diag(σ²_epist(x)) Wᵀ + W diag(σ²_z(x)) Vᵀ + diag(λ_res)] diag(σ)
 ```
-PSD by construction; σ²_epist clamped to ≥ 0.
+The result is PSD by construction. σ²_epist is clamped to ≥ 0.
 
 # Fields (noise/signal quantities in *standardized* space)
 - `std`   : `ZScoreTransform` fitted row-wise on Y
@@ -478,9 +479,10 @@ fit(GaussianProcess, X, Y; corr=DualPCA(pratio_signal=0.9, pratio_noise=0.95))
 ```
 
 # Limitations
-- V and W are fixed: cannot represent rotating correlation structures.
-- Rank-K_f epistemic covariance: uncertainty is limited to K_f retained signal directions.
-- More GP fits than ResidualPCA when K_f ≈ D (D + 2K_f + K_ϵ vs 2D + K_ϵ).
+- V and W are fixed. They cannot represent rotating correlation structures.
+- The epistemic covariance has rank K_f. Uncertainty is limited to K_f retained signal
+  directions.
+- This needs more GP fits than ResidualPCA when K_f ≈ D (D + 2K_f + K_ϵ vs 2D + K_ϵ).
 """
 struct DualPCAImprovedMLHGP{T <: AbstractFloat, P, D} <: AbstractHeteroscedasticGP{T}
     std::ZScoreTransform{T, Vector{T}}
@@ -554,9 +556,9 @@ end
 """
     DualPCAMLHGP{T, P, D}
 
-Correlated heteroscedastic MO GP with separate signal/noise bases (like
-[`DualPCAImprovedMLHGP`](@ref)) but per-PC noise inferred by the iterative AbstractMLHGP EM loop
-(Kersting et al. 2007) instead of the one-pass improved-AbstractMLHGP moment estimator.
+Correlated heteroscedastic MO GP with separate signal/noise bases, like
+[`DualPCAImprovedMLHGP`](@ref). Per-PC noise is inferred by the iterative AbstractMLHGP EM
+loop (Kersting et al. 2007) instead of the one-pass improved-AbstractMLHGP moment estimator.
 
 Total predictive covariance at x (de-standardized):
 ```
@@ -643,9 +645,9 @@ end
 """
     DualPCAHomoscedasticGP{T, P, D}
 
-Correlated **homoscedastic** MO GP with separate signal (V) and noise (W) bases. Combines
-DualPCA signal compression with a constant (input-independent) correlated noise model whose
-per-PC variances are the noise eigenvalues `λ_ϵ`.
+Correlated **homoscedastic** MO GP with separate signal (V) and noise (W) bases. It combines
+DualPCA signal compression with a constant, input-independent, correlated noise model.
+The per-PC variances are the noise eigenvalues `λ_ϵ`.
 
 Predictive covariance at x (de-standardized):
 ```
@@ -728,15 +730,15 @@ end
 
 ## MO union alias ##
 #
-# Defined here (after all ResidualPCA*/DualPCA* types) so it can include them alongside
+# Defined here, after all ResidualPCA*/DualPCA* types. This lets it include them alongside
 # the three abstract family types.
 
 """
     MOGaussianProcess
 
-Union of all multi-output (MO) GP types, both the abstract family types
-([`AbstractMOHomoscedasticGP`](@ref), [`AbstractMOMLHGP`](@ref), [`AbstractMOImprovedMLHGP`](@ref))
-and the concrete correlated types ([`ResidualPCAImprovedMLHGP`](@ref),
+Union of all multi-output (MO) GP types. It includes the abstract family types
+([`AbstractMOHomoscedasticGP`](@ref), [`AbstractMOMLHGP`](@ref), [`AbstractMOImprovedMLHGP`](@ref)).
+It also includes the concrete correlated types ([`ResidualPCAImprovedMLHGP`](@ref),
 [`ResidualPCAMLHGP`](@ref), [`DualPCAImprovedMLHGP`](@ref), [`DualPCAMLHGP`](@ref),
 [`ResidualPCAHomoscedasticGP`](@ref), [`DualPCAHomoscedasticGP`](@ref)).
 

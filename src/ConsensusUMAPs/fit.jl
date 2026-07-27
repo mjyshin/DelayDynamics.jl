@@ -16,7 +16,7 @@ point — analogous to `fit(PCA, X)` and `fit(DiffusionMap, X)`.
   invocation. Smooths the per-call SGD (negative-sampling) noise.
 - `metric::`[`ConsensusMetric`](@ref)`=GeometricMedian()`: consensus metric across the
   `n_consensus` fits. `GeometricMedian()` uses the Frobenius geometric median (50%
-  breakdown — recommended); `ArithmeticMean()` uses the arithmetic mean.
+  breakdown — recommended). `ArithmeticMean()` uses the arithmetic mean.
 
 Remaining kwargs are forwarded to `UMAP.fit`.
 
@@ -38,18 +38,18 @@ function fit(
     n_consensus ≥ 1 || throw(ArgumentError("n_consensus must be ≥ 1"))
     n_median ≥ 1 || throw(ArgumentError("n_median must be ≥ 1"))
 
-    # Materialize to a plain Matrix: UMAP.jl's `transform` requires future queries to have
+    # Materialize to a plain Matrix. UMAP.jl's `transform` requires future queries to have
     # the *exact* concrete type of the fitted `result.data` (see `_match_umap_dtype` in
     # predict.jl). Fitting directly on whatever AbstractMatrix the caller passed in (often
     # a SubArray view from the encoder's zero-copy predict path) would bake that view's
-    # specific type into every future `predict` call, most of which pass a different
-    # concrete array type and would then fail to dispatch into `UMAP.transform` at all.
+    # specific type into every future `predict` call. Most such calls pass a different
+    # concrete array type, and would then fail to dispatch into `UMAP.transform` at all.
     Xm = Matrix(X)
 
-    # Fast path: a single fit. `umap.embedding` IS the converged training embedding —
-    # UMAP.fit runs hundreds of SGD epochs (move_ref=true); transform runs 30 at lr/4
-    # with the reference frozen. No benefit to running transform n_median times here;
-    # n_median is stored and applied at predict time only.
+    # Fast path: a single fit. `umap.embedding` IS the converged training embedding.
+    # UMAP.fit runs hundreds of SGD epochs (move_ref=true). Transform runs 30 at lr/4
+    # with the reference frozen. There is no benefit to running transform n_median times
+    # here. n_median is stored and applied at predict time only.
     if n_consensus == 1
         u = UMAP.fit(Xm, n_components; kwargs...)
         T = eltype(u.embedding[1])
@@ -64,7 +64,7 @@ function fit(
     T = eltype(umaps[1].embedding[1])
 
     # (2) Use the converged trained embedding for each fit. n_median only applies
-    #     at predict time — transform jitters around umap.embedding, so the fit
+    #     at predict time. Transform jitters around umap.embedding, so the fit
     #     embedding itself is already the right representative.
     embeddings = [reduce(hcat, u.embedding) for u in umaps]
 
@@ -72,12 +72,12 @@ function fit(
     consensus, stability = procrustes(embeddings; metric = metric)
 
     # (4) Swap the consensus embedding into a UMAPResult (using umaps[1] as the
-    #     carrier — its `data`, `config`, `knns_dists` are read by `UMAP.transform`
-    #     and are all consistent with the consensus; `fs_sets` and `graph` are
-    #     stored but not consulted by transform).
+    #     carrier). Its `data`, `config`, `knns_dists` are read by `UMAP.transform`
+    #     and are all consistent with the consensus. `fs_sets` and `graph` are
+    #     stored but not consulted by transform.
     #
-    # `UMAP.initialize_embedding` does `embed = V[]; push!(embed, …)` and the
-    # pushed point is a freshly-built `Vector{T}`. We MUST materialize each column
+    # `UMAP.initialize_embedding` does `embed = V[]; push!(embed, …)`, and the
+    # pushed point is a freshly-built `Vector{T}`. Each column MUST be materialized
     # into `Vector{T}` rather than handing over `SubArray` views, or the inner
     # push will fail to convert.
     consensus_vov = [Vector{T}(emb) for emb in eachcol(consensus)]

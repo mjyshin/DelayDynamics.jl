@@ -3,7 +3,7 @@
 """
     fix_signs!(Φ) -> Φ
 
-Resolve sign ambiguity of eigenvectors in-place: the entry with the largest absolute
+Resolve sign ambiguity of eigenvectors in-place. The entry with the largest absolute
 value in each column is made positive. Ensures deterministic output across platforms.
 """
 function fix_signs!(Φ::AbstractMatrix{T}) where {T <: AbstractFloat}
@@ -21,7 +21,7 @@ end
     spectral_decomp(A, r; maxiter, tol) -> (λ, Φ)
 
 Compute the top `r` non-trivial eigenpairs of the symmetric PSD (or near-PSD) matrix `A`
-via ARPACK. The trivial leading eigenpair (eigenvalue ≈ 1) is dropped; the remaining `r`
+via ARPACK. The trivial leading eigenpair (eigenvalue ≈ 1) is dropped. The remaining `r`
 eigenpairs are returned sorted by descending eigenvalue. Signs are fixed via `fix_signs!`.
 """
 function spectral_decomp(
@@ -81,7 +81,7 @@ end
 BGH automatic bandwidth selection (Berry, Giannakis & Harlim 2015, *Phys Rev E* 91:032915).
 
 Sweeps `ϵ` over a log-range and computes `S(ϵ) = Σ exp(-normd2/(factor·ϵ))`. The
-argmax of `d(log S)/d(log ϵ)` gives `ϵ*`; the slope there estimates `d_int ≈ 2·slope_max`.
+argmax of `d(log S)/d(log ϵ)` gives `ϵ*`. The slope there estimates `d_int ≈ 2·slope_max`.
 
 `normd2` must include n self-distances (= 0) so that `S(ϵ_min) ≥ n > 0`. Without them,
 S → 0 as ϵ → 0 and the logsumexp slope is largest at ϵ_min, making the argmax degenerate.
@@ -242,9 +242,9 @@ corresponding equation from that paper. Bandwidth selection follows BGH (Berry, 
 - `maxiter::Int=300`, `tol::Real=0.0`: ARPACK parameters.
 
 Points with `≥k0-1` exact duplicates among their neighbors (e.g. from delay-embedding
-periodic/quasi-periodic data) get a pilot bandwidth `ρ0` of exactly 0; rather than
-erroring, this is floored to the smallest genuinely nonzero `ρ0` in the data (with a
-`@warn` reporting how many points were affected) so such points simply embed
+periodic/quasi-periodic data) get a pilot bandwidth `ρ0` of exactly 0. Rather than
+erroring, this is floored to the smallest genuinely nonzero `ρ0` in the data, with a
+`@warn` reporting how many points were affected. Such points simply embed
 (near-)identically to their duplicates.
 """
 function fit(
@@ -296,12 +296,12 @@ function fit(
         ρ0[i] = sqrt(s / (k0 - 1))
     end
 
-    # A point with ≥k0-1 exact-duplicate neighbors (distance 0) gets ρ0=0 — nonsensical
-    # as a local bandwidth, but not fatal: floor it to the smallest genuinely nonzero
-    # ρ0 found elsewhere in the data (not a smaller/arbitrary placeholder — ρ0 is later
-    # raised to the BGH-estimated dimension d, so an unnecessarily small floor risks
-    # underflowing ρ0^d to exactly 0 in Float32, trading this clear error for a much
-    # more confusing NaN/Inf cascade downstream).
+    # A point with ≥k0-1 exact-duplicate neighbors (distance 0) gets ρ0=0. This is
+    # nonsensical as a local bandwidth, but not fatal. Floor it to the smallest genuinely
+    # nonzero ρ0 found elsewhere in the data. Do not use a smaller, arbitrary placeholder:
+    # ρ0 is later raised to the BGH-estimated dimension d, so a too-small floor risks
+    # underflowing ρ0^d to exactly 0 in Float32. That trades this clear error for a much
+    # more confusing NaN/Inf cascade downstream.
     n_dup = count(iszero, ρ0)
     if n_dup > 0
         ρ0_pos = filter(>(zero(T)), ρ0)
@@ -320,8 +320,8 @@ function fit(
     end
 
     # Step 3: Pre-kernel normalized distances (+ self-distances for BGH)
-    # dt_ij = ‖xᵢ-xⱼ‖² / (ρ₀(xᵢ)·ρ₀(xⱼ)).  Self-distances dt_ii = 0 are appended
-    # so that T(ϵ) ≥ n > 0 for all ϵ, preventing BGH argmax from collapsing to ϵ_min.
+    # dt_ij = ‖xᵢ-xⱼ‖² / (ρ₀(xᵢ)·ρ₀(xⱼ)). Self-distances dt_ii = 0 are appended so that
+    # T(ϵ) ≥ n > 0 for all ϵ. This prevents the BGH argmax from collapsing to ϵ_min.
     # VBDM.m: dt = d.^2 ./ (repmat(rho0,1,k) .* rho0(inds))
     normd2_pilot = Vector{Float64}(undef, n * n_neighbors + n)
     ptr = 0
@@ -511,7 +511,7 @@ end
     fit(DiffusionMap, X, r=2; kernel=VariableBandwidth(), kwargs...) -> DiffusionMap
 
 Convenience dispatcher. `kernel=VariableBandwidth()` (default) →
-`fit(VariableBwDiffusionMap, ...)`; `kernel=FixedBandwidth()` →
+`fit(VariableBwDiffusionMap, ...)`. `kernel=FixedBandwidth()` →
 `fit(FixedBwDiffusionMap, ...)`. All other kwargs forwarded unchanged.
 """
 function fit(::Type{DiffusionMap}, X::AbstractMatrix{<:AbstractFloat}, r::Int = 2;

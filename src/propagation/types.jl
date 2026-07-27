@@ -3,12 +3,12 @@
 """
     PropMode
 
-Singleton-trait supertype selecting the *rollout rule* of a [`Propagator`](@ref),
+Singleton-trait supertype. It selects the *rollout rule* of a [`Propagator`](@ref),
 passed as `prop_mode=…` to the [`Propagator`](@ref) constructors. Concrete subtypes:
 
 - [`DeltaMode`](@ref): `x' = x + f(x)` — the propagator GPs model increments.
 - [`ValueMode`](@ref): `x' = f(x)`     — the propagator GPs model raw values.
-- [`JointMode`](@ref): fit both a delta and a value propagator (the default).
+- [`JointMode`](@ref): fits both a delta and a value propagator (the default).
 """
 abstract type PropMode end
 struct DeltaMode <: PropMode end
@@ -213,12 +213,12 @@ end
 
 Wrapper around a [`DataDeltaPropagator`](@ref) trained on extended phase input
 `vcat(Y_std, Z)` (size `Pe = length(vars_extend) + P`). Always uses independent GPs. `std`
-is the propagator's own `ZScoreTransform`, fit on its own `y` (sliced to `vars_extend`) —
-it (not the `Embedding`) owns the standardization used to build `Y_std` at both training
-and rollout time, so this type carries no dependency on any `Embedding`/`Encoder`.
+is the propagator's own `ZScoreTransform`, fit on its own `y` (sliced to `vars_extend`).
+It — not the `Embedding` — owns the standardization used to build `Y_std` at both training
+and rollout time. So this type carries no dependency on any `Embedding`/`Encoder`.
 `vars_extend` (original variable indices, into the `y` this propagator was fit from) is
-always non-empty — an `ExtendedData*Propagator` always prepends at least one raw variable;
-see `Propagator(emb, y; extend_phase=true)`, which downgrades to a plain (non-extended)
+always non-empty: an `ExtendedData*Propagator` always prepends at least one raw variable.
+See `Propagator(emb, y; extend_phase=true)`, which downgrades to a plain (non-extended)
 propagator instead of ever constructing one of these with nothing to prepend.
 """
 struct ExtendedDataDeltaPropagator{T <: AbstractFloat, Pe, Do, K} <:
@@ -270,10 +270,11 @@ function ExtendedDataValuePropagator(
     ExtendedDataValuePropagator{T, Pe, Do, K}(prop, std, vars_extend)
 end
 
-# Shared validation for both Extended*Propagator inner constructors — a hard invariant at
-# the type's only construction boundary, not merely upheld by convention at the one caller
-# (`Propagator(emb, y; extend_phase=true)`, `propagation/fit.jl`): "Extended* implies ≥1
-# prepended row" can never be violated regardless of what constructs one of these.
+# Shared validation for both Extended*Propagator inner constructors. This enforces a hard
+# invariant at the type's only construction boundary, not merely by convention at the one
+# caller (`Propagator(emb, y; extend_phase=true)`, `propagation/fit.jl`): "Extended*
+# implies ≥1 prepended row" can never be violated, regardless of what constructs one of
+# these.
 function _check_vars_extend(
         vars_extend::AbstractVector{Int}, std::ZScoreTransform, Pe::Int)
     isempty(vars_extend) && throw(ArgumentError(
@@ -314,7 +315,7 @@ _input_std(p::ExtendedDataValuePropagator) = p.std
     _vars_extend(p) -> Union{Nothing, Vector{Int}}
 
 Original variable indices (into the `y` a propagator was fit from) that an
-`ExtendedData*Propagator` prepends as its raw input block — `nothing` for any non-extended
+`ExtendedData*Propagator` prepends as its raw input block. `nothing` for any non-extended
 propagator. Always non-empty when not `nothing` (see [`ExtendedDataDeltaPropagator`](@ref)).
 Used by [`ExtendedDataDynamics`](@ref) (`dynamics/types.jl`) and rollout
 (`dynamics/step.jl`, `dynamics/sciml.jl`) to know which rows to slice out of raw data.
@@ -367,18 +368,18 @@ _vars_extend(p::JointExtendedDataPropagator) = p.delta.vars_extend
     TransformedDataPropagator{T, P, D, K, Prop} <: AbstractDataPropagator{T, P, D, K}
 
 An [`AbstractDataPropagator`](@ref) fit against an `asinh`-warped target (`Propagator(...;
-asinh=true)`). Generic over the wrapped propagator `Prop` — delta/value/joint, extended or
-not — since it's a pure composition wrapper: `prop` is fit exactly as it would be without
-`asinh`, just against `asinh(zscore(y))` instead of raw `y`. `std` carries what's needed to
-invert predictions back to native `y` units. All fields other than `prop`/`std` delegate
-transparently to the wrapped propagator.
+asinh=true)`). It is generic over the wrapped propagator `Prop` — delta/value/joint,
+extended or not — because it is a pure composition wrapper. `prop` is fit exactly as it
+would be without `asinh`, just against `asinh(zscore(y))` instead of raw `y`. `std` carries
+what's needed to invert predictions back to native `y` units. All fields other than
+`prop`/`std` delegate transparently to the wrapped propagator.
 
-Note the two different `.std`s in play when `Prop` is an extended type: `tp.std` here is
-sized to `Prop`'s output `vars` (for inverting *target* predictions); `_input_std(tp)`
+Note the two different `.std`s in play when `Prop` is an extended type. `tp.std` here is
+sized to `Prop`'s output `vars` (for inverting *target* predictions). `_input_std(tp)`
 reaches past this wrapper into `tp.prop`'s own, differently-sized `.std` (the full-`Di`-row
-transform used to build the *input* block — see [`_input_std`](@ref)). Same field name,
-same underlying fit (one is a [`_slice_std`](@ref) of the other when both exist), different
-scope — not the same lookup.
+transform used to build the *input* block — see [`_input_std`](@ref)). They share the same
+field name and the same underlying fit (one is a [`_slice_std`](@ref) of the other, when
+both exist), but a different scope — this is not the same lookup.
 """
 struct TransformedDataPropagator{
     T <: AbstractFloat, P, D, K,
@@ -402,9 +403,9 @@ _vars_extend(p::TransformedDataPropagator) = _vars_extend(p.prop)
     _input_asinh(p) -> Bool
 
 Whether `p`'s extended input block (`_input_std`) is additionally `asinh`-warped. True
-exactly when `p` is a [`TransformedDataPropagator`](@ref) wrapping an extended propagator:
-for `extend_phase=true`, `asinh=true` warps the input block and the regression target from
-the *same* fit (see `Propagator`'s `extend_phase` docs), so the wrapper's mere presence is
+exactly when `p` is a [`TransformedDataPropagator`](@ref) wrapping an extended propagator.
+For `extend_phase=true`, `asinh=true` warps the input block and the regression target from
+the *same* fit (see `Propagator`'s `extend_phase` docs). So the wrapper's mere presence is
 sufficient — no separate field is needed to track it.
 """
 _input_asinh(::AbstractDataPropagator) = false
@@ -414,9 +415,9 @@ _input_asinh(::TransformedDataPropagator) = true
     _apply_input_transform!(out, prop, src)
 
 Standardize `src` (raw data) by `prop`'s own [`_input_std`](@ref), in place into `out`,
-then `asinh` too if [`_input_asinh`](@ref)`(prop)` — exactly how an
-`ExtendedData*Propagator`'s input block was built at training time, replayed identically
-here for rollout (`ExtendedDataDynamics`, see `dynamics/step.jl`). Matrix and vector
+then `asinh` too if [`_input_asinh`](@ref)`(prop)`. This replays, exactly, how an
+`ExtendedData*Propagator`'s input block was built at training time — needed here for
+rollout (`ExtendedDataDynamics`, see `dynamics/step.jl`). Matrix and vector
 (single-timestep) forms mirror [`apply!`](@ref)/[`apply_step!`](@ref).
 """
 function _apply_input_transform!(out::AbstractMatrix, prop::AbstractDataPropagator, src::AbstractMatrix)

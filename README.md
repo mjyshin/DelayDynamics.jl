@@ -4,7 +4,6 @@
 
 This Julia package generates an ensemble of forecast trajectories from time-series data.
 
-
 ## 1&ensp;Installation
 
 First, install [Julia](https://julialang.org/). You can use [`juliaup`](https://github.com/JuliaLang/juliaup) to do this.
@@ -28,7 +27,6 @@ Pkg.develop("/path/to/DelayDynamics")
 ```
 
 For both methods, replace `/path/to/` with the actual path to this repository on your machine. If you place the package in `~/.julia/dev/`, you can drop the `/path/to/` prefix. You only need to do this once per project environment. After that, load the package with `using DelayDynamics`, the same as any other Julia package.
-
 
 ## 2&ensp;Background
 
@@ -66,7 +64,6 @@ Here, the encoder runs two steps: **(1)** delay embedding, $\hat{\mathbf x}(t) =
 This algorithm samples trajectories from the stochastic dynamics in phase space:
 
 $$\Delta\mathbf z(t) = \mathbf g(\mathbf z(t)) + \Delta\mathbf w(\mathbf z(t)).$$
-
 
 ## 3&ensp;Implementation
 

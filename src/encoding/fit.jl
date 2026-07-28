@@ -112,50 +112,58 @@ function PCAReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Real 
 end
 
 """
-    UMAPReducer(; n_components=nothing, pratio=0.9, n_neighbors=32, min_components=2,
+    UMAPReducer(; n_components=nothing, pratio=0.9, n_neighbors=nothing, min_components=2,
                 kwargs=NamedTuple())
 
 Consensus-UMAP reduction. When `n_components` is `nothing`, the output dimension is
 estimated from a preliminary PCA at variance ratio `pratio`. Either way, the output is
 floored to at least `min_components` dimensions (with a `@warn`). Pass
-`min_components=1` to allow a 1-D (or lower-than-default) output. Extra `kwargs` are
-forwarded to `fit(ConsensusUMAP, …)`.
+`min_components=1` to allow a 1-D (or lower-than-default) output. `n_neighbors`: k-NN
+graph size passed to `fit(ConsensusUMAP, …)`. `nothing` (default) defers to `UMAP.jl`'s
+own default (currently 15) — UMAP's `n_neighbors` is a fixed local/global-structure dial,
+not a value that should scale with sample size (unlike [`DMapReducer`](@ref)'s). Extra
+`kwargs` are forwarded to `fit(ConsensusUMAP, …)`.
 """
 struct UMAPReducer <: Reducer
     n_components::Union{Nothing, Int}
     pratio::Float64
-    n_neighbors::Int
+    n_neighbors::Union{Nothing, Int}
     min_components::Int
     kwargs::NamedTuple
 end
 function UMAPReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Real = 0.9,
-        n_neighbors::Int = 32, min_components::Int = 2, kwargs::NamedTuple = NamedTuple())
+        n_neighbors::Union{Nothing, Int} = nothing, min_components::Int = 2,
+        kwargs::NamedTuple = NamedTuple())
     min_components ≥ 1 ||
         throw(ArgumentError("min_components must be ≥ 1, got $min_components"))
     UMAPReducer(n_components, Float64(pratio), n_neighbors, min_components, kwargs)
 end
 
 """
-    DMapReducer(; n_components=nothing, pratio=0.9, n_neighbors=32,
+    DMapReducer(; n_components=nothing, pratio=0.9, n_neighbors=nothing,
                 kernel=VariableBandwidth(), min_components=2, kwargs=NamedTuple())
 
 Diffusion-map reduction. When `n_components` is `nothing`, the output dimension is
 estimated from a preliminary PCA at variance ratio `pratio`. Either way, the output is
 floored to at least `min_components` dimensions (with a `@warn`). Pass
 `min_components=1` to allow a 1-D (or lower-than-default) output. `kernel` selects the
-diffusion kernel ([`DiffusionKernel`](@ref)). Extra `kwargs` are forwarded to
-`fit(DiffusionMap, …)`.
+diffusion kernel ([`DiffusionKernel`](@ref)). `n_neighbors`: k-NN graph size passed to
+the wrapped `DiffusionMaps.fit`. `nothing` (default) defers to that function's own
+`ceil(√n)` default (see `DiffusionMaps/fit.jl`) — no fixed constant is hardcoded here, so
+this stays in sync with the lower-level default and works for any block size, including
+small ones. Extra `kwargs` are forwarded to `fit(DiffusionMap, …)`.
 """
 struct DMapReducer <: Reducer
     n_components::Union{Nothing, Int}
     pratio::Float64
-    n_neighbors::Int
+    n_neighbors::Union{Nothing, Int}
     kernel::DiffusionKernel
     min_components::Int
     kwargs::NamedTuple
 end
 function DMapReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Real = 0.9,
-        n_neighbors::Int = 32, kernel::DiffusionKernel = VariableBandwidth(),
+        n_neighbors::Union{Nothing, Int} = nothing,
+        kernel::DiffusionKernel = VariableBandwidth(),
         min_components::Int = 2, kwargs::NamedTuple = NamedTuple())
     min_components ≥ 1 ||
         throw(ArgumentError("min_components must be ≥ 1, got $min_components"))
@@ -232,13 +240,15 @@ function _fit_one_reducer(spec::PCAReducer, B)
     kw = NamedTuple(k => v for (k, v) in pairs(spec.kwargs) if k !== :pratio)
     return MultivariateStats.fit(PCA, B; kw..., maxoutdim = cap, pratio = 1.0)
 end
+_nn_kw(spec::Reducer) = spec.n_neighbors === nothing ? (;) : (; n_neighbors = spec.n_neighbors)
+
 function _fit_one_reducer(spec::UMAPReducer, B)
     MultivariateStats.fit(ConsensusUMAP, B, _reducer_nc(spec, B);
-        n_neighbors = spec.n_neighbors, spec.kwargs...)
+        _nn_kw(spec)..., spec.kwargs...)
 end
 function _fit_one_reducer(spec::DMapReducer, B)
     MultivariateStats.fit(DiffusionMap, B, _reducer_nc(spec, B); kernel = spec.kernel,
-        n_neighbors = spec.n_neighbors, spec.kwargs...)
+        _nn_kw(spec)..., spec.kwargs...)
 end
 
 function _fit_delay_reducer(

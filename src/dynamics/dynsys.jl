@@ -175,7 +175,7 @@ function _dynamics_initial_state(dyn::Dynamics, y0, z0, filter_phase::Bool)
 
         ic = if any(isnan, z0_mat)
             enc = dyn.embedding.encoder
-            n_hist = (enc.d - 1) * enc.τ + maximum(dyn.propagator.Δt)
+            n_hist = delay_window(enc.d, enc.τ) - 1 + maximum(dyn.propagator.Δt)
             Y0_hist = Matrix{F}(view(Y0, :, (size(Y0, 2) - n_hist + 1):size(Y0, 2)))
             DataICSpec(Y0_hist, z0_mat)
         else

@@ -297,10 +297,10 @@ behavior). See its docstring for the subset-selection semantics.
 """
 function DataDynamics(
         y::_Target,
-        d::Int,
-        τ::Int = 1;
+        d::Union{Int, AbstractVector{Int}},
+        τ::Union{Int, AbstractVector{Int}} = 1;
         delay::Union{Nothing, Int, AbstractVector{Int}} = 1:dimension(y),
-        reducer_delay::Union{Nothing, Reducer} = PCAReducer(),
+        reducer_delay::Union{Nothing, Reducer, AbstractVector{<:Reducer}} = PCAReducer(),
         vars_delay::Union{Nothing, Int, AbstractVector{Int}} = nothing,
         reducer_phase::Union{Nothing, Reducer, AbstractVector} = nothing,
         vars_phase::Union{Nothing, Int, AbstractVector} = nothing,
@@ -368,10 +368,10 @@ and a [`Decoder`](@ref), and composes them into a [`PhaseDynamics`](@ref).
 """
 function PhaseDynamics(
         y::_Target,
-        d::Int,
-        τ::Int = 1;
+        d::Union{Int, AbstractVector{Int}},
+        τ::Union{Int, AbstractVector{Int}} = 1;
         delay::Union{Nothing, Int, AbstractVector{Int}} = 1:dimension(y),
-        reducer_delay::Union{Nothing, Reducer} = PCAReducer(),
+        reducer_delay::Union{Nothing, Reducer, AbstractVector{<:Reducer}} = PCAReducer(),
         vars_delay::Union{Nothing, Int, AbstractVector{Int}} = nothing,
         reducer_phase::Union{Nothing, Reducer, AbstractVector} = nothing,
         vars_phase::Union{Nothing, Int, AbstractVector} = nothing,
@@ -441,11 +441,11 @@ signature has these caveats:
 """
 function Dynamics(
         y::_Target,
-        d::Int,
-        τ::Int = 1;
+        d::Union{Int, AbstractVector{Int}},
+        τ::Union{Int, AbstractVector{Int}} = 1;
         prop_space::PropSpace = DataSpace(),
         delay::Union{Nothing, Int, AbstractVector{Int}} = 1:dimension(y),
-        reducer_delay::Union{Nothing, Reducer} = PCAReducer(),
+        reducer_delay::Union{Nothing, Reducer, AbstractVector{<:Reducer}} = PCAReducer(),
         vars_delay::Union{Nothing, Int, AbstractVector{Int}} = nothing,
         reducer_phase::Union{Nothing, Reducer, AbstractVector} = nothing,
         vars_phase::Union{Nothing, Int, AbstractVector} = nothing,

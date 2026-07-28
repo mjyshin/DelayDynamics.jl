@@ -56,13 +56,20 @@ Preferred inputs: `StateSpaceSet`, `ColVecs`, `RowVecs`, or
 `AbstractMatrix` is also accepted. It is interpreted as `(dims × samples)`
 and triggers a warning.
 
-See [`_fit_embedding`](@ref) for the full keyword reference.
+`d`/`τ` are each either a scalar `Int` (uniform embedding dimension/lag for every
+delayed variable — the default) or an `AbstractVector{Int}` with one entry per element
+of the normalized `delay` selection (a per-variable embedding dimension/lag). See
+[`_fit_embedding`](@ref) for the full keyword reference.
 """
-function Embedding(y::_Input, d::Int, τ::Int = 1; kwargs...)
+function Embedding(
+        y::_Input, d::Union{Int, AbstractVector{Int}},
+        τ::Union{Int, AbstractVector{Int}} = 1; kwargs...)
     _fit_embedding(_to_colmajor(y), d, τ; kwargs...)
 end
 
-function Embedding(y::AbstractVector{<:Real}, d::Int, τ::Int = 1; kwargs...)
+function Embedding(
+        y::AbstractVector{<:Real}, d::Union{Int, AbstractVector{Int}},
+        τ::Union{Int, AbstractVector{Int}} = 1; kwargs...)
     _fit_embedding(reshape(y, 1, :), d, τ; kwargs...)
 end
 
@@ -251,25 +258,47 @@ function _fit_one_reducer(spec::DMapReducer, B)
         _nn_kw(spec)..., spec.kwargs...)
 end
 
+"""
+    _fit_delay_reducer(X, delay, vars, dim_data, d, specs) -> (DelayReducer or NoStage, Z)
+
+Fit `specs[i]` independently on the `d[vi]`-row delay block of `vars[i]`, for every `i`.
+`d` is aligned with `delay` (its full length), while `specs`/`vars` share their own
+alignment (`length(vars)`) — these are two different index spaces. Degeneracy is decided
+per variable: a variable whose delay window is `≤ 1` row cannot be reduced and is dropped
+(with a `@warn`), falling through to a raw passthrough — matching the `_fit_phase_reducer`
+per-group degeneracy pattern. Returns `NoStage`/`X` unchanged only if every requested
+variable degenerates (this reproduces today's scalar-`d`, all-or-nothing behavior exactly
+when `d` is uniform).
+"""
 function _fit_delay_reducer(
         X::AbstractMatrix{T},
         delay::Vector{Int},
         vars::Vector{Int},
         dim_data::Int,
-        d::Int,
-        spec::Reducer
+        d::Vector{Int},
+        specs::Vector{<:Reducer}
 ) where {T <: AbstractFloat}
     if isempty(vars)
         return _NO, copy(X)
     end
-    if d ≤ 1
-        @warn "reducer_delay needs a delay window d > 1 to reduce (got d=$d); skipping — " *
-              "delayed variables are kept at their raw (unreduced) value."
-        return _NO, copy(X)
-    end
     blocks = _extract_delay_blocks(X, delay, vars, dim_data, d)
-    reducers = [_fit_one_reducer(spec, B) for B in blocks]
-    dr = DelayReducer(T, delay, vars, reducers)
+    kept_vars = Int[]
+    kept_specs = Reducer[]
+    kept_blocks = Matrix{T}[]
+    for i in eachindex(vars)
+        if size(blocks[i], 1) > 1
+            push!(kept_vars, vars[i])
+            push!(kept_specs, specs[i])
+            push!(kept_blocks, blocks[i])
+        else
+            @warn "reducer_delay needs a delay window d > 1 to reduce variable " *
+                  "$(vars[i]) (got d=$(size(blocks[i], 1))); skipping — kept at raw " *
+                  "(unreduced) value."
+        end
+    end
+    isempty(kept_vars) && return _NO, copy(X)
+    reducers = [_fit_one_reducer(kept_specs[i], kept_blocks[i]) for i in eachindex(kept_blocks)]
+    dr = DelayReducer(T, delay, kept_vars, reducers)
     Z_out = _apply_delay_reducer_alloc(dr, X, d, dim_data)
     return dr, Z_out
 end
@@ -335,7 +364,8 @@ function _fit_phase_reducer(
 end
 
 function _extract_delay_blocks(
-        X::AbstractMatrix{T}, delay::Vector{Int}, vars::Vector{Int}, dim_data::Int, d::Int
+        X::AbstractMatrix{T}, delay::Vector{Int}, vars::Vector{Int},
+        dim_data::Int, d::Vector{Int}
 ) where {T}
     blocks = Vector{Matrix{T}}(undef, length(vars))
     row = 1
@@ -343,11 +373,12 @@ function _extract_delay_blocks(
     ri = 1
     @inbounds for i in 1:dim_data
         if vi ≤ length(delay) && delay[vi] == i
+            di = d[vi]
             if ri ≤ length(vars) && vars[ri] == i
-                blocks[ri] = Matrix{T}(view(X, row:(row + d - 1), :))
+                blocks[ri] = Matrix{T}(view(X, row:(row + di - 1), :))
                 ri += 1
             end
-            row += d
+            row += di
             vi += 1
         else
             row += 1
@@ -357,7 +388,7 @@ function _extract_delay_blocks(
 end
 
 function _apply_delay_reducer_alloc(
-        dr::DelayReducer{T, R}, Z_in::AbstractMatrix{T}, d::Int, dim_data::Int
+        dr::DelayReducer{T, R}, Z_in::AbstractMatrix{T}, d::Vector{Int}, dim_data::Int
 ) where {T, R}
     rrows = _after_reducer_rows(dr, dim_data, dr.delay, d)
     Z_out = Matrix{T}(undef, rrows, size(Z_in, 2))
@@ -372,6 +403,44 @@ function _normalise_delay(delay, dim_data::Int)
     all(1 .≤ out .≤ dim_data) ||
         throw(ArgumentError("each delay index must satisfy 1 ≤ v ≤ $dim_data, got $out"))
     return out
+end
+
+"""
+    _check_sorted_unique_for_pairing(raw, paramname)
+
+Validate that `raw` — the caller's literal index-selector input (`vars_delay` or
+`delay`), *before* normalization — is already sorted and duplicate-free. Required
+whenever a positionally-paired companion vector (`reducer_delay`, `d`, `τ`) is supplied
+as a `Vector`: `_normalise_vars`/`_normalise_delay` silently sort-and-dedupe their
+output, so an out-of-order or duplicated raw input would otherwise silently mis-pair
+`companion[k]` to the wrong variable, with no error. `nothing`/a bare `Int` are always
+trivially sorted and pass without inspection.
+"""
+_check_sorted_unique_for_pairing(::Nothing, ::AbstractString) = nothing
+_check_sorted_unique_for_pairing(::Integer, ::AbstractString) = nothing
+function _check_sorted_unique_for_pairing(raw::AbstractVector, paramname::AbstractString)
+    issorted(raw) && allunique(raw) || throw(ArgumentError(
+        "$paramname must be sorted and unique to pair positionally with a Vector " *
+        "companion (reducer_delay / d / τ) — got $paramname=$raw"))
+    return nothing
+end
+
+"""
+    _normalise_delay_dτ(x, n, paramname) -> Vector{Int}
+
+Normalize `d`/`τ` against `n = length(delay_vec)`. A scalar `Integer` broadcasts
+uniformly (`fill(x, n)`) — order-independent, since every delayed variable gets the same
+value. An `AbstractVector` must have exactly `n` entries (`DimensionMismatch`
+otherwise), each positive (`ArgumentError` otherwise); it is taken to be given in the
+same order as the raw `delay` input, which callers must pre-sort when pairing a vector
+(see [`_check_sorted_unique_for_pairing`](@ref)).
+"""
+function _normalise_delay_dτ(x, n::Int, paramname::AbstractString)
+    v = x isa Integer ? fill(Int(x), n) : collect(Int.(x))
+    length(v) == n || throw(DimensionMismatch(
+        "$paramname has $(length(v)) entries but delay specifies $n variable(s)"))
+    all(>(0), v) || throw(ArgumentError("every entry of $paramname must be positive, got $v"))
+    return v
 end
 
 """
@@ -458,6 +527,27 @@ function _normalise_phase_reducers(specs::AbstractVector{<:Reducer}, n_groups::I
     return collect(specs)
 end
 
+"""
+    _normalise_delay_reducers(reducer_delay, n) -> Vector{<:Reducer}
+
+Pair `reducer_delay` with `n = length(vars_delay_vec)` selected variables. Unlike
+[`_normalise_phase_reducers`](@ref), there is no grouping/pooling concept here — every
+`vars_delay` element is already its own independent reduction unit — so this is a plain
+positional pairing. A scalar `Reducer` broadcasts: the same spec is independently fit
+per variable. A `Vector{<:Reducer}` must match `n` exactly, and pairs positionally (for
+per-variable hyperparameters, or entirely different reducer types per variable). Callers
+must ensure `vars_delay` (or, when `vars_delay=nothing`, `delay`) is passed sorted and
+duplicate-free when using the `Vector` form — see
+[`_check_sorted_unique_for_pairing`](@ref).
+"""
+_normalise_delay_reducers(spec::Reducer, n::Int) = fill(spec, n)
+function _normalise_delay_reducers(specs::AbstractVector{<:Reducer}, n::Int)
+    length(specs) == n || throw(DimensionMismatch(
+        "reducer_delay has $(length(specs)) entries but vars_delay specifies " *
+        "$n variable(s)"))
+    return collect(specs)
+end
+
 ## Core fit entry point ##
 
 """
@@ -475,6 +565,18 @@ The pipeline applies these stages in order:
 5. `reducer_phase` — global dimensionality reduction to the final phase space.
 6. `std_phase` — z-score the final phase coordinates.
 
+`d`/`τ` (embedding dimension/lag) are each either a scalar `Int` (uniform across every
+delayed variable — the default) or an `AbstractVector{Int}` with one entry per element
+of the normalized `delay` selection, for a per-variable window depth/lag. A vector `d`/`τ`
+must be given in the same order as the raw `delay` input, which must itself be sorted and
+duplicate-free in that case (`ArgumentError` otherwise — see
+[`_check_sorted_unique_for_pairing`](@ref); this only applies when pairing a `Vector`,
+never to the default scalar case).
+
+Passing `delay=nothing`/`delay=[]` (no variable delay-embedded) now consumes no history
+at all regardless of `d`/`τ` (`n′ = N`) — previously a scalar `d>1` still truncated `n′`
+by `(d-1)τ` columns even though nothing was actually windowed.
+
 # Keyword arguments
 
 ## Stage toggles
@@ -485,10 +587,16 @@ The pipeline applies these stages in order:
   covariance-based) delay-embedding and reduction stages. It is purely an
   input-conditioning choice, independent of any `asinh` used by
   [`Decoder`](@ref)/[`Propagator`](@ref) targets.
-- `reducer_delay::Union{Nothing,Reducer}=PCAReducer()`: per-variable reduction applied to
-  each delay block. `nothing` skips reduction. [`PCAReducer`](@ref), [`UMAPReducer`](@ref),
-  and [`DMapReducer`](@ref) select the method. Each spec bundles its own hyperparameters
-  (`n_components`, `pratio`, `n_neighbors`, `kernel`, extra `kwargs`).
+- `reducer_delay::Union{Nothing,Reducer,AbstractVector{<:Reducer}}=PCAReducer()`:
+  per-variable reduction applied to each delay block. `nothing` skips reduction.
+  [`PCAReducer`](@ref), [`UMAPReducer`](@ref), and [`DMapReducer`](@ref) select the
+  method. Each spec bundles its own hyperparameters (`n_components`, `pratio`,
+  `n_neighbors`, `kernel`, extra `kwargs`). A scalar spec broadcasts: the same spec is
+  independently fit per variable in `vars_delay`. A `Vector{<:Reducer}` must match
+  `length(vars_delay)` exactly (after `vars_delay=nothing` normalizes to "every delayed
+  variable") and pairs positionally, for per-variable hyperparameters or entirely
+  different reducer types per variable — see `vars_delay` below for the ordering
+  requirement this imposes.
 
   This is on by default for two reasons. First, delay-embedding intentionally goes to a
   *high* dimension for forecast accuracy. Second, per-variable reduction alone (leaving
@@ -507,6 +615,14 @@ The pipeline applies these stages in order:
   reduces every variable in `delay` — today's all-or-nothing behavior. It must be a
   subset of `delay`. The rest of `delay` stays as raw `d`-row delay windows. Ignored
   (with a `@warn`) if `reducer_delay` is `nothing`.
+
+  This selector is silently sorted and deduplicated when `reducer_delay` is a plain
+  scalar spec (order doesn't matter — every selected variable gets the same spec). When
+  `reducer_delay` is instead a `Vector`, that silent reordering would risk mis-pairing
+  `reducer_delay[k]` to the wrong variable, so it is disallowed: `vars_delay` (or, when
+  `vars_delay=nothing`, `delay` itself, which then determines the pairing order) must
+  already be sorted ascending with no duplicates, or `_fit_embedding` throws an
+  `ArgumentError` rather than silently mis-pairing.
 - `reducer_phase::Union{Nothing,Reducer,AbstractVector}=nothing`: reduction pooling the
   rows named by `vars_phase` into phase space. Uses the same spec types as
   `reducer_delay`. A scalar spec broadcasts across every group in a multi-group
@@ -535,36 +651,51 @@ The pipeline applies these stages in order:
 """
 function _fit_embedding(
         Y::AbstractMatrix{T},
-        d::Int,
-        τ::Int = 1;
+        d::Union{Int, AbstractVector{Int}},
+        τ::Union{Int, AbstractVector{Int}} = 1;
         delay::Union{Nothing, Int, AbstractVector{Int}} = 1:size(Y, 1),
         asinh::Bool = false,
-        reducer_delay::Union{Nothing, Reducer} = PCAReducer(),
+        reducer_delay::Union{Nothing, Reducer, AbstractVector{<:Reducer}} = PCAReducer(),
         vars_delay::Union{Nothing, Int, AbstractVector{Int}} = nothing,
         reducer_phase::Union{Nothing, Reducer, AbstractVector} = nothing,
         vars_phase::Union{Nothing, Int, AbstractVector} = nothing
 ) where {T <: AbstractFloat}
     dim_data = size(Y, 1)
     N = size(Y, 2)
-    n = N - (d - 1) * τ
-    n > 0 || throw(ArgumentError("Y must have more than (d-1)τ = $((d - 1) * τ) columns"))
+
+    (d isa AbstractVector || τ isa AbstractVector) &&
+        _check_sorted_unique_for_pairing(delay, "delay")
+    delay_vec = _normalise_delay(delay, dim_data)
+    d_vec = _normalise_delay_dτ(d, length(delay_vec), "d")
+    τ_vec = _normalise_delay_dτ(τ, length(delay_vec), "τ")
+
+    n = N - (delay_window(d_vec, τ_vec) - 1)
+    n > 0 || throw(ArgumentError("Y must have more than delay_window(d,τ)-1 = " *
+        "$(delay_window(d_vec, τ_vec) - 1) columns"))
 
     vars_delay !== nothing && isnothing(reducer_delay) && @warn "vars_delay was given but " *
         "reducer_delay is `nothing` — ignoring vars_delay, nothing to reduce."
 
-    delay_vec = _normalise_delay(delay, dim_data)
+    if reducer_delay isa AbstractVector{<:Reducer}
+        raw, nm = vars_delay !== nothing ? (vars_delay, "vars_delay") : (delay, "delay")
+        _check_sorted_unique_for_pairing(raw, nm)
+    end
     vars_delay_vec = _normalise_vars(vars_delay, delay_vec, "vars_delay", "delay")
 
     s0, Y_std = _fit_std(Y)
     a0 = asinh ? _ASINH : _NO
     apply!(Y_std, a0, Y_std)
 
-    drows = delay_rows(dim_data, delay_vec, d)
+    drows = delay_rows(dim_data, delay_vec, d_vec)
     X = Matrix{T}(undef, drows, n)
-    delay_embed!(X, Y_std, d, τ, delay_vec)
+    delay_embed!(X, Y_std, d_vec, τ_vec, delay_vec)
 
-    r0, Z_delay = isnothing(reducer_delay) ? (_NO, copy(X)) :
-                  _fit_delay_reducer(X, delay_vec, vars_delay_vec, dim_data, d, reducer_delay)
+    r0, Z_delay = if isnothing(reducer_delay)
+        (_NO, copy(X))
+    else
+        specs_delay = _normalise_delay_reducers(reducer_delay, length(vars_delay_vec))
+        _fit_delay_reducer(X, delay_vec, vars_delay_vec, dim_data, d_vec, specs_delay)
+    end
 
     # Standardize between the delay reducer and the phase reducer, but only when it
     # earns its keep. This requires a delay reduction to have actually happened (`r0` is
@@ -586,7 +717,7 @@ function _fit_embedding(
                 "vectors, or a scalar Reducer to broadcast across groups"))
         r0_vars = r0 isa DelayReducer ? r0.vars : Int[]
         r0_outdims = r0 isa DelayReducer ? r0.outdims : Int[]
-        spans = _var_row_spans(dim_data, delay_vec, r0_vars, r0_outdims, d)
+        spans = _var_row_spans(dim_data, delay_vec, r0_vars, r0_outdims, d_vec)
         groups_idx = _normalise_phase_groups(vars_phase, dim_data)
         specs = _normalise_phase_reducers(reducer_phase, length(groups_idx))
         _fit_phase_reducer(Z_delay, specs, groups_idx, spans, dim_data)
@@ -595,7 +726,7 @@ function _fit_embedding(
     s2, Z_final = _fit_std(Z_phase)
 
     dim_phase = size(Z_final, 1)
-    enc = Encoder{T}(d, τ, dim_data, delay_vec, dim_phase, s0, a0, r0, s1, r1, s2)
+    enc = Encoder{T}(d_vec, τ_vec, dim_data, delay_vec, dim_phase, s0, a0, r0, s1, r1, s2)
 
     return Embedding(enc, StateSpaceSet(Matrix{T}(transpose(Z_final))))
 end

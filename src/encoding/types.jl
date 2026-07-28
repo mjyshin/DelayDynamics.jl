@@ -34,11 +34,17 @@ const _ASINH = AsinhStage()
     DelayReducer{T, R}
 
 A per-variable dimensionality reducer applied to a subset of input rows after delay
-embedding. `delay` lists every row that was delay-embedded (`d` rows each). `vars`
-(⊆ `delay`) lists the subset that is actually reduced. Each entry of `vars` has one
-fitted reducer. All reducers share the same concrete type `R`, so Julia can generate
-one specialized inner loop for the whole sweep. Delayed variables in `delay` but not in
-`vars` pass through as raw `d`-row blocks (see [`apply_delay_reducer!`](@ref)).
+embedding. `delay` lists every row that was delay-embedded (`d[i]` rows each, `d`
+aligned with `delay`). `vars` (⊆ `delay`) lists the subset that is actually reduced.
+Each entry of `vars` has one fitted reducer. When every `vars_delay` entry uses the same
+`reducer_delay` spec (the common case), `R` is one concrete type and Julia generates a
+single specialized inner loop for the whole sweep — same as [`PhaseReducer`](@ref), `R`
+can also become a small `Union` of concrete types when `vars_delay` entries use
+different reducer specs; this is tolerated by the type system (`predict`/
+`_reducer_outdim` dispatch resolves correctly per-element regardless), at the cost of
+the inner loop union-splitting rather than fully specializing. Delayed variables in
+`delay` but not in `vars` pass through as raw `d[i]`-row blocks (see
+[`apply_delay_reducer!`](@ref)).
 
 `R` is typically `PCA{T}`, `DiffusionMap{T}`, or `UMAP.UMAPResult`.
 """
@@ -134,7 +140,8 @@ compile time. `std_data` and `std_phase` are always active `ZScoreTransform` sta
 - `R1`: phase reducer (`PhaseReducer{T,R}` or `NoStage`)
 
 # Fields
-- `d`, `τ`: delay-embedding dimension and lag
+- `d`, `τ`: delay-embedding dimension and lag, one entry per element of `delay` (a
+  uniform scalar input broadcasts to every entry — today's default)
 - `dim_data`: number of input rows (ambient data dimension)
 - `delay`: indices of rows that get delay-embedded. Non-`delay` rows pass through as 1×n′
 - `dim_phase`: cached phase-space dimension (output rows of `predict`)
@@ -144,8 +151,8 @@ compile time. `std_data` and `std_phase` are always active `ZScoreTransform` sta
   `NoStage`) when a `reducer_delay` was applied *and* a `reducer_phase` follows.
 """
 struct Encoder{T <: AbstractFloat, A0, R0, S1, R1}
-    d::Int
-    τ::Int
+    d::Vector{Int}
+    τ::Vector{Int}
     dim_data::Int
     delay::Vector{Int}
     dim_phase::Int
@@ -158,8 +165,8 @@ struct Encoder{T <: AbstractFloat, A0, R0, S1, R1}
     std_phase::ZScoreTransform{T, Vector{T}}
 
     function Encoder{T}(
-            d::Int,
-            τ::Int,
+            d::Vector{Int},
+            τ::Vector{Int},
             dim_data::Int,
             delay::Vector{Int},
             dim_phase::Int,
@@ -170,14 +177,18 @@ struct Encoder{T <: AbstractFloat, A0, R0, S1, R1}
             reducer_phase::R1,
             std_phase::ZScoreTransform{T, Vector{T}}
     ) where {T <: AbstractFloat, A0, R0, S1, R1}
-        d > 0 || throw(ArgumentError("d must be a positive integer, got $d"))
-        τ > 0 || throw(ArgumentError("τ must be a positive integer, got $τ"))
         dim_data > 0 || throw(ArgumentError("dim_data must be positive, got $dim_data"))
         dim_phase > 0 || throw(ArgumentError("dim_phase must be positive, got $dim_phase"))
         all(1 .≤ delay .≤ dim_data) ||
             throw(ArgumentError("every delay index must satisfy 1 ≤ v ≤ $dim_data"))
         issorted(delay) && allunique(delay) ||
             throw(ArgumentError("delay must be sorted and unique"))
+        length(d) == length(delay) || throw(DimensionMismatch(
+            "d has $(length(d)) entries, expected length(delay) = $(length(delay))"))
+        length(τ) == length(delay) || throw(DimensionMismatch(
+            "τ has $(length(τ)) entries, expected length(delay) = $(length(delay))"))
+        all(>(0), d) || throw(ArgumentError("every entry of d must be positive, got $d"))
+        all(>(0), τ) || throw(ArgumentError("every entry of τ must be positive, got $τ"))
 
         return new{T, A0, R0, S1, R1}(
             d, τ, dim_data, delay, dim_phase,
@@ -222,36 +233,50 @@ Base.size(enc::Encoder, i::Int) = size(enc)[i]
 
 Number of rows produced by the delay-embedding stage.
 
-Rows in `delay` are expanded into `d` lagged copies (one row each). Rows not in `delay`
-pass through as a single row. Total = `d * length(delay) + (dim_data - length(delay))`.
+Rows in `delay` are expanded into `d` lagged copies each (one row each; `d` a uniform
+scalar, or an `AbstractVector{Int}` aligned with `delay` for a per-variable window
+depth). Rows not in `delay` pass through as a single row. Total =
+`sum(d) + (dim_data - length(delay))` (`d * length(delay) + ...` in the uniform-scalar
+case).
 """
 function delay_rows(dim_data::Int, delay::AbstractVector{Int}, d::Int)
     d * length(delay) + (dim_data - length(delay))
+end
+function delay_rows(dim_data::Int, delay::AbstractVector{Int}, d::AbstractVector{Int})
+    sum(d; init = 0) + (dim_data - length(delay))
 end
 
 """
     delay_window(d, τ) -> Int
 
 Number of input time points needed to produce ONE delay-embedded column. This is the
-minimum buffer width consumed by `predict_step!`.
+minimum buffer width consumed by `predict_step!`. For per-variable `d`/`τ`
+(`AbstractVector{Int}`, aligned with `delay`), this is the *maximum* window across every
+delayed variable — the shared raw-data buffer must be sized for the variable that needs
+the deepest history; variables with a smaller window simply use a sub-range of it (see
+[`delay_embed!`](@ref)). `= 1` when `d`/`τ` is empty (no delay embedding at all).
 """
 delay_window(d::Int, τ::Int) = (d - 1) * τ + 1
+function delay_window(d::AbstractVector{Int}, τ::AbstractVector{Int})
+    isempty(d) ? 1 : maximum(delay_window(di, τi) for (di, τi) in zip(d, τ))
+end
 
 """
     _var_row_spans(dim_data, delay, vars, outdims, d) -> Vector{UnitRange{Int}}
 
 Row span (into the matrix produced by the `reducer_delay` stage) contributed by each
 original variable `1:dim_data`. The width is `1` if the variable is not in `delay`
-(never delayed), `d` if it is in `delay` but not in `vars` (delayed, not reduced), or
-`outdims[k]` if it is in `vars` (delayed and reduced, `k` its position in `vars`). Pass
-`vars = outdims = Int[]` when there is no `reducer_delay` stage — every delayed variable
-then gets width `d`.
+(never delayed), `d[vi]` if it is in `delay` but not in `vars` (delayed, not reduced,
+`vi` its position in `delay`), or `outdims[k]` if it is in `vars` (delayed and reduced,
+`k` its position in `vars`). Pass `vars = outdims = Int[]` when there is no
+`reducer_delay` stage — every delayed variable then gets width `d[vi]`.
 
 Used once at fit time to translate a `vars_phase` selection (indices into `1:dim_data`)
 into row ranges of the pre-`reducer_phase` matrix.
 """
 function _var_row_spans(
-        dim_data::Int, delay::Vector{Int}, vars::Vector{Int}, outdims::Vector{Int}, d::Int
+        dim_data::Int, delay::Vector{Int}, vars::Vector{Int},
+        outdims::Vector{Int}, d::Vector{Int}
 )
     spans = Vector{UnitRange{Int}}(undef, dim_data)
     row = 1
@@ -263,7 +288,7 @@ function _var_row_spans(
                 w = outdims[ri]
                 ri += 1
             else
-                w = d
+                w = d[vi]
             end
             spans[i] = row:(row + w - 1)
             row += w
@@ -351,8 +376,14 @@ _reduced_vars(enc::Encoder) = sort(setdiff(1:enc.dim_data, _unreduced_vars(enc))
 # UMAP's spectral init isn't thread-safe. Forecast loops must downgrade to serial
 # execution when the encoder uses a UMAP reducer anywhere in the pipeline.
 _stage_uses_umap(::NoStage) = false
-_stage_uses_umap(::DelayReducer{T, <:UMAP.UMAPResult}) where {T <: AbstractFloat} = true
-_stage_uses_umap(::DelayReducer) = false
+# Runtime element check, not a type-parameter dispatch: `DelayReducer{T,R}`'s `R` can be
+# a small `Union` when `vars_delay` entries use different reducer specs (see
+# `DelayReducer`'s docstring), in which case `DelayReducer{T,Union{...}} <: DelayReducer{
+# T,<:UMAP.UMAPResult}` is false even when a UMAP reducer is present among `dr.reducers`.
+# A parametric-dispatch check would silently miss that case. Mirrors `PhaseReducer`'s
+# check below, which has always been runtime-based.
+_stage_uses_umap(dr::DelayReducer) =
+    any(r -> r isa UMAP.UMAPResult || r isa ConsensusUMAP, dr.reducers)
 _stage_uses_umap(pr::PhaseReducer) =
     any(r -> r isa UMAP.UMAPResult || r isa ConsensusUMAP, pr.reducers)
 
@@ -372,7 +403,6 @@ end
 # loaded after encoder.jl.
 
 _reducer_outdim(c::ConsensusUMAP) = outdim(c)
-_stage_uses_umap(::DelayReducer{T, <:ConsensusUMAP}) where {T <: AbstractFloat} = true
 
 ## Support predict() on a raw (non-Consensus) UMAP result ##
 #

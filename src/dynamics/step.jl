@@ -50,7 +50,7 @@ function build_initial_state(
     Δt_max = maximum(dynamics.propagator.Δt)
     n_y = max(Δt_max, delay_window(enc.d, enc.τ))
     n_z = Δt_max
-    n_hist = (enc.d - 1) * enc.τ + Δt_max
+    n_hist = delay_window(enc.d, enc.τ) - 1 + Δt_max
     size(Y, 2) ≥ n_hist || throw(
         DimensionMismatch(
         "Y has $(size(Y, 2)) time columns, need at least $n_hist"
@@ -77,7 +77,7 @@ function build_initial_state(dynamics::ExtendedDataDynamics{F, Di, P, Do, K},
     Δt_max = maximum(dynamics.propagator.Δt)
     n_y = max(Δt_max, delay_window(enc.d, enc.τ))
     n_z = Δt_max
-    n_hist = (enc.d - 1) * enc.τ + Δt_max
+    n_hist = delay_window(enc.d, enc.τ) - 1 + Δt_max
     size(Y, 2) ≥ n_hist || throw(
         DimensionMismatch(
         "Y has $(size(Y, 2)) time columns, need at least $n_hist"

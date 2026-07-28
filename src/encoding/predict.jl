@@ -22,7 +22,7 @@ mutable struct EncoderCache{T <: AbstractFloat}
     #                         sel_ranges is fragmented across >1 run. The common
     #                         contiguous case, including "reduce everything", needs none.)
 
-    # Step buffers (fixed width = (d-1)τ + 1)
+    # Step buffers (fixed width = delay_window(d,τ))
     y_std::Matrix{T}        # dim_data × w
     x::Vector{T}            # delay_rows
     z_delay::Vector{T}      # n_after_reducer
@@ -39,10 +39,11 @@ you only need [`predict_step!`](@ref).
 function make_cache(enc::Encoder{T}, N::Int = 0) where {T}
     d, τ = enc.d, enc.τ
     dim_data = enc.dim_data
-    n = N > 0 ? N - (d - 1) * τ : 0
+    n = N > 0 ? N - (delay_window(d, τ) - 1) : 0
     n ≥ 0 || throw(
         ArgumentError(
-        "N must exceed (d-1)τ = $((d - 1) * τ) to have valid output columns, got N=$N"
+        "N must exceed delay_window(d,τ)-1 = $(delay_window(d, τ) - 1) to have valid " *
+        "output columns, got N=$N"
     )
     )
     drows = delay_rows(dim_data, enc.delay, d)
@@ -71,13 +72,23 @@ end
 
 # `delay` is ignored here. `dr.delay`/`dr.vars` are self-contained. Unlike an
 # externally-threaded copy, they can never drift out of sync with the reducer they
-# describe.
-function _after_reducer_rows(dr::DelayReducer, dim_data::Int, ::Vector{Int}, d::Int)
-    sum(dr.outdims; init = 0) + d * (length(dr.delay) - length(dr.vars)) +
-        (dim_data - length(dr.delay))
+# describe. `d` is aligned with `dr.delay` (its full length), so unreduced variables'
+# widths are summed via the same double-pointer walk `_var_row_spans` uses (`dr.vars`
+# is a sorted subsequence of `dr.delay`).
+function _after_reducer_rows(dr::DelayReducer, dim_data::Int, ::Vector{Int}, d::Vector{Int})
+    unreduced = 0
+    ri = 1
+    @inbounds for vi in eachindex(dr.delay)
+        if ri ≤ length(dr.vars) && dr.vars[ri] == dr.delay[vi]
+            ri += 1
+        else
+            unreduced += d[vi]
+        end
+    end
+    sum(dr.outdims; init = 0) + unreduced + (dim_data - length(dr.delay))
 end
 
-function _after_reducer_rows(::NoStage, dim_data::Int, delay::Vector{Int}, d::Int)
+function _after_reducer_rows(::NoStage, dim_data::Int, delay::Vector{Int}, d::Vector{Int})
     delay_rows(dim_data, delay, d)
 end
 
@@ -121,9 +132,10 @@ function predict!(
     )
     )
     N = size(Y, 2)
-    n = N - (enc.d - 1) * enc.τ
+    n = N - (delay_window(enc.d, enc.τ) - 1)
     n > 0 ||
-        throw(ArgumentError("Y must have more than (d-1)τ = $((enc.d - 1) * enc.τ) columns"))
+        throw(ArgumentError("Y must have more than delay_window(d,τ)-1 = " *
+            "$(delay_window(enc.d, enc.τ) - 1) columns"))
     size(Z, 1) == enc.dim_phase || throw(
         DimensionMismatch(
         "Z has $(size(Z, 1)) rows, expected dim_phase = $(enc.dim_phase)"
@@ -173,7 +185,7 @@ end
     predict(enc::Encoder, y) -> StateSpaceSet{P, T}
 
 Encode `y` and return the phase embedding as a `StateSpaceSet` with
-`n′ = n - (d-1)τ` points of dimension `P`.
+`n′ = n - (delay_window(d,τ)-1)` points of dimension `P`.
 
 Preferred inputs: `StateSpaceSet`, `ColVecs`, `RowVecs`, or
 `AbstractVector{<:AbstractVector}` (each element is one sample). A plain
@@ -187,7 +199,7 @@ function predict(
 ) where {T}
     Y = _to_colmajor(y)
     N = size(Y, 2)
-    n = N - (enc.d - 1) * enc.τ
+    n = N - (delay_window(enc.d, enc.τ) - 1)
     Z = Matrix{T}(undef, enc.dim_phase, n)
     predict!(Z, enc, Y)
     return StateSpaceSet(Matrix{T}(transpose(Z)))
@@ -195,7 +207,7 @@ end
 
 function predict(enc::Encoder{T}, y::AbstractVector{<:Real}) where {T}
     N = length(y)
-    n = N - (enc.d - 1) * enc.τ
+    n = N - (delay_window(enc.d, enc.τ) - 1)
     Z = Matrix{T}(undef, enc.dim_phase, n)
     predict!(Z, enc, reshape(y, 1, :))
     return StateSpaceSet(Matrix{T}(transpose(Z)))
@@ -206,8 +218,9 @@ end
 """
     predict_step!(z, enc::Encoder, Y_window; cache)
 
-Encode the *single* most recent timestep represented by `Y_window` (`dim_data × ((d-1)τ+1)`).
-`z` is a length-`dim_phase` vector that receives the phase point. Returns `z`.
+Encode the *single* most recent timestep represented by `Y_window`
+(`dim_data × delay_window(enc.d, enc.τ)`). `z` is a length-`dim_phase` vector that
+receives the phase point. Returns `z`.
 
 This replaces the `predict(enc, Y_buf)[end]` pattern in tight forecast loops. That
 pattern encoded an entire buffer just to discard everything except the last point.

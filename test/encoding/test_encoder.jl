@@ -385,8 +385,13 @@ end
     end
 
     @testset "degenerate width-1 reducer guards" begin
-        # d=1: every delayed variable's block is 1 row — nothing for reducer_delay to reduce.
-        emb = @test_logs (:warn, r"reducer_delay") Embedding(StateSpaceSet(y2), 1, 1;
+        # d=1: every delayed variable's block is 1 row — nothing for reducer_delay to
+        # reduce. Degeneracy is decided per variable (one @warn per delayed variable,
+        # each still individually filtered/dropped), so all 3 selected variables (delay
+        # = 1:3) each get their own warning; the stage still falls back to NoStage only
+        # because *every* one of them degenerates.
+        emb = @test_logs (:warn, r"reducer_delay") (:warn, r"reducer_delay") (
+            :warn, r"reducer_delay") Embedding(StateSpaceSet(y2), 1, 1;
             delay = 1:3, reducer_delay = PCAReducer(), reducer_phase = nothing)
         @test emb.encoder.reducer_delay isa DelayDynamics.NoStage
 
@@ -576,4 +581,178 @@ end
         reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.5), iterations = 2)
     @test dyn isa DelayDynamics.DataDynamics
     @test DelayDynamics.indim(dyn.embedding.encoder) == 1
+end
+
+@testset "multi reducer_delay" begin
+    Random.seed!(37)
+    n_vars6, N6 = 5, 150
+    y6 = randn(N6, n_vars6)
+    d6 = 6
+
+    @testset "different specs per variable" begin
+        emb = Embedding(StateSpaceSet(y6), d6, 1;
+            delay = 1:5, vars_delay = [1, 2, 3],
+            reducer_delay = [
+                PCAReducer(pratio = 0.95), PCAReducer(pratio = 0.3), PCAReducer(pratio = 0.95)],
+            reducer_phase = nothing)
+        dr = emb.encoder.reducer_delay
+        @test dr isa DelayDynamics.DelayReducer
+        @test length(dr.reducers) == 3
+        @test dr.outdims[2] ≤ dr.outdims[1]        # lower pratio → no more components
+        @test dr.reducers[1] !== dr.reducers[3]    # independently fit despite same pratio
+
+        Z = predict(emb.encoder, StateSpaceSet(y6))
+        @test maximum(abs.(Matrix(Z) .- Matrix(emb.z))) < 1.0e-8
+
+        enc = emb.encoder
+        Y6 = Matrix(y6')
+        w = delay_window(enc.d, enc.τ)
+        Yw = Y6[:, (end - w + 1):end]
+        z = Vector{eltype(enc)}(undef, outdim(enc))
+        predict_step!(z, enc, Yw; cache = make_step_cache(enc))
+        @test z ≈ Vector(Z[end]) atol = 1.0e-8
+    end
+
+    @testset "broadcast-scalar equivalence" begin
+        emb = Embedding(StateSpaceSet(y6), d6, 1;
+            delay = 1:5, vars_delay = [1, 2, 3], reducer_delay = PCAReducer(pratio = 0.9),
+            reducer_phase = nothing)
+        dr = emb.encoder.reducer_delay
+        @test length(dr.reducers) == 3
+        @test dr.reducers[1] !== dr.reducers[2]    # independently fit, not shared/aliased
+    end
+
+    @testset "reducer_delay length mismatch" begin
+        @test_throws DimensionMismatch Embedding(StateSpaceSet(y6), d6, 1;
+            delay = 1:5, vars_delay = [1, 2, 3], reducer_delay = [PCAReducer()],
+            reducer_phase = nothing)
+    end
+
+    @testset "heterogeneous reducer types correctly trigger uses_umap" begin
+        # Regression test for a dispatch bug found in adversarial review: `DelayReducer`'s
+        # UMAP-usage check used to pattern-match on the type parameter
+        # (`::DelayReducer{T,<:UMAP.UMAPResult}`), which silently misses a UMAP reducer
+        # once `vars_delay` entries use different reducer *types* — `DelayReducer{T,R}`'s
+        # `R` becomes a small `Union` rather than one concrete type, so the parametric
+        # match fails even though `dr.reducers` genuinely contains a UMAP result. Without
+        # the runtime-element-check fix, `uses_umap` below would silently return `false`.
+        emb = Embedding(StateSpaceSet(y6), d6, 1;
+            delay = 1:5, vars_delay = [1, 2],
+            reducer_delay = [
+                UMAPReducer(n_components = 2, n_neighbors = 8), PCAReducer(pratio = 0.9)],
+            reducer_phase = nothing)
+        @test uses_umap(emb.encoder)
+        Z = predict(emb.encoder, StateSpaceSet(y6))
+        @test all(isfinite, Matrix(Z))
+    end
+
+    @testset "per-variable degeneracy: only the degenerate variable drops" begin
+        # Per-variable d (Feature B) = [1,d6,d6,d6,d6]: variable 1's window is 1 row
+        # (nothing to reduce); variables 2/3 (in vars_delay) have real windows and must
+        # still be reduced, not cascade-skipped. match_mode=:any: variables 2/3 actually
+        # get fitted here (unlike the all-degenerate case above), which can incidentally
+        # trigger MultivariateStats' unrelated `outdim` @depwarn (maxlog=1, so whether it
+        # fires here is an accident of what else ran earlier in the same process) — check
+        # our own @warn is present, not that it's the only log (same reasoning as the
+        # "min_components floor" testset above).
+        emb = @test_logs (:warn, r"reducer_delay") match_mode=:any Embedding(
+            StateSpaceSet(y6), [1, d6, d6, d6, d6], 1;
+            delay = 1:5, vars_delay = [1, 2, 3], reducer_delay = PCAReducer(pratio = 0.9),
+            reducer_phase = nothing)
+        dr = emb.encoder.reducer_delay
+        @test dr isa DelayDynamics.DelayReducer
+        @test dr.vars == [2, 3]    # variable 1 dropped, 2 and 3 kept
+    end
+
+    @testset "unsorted vars_delay + vector reducer_delay: ArgumentError" begin
+        @test_throws ArgumentError Embedding(StateSpaceSet(y6), d6, 1;
+            delay = 1:5, vars_delay = [3, 1], reducer_delay = [PCAReducer(), PCAReducer()],
+            reducer_phase = nothing)
+    end
+
+    @testset "unsorted delay (vars_delay=nothing) + vector reducer_delay: ArgumentError" begin
+        @test_throws ArgumentError Embedding(StateSpaceSet(y6), d6, 1;
+            delay = [3, 1, 2], reducer_delay = fill(PCAReducer(), 3), reducer_phase = nothing)
+    end
+end
+
+@testset "per-variable d/τ" begin
+    Random.seed!(43)
+    n_vars7, N7 = 4, 200
+    y7 = randn(N7, n_vars7)
+
+    @testset "delay_embed! generalized formula (hand-verified)" begin
+        # Direct, hand-computed check of the per-variable index formula (not routed
+        # through fitting/reduction, to isolate the embedding math itself). 2 variables,
+        # delay=[1,2], d=[3,2], τ=[1,2]: var 1's window ((3-1)*1+1=3) is the deepest, so
+        # wmax=3; var 2's own window is only 2 wide ((2-1)*2+1=3, coincidentally also 3
+        # here since its lag is 2 — chosen so both variables' *windows* are equal width
+        # but their *lag patterns* differ, exercising the per-variable col_start term).
+        Y = Matrix{Float64}(reshape(1:20, 2, 10))    # Y[1,:] odd 1:2:19, Y[2,:] even 2:2:20
+        d = [3, 2]
+        τ = [1, 2]
+        delay = [1, 2]
+        wmax = delay_window(d, τ)
+        @test wmax == 3
+        n′ = size(Y, 2) - (wmax - 1)
+        @test DelayDynamics.delay_rows(2, delay, d) == 5
+        Z = Matrix{Float64}(undef, 5, n′)
+        DelayDynamics.delay_embed!(Z, Y, d, τ, delay)
+
+        expected = vcat(
+            reshape(Y[1, 1:8], 1, :),      # var1, j=1 (oldest): lag (d-1)τ=2
+            reshape(Y[1, 2:9], 1, :),      # var1, j=2: lag τ=1
+            reshape(Y[1, 3:10], 1, :),     # var1, j=3 ("now"): lag 0
+            reshape(Y[2, 1:8], 1, :),      # var2, j=1 (oldest): lag τ=2
+            reshape(Y[2, 3:10], 1, :)      # var2, j=2 ("now"): lag 0
+        )
+        @test Z == expected
+
+        z = Vector{Float64}(undef, 5)
+        Yw = Y[:, (end - wmax + 1):end]
+        DelayDynamics.delay_embed_step!(z, Yw, d, τ, delay)
+        @test z == Z[:, end]
+    end
+
+    @testset "distinct d/τ per delayed variable, end-to-end" begin
+        d7 = [5, 3, 4]
+        τ7 = [1, 2, 1]
+        emb = Embedding(StateSpaceSet(y7), d7, τ7;
+            delay = 1:3, reducer_delay = nothing, reducer_phase = nothing)
+        enc = emb.encoder
+        @test enc.d == d7
+        @test enc.τ == τ7
+        wmax = delay_window(d7, τ7)
+        @test wmax == maximum((d7 .- 1) .* τ7 .+ 1)
+        @test DelayDynamics.delay_rows(n_vars7, enc.delay, enc.d) == sum(d7) + 1  # var 4 never delayed
+
+        Z = predict(enc, StateSpaceSet(y7))
+        @test maximum(abs.(Matrix(Z) .- Matrix(emb.z))) < 1.0e-8
+
+        Y7 = Matrix(y7')
+        Yw = Y7[:, (end - wmax + 1):end]
+        z = Vector{eltype(enc)}(undef, outdim(enc))
+        predict_step!(z, enc, Yw; cache = make_step_cache(enc))
+        @test z ≈ Vector(Z[end]) atol = 1.0e-8
+    end
+
+    @testset "length mismatch / non-positive entries" begin
+        @test_throws DimensionMismatch Embedding(StateSpaceSet(y7), [3, 3], 1;
+            delay = 1:3, reducer_delay = nothing, reducer_phase = nothing)
+        @test_throws ArgumentError Embedding(StateSpaceSet(y7), [3, 0, 3], 1;
+            delay = 1:3, reducer_delay = nothing, reducer_phase = nothing)
+    end
+
+    @testset "delay=nothing + scalar d>1: no truncation" begin
+        # Accepted behavior change vs. the pre-vectorization code: nothing is windowed,
+        # so no history should be consumed regardless of the (otherwise-unused) scalar d.
+        emb = Embedding(StateSpaceSet(y7), 5, 1;
+            delay = nothing, reducer_delay = nothing, reducer_phase = nothing)
+        @test length(emb.z) == N7
+    end
+
+    @testset "unsorted delay + vector d: ArgumentError" begin
+        @test_throws ArgumentError Embedding(StateSpaceSet(y7), [4, 3, 5], 1;
+            delay = [3, 1, 2], reducer_delay = nothing, reducer_phase = nothing)
+    end
 end

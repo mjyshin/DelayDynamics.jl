@@ -125,7 +125,9 @@ Implementation follows the author's MATLAB reference code (VBDM.m in Diffusion-F
 
 # Fields
 - `X`: training data (`n_in × n`).
-- `λ`: top-`n_out` non-trivial eigenvalues of L̂, sorted descending ∈ (-1,1).
+- `λ`: top-`n_out` non-trivial eigenvalues of L̂, sorted descending. These lie in `(-1,1)`
+  for a typical `n_out` (small compared to `n`). L̂'s full spectrum can go below `-1` if
+  `n_out` is close to `n`.
 - `Ψ`: eigenvectors of L̂ at training points (`n × n_out`).
 - `ρ0`: pilot bandwidths `ρ₀(xᵢ)`. Stored for Nyström pilot density computation.
 - `ρ`: normalized bandwidth function `ρ(xᵢ) = q₀(xᵢ)^β / mean(q₀^β)`.

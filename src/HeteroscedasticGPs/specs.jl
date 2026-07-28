@@ -40,25 +40,28 @@ end
 MLHGP(; max_iter::Int = 20, tol::Real = 1.0e-4) = MLHGP(max_iter, Float64(tol))
 
 """
-    ImprovedMLHGP(; v=1)
+    ImprovedMLHGP(; v=1, loo_correct=false)
 
 Zhang & Ni (2020) improved MLHGP. `v` is the moment power used to build the noise
 pseudo-targets: `v=1` (default) uses absolute deviations — the most robust choice;
-`v=2` uses variance moments.
+`v=2` uses variance moments. `loo_correct` is passed through to
+[`fit(::Type{AbstractImprovedMLHGP})`](@ref) — off by default; see that docstring
+before turning it on.
 """
 struct ImprovedMLHGP <: NoiseModel
     v::Int
+    loo_correct::Bool
 end
-ImprovedMLHGP(; v::Int = 1) = ImprovedMLHGP(v)
+ImprovedMLHGP(; v::Int = 1, loo_correct::Bool = false) = ImprovedMLHGP(v, loo_correct)
 
 """
-    Heteroscedastic(; v=1)
+    Heteroscedastic(; v=1, loo_correct=false)
 
 The recommended heteroscedastic noise model. A convenience alias constructor that
 returns an [`ImprovedMLHGP`](@ref). It is *not* a distinct type — you cannot dispatch
 on `::Heteroscedastic`. This is the default `noise` everywhere.
 """
-Heteroscedastic(; v::Int = 1) = ImprovedMLHGP(v)
+Heteroscedastic(; v::Int = 1, loo_correct::Bool = false) = ImprovedMLHGP(v, loo_correct)
 
 ## Multi-output coupling — how multiple outputs share structure ##
 

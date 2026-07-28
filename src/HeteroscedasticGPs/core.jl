@@ -229,17 +229,20 @@ contaminating an epistemic-only draw.
 """
 const default_epistemic_δmax = 1.0e-6
 
-## Leave-one-out residual correction (multi-output noise/signal PCA) ##
+## Leave-one-out residual correction (single- and multi-output noise/signal fitting) ##
 
 """
-    _hat_diag(ρ::AbstractGPs.PosteriorGP, ϵ²::Real) -> Vector
+    _hat_diag(ρ::AbstractGPs.PosteriorGP, ϵ²::Union{Real,AbstractVector{<:Real}}) -> Vector
 
-Diagonal of the GP "hat matrix" `H = K(K+ϵ²I)⁻¹` at the training points, i.e. how much
-each training point's own target leaks into its own posterior mean. Reuses `ρ`'s already-
-computed Cholesky factor of `K+ϵ²I` (`ρ.data.C`, from `posterior(fx, y)` in AbstractGPs)
-via the identity `H_ii = 1 - ϵ²·[C⁻¹]_ii` — no new factorization is needed.
+Diagonal of the GP "hat matrix" `H = K(K+D)⁻¹` (`D = ϵ²·I` for scalar `ϵ²`, `D =
+Diagonal(ϵ²)` for a per-point noise vector) at the training points, i.e. how much each
+training point's own target leaks into its own posterior mean. Reuses `ρ`'s already-
+computed Cholesky factor of `K+D` (`ρ.data.C`, from `posterior(fx, y)` in AbstractGPs)
+via the identity `H_ii = 1 - ϵ²ᵢ·[C⁻¹]_ii` — no new factorization is needed. The vector
+form of `ϵ²` is for `AbstractMLHGP`'s EM loop (`single/fit.jl`), whose signal GP carries
+per-point noise from its second iteration onward.
 """
-function _hat_diag(ρ::AbstractGPs.PosteriorGP, ϵ²::Real)
+function _hat_diag(ρ::AbstractGPs.PosteriorGP, ϵ²::Union{Real, AbstractVector{<:Real}})
     return 1 .- ϵ² .* diag(inv(ρ.data.C))
 end
 

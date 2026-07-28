@@ -396,25 +396,36 @@ end
         # The raw in-sample residual R=(I-H)e of a signal GP fit to its own training data
         # systematically underestimates the true noise variance (H's diagonal "leaks" each
         # point's own target into its own posterior mean). The LOO correction
-        # (_loo_correct_residual, using _hat_diag) should recover an estimate closer to
-        # the true noise variance than the raw residual.
-        rng = MersenneTwister(3)
+        # (_loo_correct_residual, using _hat_diag) should reduce that attenuation on
+        # average. A single draw is too noisy to test directly — the corrected MSE lands
+        # closer to σ²_true than the raw MSE on barely more than half of individual draws
+        # — so this averages over many independent draws, where the systematic bias
+        # reduction is clear.
         σ²_true = 0.25
         N = 25
-        xs = sort(rand(rng, N))
+        n_draws = 200
         f = x -> sin(2π * x)
-        y = f.(xs) .+ sqrt(σ²_true) .* randn(rng, N)
-        X = ColVecs(reshape(xs, 1, :))
 
-        gp = fit(AbstractHomoscedasticGP, X, y)
-        μ̂ = mean(gp.ρ(X))
-        R = y .- μ̂
-        hat = _hat_diag(gp.ρ, gp.θ.ϵ^2)
-        R_corr = vec(_loo_correct_residual(reshape(R, 1, :), reshape(hat, 1, :)))
+        mse_raw = Vector{Float64}(undef, n_draws)
+        mse_corr = Vector{Float64}(undef, n_draws)
+        for i in 1:n_draws
+            rng = MersenneTwister(i)
+            xs = sort(rand(rng, N))
+            y = f.(xs) .+ sqrt(σ²_true) .* randn(rng, N)
+            X = ColVecs(reshape(xs, 1, :))
 
-        mse_raw = mean(abs2, R)
-        mse_corr = mean(abs2, R_corr)
-        @test abs(mse_corr - σ²_true) < abs(mse_raw - σ²_true)
+            gp = fit(AbstractHomoscedasticGP, X, y)
+            μ̂ = mean(gp.ρ(X))
+            R = y .- μ̂
+            hat = _hat_diag(gp.ρ, gp.θ.ϵ^2)
+            R_corr = vec(_loo_correct_residual(reshape(R, 1, :), reshape(hat, 1, :)))
+
+            mse_raw[i] = mean(abs2, R)
+            mse_corr[i] = mean(abs2, R_corr)
+        end
+
+        @test mean(mse_raw) < σ²_true   # sanity check: raw residual is attenuated, as expected
+        @test abs(mean(mse_corr) - σ²_true) < abs(mean(mse_raw) - σ²_true)
     end
 
     @testset "K1b. mean_and_var matches separate mean()/var() calls (all 6 PCA types)" begin

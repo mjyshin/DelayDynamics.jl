@@ -128,7 +128,12 @@ Implementation follows the author's MATLAB reference code (VBDM.m in Diffusion-F
 - `λ`: top-`n_out` non-trivial eigenvalues of L̂, sorted descending. These lie in `(-1,1)`
   for a typical `n_out` (small compared to `n`). L̂'s full spectrum can go below `-1` if
   `n_out` is close to `n`.
-- `Ψ`: eigenvectors of L̂ at training points (`n × n_out`).
+- `Ψ`: eigenvectors of L̂ at training points (`n × n_out`), normalized so that
+  `(1/n)Σᵢ Ψⱼ(xᵢ)² · q(xᵢ)^(c₁-1) = 1` (a `q^(c₁-1)`-weighted L²  norm, Berry, Giannakis &
+  Harlim 2015, Appendix A). At the default `α=-d/4` (`c₁=1`) this weight is uniform to
+  `O(ϵ)` and the normalization reduces to plain L²; for other `α` (e.g. the
+  Laplace-Beltrami choice `α=1/2-d/4`, `c₁=0`) the weighting is required for `Ψ` to be
+  orthonormal with respect to the sampling/invariant measure.
 - `ρ0`: pilot bandwidths `ρ₀(xᵢ)`. Stored for Nyström pilot density computation.
 - `ρ`: normalized bandwidth function `ρ(xᵢ) = q₀(xᵢ)^β / mean(q₀^β)`.
 - `q0`: pilot density `q₀(xᵢ)` at training points. Retained for diagnostics; not read by

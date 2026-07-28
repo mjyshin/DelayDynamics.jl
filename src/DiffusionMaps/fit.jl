@@ -54,9 +54,10 @@ end
 """
     _bw_median_fixed(idx, dist) -> T
 
-Median heuristic for the fixed-bandwidth Gaussian kernel (Coifman & Lafon 2006).
-Returns `ϵ = median(d²ᵢⱼ)` over k-NN pairs. With kernel `exp(-d²/ϵ)` this sets
-`exp(-1)` at the median distance.
+Common median-distance heuristic for the fixed-bandwidth Gaussian kernel. Returns
+`ϵ = median(d²ᵢⱼ)` over k-NN pairs. With kernel `exp(-d²/ϵ)` this sets `exp(-1)` at the
+median distance. Coifman & Lafon (2006) do not specify this heuristic — they give only
+asymptotic growth criteria for ϵ (Criteria 4 and 5, p. 17-18), not a concrete recipe.
 """
 function _bw_median_fixed(
         idx::Vector{<:Vector{Int}},
@@ -81,18 +82,26 @@ end
 BGH automatic bandwidth selection (Berry, Giannakis & Harlim 2015, *Phys Rev E* 91:032915).
 
 Sweeps `ϵ` over a log-range and computes `S(ϵ) = Σ exp(-normd2/(factor·ϵ))`. The
-argmax of `d(log S)/d(log ϵ)` gives `ϵ*`. The slope there estimates `d_int ≈ 2·slope_max`.
+argmax of `d(log S)/d(log ϵ)` gives `ϵ*`, taken as the maximizing grid point (left
+endpoint) — not an interpolated value. The slope there estimates `d_int ≈ 2·slope_max`.
 
 `normd2` must include n self-distances (= 0) so that `S(ϵ_min) ≥ n > 0`. Without them,
 S → 0 as ϵ → 0 and the logsumexp slope is largest at ϵ_min, making the argmax degenerate.
 
-`factor` is 2 for the pre-kernel (pilot density) and 4 for the main kernel (VBDM.m).
+`factor` is 2 for the pre-kernel (pilot density) and 4 for the main kernel — this split is
+given explicitly in Berry, Giannakis & Harlim (2015), Appendix A, Eq. (A4) (pilot, factor 2)
+and Eq. (A2) (main, factor 4), and matches `VBDM.m`.
+
+The default sweep `ϵ_min=2^-30`, `ϵ_max=2^10`, `n_ϵs=401` (step 0.1 in log₂) reproduces
+Berry, Giannakis & Harlim (2015), Appendix A, Eq. (A7) and surrounding text ("we simply
+evaluate T(ϵ) for ϵ = 2^l where l = −30, −29.9, ..., 9.9, 10"), matching `VBDM.m:33`
+(`epss = 2.^(-30:.1:10)`) exactly.
 """
 function select_bandwidth_bgh(
         normd2::Vector{Float64},
         factor::Int;
-        ϵ_min::Float64 = 2.0^-40,
-        ϵ_max::Float64 = 2.0^40,
+        ϵ_min::Float64 = 2.0^-30,
+        ϵ_max::Float64 = 2.0^10,
         n_ϵs::Int = 401
 )
     ϵs = exp.(range(log(ϵ_min), log(ϵ_max); length = n_ϵs))
@@ -107,7 +116,7 @@ function select_bandwidth_bgh(
     log_ϵs = log.(ϵs)
     slopes = diff(S) ./ diff(log_ϵs)
     k_star = argmax(slopes)
-    ϵ_star = sqrt(ϵs[k_star] * ϵs[k_star + 1])    # geometric mean of bracket
+    ϵ_star = ϵs[k_star]    # left endpoint of the maximizing bracket (BGH 2015 Eq. (A7); VBDM.m:88)
     d_int = 2slopes[k_star]
     return ϵ_star, d_int
 end
@@ -120,13 +129,22 @@ end
 Fit a fixed-bandwidth diffusion map to the `n_in × n` data matrix `X`.
 
 Implements Coifman & Lafon (2006), Sections 3.1 and Appendix A. Every step cites the
-corresponding equation from that paper.
+corresponding formula from that paper — most of §3.1 and Appendix A are unnumbered prose,
+not numbered equations; each comment below says so explicitly rather than inventing an
+equation number the paper doesn't use.
 
 # Keyword arguments
-- `n_neighbors::Int=64`: k-NN graph size.
+- `n_neighbors::Int=ceil(√n)`: k-NN graph size. No source prescribes a fixed value; this
+  default matches the data-size scaling used by the author's own driver script
+  (`BuildModelVBDM.m:21`: `k = ceil(sqrt(T))`), and (unlike a fixed constant) is always
+  valid regardless of dataset size.
 - `ϵ::Union{Nothing,Real}=nothing`: Gaussian bandwidth. `nothing` triggers the median
   heuristic `ϵ = median(‖xᵢ-xⱼ‖²)` over k-NN pairs.
-- `α::Real=0.5`: density normalization (0=graph Laplacian, 0.5=Fokker-Planck, 1=Laplace-Beltrami).
+- `α::Real=0.5`: density normalization (0=graph Laplacian, 0.5=Fokker-Planck,
+  1=Laplace-Beltrami). This is a package default (the Fokker-Planck case, and the value
+  Berry & Harlim (2016) use for their own fixed-bandwidth comparison baseline in their
+  non-compact examples) — Coifman & Lafon present all three values as equally canonical
+  special cases with no single one author-prescribed.
 - `t::Int=1`: diffusion time.
 - `maxiter::Int=300`, `tol::Real=0.0`: ARPACK parameters.
 """
@@ -134,7 +152,7 @@ function fit(
         ::Type{FixedBwDiffusionMap},
         X::AbstractMatrix{<:AbstractFloat},
         r::Int = 2;
-        n_neighbors::Int = 64,
+        n_neighbors::Int = ceil(Int, sqrt(size(X, 2))),
         ϵ::Union{Nothing, Real} = nothing,
         α::Real = 0.5,
         t::Int = 1,
@@ -165,7 +183,7 @@ function fit(
 
     # Step 3: Sparse Gaussian kernel
     # K_ϵ(xᵢ,xⱼ) = exp(-‖xᵢ-xⱼ‖²/ϵ)
-    # Coifman & Lafon (2006), Definition 1 / Eq. (2).
+    # Coifman & Lafon (2006), §3, unnumbered isotropic kernel (p. 13).
     rows = Vector{Int}(undef, n * n_neighbors)
     cols = Vector{Int}(undef, n * n_neighbors)
     vals = Vector{T}(undef, n * n_neighbors)
@@ -181,27 +199,38 @@ function fit(
         end
     end
     K = sparse(rows, cols, vals, n, n)
-    K = max.(K, K')    # symmetrize
+    # Symmetrize. Coifman & Lafon require only kernel symmetry, not a specific k-NN
+    # symmetrization rule; VBDM.m has no fixed-bandwidth counterpart to compare against.
+    # `max` (rather than averaging) is used deliberately: on a one-directional k-NN edge
+    # (only one of xᵢ∈kNN(xⱼ), xⱼ∈kNN(xᵢ) stored), it recovers the true kernel value
+    # exp(-d²/ϵ), whereas (K+K')/2 would halve it. VariableBwDiffusionMap uses (K+K')/2
+    # instead, to match VBDM.m:96 exactly.
+    K = max.(K, K')
 
     # Step 4: Density estimate q_ϵ
     # q_ϵ(xᵢ) = Σⱼ K_ϵ(xᵢ,xⱼ)
-    # Coifman & Lafon (2006), Eq. (5).
+    # Coifman & Lafon (2006), §3.1 "Construction of the family of diffusions", unnumbered
+    # step (2) (p. 14).
     q = vec(sum(K; dims = 2))    # length n
 
     # Step 5: α-normalization
     # K̃_ϵ^(α)(xᵢ,xⱼ) = K_ϵ(xᵢ,xⱼ) / (q_ϵ(xᵢ)^α · q_ϵ(xⱼ)^α)
-    # Coifman & Lafon (2006), Eq. (6).
+    # Coifman & Lafon (2006), §3.1 "Construction of the family of diffusions", unnumbered
+    # step (2) (p. 14).
     q_α = q .^ α_T        # cached for Nyström
     Qinv = Diagonal(one(T) ./ q_α)
     K̃ = Qinv * K * Qinv
 
     # Step 6: Row sums d(xᵢ) of K̃
     # d(xᵢ) = Σⱼ K̃_ϵ^(α)(xᵢ,xⱼ)
-    # Coifman & Lafon (2006), Eq. (7).
+    # Coifman & Lafon (2006), §3.1 "Construction of the family of diffusions", unnumbered
+    # step (3) (p. 14); finite-data form also given unnumbered in §5 (p. 17-18).
     d_vec = vec(sum(K̃; dims = 2))
 
     # Step 7: Symmetric conjugate A = D^{-1/2} K̃ D^{-1/2}
-    # Coifman & Lafon (2006), Appendix A, Eq. (A.1).
+    # Coifman & Lafon (2006), Appendix A, unnumbered conjugation a(x,y) = k(x,y)/(√π(x)√π(y))
+    # (p. 21). (Eq. (A.1), just below it, is the powers-of-P spectral expansion, a different
+    # formula — not this conjugation.)
     D_invsqrt = Diagonal(one(T) ./ sqrt.(d_vec))
     A = D_invsqrt * K̃ * D_invsqrt
 
@@ -209,7 +238,7 @@ function fit(
     λ, Φ = spectral_decomp(A, r; maxiter, tol)
 
     # Step 9: Recover Markov eigenvectors ψₖ = D^{-1/2} ϕₖ
-    # Coifman & Lafon (2006), Appendix A, Eq. (A.2).
+    # Coifman & Lafon (2006), Appendix A, unnumbered relation ψₗ(x) = φₗ(x)/π(x) (p. 21).
     Ψ = D_invsqrt * Φ    # n × r
     Ψ ./= sqrt.(sum(abs2, Ψ; dims = 1))
     fix_signs!(Ψ)
@@ -227,12 +256,21 @@ Fit a variable-bandwidth diffusion map to the `n_in × n` data matrix `X`.
 
 Implements Berry & Harlim (2016), Section 3, following the author's MATLAB reference
 code (VBDM.m in github.com/tyrusberry/Diffusion-Forecast). Every step cites the
-corresponding equation from that paper. Bandwidth selection follows BGH (Berry, Giannakis
+corresponding formula from that paper — most of Section 3 is unnumbered prose, not
+numbered equations; each comment below says so explicitly rather than inventing a
+"§3.x" label the paper doesn't use. Bandwidth selection follows BGH (Berry, Giannakis
 & Harlim 2015, *Phys Rev E* 91:032915) automatically for both stages.
 
 # Keyword arguments
-- `n_neighbors::Int=64`: k-NN count for kernel construction.
-- `k0::Int=8`: k-NN count for pilot bandwidth (Berry 2016, Eq. 3.1).
+- `n_neighbors::Int=ceil(√n)`: k-NN count for kernel construction. No source prescribes a
+  fixed value; this default matches the data-size scaling used by the author's own driver
+  script (`BuildModelVBDM.m:21`: `k = ceil(sqrt(T))`), and (unlike a fixed constant) is
+  always valid regardless of dataset size.
+- `k0::Int=8`: k-NN count for pilot bandwidth. Berry & Harlim (2016), unnumbered §3 text,
+  p. 6-7 ("we use k0 = 8 nearest neighbors"), independently corroborated by Berry, Giannakis
+  & Harlim (2015), Appendix A ("Following [5] we used k0 = 8 in all of our examples"). The
+  forecasting driver `BuildModelVBDM.m:22` itself defaults to `k2=16` for building forecast
+  models, but both papers use 8 in every worked example of the underlying algorithm.
 - `ϵ::Union{Nothing,Real}=nothing`: main kernel bandwidth. `nothing` runs BGH automatically.
 - `d::Union{Nothing,Real}=nothing`: intrinsic dimension. `nothing` infers from BGH.
 - `β::Real=-0.5`: bandwidth exponent (`ρ ∝ q₀^β`). Berry & Harlim (2016), Section 2, fix
@@ -259,7 +297,7 @@ function fit(
         ::Type{VariableBwDiffusionMap},
         X::AbstractMatrix{<:AbstractFloat},
         r::Int = 2;
-        n_neighbors::Int = 64,
+        n_neighbors::Int = ceil(Int, sqrt(size(X, 2))),
         k0::Int = 8,
         ϵ::Union{Nothing, Real} = nothing,
         d::Union{Nothing, Real} = nothing,
@@ -293,7 +331,9 @@ function fit(
 
     # Step 2: Pilot bandwidth
     # ρ₀(xᵢ) = sqrt( (1/(k₀-1)) Σ_{j=2}^{k₀} ‖xᵢ-xⱼ‖² )
-    # Berry & Harlim (2016), Eq. (3.1); VBDM.m: rho0 = sqrt(mean(d(:,2:k2).^2, 2))
+    # Berry & Harlim (2016), unnumbered pilot-bandwidth formula, p. 6-7 (also unnumbered
+    # in Berry, Giannakis & Harlim 2015, Appendix A, immediately preceding their Eq. (A4));
+    # VBDM.m: rho0 = sqrt(mean(d(:,2:k2).^2, 2))
     ρ0 = Vector{T}(undef, n)
     @inbounds for i in 1:n
         s = zero(T)
@@ -364,7 +404,8 @@ function fit(
     # Step 5: Pilot density estimate
     # q₀(xᵢ) = (2πϵ₀)^{-d/2} · Σₗ exp(-dt_il/(2ϵ₀)) / (N·ρ₀(xᵢ)^d)
     # The self-term l=i contributes exp(0)=1, included via +prefactor in row sums.
-    # Berry & Harlim (2016), Eq. (3.3); VBDM.m: qest = sum(dt,2)./(N*rho0.^dim)
+    # Berry & Harlim (2016), Eq. (10), p. 7 (a genuinely numbered equation — not "(3.3)");
+    # VBDM.m: qest = sum(dt,2)./(N*rho0.^dim)
     prefactor = T((2π * ϵ0_F64)^(-d_T / 2))
     rows_p = Vector{Int}(undef, n * n_neighbors)
     cols_p = Vector{Int}(undef, n * n_neighbors)
@@ -400,7 +441,8 @@ function fit(
 
     # Step 6: Bandwidth function (normalized)
     # ρ(xᵢ) = q₀(xᵢ)^β,  then normalize by mean so ρ is O(1).
-    # Berry & Harlim (2016), Eq. (3.4); VBDM.m: rho=qest.^beta; rho=rho/mean(rho)
+    # Berry & Harlim (2016), unnumbered §3 numerical-implementation block, p. 7;
+    # VBDM.m: rho=qest.^beta; rho=rho/mean(rho)
     ρ_unnorm = q0 .^ β_T
     ρ_mean = mean(ρ_unnorm)
     ρ = ρ_unnorm ./ ρ_mean
@@ -446,7 +488,9 @@ function fit(
 
     # Step 9: Main variable-bandwidth kernel
     # K_ϵ^S(xᵢ,xⱼ) = exp(-‖xᵢ-xⱼ‖²/(4ϵ·ρ(xᵢ)·ρ(xⱼ)))
-    # Berry & Harlim (2016), Eq. (3.5); VBDM.m: d = exp(-d./(4*epsilon))
+    # Berry & Harlim (2016), unnumbered §3 numerical-implementation block, p. 7 (the
+    # factor of 4 is independently confirmed by Berry, Giannakis & Harlim 2015, Eq. (A2));
+    # VBDM.m: d = exp(-d./(4*epsilon))
     rows_m = Vector{Int}(undef, n * n_neighbors)
     cols_m = Vector{Int}(undef, n * n_neighbors)
     vals_m = Vector{T}(undef, n * n_neighbors)
@@ -493,8 +537,12 @@ function fit(
     # Step 12: Symmetrized generator L̂
     # L̂ = D_P^{-1/2} K̃ D_P^{-1/2} - diag(ρ⁻² - 1)
     # VBDM.m: Dinv2*d*Dinv2 - spdiags(rho.^(-2)-1, 0, N, N)
-    # Berry & Harlim (2016), Eq. (3.9) (symmetrized generator).
-    # Eigenvalues of L̂ lie in (-1, 1] with the trivial eigenvalue ≈ 1.
+    # Berry & Harlim (2016), unnumbered §3 symmetric-matrix derivation, p. 8 (symmetrized
+    # generator).
+    # Eigenvalues of L̂ lie in (-1, 1] with the trivial eigenvalue ≈ 1. This matches VBDM.m's
+    # +I-shifted construction (it subtracts ρ⁻²-1, not the bare -ρ⁻² of the paper's [page 8]
+    # formula), not the un-shifted paper's own "closest to λ0=0" wording — VBDM.m is the
+    # correct reference for this convention.
     D_Pinvsqrt = Diagonal(one(T) ./ sqrt.(P))
     # Subtract the diagonal correction (ρ_i^{-2} - 1 per point) in one shot. K̃ has no
     # stored diagonal entries (no self-loops in the k-NN graph), so mutating L̂[i,i] in a
@@ -504,10 +552,31 @@ function fit(
 
     # Step 13: Spectral decomposition
     # L̂ is symmetric; use ARPACK LR (largest real = closest to 1).
-    # VBDM.m: [U,S] = eigs(L, nvars, 'LR')
+    # VBDM.m: [q,b] = eigs(d, nvars, 1, opts)  — shift σ=1 (eigenvalues nearest 1), not the
+    # string 'LR'; our :LR is result-equivalent for this leading spectrum since the trivial
+    # eigenvalue sits at the maximum ≈1.
+    # VBDM.m:118 additionally rescales eigenvalues b -> b^(1/ε), mapping the one-step
+    # generator-matrix eigenvalues (1+εμ) to the time-1 diffusion eigenvalues e^μ. We
+    # deliberately do NOT replicate this: (i) it only rescales eigenvalues, not
+    # eigenvectors, so it changes no geometry; (ii) BuildModelVBDM.m discards VBDM's
+    # eigenvalues entirely (`[basis,~,epsilon,peq,qest] = VBDM(...)`), so it is unused in
+    # the reference forecasting pipeline; (iii) it is numerically unsafe to port — L̂ admits
+    # negative eigenvalues (see the (-1,1] note above), for which `x^(1/ε)` is complex in
+    # MATLAB and throws `DomainError` in Julia for non-integer `1/ε`. We return the raw
+    # matrix eigenvalues `1+εμ ∈ (0,1)`, which are exactly the discrete-diffusion
+    # eigenvalues the embedding `z = λ^t ψ` scales by.
     λ, Ψ = spectral_decomp(L̂, r; maxiter, tol)
-    Ψ = D_Pinvsqrt * Ψ    # recover the Markov eigenvectors!
-    Ψ ./= sqrt.(sum(abs2, Ψ; dims = 1))
+    Ψ = D_Pinvsqrt * Ψ    # recover L eigenvectors U = P^{-1}Û (VBDM.m:113)
+
+    # q^{c₁-1}-weighted L² normalization. Berry, Giannakis & Harlim (2015), Appendix A: the
+    # columns U=P^{-1}Û are orthonormal in the P²-weighted inner product, with
+    # P²ᵢᵢ = q(xᵢ)^{c₁-1} + O(ε); here `P` (Step 11) ∝ q^{c₁-1}. At the default c₁=1
+    # (α=-d/4), P is uniform to O(ε) and this reduces to plain L²; for c₁≠1 (e.g. the
+    # Laplace-Beltrami choice α=1/2-d/4, c₁=0) the weight is required for the eigenvectors
+    # to be orthonormal w.r.t. the sampling/invariant measure. Matches VBDM.m:133-135:
+    # `q(:,i)/sqrt(mean(q(:,i).^2.*(peq./qest)))`, where `peq./qest ∝ P`.
+    w = P ./ mean(P)
+    Ψ ./= sqrt.(sum(abs2.(Ψ) .* w; dims = 1) ./ n)
     fix_signs!(Ψ)
 
     return VariableBwDiffusionMap(

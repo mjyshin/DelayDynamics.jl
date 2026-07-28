@@ -43,17 +43,22 @@ function predict(
         nb = idx[i]
         dij = dist[i]
 
-        # K_ϵ(x̃,xⱼ) = exp(-‖x̃-xⱼ‖²/ϵ)  — Coifman & Lafon (2006), Eq. (2).
+        # K_ϵ(x̃,xⱼ) = exp(-‖x̃-xⱼ‖²/ϵ)
+        # Coifman & Lafon (2006), §3, unnumbered isotropic kernel (p. 13).
         @simd for j in 1:k
             k_vals[j] = exp(-T(dij[j])^2 / m.ϵ)
         end
 
-        # q_ϵ(x̃) = Σⱼ k_vals[j]  — Eq. (5).
+        # q_ϵ(x̃) = Σⱼ k_vals[j]
+        # Coifman & Lafon (2006), §3.1 "Construction of the family of diffusions",
+        # unnumbered step (2) (p. 14).
         q_new = sum(k_vals)
         q_new_α = q_new^m.α
         q_new_α > zero(T) || (q_new_α = eps(T))    # prevent 0/0 when point is far from manifold
 
-        # K̃(x̃,xⱼ) = k(x̃,xⱼ)/(q_ϵ(x̃)^α·q_ϵ(xⱼ)^α), then row-normalize  — Eq. (6)-(7).
+        # K̃(x̃,xⱼ) = k(x̃,xⱼ)/(q_ϵ(x̃)^α·q_ϵ(xⱼ)^α), then row-normalize
+        # Coifman & Lafon (2006), §3.1 "Construction of the family of diffusions",
+        # unnumbered steps (2)-(3) (p. 14).
         ksum = zero(T)
         @simd for j in 1:k
             k_vals[j] /= (q_new_α * m.q_α[nb[j]])
@@ -64,7 +69,10 @@ function predict(
             k_vals[j] /= ksum
         end
 
-        # Nyström: ψ̃ₖ(x̃) = (1/λₖ)·Σⱼ p̃(xⱼ)·Ψₖ(xⱼ)  — Coifman & Lafon (2006), Appendix A.
+        # Nyström: ψ̃ₖ(x̃) = (1/λₖ)·Σⱼ p̃(xⱼ)·Ψₖ(xⱼ) — the standard Nyström extension of the
+        # eigen-relation Pψ=λψ (Coifman & Lafon 2006, §2.3, p. 9). An explicit statement of
+        # this out-of-sample formula was not locatable in Appendix A of that paper; the
+        # formula is nonetheless a direct, correct consequence of Pψ=λψ.
         for r_out in 1:R
             acc = zero(T)
             @simd for j in 1:k
@@ -85,6 +93,15 @@ Nyström out-of-sample embedding. For each new point x̃:
 3. α-normalizes and row-normalizes to yield Markov weights.
 4. Extends via Nyström: ψ̃ₖ(x̃) = (1/λₖ) · Σⱼ p̃(xⱼ) · Ψₖ(xⱼ).
 Returns `n_out × m`.
+
+This spatial out-of-sample extension is a standard Nyström / geometric-harmonics
+technique — it is NOT a method from Berry & Harlim (2016) or Berry, Giannakis & Harlim
+(2015): both do forecasting entirely in eigen-coordinates via a shift operator applied to
+time-consecutive training pairs (`BuildModelVBDM.m`'s `ForwardOp`), and never extend an
+eigenfunction to a new spatial point. The `1/λₖ` scaling treats the variable-bandwidth
+generator's leading spectrum as Markov-like; the exact extension denominator is
+`1 + (λₖ-1)·ρ(x̃)²`, so this approximation is precise where `λₖ≈1` or `ρ(x̃)≈1`, and is an
+`O(ε)` approximation for deeper modes or points where `ρ` deviates far from its mean.
 """
 function predict(
         m::VariableBwDiffusionMap{T},

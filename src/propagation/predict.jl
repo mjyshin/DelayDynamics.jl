@@ -7,8 +7,11 @@
 # MixtureModel object is constructed. This is for the var()/mean()/mean_and_var() hot
 # path (called once per output dimension per timestep across a trajectory ensemble).
 # `_aggregate_normal` builds the actual distribution object needed by rand() to draw a
-# sample. It is defined in terms of the same two scalar helpers, so the μ/σ² formulas
-# exist in exactly one place each.
+# sample, for MomentMatching/Wasserstein. It is defined in terms of the same two scalar
+# helpers, so the μ/σ² formulas exist in exactly one place each. Mixture has no
+# `_aggregate_normal` method: its rand() path samples natively/jointly from each GP
+# instead (see `_sample_at_lag`/`_phase_sample_at_lag` below), to preserve
+# cross-dimension correlation that collapsing to one Normal would lose.
 
 _aggregate_mean(𝒩::AbstractVector{<:Normal{<:Real}}) = mean(mean.(𝒩))
 
@@ -30,9 +33,7 @@ end
 function _wasserstein_barycenter_gaussian(𝒩::AbstractVector{<:Normal{<:Real}})
     Normal(_aggregate_mean(𝒩), sqrt(_aggregate_variance(Wasserstein(), 𝒩)))
 end
-_gaussian_mixture_model(𝒩::AbstractVector{<:Normal{<:Real}}) = MixtureModel(𝒩[:])
 
-_aggregate_normal(::Mixture, 𝒩row) = _gaussian_mixture_model(𝒩row)
 _aggregate_normal(::MomentMatching, 𝒩row) = _moment_matched_gaussian(𝒩row)
 _aggregate_normal(::Wasserstein, 𝒩row) = _wasserstein_barycenter_gaussian(𝒩row)
 
@@ -943,12 +944,32 @@ function StatsBase.mean_and_std(fp::_TransformedFDP, y::Union{Nothing, _Input} =
     return μ, StateSpaceSet(sqrt.(Matrix(σ²)); warn = false)
 end
 
+"""
+    mean(fp::FiniteDataPropagator{...,<:TransformedDataPropagator}, y=nothing; kwargs...)
+
+Monte Carlo mean in native `y` units. Each call draws a fresh `n_samples`-size batch (see
+[`mean_and_var`](@ref)). If you also need the variance/std, call
+[`mean_and_var`](@ref)/[`mean_and_std`](@ref) instead of `mean` and `var`/`std`
+separately — calling both here pays for two independent Monte Carlo batches.
+"""
 function Statistics.mean(fp::_TransformedFDP, y::Union{Nothing, _Input} = nothing; kwargs...)
     mean_and_var(fp, y; kwargs...)[1]
 end
+"""
+    var(fp::FiniteDataPropagator{...,<:TransformedDataPropagator}, y=nothing; kwargs...)
+
+Monte Carlo variance in native `y` units. See [`mean`](@ref): prefer
+[`mean_and_var`](@ref) if you also need the mean.
+"""
 function Statistics.var(fp::_TransformedFDP, y::Union{Nothing, _Input} = nothing; kwargs...)
     mean_and_var(fp, y; kwargs...)[2]
 end
+"""
+    std(fp::FiniteDataPropagator{...,<:TransformedDataPropagator}, y=nothing; kwargs...)
+
+Monte Carlo standard deviation in native `y` units. See [`mean`](@ref): prefer
+[`mean_and_std`](@ref) if you also need the mean.
+"""
 function Statistics.std(fp::_TransformedFDP, y::Union{Nothing, _Input} = nothing; kwargs...)
     mean_and_std(fp, y; kwargs...)[2]
 end

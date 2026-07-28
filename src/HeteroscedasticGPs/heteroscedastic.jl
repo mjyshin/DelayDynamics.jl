@@ -28,9 +28,10 @@ end
 """
     correction_factor(v::Int) -> Float64
 
-Bias correction factor for the absolute-`v`-th moment of a centered Gaussian:
-`E[|X|ᵛ] = σᵛ · (2^(v/2) · Γ((v+1)/2)) / √π`. Used by the improved-AbstractMLHGP fit to
-back out a noise standard deviation from `mean(|residuals|ᵛ)`.
+Returns `s_v = √π / (2^(v/2) · Γ((v+1)/2))`, the reciprocal of the absolute-`v`-th-moment
+scale factor of a centered Gaussian (`E[|X|ᵛ] = σᵛ / s_v`). Used by the
+improved-AbstractMLHGP fit to back out a noise standard deviation via
+`σᵛ = s_v · mean(|residuals|ᵛ)`.
 """
 correction_factor(v::Int) = sqrt(π) / (2^(v / 2) * gamma((v + 1) / 2))
 
@@ -47,5 +48,12 @@ improved AbstractMLHGP's unbiasedness guarantee relies on fitting the noise GP o
 and using `correction_factor(v)` to de-bias the moment. A log/exp round-trip introduces
 a Jensen-inequality bias (systematically underestimates noise) — exactly the flaw the
 paper was designed to fix.
+
+Note on scope: Zhang & Ni (2020)'s unbiasedness proof assumes `r` already has the
+*correct* residual variance to convert. It does not cover — and this function does
+nothing about — the separate, unrelated bias from `r` being an in-sample residual of a
+signal GP evaluated at its own training points (see
+[`fit(::Type{AbstractImprovedMLHGP})`](@ref)'s `loo_correct` keyword and
+`docs/src/correlated_heteroscedastic_derivation.md` §5).
 """
 moment_to_noise_var(μ_z, v::Int, s_v::Real) = max.(0, μ_z .* s_v) .^ (2 / v)

@@ -34,8 +34,13 @@ function _fit_residual_pca_mo(
     signal_init = [fit(AbstractHomoscedasticGP, X_in, Ỹ[d, :]; kwargs...) for d in 1:D]
     μ̂ = T.(stack(mean(gp.ρ(X_in)) for gp in signal_init; dims = 1))  # D×N
 
-    # Step 2: residuals, explicit centering, PCA on residuals (standardized space).
+    # Step 2: residuals, LOO-corrected (see _loo_correct_residual: the in-sample
+    # residual is attenuated by each point's own hat value H_ii, since the signal GP
+    # was fit to the same data it's evaluated on), explicit centering, PCA on
+    # residuals (standardized space).
     R = Ỹ .- μ̂                                              # D×N
+    hat = T.(stack(_hat_diag(signal_init[d].ρ, signal_init[d].θ.ϵ^2) for d in 1:D; dims = 1))  # D×N
+    R = _loo_correct_residual(R, hat)
     R .-= mean(R; dims = 2)                                  # center rows explicitly
     pca_r = MultivariateStats.fit(MultivariateStats.PCA, R; mean = 0, maxoutdim = D)
     λ = MultivariateStats.principalvars(pca_r)
@@ -110,8 +115,11 @@ function _fit_residual_pca_mlhgp_mo(
     signal_init = [fit(AbstractHomoscedasticGP, X_in, Ỹ[d, :]; kwargs...) for d in 1:D]
     μ̂ = T.(stack(mean(gp.ρ(X_in)) for gp in signal_init; dims = 1))  # D×N
 
-    # Step 2: residuals, centering, PCA on noise residuals
+    # Step 2: LOO-corrected residuals (see core.jl's _loo_correct_residual), centering,
+    # PCA on noise residuals
     R = Ỹ .- μ̂
+    hat = T.(stack(_hat_diag(signal_init[d].ρ, signal_init[d].θ.ϵ^2) for d in 1:D; dims = 1))
+    R = _loo_correct_residual(R, hat)
     R .-= mean(R; dims = 2)
     pca_r = MultivariateStats.fit(MultivariateStats.PCA, R; mean = 0, maxoutdim = D)
     λ = MultivariateStats.principalvars(pca_r)
@@ -183,8 +191,11 @@ function _fit_residual_pca_hom_mo(
     signal_init = [fit(AbstractHomoscedasticGP, X_in, Ỹ[d, :]; kwargs...) for d in 1:D]
     μ̂ = T.(stack(mean(gp.ρ(X_in)) for gp in signal_init; dims = 1))  # D×N
 
-    # Step 2: residuals, centering, PCA on residuals
+    # Step 2: LOO-corrected residuals (see core.jl's _loo_correct_residual), centering,
+    # PCA on residuals
     R = Ỹ .- μ̂
+    hat = T.(stack(_hat_diag(signal_init[d].ρ, signal_init[d].θ.ϵ^2) for d in 1:D; dims = 1))
+    R = _loo_correct_residual(R, hat)
     R .-= mean(R; dims = 2)
     pca_r = MultivariateStats.fit(MultivariateStats.PCA, R; mean = 0, maxoutdim = D)
     λ = MultivariateStats.principalvars(pca_r)
@@ -266,9 +277,17 @@ function _fit_dual_pca_imlhgp_mo(
                    for k in 1:K_f]
     T̂ = T.(stack(mean(gp.ρ(X_in)) for gp in latent_init; dims = 1))  # K_f × N
 
-    # Step 5: signal reconstruction + residuals (center per row; do NOT rescale)
+    # Step 5: LOO-corrected latent residual (see core.jl's _loo_correct_residual — the
+    # latent signal GPs were fit to the same T_lat they're evaluated on here), projected
+    # back to D-space before noise PCA. R = (Ỹ - Ŷ) + V·(e_lat_corr - e_lat) equals the
+    # orthogonal-complement part of Ỹ (untouched, no smoothing bias) plus the
+    # LOO-corrected latent residual re-expressed in D-space.
+    e_lat = T_lat .- T̂                                                # K_f×N
+    hat_lat = T.(stack(
+        _hat_diag(latent_init[k].ρ, latent_init[k].θ.ϵ^2) for k in 1:K_f; dims = 1))
+    e_lat_corr = _loo_correct_residual(e_lat, hat_lat)
     Ŷ = V * T̂
-    R = Ỹ .- Ŷ
+    R = Ỹ .- Ŷ .+ V * (e_lat_corr .- e_lat)
     R .-= mean(R; dims = 2)
 
     # Step 6: noise PCA on R (same as _fit_residual_pca_mo)
@@ -368,9 +387,15 @@ function _fit_dual_pca_mlhgp_mo(
                    for k in 1:K_f]
     T̂ = T.(stack(mean(gp.ρ(X_in)) for gp in latent_init; dims = 1))
 
-    # Step 5: signal reconstruction + residuals
+    # Step 5: LOO-corrected latent residual (see core.jl's _loo_correct_residual),
+    # projected back to D-space before noise PCA (see _fit_dual_pca_imlhgp_mo for the
+    # derivation of this formula).
+    e_lat = T_lat .- T̂
+    hat_lat = T.(stack(
+        _hat_diag(latent_init[k].ρ, latent_init[k].θ.ϵ^2) for k in 1:K_f; dims = 1))
+    e_lat_corr = _loo_correct_residual(e_lat, hat_lat)
     Ŷ = V * T̂
-    R = Ỹ .- Ŷ
+    R = Ỹ .- Ŷ .+ V * (e_lat_corr .- e_lat)
     R .-= mean(R; dims = 2)
 
     # Step 6: noise PCA on R
@@ -465,9 +490,15 @@ function _fit_dual_pca_hom_mo(
                    for k in 1:K_f]
     T̂ = T.(stack(mean(gp.ρ(X_in)) for gp in latent_init; dims = 1))
 
-    # Step 5: signal reconstruction + residuals
+    # Step 5: LOO-corrected latent residual (see core.jl's _loo_correct_residual),
+    # projected back to D-space before noise PCA (see _fit_dual_pca_imlhgp_mo for the
+    # derivation of this formula).
+    e_lat = T_lat .- T̂
+    hat_lat = T.(stack(
+        _hat_diag(latent_init[k].ρ, latent_init[k].θ.ϵ^2) for k in 1:K_f; dims = 1))
+    e_lat_corr = _loo_correct_residual(e_lat, hat_lat)
     Ŷ = V * T̂
-    R = Ỹ .- Ŷ
+    R = Ỹ .- Ŷ .+ V * (e_lat_corr .- e_lat)
     R .-= mean(R; dims = 2)
 
     # Step 6: noise PCA on R → W, λ_ϵ (constant per-PC noise variances), λ_res

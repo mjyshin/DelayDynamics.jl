@@ -98,6 +98,19 @@ using Test
         @test issorted(m.λ; rev = true)
     end
 
+    @testset "VariableBwDiffusionMap — Nyström reconstruction matches in-sample embedding" begin
+        # predict(m) and predict(m, X) both use the same fitted λ/Ψ, so — absent a
+        # stray self-term inflating the out-of-sample pilot density — reconstructing
+        # the training points via the Nyström formula should closely track their
+        # native in-sample embedding. α is pinned explicitly (rather than left at the
+        # default) so this regression test stays focused on the self-term fix and
+        # isn't sensitive to unrelated future changes to α's default.
+        m = fit(VariableBwDiffusionMap, X, 2; n_neighbors = 30, α = 0.5)
+        Z_train = predict(m)
+        Z_oos = predict(m, X)
+        @test norm(Z_oos .- Z_train) / norm(Z_train) < 0.1
+    end
+
     @testset "VariableBwDiffusionMap — bandwidth ρ varies spatially" begin
         m = fit(VariableBwDiffusionMap, X, 2; n_neighbors = 15)
         @test std(m.ρ) > 0

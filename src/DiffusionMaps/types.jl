@@ -21,7 +21,21 @@ Spec selecting the diffusion-map kernel, passed as `kernel=…` to
 `fit(DiffusionMap, …)`: [`VariableBandwidth`](@ref) (default) or [`FixedBandwidth`](@ref).
 """
 abstract type DiffusionKernel end
+
+"""
+    FixedBandwidth
+
+Selects the fixed-bandwidth diffusion-map kernel (Coifman & Lafon 2006). Pass as
+`kernel=FixedBandwidth()` to `fit(DiffusionMap, …)`.
+"""
 struct FixedBandwidth <: DiffusionKernel end
+
+"""
+    VariableBandwidth
+
+Selects the variable-bandwidth diffusion-map kernel (Berry & Harlim 2016), the default.
+Pass as `kernel=VariableBandwidth()` to `fit(DiffusionMap, …)`.
+"""
 struct VariableBandwidth <: DiffusionKernel end
 
 ## FixedBwDiffusionMap ##
@@ -111,11 +125,19 @@ Implementation follows the author's MATLAB reference code (VBDM.m in Diffusion-F
 
 # Fields
 - `X`: training data (`n_in × n`).
-- `λ`: top-`n_out` non-trivial eigenvalues of L̂, sorted descending ∈ (0,1).
-- `Ψ`: eigenvectors of L̂ at training points (`n × n_out`).
+- `λ`: top-`n_out` non-trivial eigenvalues of L̂, sorted descending. These lie in `(-1,1)`
+  for a typical `n_out` (small compared to `n`). L̂'s full spectrum can go below `-1` if
+  `n_out` is close to `n`.
+- `Ψ`: eigenvectors of L̂ at training points (`n × n_out`), normalized so that
+  `(1/n)Σᵢ Ψⱼ(xᵢ)² · q(xᵢ)^(c₁-1) = 1` (a `q^(c₁-1)`-weighted L²  norm, Berry, Giannakis &
+  Harlim 2015, Appendix A). At the default `α=-d/4` (`c₁=1`) this weight is uniform to
+  `O(ϵ)` and the normalization reduces to plain L²; for other `α` (e.g. the
+  Laplace-Beltrami choice `α=1/2-d/4`, `c₁=0`) the weighting is required for `Ψ` to be
+  orthonormal with respect to the sampling/invariant measure.
 - `ρ0`: pilot bandwidths `ρ₀(xᵢ)`. Stored for Nyström pilot density computation.
 - `ρ`: normalized bandwidth function `ρ(xᵢ) = q₀(xᵢ)^β / mean(q₀^β)`.
-- `q0`: pilot density `q₀(xᵢ)` at training points. Used in Nyström projection.
+- `q0`: pilot density `q₀(xᵢ)` at training points. Retained for diagnostics; not read by
+  `predict`, which recomputes an analogous quantity for new points from `ρ0`/`ϵ0`/`d`.
 - `q_α`: `q(xᵢ)^α` where `q(xᵢ) = Σⱼ K^S(xᵢ,xⱼ)/ρ(xᵢ)^d`. Cached for Nyström α-normalization.
 - `ρ_mean`: `mean(q₀^β)` before normalization; used to normalize `ρ(x̃)` for new points.
 - `ϵ0`: pilot bandwidth (from pre-kernel BGH); used in Nyström pilot density computation.

@@ -1,3 +1,9 @@
+# Extract the D×N per-point diagonal from a D×D×N covariance tensor. Shared by every
+# ResidualPCA*/DualPCA* `var` method below, and by their `mean_and_var` overrides (which
+# reuse an already-computed `mean_and_cov` tensor instead of rebuilding it separately).
+_diag_stack(Σ::AbstractArray{T, 3}) where {T} = stack(
+    (diag(@view Σ[:, :, n]) for n in axes(Σ, 3)); dims = 2)
+
 ## Independent ##
 #
 # All delegate to the inner SO models. Each model returns a Vector{T} (length N)
@@ -93,10 +99,43 @@ function Random.rand(rng::Random.AbstractRNG,
 end
 
 # std, mean_and_var, mean_and_std use the same expression for all FiniteMOGP types.
-# They delegate to mean/var, which dispatch correctly per concrete type.
+# They delegate to mean/var (or mean_and_var), which dispatch correctly per concrete type.
+# mean_and_std routes through mean_and_var (rather than calling mean/std separately) so
+# that any per-type mean_and_var override (see ResidualPCA*/DualPCA* below, which reuse
+# an already-computed mean_and_cov instead of predicting twice) benefits mean_and_std
+# too, with no separate per-type mean_and_std override needed.
+#
+# mean_and_var/mean_and_std are NOT given a single bare `fgp::FiniteMOGP` fallback here
+# (unlike std) — FiniteMOGP's own T/P/D parameters aren't structurally tied to the
+# wrapped GP's own T/P/D, so a bare fallback genuinely conflicts (MethodError: ambiguous)
+# with the per-type mean_and_var overrides below, even though one is clearly meant to be
+# more specific. Each concrete type gets its own explicit method instead, matching the
+# style already used for mean/var/cov throughout this file.
 Statistics.std(fgp::FiniteMOGP) = sqrt.(Statistics.var(fgp))
-StatsBase.mean_and_var(fgp::FiniteMOGP) = (Statistics.mean(fgp), Statistics.var(fgp))
-StatsBase.mean_and_std(fgp::FiniteMOGP) = (Statistics.mean(fgp), Statistics.std(fgp))
+
+"""
+    mean_and_std(fgp::FiniteMOGP) -> (μ, σ)
+
+Mean and standard deviation of a multi-output GP evaluated at query points (`gp(X)`),
+each `D×N`. Computed via [`mean_and_var`](@ref), so it benefits from any per-type
+`mean_and_var` override that avoids a redundant second prediction pass.
+"""
+function StatsBase.mean_and_std(fgp::FiniteMOGP)
+    μ, σ² = mean_and_var(fgp)
+    return μ, sqrt.(σ²)
+end
+
+function StatsBase.mean_and_var(fgp::FiniteMOGP{
+        T, P, D, <:IndependentHomoscedasticGP}) where {T, P, D}
+    (Statistics.mean(fgp), Statistics.var(fgp))
+end
+function StatsBase.mean_and_var(fgp::FiniteMOGP{T, P, D, <:IndependentMLHGP}) where {T, P, D}
+    (Statistics.mean(fgp), Statistics.var(fgp))
+end
+function StatsBase.mean_and_var(fgp::FiniteMOGP{
+        T, P, D, <:IndependentImprovedMLHGP}) where {T, P, D}
+    (Statistics.mean(fgp), Statistics.var(fgp))
+end
 
 # MO single-point marginals: mirror of `(gp::SOGaussianProcess)(x) → Normal`.
 # Assumes the FiniteMOGP was created with a single query point (N=1).
@@ -172,16 +211,14 @@ end
 
 function Statistics.var(fgp::FiniteMOGP{
         T, P, D, <:ResidualPCAImprovedMLHGP}) where {T, P, D}
-    Σ = _rpca_predict(fgp)[2]
-    N = size(Σ, 3)
-    return stack((diag(@view Σ[:, :, n]) for n in 1:N); dims = 2)  # D×N
+    _diag_stack(_rpca_predict(fgp)[2])
 end
 
 """
     cov(fgp::FiniteMOGP{<:ResidualPCAImprovedMLHGP}) -> D×D×N
 
 Per-query full predictive output covariance `Σ(x)` in original units.
-Off-diagonal entries carry cross-output noise coupling via the shared V factor.
+Off-diagonal entries carry cross-output noise coupling via the shared W factor.
 Diagonal equals `var(fgp)`.
 """
 function Statistics.cov(fgp::FiniteMOGP{
@@ -192,6 +229,14 @@ end
 function StatsBase.mean_and_cov(fgp::FiniteMOGP{
         T, P, D, <:ResidualPCAImprovedMLHGP}) where {T, P, D}
     _rpca_predict(fgp)
+end
+
+# Reuses the single mean_and_cov computation instead of predicting twice (once for
+# mean(), once for var()) — see the module-level mean_and_std note above.
+function StatsBase.mean_and_var(fgp::FiniteMOGP{
+        T, P, D, <:ResidualPCAImprovedMLHGP}) where {T, P, D}
+    μ, Σ = mean_and_cov(fgp)
+    return μ, _diag_stack(Σ)
 end
 
 function Random.rand(
@@ -295,9 +340,7 @@ function Statistics.mean(fgp::FiniteMOGP{T, P, D, <:ResidualPCAMLHGP}) where {T,
 end
 
 function Statistics.var(fgp::FiniteMOGP{T, P, D, <:ResidualPCAMLHGP}) where {T, P, D}
-    Σ = _rpca_mlhgp_predict(fgp)[2]
-    N = size(Σ, 3)
-    return stack((diag(@view Σ[:, :, n]) for n in 1:N); dims = 2)
+    _diag_stack(_rpca_mlhgp_predict(fgp)[2])
 end
 
 function Statistics.cov(fgp::FiniteMOGP{T, P, D, <:ResidualPCAMLHGP}) where {T, P, D}
@@ -307,6 +350,12 @@ end
 function StatsBase.mean_and_cov(fgp::FiniteMOGP{
         T, P, D, <:ResidualPCAMLHGP}) where {T, P, D}
     _rpca_mlhgp_predict(fgp)
+end
+
+function StatsBase.mean_and_var(fgp::FiniteMOGP{
+        T, P, D, <:ResidualPCAMLHGP}) where {T, P, D}
+    μ, Σ = mean_and_cov(fgp)
+    return μ, _diag_stack(Σ)
 end
 
 function Random.rand(
@@ -343,8 +392,8 @@ end
 #
 # The Residual-PCA architecture with a *homoscedastic* (input-independent) noise model.
 # The noise is constant, so the per-PC variance is exactly the PCA eigenvalue
-# (σ²_z,k = Var(V[:,k]ᵀR) = λ_pc[k]). This model needs no noise-moment GPs, no EM loop, and
-# no `v`. The noise covariance Σ_noise = V diag(λ_pc) Vᵀ + diag(λ_res) is constant. It equals
+# (σ²_z,k = Var(W[:,k]ᵀR) = λ_pc[k]). This model needs no noise-moment GPs, no EM loop, and
+# no `v`. The noise covariance Σ_noise = W diag(λ_pc) Wᵀ + diag(λ_res) is constant. It equals
 # the residual sample covariance at pratio=1. Signal GPs carry a constant scalar noise, so
 # they are genuine SOHomoscedasticGPs (build_post). The advantage over Independent is the
 # off-diagonal cross-output noise correlation.
@@ -356,7 +405,7 @@ function _rpca_hom_predict(fgp::FiniteMOGP{
     N = length(X)
     scale = gp.std.scale
 
-    # Constant per-output aleatoric noise (standardized): [V diag(λ_pc) Vᵀ + diag(λ_res)]_dd
+    # Constant per-output aleatoric noise (standardized): [W diag(λ_pc) Wᵀ + diag(λ_res)]_dd
     ϵ²_aleat = gp.W .^ 2 * gp.λ_pc .+ gp.λ_res  # D-vector, input-independent
 
     μ_std = Array{T}(undef, D, N)
@@ -397,9 +446,7 @@ end
 
 function Statistics.var(fgp::FiniteMOGP{
         T, P, D, <:ResidualPCAHomoscedasticGP}) where {T, P, D}
-    Σ = _rpca_hom_predict(fgp)[2]
-    N = size(Σ, 3)
-    return stack((diag(@view Σ[:, :, n]) for n in 1:N); dims = 2)
+    _diag_stack(_rpca_hom_predict(fgp)[2])
 end
 
 function Statistics.cov(fgp::FiniteMOGP{
@@ -410,6 +457,12 @@ end
 function StatsBase.mean_and_cov(fgp::FiniteMOGP{
         T, P, D, <:ResidualPCAHomoscedasticGP}) where {T, P, D}
     _rpca_hom_predict(fgp)
+end
+
+function StatsBase.mean_and_var(fgp::FiniteMOGP{
+        T, P, D, <:ResidualPCAHomoscedasticGP}) where {T, P, D}
+    μ, Σ = mean_and_cov(fgp)
+    return μ, _diag_stack(Σ)
 end
 
 function Random.rand(
@@ -504,16 +557,14 @@ function Statistics.mean(fgp::FiniteMOGP{T, P, D, <:DualPCAImprovedMLHGP}) where
 end
 
 function Statistics.var(fgp::FiniteMOGP{T, P, D, <:DualPCAImprovedMLHGP}) where {T, P, D}
-    Σ = _dual_pca_predict(fgp)[2]
-    N = size(Σ, 3)
-    return stack((diag(@view Σ[:, :, n]) for n in 1:N); dims = 2)  # D×N
+    _diag_stack(_dual_pca_predict(fgp)[2])
 end
 
 """
     cov(fgp::FiniteMOGP{<:DualPCAImprovedMLHGP}) -> D×D×N
 
-Per-query full predictive covariance. Epistemic term `V diag(σ²_epist) Wᵀ` is rank-K_f;
-noise term `W diag(σ²_z) Vᵀ + diag(λ_res)` matches the ResidualPCA structure.
+Per-query full predictive covariance. Epistemic term `V diag(σ²_epist) Vᵀ` is rank-K_f;
+noise term `W diag(σ²_z) Wᵀ + diag(λ_res)` matches the ResidualPCA structure.
 """
 function Statistics.cov(fgp::FiniteMOGP{T, P, D, <:DualPCAImprovedMLHGP}) where {T, P, D}
     _dual_pca_predict(fgp)[2]
@@ -522,6 +573,12 @@ end
 function StatsBase.mean_and_cov(fgp::FiniteMOGP{
         T, P, D, <:DualPCAImprovedMLHGP}) where {T, P, D}
     _dual_pca_predict(fgp)
+end
+
+function StatsBase.mean_and_var(fgp::FiniteMOGP{
+        T, P, D, <:DualPCAImprovedMLHGP}) where {T, P, D}
+    μ, Σ = mean_and_cov(fgp)
+    return μ, _diag_stack(Σ)
 end
 
 function Random.rand(
@@ -620,9 +677,7 @@ function Statistics.mean(fgp::FiniteMOGP{T, P, D, <:DualPCAMLHGP}) where {T, P, 
 end
 
 function Statistics.var(fgp::FiniteMOGP{T, P, D, <:DualPCAMLHGP}) where {T, P, D}
-    Σ = _dualmlhgp_predict(fgp)[2]
-    N = size(Σ, 3)
-    return stack((diag(@view Σ[:, :, n]) for n in 1:N); dims = 2)  # D×N
+    _diag_stack(_dualmlhgp_predict(fgp)[2])
 end
 
 function Statistics.cov(fgp::FiniteMOGP{T, P, D, <:DualPCAMLHGP}) where {T, P, D}
@@ -631,6 +686,11 @@ end
 
 function StatsBase.mean_and_cov(fgp::FiniteMOGP{T, P, D, <:DualPCAMLHGP}) where {T, P, D}
     _dualmlhgp_predict(fgp)
+end
+
+function StatsBase.mean_and_var(fgp::FiniteMOGP{T, P, D, <:DualPCAMLHGP}) where {T, P, D}
+    μ, Σ = mean_and_cov(fgp)
+    return μ, _diag_stack(Σ)
 end
 
 function Random.rand(
@@ -670,8 +730,8 @@ end
 #
 # The DualPCA architecture with a homoscedastic noise model. σ²_z,k = λ_ϵ[k] is constant,
 # so the coupling term ϵ²_T is constant. Latent signal GPs carry constant scalar noise.
-# The noise covariance W diag(λ_ϵ) Vᵀ + diag(λ_res) is input-independent. Epistemic
-# uncertainty V diag(σ²_epist(x)) Wᵀ (rank K_f) still varies with x.
+# The noise covariance W diag(λ_ϵ) Wᵀ + diag(λ_res) is input-independent. Epistemic
+# uncertainty V diag(σ²_epist(x)) Vᵀ (rank K_f) still varies with x.
 
 function _dual_hom_predict(fgp::FiniteMOGP{
         T, P, D, <:DualPCAHomoscedasticGP}) where {T, P, D}
@@ -722,9 +782,7 @@ function Statistics.mean(fgp::FiniteMOGP{T, P, D, <:DualPCAHomoscedasticGP}) whe
 end
 
 function Statistics.var(fgp::FiniteMOGP{T, P, D, <:DualPCAHomoscedasticGP}) where {T, P, D}
-    Σ = _dual_hom_predict(fgp)[2]
-    N = size(Σ, 3)
-    return stack((diag(@view Σ[:, :, n]) for n in 1:N); dims = 2)
+    _diag_stack(_dual_hom_predict(fgp)[2])
 end
 
 function Statistics.cov(fgp::FiniteMOGP{T, P, D, <:DualPCAHomoscedasticGP}) where {T, P, D}
@@ -734,6 +792,12 @@ end
 function StatsBase.mean_and_cov(fgp::FiniteMOGP{
         T, P, D, <:DualPCAHomoscedasticGP}) where {T, P, D}
     _dual_hom_predict(fgp)
+end
+
+function StatsBase.mean_and_var(fgp::FiniteMOGP{
+        T, P, D, <:DualPCAHomoscedasticGP}) where {T, P, D}
+    μ, Σ = mean_and_cov(fgp)
+    return μ, _diag_stack(Σ)
 end
 
 function Random.rand(

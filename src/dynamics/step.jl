@@ -214,11 +214,11 @@ end
 In-place step for `PhaseDynamics`. Proposes the next phase point via the phase
 propagator, and decodes it into (a subset of) the ambient data.
 
-If `p.filter_phase` is `false` (the default), the proposal is committed directly.
+If `p.filter_phase` is `false`, the proposal is committed directly.
 Decoding is then a decoupled side-computation, done only to report `y` (`u`/`du`
 carry `Z_buf`+`y_last`).
 
-If `p.filter_phase` is `true`, the decoded value is written into `Y_buf`, and the
+If `p.filter_phase` is `true` (the default), the decoded value is written into `Y_buf`, and the
 *re-encoded* window is committed instead. The proposal itself is discarded
 (`u`/`du` carry `Z_buf`+`Y_buf`, re-encoding via the shared
 `_shift_write_y!`/`_shift_write_z!` helpers, as in `simple_data_step!`).

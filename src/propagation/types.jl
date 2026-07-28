@@ -11,8 +11,29 @@ passed as `prop_mode=…` to the [`Propagator`](@ref) constructors. Concrete sub
 - [`JointMode`](@ref): fits both a delta and a value propagator (the default).
 """
 abstract type PropMode end
+
+"""
+    DeltaMode
+
+Rollout rule `x' = x + f(x)`: the propagator GPs model increments. Pass as
+`prop_mode=DeltaMode()` to the [`Propagator`](@ref) constructors.
+"""
 struct DeltaMode <: PropMode end
+
+"""
+    ValueMode
+
+Rollout rule `x' = f(x)`: the propagator GPs model raw values. Pass as
+`prop_mode=ValueMode()` to the [`Propagator`](@ref) constructors.
+"""
 struct ValueMode <: PropMode end
+
+"""
+    JointMode
+
+Fits both a delta and a value propagator (the default `prop_mode` for the
+[`Propagator`](@ref) constructors).
+"""
 struct JointMode <: PropMode end
 
 ## Propagator ##
@@ -212,7 +233,9 @@ end
     ExtendedDataDeltaPropagator{T, Pe, Do, K}
 
 Wrapper around a [`DataDeltaPropagator`](@ref) trained on extended phase input
-`vcat(Y_std, Z)` (size `Pe = length(vars_extend) + P`). Always uses independent GPs. `std`
+`vcat(Y_std, Z)` (size `Pe = length(vars_extend) + P`). Uses independent GPs by default;
+pass `corr=true`/`vars_corr` (as for any [`Propagator`](@ref)) to couple some or all of
+the extended output variables instead. `std`
 is the propagator's own `ZScoreTransform`, fit on its own `y` (sliced to `vars_extend`).
 It — not the `Embedding` — owns the standardization used to build `Y_std` at both training
 and rollout time. So this type carries no dependency on any `Embedding`/`Encoder`.

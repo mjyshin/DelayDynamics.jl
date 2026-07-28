@@ -228,3 +228,48 @@ succeeded. We accept this: a loud error is a better failure mode than silently
 contaminating an epistemic-only draw.
 """
 const default_epistemic_δmax = 1.0e-6
+
+## Leave-one-out residual correction (single- and multi-output noise/signal fitting) ##
+
+"""
+    _hat_diag(ρ::AbstractGPs.PosteriorGP, ϵ²::Union{Real,AbstractVector{<:Real}}) -> Vector
+
+Diagonal of the GP "hat matrix" `H = K(K+D)⁻¹` (`D = ϵ²·I` for scalar `ϵ²`, `D =
+Diagonal(ϵ²)` for a per-point noise vector) at the training points, i.e. how much each
+training point's own target leaks into its own posterior mean. Reuses `ρ`'s already-
+computed Cholesky factor of `K+D` (`ρ.data.C`, from `posterior(fx, y)` in AbstractGPs)
+via the identity `H_ii = 1 - ϵ²ᵢ·[C⁻¹]_ii` — no new factorization is needed. The vector
+form of `ϵ²` is for `AbstractMLHGP`'s EM loop (`single/fit.jl`), whose signal GP carries
+per-point noise from its second iteration onward.
+"""
+function _hat_diag(ρ::AbstractGPs.PosteriorGP, ϵ²::Union{Real, AbstractVector{<:Real}})
+    return 1 .- ϵ² .* diag(inv(ρ.data.C))
+end
+
+"""
+    default_loo_hat_max
+
+Clamp on the hat-matrix diagonal `H_ii` used by [`_loo_correct_residual`](@ref). A
+point whose signal GP nearly interpolates it (`H_ii → 1`, e.g. from a very small
+optimized noise `ϵ` or near-duplicate inputs) makes the leave-one-out correction
+`1/(1-H_ii)` blow up, amplifying floating-point noise in an already-tiny residual into
+a large, spurious value. Clamping `H_ii` at 0.9 caps that blow-up factor at 10×.
+"""
+const default_loo_hat_max = 0.9
+
+"""
+    _loo_correct_residual(R, hat; hat_max=default_loo_hat_max) -> Matrix
+
+Rescale each column of residual `R` (D×N or K×N) by `1/(1-hat[i,j])`, the closed-form
+leave-one-out correction for a linear smoother (Rasmussen & Williams §5.4.2): the
+in-sample residual `Rᵢ = (I-H)eᵢ` is attenuated relative to the true noise `eᵢ` by
+exactly this factor, since `Rᵢ/(1-Hᵢᵢ) = αᵢ/[C⁻¹]ᵢᵢ` (the exact GP-LOOCV residual).
+`hat` is clamped at `hat_max` first — see [`default_loo_hat_max`](@ref).
+"""
+function _loo_correct_residual(
+        R::AbstractMatrix{T}, hat::AbstractMatrix{T};
+        hat_max::T = T(default_loo_hat_max)
+) where {T}
+    h = min.(hat, hat_max)
+    return R ./ (1 .- h)
+end

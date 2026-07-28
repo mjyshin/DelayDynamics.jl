@@ -1,5 +1,5 @@
 using DelayDynamics
-using DelayDynamics.ConsensusUMAPs: spatial_median    # private utility; imported explicitly for testing
+using DelayDynamics.ConsensusUMAPs: spatial_median, align    # private utilities; imported explicitly for testing
 using LinearAlgebra
 using Random
 using Statistics
@@ -52,6 +52,21 @@ using UMAP
         # Stability is the geomean-scaled per-point RMS — must be non-negative and finite.
         @test all(>=(0), c3.stability)
         @test all(isfinite, c3.stability)
+    end
+
+    @testset "align recovers a known rotation exactly" begin
+        # With no noise, align(X_src, R0*X_src) must recover R0*X_src to float
+        # precision. This pins down the *direction* of the Procrustes rotation
+        # (a transposed/inverted rotation would leave a large residual instead).
+        Random.seed!(5)
+        for (d, n) in ((2, 20), (3, 30), (5, 15))
+            X_src = randn(d, n)
+            R0 = Matrix(qr(randn(d, d)).Q)
+            det(R0) < 0 && (R0[:, end] .*= -1)    # ensure a proper rotation
+            X_tgt = R0 * X_src
+            X_aligned = align(X_src, X_tgt)
+            @test X_aligned ≈ X_tgt atol=1e-10
+        end
     end
 
     @testset "spatial_median is rotation-equivariant of L1" begin

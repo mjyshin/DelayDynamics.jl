@@ -1,6 +1,6 @@
 # DelayDynamics
 
-[![Build Status](https://github.com/mjyshin/DelayForecasts.jl/actions/workflows/CI.yml/badge.svg?branch=main)](https://github.com/mjyshin/DelayForecasts.jl/actions/workflows/CI.yml?query=branch%3Amain)
+[![Build Status](https://github.com/mjyshin/DelayDynamics.jl/actions/workflows/CI.yml/badge.svg?branch=main)](https://github.com/mjyshin/DelayDynamics.jl/actions/workflows/CI.yml?query=branch%3Amain)
 
 This Julia package generates an ensemble of forecast trajectories from time-series data.
 
@@ -44,7 +44,7 @@ Here, $d$ is the delay dimension and $\tau$ is the delay interval. The result is
 
 #### 2.1.2&ensp;Dimensionality reduction
 
-Most of the $Md$ dimensions correlate with each other and likely represent noise. To reduce them, train an unsupervised manifold learning model. This model reduces the dimensions of any point in the delay space:
+Most of the $Md$ dimensions are likely correlated with each other and redundant. To reduce them, train an unsupervised manifold learning model. This model reduces the dimensions of any point in the delay space:
 
 $$\mathbf z(t) = \texttt{reduce}(\mathbf x(t) \vert \mathbf x_{1:n}) \in \mathcal P \subseteq \mathbb R^m$$
 
@@ -67,7 +67,7 @@ $$\Delta\mathbf z(t) = \mathbf g(\mathbf z(t)) + \Delta\mathbf w(\mathbf z(t)).$
 
 ## 3&ensp;Implementation
 
-Julia matrices are column-major. This package stores the time series $\mathbf y_{1:N}$ as a data matrix $Y \in \mathbb R^{M \times N}$, where each *column* is one sample in time. You can work directly with this matrix. We recommend that you instead wrap the data in a `StateSpaceSet` from [`DynamicalSystems.jl`](https://github.com/JuliaDynamics/DynamicalSystems.jl), because this reduces ambiguity:
+Julia matrices are column-major. This package stores the time series $\mathbf y_{1:N}$ as a data matrix $Y \in \mathbb R^{M \times N}$, where each *column* is one sample in time. You can work directly with this matrix. We recommend that you instead wrap the data in a `StateSpaceSet` from [`DynamicalSystems.jl`](https://github.com/JuliaDynamics/DynamicalSystems.jl), because this reduces ambiguity and avoids a runtime warning:
 
 ```julia
 y = StateSpaceSet(Y')    # note the transpose
@@ -111,11 +111,11 @@ The result is a time series of length $n < N$, where each element has dimension 
 
 ### 3.2&ensp;Training the propagator
 
-To train the propagator, feed the phase-space time series `z` and the raw series `y` to the `Propagator` constructor. If `z` and `y` have different lengths, the constructor uses the final elements of the longer one.
+To train the propagator, feed the phase-space time series `z` and the raw series `y` to the `Propagator` constructor. If `z` and `y` have different lengths, `y` must have at least as many samples as `z`. The constructor keeps only the final samples of `y` needed to match `z`'s length, and throws an error if `y` is shorter than `z`.
 
 ```julia
 prop = Propagator(z, y)
-dyn = Dynamics(prop, enc)
+dyn = Dynamics(emb, prop)
 ```
 
 The dynamics are the composition of a propagator and an encoder:
@@ -124,7 +124,7 @@ The dynamics are the composition of a propagator and an encoder:
 dyn = Dynamics(y, d, τ)
 ```
 
-### 3.4&ensp;Solving via DynamicalSystems.jl API
+### 3.3&ensp;Solving via DynamicalSystems.jl API
 
 ```julia
 sys = DynamicalSystem(dyn, y)
@@ -135,10 +135,10 @@ sys = DynamicalSystem(dyn, y; z0=z)
 ```
 
 ```julia
-sol = trajectories(sys, h; trajectories=n_traj)
+sol = trajectory(sys, h; trajectories=n_traj)
 ```
 
-### 3.3&ensp;Solving via SciML API
+### 3.4&ensp;Solving via SciML API
 
 You can also solve this method with the `Problem` and `Solution` structures from [`OrdinaryDiffEq.jl`](https://github.com/SciML/OrdinaryDiffEq.jl) and the wider SciML ecosystem, instead of the `DynamicalSystems.jl` API. Both APIs give the same solution.
 
@@ -147,9 +147,9 @@ prob_disc = DiscreteProblem(dyn, y, (0, h); z0=z)
 ```
 
 ```julia
-prob_ens = EnsembleProblem(prob_disc; trajectories=n_traj)
+prob_ens = EnsembleProblem(prob_disc)
 ```
 
 ```julia
-sol = solve(prob_ens)
+sol = solve(prob_ens; trajectories=n_traj)
 ```

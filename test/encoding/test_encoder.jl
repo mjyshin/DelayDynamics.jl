@@ -133,6 +133,29 @@ end
         @test length(z_step) == outdim(enc)
         @test all(isfinite, z_step)
     end
+
+    @testset "n_neighbors=nothing defers to callee default, even on small N" begin
+        @test UMAPReducer().n_neighbors === nothing
+        @test DMapReducer().n_neighbors === nothing
+
+        # N=24 is comfortably below the old hardcoded n_neighbors=32 default, which used
+        # to throw here (n_neighbors < N required by the wrapped fits). With n_neighbors
+        # unset, each reducer now defers to its callee's own size-adaptive default
+        # (UMAP.jl's 15, DiffusionMaps.fit's ceil(sqrt(N))), so this must not throw.
+        Random.seed!(41)
+        n_vars_small, N_small = 3, 24
+        y_small = randn(N_small, n_vars_small)
+
+        emb_umap = Embedding(StateSpaceSet(y_small), 3, 1;
+            reducer_delay = nothing, reducer_phase = UMAPReducer(n_components = 2))
+        @test outdim(emb_umap.encoder) == 2
+        @test all(isfinite, Matrix(emb_umap.z))
+
+        emb_dmap = Embedding(StateSpaceSet(y_small), 3, 1;
+            reducer_delay = nothing, reducer_phase = DMapReducer(n_components = 2))
+        @test outdim(emb_dmap.encoder) == 2
+        @test all(isfinite, Matrix(emb_dmap.z))
+    end
 end
 
 @testset "min_components floor" begin

@@ -121,8 +121,12 @@ end
 
 ## Constructor (direct) ##
 
-# true ⟺ z0 (not y0) is the primary/required IC source for this dyn/filter_phase combination.
-# `filter_phase` only ever means something for `PhaseDynamics`.
+"""
+    _z0_is_primary(dyn::Dynamics, filter_phase::Bool) -> Bool
+
+`true` iff `z0` (not `y0`) is the primary/required IC source for this `dyn`/`filter_phase`
+combination. `filter_phase` only ever means something for `PhaseDynamics`.
+"""
 _z0_is_primary(dyn::Dynamics, filter_phase::Bool) = dyn isa PhaseDynamics && !filter_phase
 
 """
@@ -456,8 +460,10 @@ independent realizations.
 The returned [`EnsembleDelaySolution`](@ref) includes time index `0` (the IC) by
 default. So it has `horizon + 1` time points per trajectory.
 
-This call **mutates** `sys`. After it returns, the system holds the latest state of
-every trajectory. So `current_state(sys).z[k]` matches `sol[k].z[end]`.
+This call **mutates** `sys`. After it returns, the system holds the state at time
+`horizon` for every trajectory — `step!` always runs the full `horizon` ticks regardless
+of `saveat`. So `current_state(sys).z[k]` matches `sol[k].z[end]` only when `saveat`'s
+last element is `horizon` (true for the default `saveat=0:horizon`).
 """
 function trajectory(
         sys::DelayDynamicalSystem,

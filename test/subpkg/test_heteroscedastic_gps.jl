@@ -101,6 +101,81 @@ using Distributions: Normal
         end
     end
 
+    @testset "LOO residual correction (single-output MLHGP/ImprovedMLHGP)" begin
+        # docs/src/correlated_heteroscedastic_derivation.md §5: the same in-sample-residual
+        # attenuation bias that motivated the multi-output LOO fix (§1.5) is present in
+        # both single-output algorithms. AbstractMLHGP now corrects for it unconditionally;
+        # AbstractImprovedMLHGP exposes it as an opt-in `loo_correct` keyword (mixed
+        # empirical evidence for the latter — see §5).
+        σ_true = 0.5
+        f1(x) = sin(2π * x)
+
+        @testset "AbstractMLHGP: recovered noise level is close to truth" begin
+            # Averaged over many draws (a single draw is too noisy — §5's numbers show
+            # this too has per-draw variance). Threshold is generous relative to the
+            # ~2% typical bias measured in §5, but tight enough to fail if either the LOO
+            # correction or the θ.ϵ/g̃² units fix (both landed together — see this
+            # function's source comment) regresses: without them, this configuration's
+            # mean relative bias is roughly -17% (LOO missing) to -50%+ (units bug alone).
+            N = 25
+            n_draws = 20
+            ϵ_hat = Vector{Float64}(undef, n_draws)
+            for i in 1:n_draws
+                rng = MersenneTwister(i)
+                xs = sort(rand(rng, N))
+                y1 = f1.(xs) .+ σ_true .* randn(rng, N)
+                gp = fit(AbstractMLHGP, ColVecs(reshape(xs, 1, :)), y1; max_iter = 10)
+                ϵv = gp.signal.θ.ϵ
+                ϵ_hat[i] = ϵv isa AbstractVector ? mean(ϵv) : ϵv
+            end
+            @test abs(mean(ϵ_hat) - σ_true) / σ_true < 0.15
+        end
+
+        @testset "AbstractImprovedMLHGP: loo_correct reduces bias under constant noise" begin
+            # Per-draw error is roughly a wash between loo_correct on/off (see derivation
+            # doc §5) — the LOO correction's benefit here is in the *average* (systematic)
+            # bias across draws, not the per-draw estimate, so this needs many draws
+            # (n_draws=60 alone is not reliably enough; the direction can flip) rather
+            # than being a fast, small-sample check like the AbstractMLHGP testset above.
+            N = 30
+            n_draws = 150
+            bias_off = Vector{Float64}(undef, n_draws)
+            bias_on = Vector{Float64}(undef, n_draws)
+            for i in 1:n_draws
+                rng = MersenneTwister(i)
+                xs = sort(rand(rng, N))
+                y1 = f1.(xs) .+ σ_true .* randn(rng, N)
+                Xso = ColVecs(reshape(xs, 1, :))
+                gp_off = fit(AbstractImprovedMLHGP, Xso, y1; v = 1, loo_correct = false)
+                gp_on = fit(AbstractImprovedMLHGP, Xso, y1; v = 1, loo_correct = true)
+                ϵoff = gp_off.signal.θ.ϵ
+                ϵon = gp_on.signal.θ.ϵ
+                bias_off[i] = (ϵoff isa AbstractVector ? mean(ϵoff) : ϵoff) - σ_true
+                bias_on[i] = (ϵon isa AbstractVector ? mean(ϵon) : ϵon) - σ_true
+            end
+            @test abs(mean(bias_on)) < abs(mean(bias_off))
+            # Default (no keyword) must match the explicit loo_correct=false path exactly
+            # — off is the shipped default, not just one of two equally-supported modes.
+            rng = MersenneTwister(1)
+            xs = sort(rand(rng, N))
+            y1 = f1.(xs) .+ σ_true .* randn(rng, N)
+            Xso = ColVecs(reshape(xs, 1, :))
+            gp_default = fit(AbstractImprovedMLHGP, Xso, y1; v = 1)
+            gp_explicit_off = fit(AbstractImprovedMLHGP, Xso, y1; v = 1, loo_correct = false)
+            @test gp_default.signal.θ.ϵ == gp_explicit_off.signal.θ.ϵ
+        end
+
+        @testset "spec plumbing: ImprovedMLHGP(loo_correct=...) reaches fit(GaussianProcess)" begin
+            rng = MersenneTwister(1)
+            xs = sort(rand(rng, 25))
+            y1 = f1.(xs) .+ σ_true .* randn(rng, 25)
+            Xso = ColVecs(reshape(xs, 1, :))
+            gp_off = fit(GaussianProcess, Xso, y1; noise = ImprovedMLHGP(loo_correct = false))
+            gp_on = fit(GaussianProcess, Xso, y1; noise = ImprovedMLHGP(loo_correct = true))
+            @test gp_off.signal.θ.ϵ != gp_on.signal.θ.ϵ
+        end
+    end
+
     @testset "fit(GaussianProcess) dispatcher" begin
         gp_het = fit(GaussianProcess, ColVecs(X), y; noise = Heteroscedastic())
         gp_iml = fit(GaussianProcess, ColVecs(X), y; noise = ImprovedMLHGP())

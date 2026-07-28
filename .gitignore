@@ -4,7 +4,7 @@
 *.jl.mem
 
 # Manifest (library package — not committed)
-/Manifest*.toml
+Manifest*.toml
 
 # Documenter output
 /docs/build/

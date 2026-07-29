@@ -23,16 +23,40 @@ end
 Compute the top `r` non-trivial eigenpairs of the symmetric PSD (or near-PSD) matrix `A`
 via ARPACK. The trivial leading eigenpair (eigenvalue ≈ 1) is dropped. The remaining `r`
 eigenpairs are returned sorted by descending eigenvalue. Signs are fixed via `fix_signs!`.
+
+`tol=0.0` is ARPACK's own convention for "converge to full machine precision" (not "no
+tolerance required") — combined with a small `maxiter`, this made real (as opposed to
+clean synthetic) datasets prone to `Arpack.XYAUPD_Exception` whenever the requested
+eigenvalues are clustered (e.g. near-disconnected components in the k-NN graph give
+several eigenvalues extremely close to the trivial λ≈1). Diffusion-map eigenvectors are
+used for downstream embedding/analysis, not as an ends in themselves, so demanding
+double-precision (~2.2e-16) accuracy is far stricter than useful: the defaults below
+target `tol=1e-10` — many orders of magnitude looser than machine precision, and looser
+than the finite-sample/finite-bandwidth error already inherent to the method, but tight
+enough that no realistic use case is affected — with a larger `maxiter` as a second line
+of defense.
 """
 function spectral_decomp(
         A::SparseMatrixCSC{T},
         r::Int;
-        maxiter::Int = 300,
-        tol::Real = 0.0
+        maxiter::Int = 1000,
+        tol::Real = 1e-10
 ) where {T <: AbstractFloat}
     A64 = T === Float64 ? A : Float64.(A)
-    λ64, Φ64, nconv, _, _, _ = eigs(
-        A64; nev = r + 1, which = :LR, maxiter, tol = Float64(tol))
+    local λ64, Φ64, nconv
+    try
+        λ64, Φ64, nconv, _, _, _ = eigs(
+            A64; nev = r + 1, which = :LR, maxiter, tol = Float64(tol))
+    catch e
+        e isa Arpack.XYAUPD_Exception || rethrow()
+        throw(ErrorException(
+            "ARPACK failed to converge $(r + 1) eigenpair(s) within maxiter=$maxiter " *
+            "iterations at tol=$tol. This usually means the top eigenvalues are " *
+            "clustered (often from near-disconnected components in the k-NN graph — " *
+            "try increasing n_neighbors) or that r is close to n. Try increasing " *
+            "maxiter and/or tol. Original error: $(sprint(showerror, e))"
+        ))
+    end
 
     nconv ≥ r + 1 || @warn "ARPACK converged only $nconv / $(r + 1) eigenpairs; " *
           "embedding may be inaccurate. Consider increasing maxiter."
@@ -146,7 +170,8 @@ equation number the paper doesn't use.
   non-compact examples) — Coifman & Lafon present all three values as equally canonical
   special cases with no single one author-prescribed.
 - `t::Int=1`: diffusion time.
-- `maxiter::Int=300`, `tol::Real=0.0`: ARPACK parameters.
+- `maxiter::Int=1000`, `tol::Real=1e-10`: ARPACK parameters (see `spectral_decomp`'s
+  docstring for why `tol=0.0`, ARPACK's own default, is a footgun here).
 """
 function fit(
         ::Type{FixedBwDiffusionMap},
@@ -156,8 +181,8 @@ function fit(
         ϵ::Union{Nothing, Real} = nothing,
         α::Real = 0.5,
         t::Int = 1,
-        maxiter::Int = 300,
-        tol::Real = 0.0
+        maxiter::Int = 1000,
+        tol::Real = 1e-10
 )
     T = eltype(X)
     n = size(X, 2)
@@ -285,7 +310,8 @@ numbered equations; each comment below says so explicitly rather than inventing 
   (`BuildModelVBDM.m`) uses for building forecast models, and the natural match for this
   package. Pass `α=1/2-d/4` explicitly for the Laplace-Beltrami case instead.
 - `t::Int=1`: diffusion time.
-- `maxiter::Int=300`, `tol::Real=0.0`: ARPACK parameters.
+- `maxiter::Int=1000`, `tol::Real=1e-10`: ARPACK parameters (see `spectral_decomp`'s
+  docstring for why `tol=0.0`, ARPACK's own default, is a footgun here).
 
 Points with `≥k0-1` exact duplicates among their neighbors (e.g. from delay-embedding
 periodic/quasi-periodic data) get a pilot bandwidth `ρ0` of exactly 0. Rather than
@@ -304,8 +330,8 @@ function fit(
         α::Union{Nothing, Real} = nothing,
         β::Real = -0.5,
         t::Int = 1,
-        maxiter::Int = 300,
-        tol::Real = 0.0
+        maxiter::Int = 1000,
+        tol::Real = 1e-10
 )
     T = eltype(X)
     n = size(X, 2)

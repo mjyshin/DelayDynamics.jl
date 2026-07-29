@@ -159,6 +159,21 @@ the wrapped `DiffusionMaps.fit`. `nothing` (default) defers to that function's o
 `ceil(√n)` default (see `DiffusionMaps/fit.jl`) — no fixed constant is hardcoded here, so
 this stays in sync with the lower-level default and works for any block size, including
 small ones. Extra `kwargs` are forwarded to `fit(DiffusionMap, …)`.
+
+`n_components`/`pratio` here is *not* the same thing as `VariableBwDiffusionMap`'s `d`
+(intrinsic dimension, forwarded via `kwargs` if you set it explicitly). `d` is a *local*
+estimate — the dimension of the manifold near each point — used only to set the kernel's
+bandwidth-normalization exponents so the discrete kernel sum converges to the correct
+continuous operator. `n_components`/`pratio` is a *global* truncation choice — how many
+of the (already-correctly-built) operator's eigenvectors to keep — currently based on a
+preliminary linear PCA's variance-explained ratio on the raw input block, not on the
+diffusion operator's own eigenvalue decay. Don't derive one from the other or force them
+equal; `n_components ≥ ⌈d⌉` is a sensible floor (fewer coordinates than the manifold's own
+dimension loses information), but `n_components >> d` is normal, especially for
+forecasting use cases that need more eigenfunctions than just enough to embed the
+manifold's coordinates. If you rely on `d`'s auto-estimate (`DiffusionMaps.fit`'s own BGH
+sweep), sanity-check it: a selected bandwidth sitting at the sweep's boundary, or a `d`
+that swings a lot under bootstrap resampling, means the estimate isn't trustworthy as-is.
 """
 struct DMapReducer <: Reducer
     n_components::Union{Nothing, Int}

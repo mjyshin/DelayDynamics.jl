@@ -12,6 +12,8 @@ Random.seed!(20260525)
 @testset "DelayDynamics" begin
     @testset "Subpackages" begin
         include("subpkg/test_diffusion_maps.jl")
+        include("subpkg/test_diffusion_maps_analytic.jl")
+        include("subpkg/test_diffusion_maps_vbdm_parity.jl")
         include("subpkg/test_consensus_umap.jl")
         include("subpkg/test_heteroscedastic_gps.jl")
         include("subpkg/test_corr_het_gps.jl")

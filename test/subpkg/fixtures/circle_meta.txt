@@ -1,0 +1,10 @@
+N=300
+k=30
+k0=8
+r=3
+operator=2
+dim=1
+epsilon=0.00158643046163327
+# circle_lambda_ref.csv stores VBDM.m's RAW (1+eps*mu) matrix
+# eigenvalues (lambda_rescaled .^ epsilon), matching this package's
+# convention -- NOT VBDM.m's own returned b^(1/epsilon) rescaling.

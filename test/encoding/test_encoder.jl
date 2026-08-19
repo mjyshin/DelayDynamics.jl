@@ -250,6 +250,58 @@ end
     end
 end
 
+@testset "kwargs/field dual-route guard" begin
+    # Regression guard for "two routes to the same knob, one wins silently": a named
+    # field and the same key in kwargs=(...) used to resolve via Julia's
+    # last-splatted-keyword-wins semantics with zero warning. Setting both must throw.
+    # Single-route usage (field-only, or kwargs-only with the field left at its default)
+    # must keep working.
+    @testset "PCAReducer" begin
+        @test_throws ArgumentError PCAReducer(pratio = 0.5, kwargs = (; pratio = 0.9))
+        @test_throws ArgumentError PCAReducer(n_components = 2, kwargs = (; maxoutdim = 5))
+        @test PCAReducer(kwargs = (; pratio = 0.5)).kwargs == (; pratio = 0.5)
+        @test PCAReducer(pratio = 0.5).pratio == 0.5
+        @test PCAReducer(n_components = 2).n_components == 2
+    end
+
+    @testset "UMAPReducer" begin
+        @test_throws ArgumentError UMAPReducer(
+            n_neighbors = 8, kwargs = (; n_neighbors = 99))
+        @test_throws ArgumentError UMAPReducer(
+            n_consensus = 3, kwargs = (; n_consensus = 99))
+        @test_throws ArgumentError UMAPReducer(n_median = 3, kwargs = (; n_median = 99))
+        @test UMAPReducer(kwargs = (; n_consensus = 5)).n_consensus == 1  # field untouched
+        @test UMAPReducer(n_consensus = 5).n_consensus == 5
+    end
+
+    @testset "DMapReducer" begin
+        @test_throws ArgumentError DMapReducer(
+            n_neighbors = 8, kwargs = (; n_neighbors = 99))
+        @test_throws ArgumentError DMapReducer(
+            kernel = VariableBandwidth(), kwargs = (; kernel = FixedBandwidth()))
+        @test DMapReducer(n_neighbors = 8).n_neighbors == 8
+        @test DMapReducer(kernel = FixedBandwidth()).kernel isa FixedBandwidth
+        @test DMapReducer().kernel isa VariableBandwidth
+    end
+end
+
+@testset "PCAReducer: n_components authoritative with no kwargs involved" begin
+    # Regression guard: fit(PCA, B; maxoutdim=k) alone (no explicit pratio anywhere) used
+    # to leave MultivariateStats' own default pratio=0.99 in effect underneath maxoutdim
+    # (a ceiling, not a floor), silently capping the output below the requested
+    # n_components even with zero kwargs involved. A single dominant direction (>99.9% of
+    # variance) used to trip that default at k=1, well below the requested 4, despite the
+    # data being full rank.
+    Random.seed!(29)
+    n_vars5, N5 = 5, 300
+    y5 = randn(N5, n_vars5)
+    y5[:, 1] .*= 1000
+
+    emb = Embedding(StateSpaceSet(y5), 1, 1;
+        reducer_delay = nothing, reducer_phase = PCAReducer(n_components = 4))
+    @test outdim(emb.encoder) == 4
+end
+
 @testset "vars_delay / vars_phase partial reduction" begin
     Random.seed!(11)
     n_vars2, N2 = 5, 150

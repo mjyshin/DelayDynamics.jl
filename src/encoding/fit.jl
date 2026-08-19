@@ -96,6 +96,31 @@ Supertype for dimensionality-reduction specs: [`PCAReducer`](@ref),
 """
 abstract type Reducer end
 
+# Reject `kwargs` keys that duplicate an explicit named field (e.g. `n_neighbors`), or
+# that duplicate the *downstream* keyword a field maps to under a different name (e.g.
+# `n_components` maps to `fit(PCA, ...)`'s `maxoutdim`). `_fit_one_reducer` either splats
+# `spec.kwargs...` last, or merges it with the field-derived kwarg — either way, a
+# duplicate key there would silently clobber the named field's value instead, with no
+# error and no warning: two routes to the same knob, one of them winning silently. Called
+# from constructors where a field name (or its downstream spelling) coincides with a valid
+# `fit(...)` keyword, to force a single unambiguous route per parameter.
+#
+# `names` entries are either a bare `Symbol` (field name doubles as the downstream keyword
+# name, e.g. `:n_neighbors`) or `field => downstream` (different spellings of the same
+# knob, e.g. `:n_components => :maxoutdim`); either way, what's checked against `kwargs`
+# is the downstream name, since that's the key that could actually collide.
+function _check_no_kwargs_overlap(
+        kwargs::NamedTuple, names::Union{Symbol, Pair{Symbol, Symbol}}...)
+    as_pair(n::Symbol) = n => n
+    as_pair(n::Pair{Symbol, Symbol}) = n
+    dup = filter(p -> haskey(kwargs, p.second), map(as_pair, names))
+    isempty(dup) && return nothing
+    desc = join((p.first === p.second ? string(p.first) :
+                 "$(p.first) (kwargs key :$(p.second))" for p in dup), ", ")
+    throw(ArgumentError("kwargs=$(kwargs) duplicates the named field(s) $desc; " *
+                         "pass $(join(first.(dup), ", ")) directly instead of via kwargs=(...)"))
+end
+
 """
     PCAReducer(; n_components=nothing, pratio=0.9, min_components=2, kwargs=NamedTuple())
 
@@ -103,7 +128,11 @@ PCA reduction. `n_components` sets the output dimension (`maxoutdim`). When it i
 `nothing`, `pratio` (explained-variance ratio) selects it instead. Either way, the
 output is floored to at least `min_components` dimensions (with a `@warn`). Pass
 `min_components=1` to allow a 1-D (or lower-than-default) output. Extra `kwargs` are
-forwarded to `MultivariateStats.fit(PCA, …)`.
+forwarded to `MultivariateStats.fit(PCA, …)`. If `n_components`/`pratio` is also passed as
+its own keyword here, `kwargs` may not *additionally* re-specify it (as `maxoutdim`, the
+downstream spelling of `n_components`, or as `pratio` itself) — that combination throws
+`ArgumentError`, so there is exactly one route to each. Routing one of them through
+`kwargs=(...)` alone (with the matching keyword left at its default) is fine.
 """
 struct PCAReducer <: Reducer
     n_components::Union{Nothing, Int}
@@ -111,16 +140,28 @@ struct PCAReducer <: Reducer
     min_components::Int
     kwargs::NamedTuple
 end
-function PCAReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Real = 0.9,
+function PCAReducer(; n_components::Union{Nothing, Int} = nothing,
+        pratio::Union{Nothing, Real} = nothing,
         min_components::Int = 2, kwargs::NamedTuple = NamedTuple())
     min_components ≥ 1 ||
         throw(ArgumentError("min_components must be ≥ 1, got $min_components"))
-    PCAReducer(n_components, Float64(pratio), min_components, kwargs)
+    # `nothing` means "not explicitly set" (see the matching comment on UMAPReducer).
+    # `pratio`'s guard fires whenever *it itself* is explicitly set and duplicated in
+    # kwargs, regardless of whether n_components is also set — not because pratio always
+    # affects the fit (_pca_kw pins it to 1.0, unused, once n_components is set), but
+    # because gating the guard on a third, unrelated argument would make the exact same
+    # two-argument contradiction throw or not depending on something the caller may not
+    # even be thinking about.
+    guards = Union{Symbol, Pair{Symbol, Symbol}}[]
+    n_components !== nothing && push!(guards, :n_components => :maxoutdim)
+    pratio !== nothing && push!(guards, :pratio)
+    _check_no_kwargs_overlap(kwargs, guards...)
+    PCAReducer(n_components, Float64(something(pratio, 0.9)), min_components, kwargs)
 end
 
 """
-    UMAPReducer(; n_components=nothing, pratio=0.9, n_neighbors=nothing, min_components=2,
-                kwargs=NamedTuple())
+    UMAPReducer(; n_components=nothing, pratio=0.9, n_neighbors=nothing, n_consensus=1,
+                n_median=1, min_components=2, kwargs=NamedTuple())
 
 Consensus-UMAP reduction. When `n_components` is `nothing`, the output dimension is
 estimated from a preliminary PCA at variance ratio `pratio`. Either way, the output is
@@ -128,22 +169,42 @@ floored to at least `min_components` dimensions (with a `@warn`). Pass
 `min_components=1` to allow a 1-D (or lower-than-default) output. `n_neighbors`: k-NN
 graph size passed to `fit(ConsensusUMAP, …)`. `nothing` (default) defers to `UMAP.jl`'s
 own default (currently 15) — UMAP's `n_neighbors` is a fixed local/global-structure dial,
-not a value that should scale with sample size (unlike [`DMapReducer`](@ref)'s). Extra
-`kwargs` are forwarded to `fit(ConsensusUMAP, …)`.
+not a value that should scale with sample size (unlike [`DMapReducer`](@ref)'s).
+`n_consensus`/`n_median`: forwarded to `fit(ConsensusUMAP, …)`'s stochasticity controls
+(number of independent UMAP fits Procrustes-consensused, and number of `transform` calls
+medianed per `predict`; see that docstring). Extra `kwargs` are forwarded to
+`fit(ConsensusUMAP, …)` too (e.g. `metric` to pick the consensus metric). If
+`n_neighbors`/`n_consensus`/`n_median` is also passed as its own keyword here, `kwargs`
+may not *additionally* re-specify it — that combination throws `ArgumentError`, so there
+is exactly one route to each. Routing one of them through `kwargs=(...)` alone (with the
+matching keyword left at its default) is fine.
 """
 struct UMAPReducer <: Reducer
     n_components::Union{Nothing, Int}
     pratio::Float64
     n_neighbors::Union{Nothing, Int}
+    n_consensus::Int
+    n_median::Int
     min_components::Int
     kwargs::NamedTuple
 end
 function UMAPReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Real = 0.9,
-        n_neighbors::Union{Nothing, Int} = nothing, min_components::Int = 2,
-        kwargs::NamedTuple = NamedTuple())
+        n_neighbors::Union{Nothing, Int} = nothing,
+        n_consensus::Union{Nothing, Int} = nothing,
+        n_median::Union{Nothing, Int} = nothing,
+        min_components::Int = 2, kwargs::NamedTuple = NamedTuple())
     min_components ≥ 1 ||
         throw(ArgumentError("min_components must be ≥ 1, got $min_components"))
-    UMAPReducer(n_components, Float64(pratio), n_neighbors, min_components, kwargs)
+    # `nothing` here means "not explicitly set" (the field itself still resolves to a
+    # concrete default below) — only flag an overlap for a field the caller actually
+    # named, not for every field that merely has a default. Otherwise the kwargs=(...)
+    # route would be rejected even when it's the *only* route used, which is not the
+    # ambiguity this guards against.
+    explicit = Tuple(n for (n, v) in ((:n_neighbors, n_neighbors), (:n_consensus, n_consensus),
+        (:n_median, n_median)) if v !== nothing)
+    _check_no_kwargs_overlap(kwargs, explicit...)
+    UMAPReducer(n_components, Float64(pratio), n_neighbors,
+        something(n_consensus, 1), something(n_median, 1), min_components, kwargs)
 end
 
 """
@@ -158,7 +219,11 @@ diffusion kernel ([`DiffusionKernel`](@ref)). `n_neighbors`: k-NN graph size pas
 the wrapped `DiffusionMaps.fit`. `nothing` (default) defers to that function's own
 `ceil(√n)` default (see `DiffusionMaps/fit.jl`) — no fixed constant is hardcoded here, so
 this stays in sync with the lower-level default and works for any block size, including
-small ones. Extra `kwargs` are forwarded to `fit(DiffusionMap, …)`.
+small ones. Extra `kwargs` are forwarded to `fit(DiffusionMap, …)`. If `n_neighbors`/
+`kernel` is also passed as its own keyword here, `kwargs` may not *additionally*
+re-specify it — that combination throws `ArgumentError`, so there is exactly one route to
+each. Routing one of them through `kwargs=(...)` alone (with the matching keyword left at
+its default) is fine.
 
 `n_components`/`pratio` here is *not* the same thing as `VariableBwDiffusionMap`'s `d`
 (intrinsic dimension, forwarded via `kwargs` if you set it explicitly). `d` is a *local*
@@ -185,23 +250,39 @@ struct DMapReducer <: Reducer
 end
 function DMapReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Real = 0.9,
         n_neighbors::Union{Nothing, Int} = nothing,
-        kernel::DiffusionKernel = VariableBandwidth(),
+        kernel::Union{Nothing, DiffusionKernel} = nothing,
         min_components::Int = 2, kwargs::NamedTuple = NamedTuple())
     min_components ≥ 1 ||
         throw(ArgumentError("min_components must be ≥ 1, got $min_components"))
-    DMapReducer(n_components, Float64(pratio), n_neighbors, kernel, min_components, kwargs)
+    # See the matching comment in UMAPReducer: only flag an overlap for a field the
+    # caller actually named, not merely because it has a default.
+    explicit = Tuple(n for (n, v) in ((:n_neighbors, n_neighbors), (:kernel, kernel))
+    if v !== nothing)
+    _check_no_kwargs_overlap(kwargs, explicit...)
+    DMapReducer(n_components, Float64(pratio), n_neighbors,
+        something(kernel, VariableBandwidth()), min_components, kwargs)
 end
 
 # PCA keyword bundle. When `n_components` is set, it is authoritative (`maxoutdim`).
 # Fall back to the `pratio` variance cutoff only when it is not set. Otherwise
 # `fit(PCA; maxoutdim=k, pratio=0.9)` would cap at min(k, dims-for-0.9) and silently
 # undershoot the requested `k` (matches the UMAP/DMap `_reducer_nc` semantics).
+#
+# `maxoutdim` is a *ceiling*, not a floor: MultivariateStats.fit(PCA, ...) always applies
+# *some* `pratio` cutoff underneath it, defaulting to 0.99 when none is given — so merely
+# adding `maxoutdim` (the original version of this function) was not enough to make
+# `n_components` authoritative. Any caller-supplied `:pratio` is stripped from `kw` and
+# `pratio` is pinned to 1.0, so neither a `kwargs.pratio` (already rejected at
+# construction by `_check_no_kwargs_overlap`, but this also covers any other route
+# `spec.kwargs` could reach one from) nor MultivariateStats' own 0.99 default can silently
+# re-cap the output below the requested `n_components`.
 function _pca_kw(spec::Reducer)
     kw = spec.kwargs
     if spec.n_components === nothing
         haskey(kw, :pratio) || (kw = (; kw..., pratio = spec.pratio))
     else
-        kw = merge(kw, (; maxoutdim = spec.n_components))
+        kw = (; (k => v for (k, v) in pairs(kw) if k !== :pratio)...,
+            maxoutdim = spec.n_components, pratio = 1.0)
     end
     return kw
 end
@@ -258,15 +339,30 @@ function _fit_one_reducer(spec::PCAReducer, B)
     M = MultivariateStats.fit(PCA, B; _pca_kw(spec)...)
     p = size(M, 2)
     cap = _floor_nc(spec, p, size(B, 1))
-    cap == p && return M
-    kw = NamedTuple(k => v for (k, v) in pairs(spec.kwargs) if k !== :pratio)
-    return MultivariateStats.fit(PCA, B; kw..., maxoutdim = cap, pratio = 1.0)
+    if cap != p
+        kw = NamedTuple(k => v for (k, v) in pairs(spec.kwargs) if k !== :pratio)
+        M = MultivariateStats.fit(PCA, B; kw..., maxoutdim = cap, pratio = 1.0)
+        p = size(M, 2)
+    end
+    # With _pca_kw now pinning pratio=1.0 whenever n_components is set, p can still fall
+    # short of an explicitly requested n_components only for a reason no refit can fix:
+    # the block's numerical rank. Checked against the *final* p (after any min_components
+    # refit above), not the pre-refit one — otherwise a rank-deficient block could print
+    # this warning alongside _floor_nc's own "flooring to cap" warning while the refit
+    # silently failed to actually reach cap, a confusing pair of warnings that contradict
+    # the returned size. Warn rather than silently returning fewer dimensions than asked.
+    if spec.n_components !== nothing && p < spec.n_components
+        @warn "PCAReducer requested n_components=$(spec.n_components) but the data's " *
+              "numerical rank only supports $p component(s); returning $p instead."
+    end
+    return M
 end
 _nn_kw(spec::Reducer) = spec.n_neighbors === nothing ? (;) : (; n_neighbors = spec.n_neighbors)
 
 function _fit_one_reducer(spec::UMAPReducer, B)
     MultivariateStats.fit(ConsensusUMAP, B, _reducer_nc(spec, B);
-        _nn_kw(spec)..., spec.kwargs...)
+        _nn_kw(spec)..., n_consensus = spec.n_consensus, n_median = spec.n_median,
+        spec.kwargs...)
 end
 function _fit_one_reducer(spec::DMapReducer, B)
     MultivariateStats.fit(DiffusionMap, B, _reducer_nc(spec, B); kernel = spec.kernel,

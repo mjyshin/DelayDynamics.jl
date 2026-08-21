@@ -1,7 +1,7 @@
 ## Opt-in suppression of @info/@warn noise ##
 #
 # Every diagnostic message in this package goes through plain Logging.jl
-# macros (@info/@warn). A caller can already silence them via the ambient
+# macros (@debug/@info/@warn). A caller can already silence them via the ambient
 # logger (`Logging.with_logger`). `quietly`/`@quietly` are just named,
 # documented shortcuts for that pattern. They are useful for wrapping a loop
 # that calls `fit`/`predict` repeatedly (e.g. cross-validation, repeated
@@ -47,8 +47,14 @@ below `level` (default `Logging.Error`), while evaluating `expr`. No
     fit(DiffusionMap, X)
 end
 
-@quietly Logging.Warn fit(DiffusionMap, X)   # silence @info, keep @warn
+@quietly fit(DiffusionMap, X)            # silence everything below Error
+@quietly Logging.Warn fit(DiffusionMap, X)   # raise the floor to Warn, keeping @warn
 ```
+
+`fit(DiffusionMap, …)` emits `@warn` for degenerate fits — a (near-)disconnected k-NN
+graph, duplicate points forcing a pilot-bandwidth floor, and Berry & Harlim admissibility
+violations — and `@debug` for BGH bandwidth selection. `@debug` is already below the
+default floor; set `JULIA_DEBUG=DelayDynamics` to see it.
 """
 macro quietly(expr)
     :(quietly(() -> $(esc(expr))))

@@ -1,0 +1,38 @@
+# Dataset (swissroll_x_ref.csv, N x 3, points as ROWS)
+N=1500
+n_in=3
+d_true=2
+# Non-uniform Swiss roll from a 2-D Halton sequence (bases 2 and 3), no RNG.
+# See README.md for the exact construction.
+
+# Shared across both references
+k=26          # INCLUDES the query point itself -> n_neighbors=25 in Julia
+n_neighbors=25
+r=4           # non-trivial eigenpairs kept (trivial leading pair already dropped)
+
+# Reference 1: pyDiffMap 0.2.0.1, FIXED bandwidth
+#   -> swissroll_py_lambda_ref_a{0.5,1.0}.csv, swissroll_py_psi_ref_a{0.5,1.0}.csv
+py_epsilon=0.25            # pyDiffMap kernel is exp(-d^2/(4*eps))
+py_epsilon_julia=1.0       # this package's kernel is exp(-d^2/eps)  ->  eps_jl = 4*eps_py
+py_alpha=0.5,1.0
+py_bandwidth_type=None
+py_bandwidth_normalize=False
+py_neighbor_algorithm=brute
+# swissroll_py_lambda_ref_*.csv stores the MARKOV eigenvalues lambda_P = 1 + eps_py*evals,
+# reconstructed from pyDiffMap's generator eigenvalues L = (P-I)/eps_py, matching this
+# package's lambda convention.
+
+# Reference 2: VBDM.m (Octave 11.3.0), VARIABLE bandwidth
+#   -> swissroll_vbdm_lambda_ref.csv, swissroll_vbdm_psi_ref.csv
+k2=8          # pilot-bandwidth neighbour count (VBDM.m's k2; Julia's k0)
+k0=8
+operator=2    # Kolmogorov backward / gradient flow (c1=1) -> beta=-1/2, alpha=-dim/4
+nvars=5       # 1 trivial + r non-trivial
+epsilon=0.20306309908905909      # VBDM.m's own BGH pick; it takes no epsilon argument
+eps0=0.53588673126814723         # VBDM.m's pre-kernel / pilot bandwidth
+dim=1.7526548018523764           # VBDM.m's own intrinsic-dimension estimate (dim omitted on input)
+alpha=-0.43816370046309411       # = -dim/4
+beta=-0.5
+# swissroll_vbdm_lambda_ref.csv stores VBDM.m's RAW (1+eps*mu) matrix
+# eigenvalues (lambda_rescaled .^ epsilon), matching this package's
+# convention -- NOT VBDM.m's own returned b^(1/epsilon) rescaling.

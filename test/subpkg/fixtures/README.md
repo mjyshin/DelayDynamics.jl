@@ -1,17 +1,31 @@
-# VBDM reference fixtures
+# Diffusion-map reference fixtures
 
-`circle_x_ref.csv`, `circle_psi_ref.csv`, `circle_lambda_ref.csv` are **numeric output only**
-from running Tyrus Berry's reference `VBDM.m` (Octave) on a fixed synthetic dataset. They
-exist to give `test_diffusion_maps.jl` a ground truth to check `fit(VariableBwDiffusionMap,
-...)` against, independent of the paper-derivation cross-checks already in the source
-comments.
+Every `.csv` here is **numeric output only** from running a reference implementation on a
+fixed synthetic dataset. They exist to give the parity tests a ground truth to check
+`fit(FixedBwDiffusionMap, ...)` and `fit(VariableBwDiffusionMap, ...)` against, independent
+of the paper-derivation cross-checks already in the source comments.
 
-## Why no `.m` source is vendored here
+| prefix | manifold | kernel(s) covered | reference(s) | test |
+|---|---|---|---|---|
+| `circle_*` | non-uniform unit circle, `N=300`, `d=1` | `VariableBwDiffusionMap` | `VBDM.m` (Octave) | `test_diffusion_maps_vbdm_parity.jl` |
+| `swissroll_*` | non-uniform Swiss roll, `N=1500`, `d=2` | `FixedBwDiffusionMap`, `VariableBwDiffusionMap` | pyDiffMap 0.2.0.1, `VBDM.m` | `test_diffusion_maps_swissroll_parity.jl` |
+
+Both sets follow the same recipe: recreate one example manifold in the reference language
+and in Julia, run both on identical inputs with **identical neighbour semantics**, pin `ϵ`
+(and `d`, where the reference exposes it) so the comparison isolates the kernel and
+normalization recipe from bandwidth-selection differences, and compare the **generator**
+eigenvalues `μ = (λ-1)/ϵ` rather than `λ` itself.
+
+## Why no reference source is vendored here
 
 `github.com/tyrusberry/Diffusion-Forecast` has no LICENSE file, so its MATLAB source is not
-redistributed in this repository — only the numbers produced by running it locally.
+redistributed in this repository — only the numbers produced by running it locally. The
+same numbers-only policy is applied to pyDiffMap, for consistency and because it is
+`pip install`-able in one line.
 
-## Dataset
+---
+
+## `circle_*` — non-uniform unit circle
 
 Non-uniformly sampled unit circle (Berry & Harlim 2016, ACHA, Fig. 6 setup):
 `θ ~ q(θ) = (2 + cos θ)/(4π)` via inverse-CDF on a deterministic grid
@@ -30,7 +44,7 @@ rather than auto-estimated, so the fixture isolates the core kernel/normalizatio
 `operator=2` is `VBDM.m`'s Kolmogorov-backward / gradient-flow case (`c1=1`) — the only case
 `BuildModelVBDM.m` ever runs, and this package's `α=-d/4` default.
 
-## Regenerating
+### Regenerating
 
 Requires Octave (or MATLAB) and a local clone of `github.com/tyrusberry/Diffusion-Forecast`
 (for `VBDM.m` and its `knnCPU.m` helper, both under `DiffusionForecast/`). From a directory
@@ -67,33 +81,275 @@ dlmwrite('circle_lambda_ref.csv', lambda_nontrivial, 'precision', '%.15g');
 This is a manual, one-off regeneration step — it is not run in CI, and CI has no Octave
 dependency.
 
-## Neighbour-count convention (read before comparing `k` across the two languages)
+---
 
-`VBDM.m` calls `knnCPU(x, x, k)`, which returns the query point itself in column 1 at
-distance 0. Its `k` therefore counts `k - 1` *genuine* neighbours. This package's
-`n_neighbors` counts genuine neighbours only — `fit` uses `NearestNeighbors.allknn`, which
-excludes each point from its own neighbour list **by index**. So `circle_meta.txt`'s
-`k = 30` corresponds to `n_neighbors = 29`, and that is what
-`test_diffusion_maps_vbdm_parity.jl` passes. The fixture is deliberately *not* regenerated
-at `k = 31`: recording the reference's own parameter and translating at the call site keeps
-this file, `circle_meta.txt`, and the reference implementation in agreement.
+## `swissroll_*` — non-uniform Swiss roll
 
-## Follow-up work (needs Octave; not a blocker for CI)
+The same kind of fixture as `circle_*`, on a harder manifold, and against **both**
+references at once: pyDiffMap for `FixedBwDiffusionMap` and `VBDM.m` for
+`VariableBwDiffusionMap`. Neither implementation has ever been tuned against this dataset.
 
-The fixture set currently covers **one manifold** (the non-uniform circle) and **one
-kernel** (`VariableBwDiffusionMap`). Two gaps are worth closing, in this order:
+### Dataset
 
-1. **A fixed-bandwidth counterpart.** `FixedBwDiffusionMap` has no reference fixture at
-   all, which is why a ~10 % bias in its generator eigenvalues went unnoticed for as long
-   as it did. `VBDM.m` has no fixed-bandwidth mode, so the reference would have to be
-   `pyDiffMap` (`DiffusionMap.from_sklearn(..., alpha=1.0)`, which uses the same
-   `exp(-d²/ε)` isotropic kernel and the same α-normalization) rather than Octave. In the
-   interim, `test_diffusion_maps_analytic.jl` asserts the closed-form eigenvalue ratios
-   `(1-λ)/(1-λ₁) = 1, 4` for the circle at `α = 1`.
-2. **A second manifold, with `ϵ` and `d` left to BGH.** The circle fixture pins both, so
-   the BGH sweep and the `α = -d/4` default are only checked by the looser secondary
-   assertions at the end of the parity test. The non-uniform sphere of
-   `test_diffusion_maps_analytic.jl` (Berry & Harlim 2016, Fig. 7 setup, `dim = 2`) is the
-   natural second case: regenerate with the recipe above, substituting that dataset and
-   calling `VBDM(x, k, k2, nvars, operator)` with `dim` omitted so the reference estimates
-   it too, then compare `d̂` as well as `μ` and `Ψ`.
+`swissroll_x_ref.csv` is `N × 3` (points as rows, the shared `VBDM.m`/pyDiffMap convention
+— the Julia test calls `permutedims` on load). **No RNG anywhere**, so the file is
+bit-reproducible from the recipe below.
+
+The two intrinsic coordinates come from a 2-D **Halton (van der Corput) low-discrepancy
+sequence** in bases 2 and 3. A low-discrepancy sequence, not a regular lattice: a lattice
+would create massive k-NN distance ties, whose tie-break order differs between
+implementations and would put a floor under the achievable agreement.
+
+- `s ∈ [0,1)` — position along the roll, pushed through the inverse CDF of
+  `p(s) ∝ exp(-1.5·s)`, so the roll is ~4.5× denser in `s` at the inner end.
+- `v ∈ [0,1)` — position across the roll's height, uniform.
+- Embedding: `t = 1.5π + 3π·s`, then `x = t·cos t`, `y = 10·v`, `z = t·sin t`.
+
+Because the arc-length element is `√(1+t²) ≈ t`, the *surface* density varies as
+`exp(-1.5s)/t`. Measured on the actual sample through the `k₀=8` pilot bandwidth, `ρ₀`
+ranges over `0.383 … 2.378` (6.2× contrast), i.e. a **39× contrast in points per unit
+area** — a genuine stress test for the variable-bandwidth kernel rather than a uniformly
+sampled toy. The k-NN graph nevertheless follows the manifold: at `k=26` only 5 of 37 500
+neighbour pairs have an intrinsic/ambient distance ratio above 2, so the graph does not
+short-circuit between adjacent sheets of the roll (which are `2π ≈ 6.28` apart).
+
+**Independent ground truth.** The roll is isometric to the flat rectangle
+`[0, 89.06] × [0, 10]`, whose Neumann-Laplacian eigenvalues are `(mπ/L)² + (nπ/H)²`. The
+first height mode is 79× the first along-roll mode, so the four leading non-trivial modes
+are `m = 1,2,3,4`, `n = 0`, with eigenvalues in the ratio **1 : 4 : 9 : 16**. This is
+implementation-independent and is what both references are sanity-checked against below.
+It is *not* what the test asserts — see "Why the test compares absolute eigenvalues".
+
+`swissroll_params.csv` (the intrinsic `s`, `v`) is deliberately **not** vendored: nothing
+reads it, it is a diagnostic only.
+
+### Reference 1 — pyDiffMap 0.2.0.1 (fixed bandwidth)
+
+`swissroll_py_lambda_ref_a{0.5,1.0}.csv` (`r × 1`) and
+`swissroll_py_psi_ref_a{0.5,1.0}.csv` (`N × r`), for the two `α` values.
+
+The matching configuration was established by **reading**
+`pydiffmap/{kernel,diffusion_map,utils}.py`, not guessed:
+
+| pyDiffMap fact (source) | consequence for matching |
+|---|---|
+| `kernel.py:_parse_kernel_type` → `exp(-d²/(4·eps))`; ours is `exp(-d²/ϵ)` | `ϵ_julia = 4·eps_py` |
+| `kernel.py:Kernel.fit` → `neigh.kneighbors_graph(Y=self.data, mode='distance')`. Passing `Y` explicitly makes sklearn **include the query point itself** at distance 0, stored as an explicit zero, which `compute()` maps to `exp(0)=1` | pyDiffMap's `k` includes self; ours does not ⇒ `k_py = n_neighbors + 1`. Verified empirically: `nnz == N·k` and `K.diagonal() == 1.0` exactly |
+| `utils._symmetrize_matrix` default `mode='or'` = `0.5(K+Kᵀ+\|K-Kᵀ\|)` = elementwise `max(K,Kᵀ)` | exact match to our fixed-bandwidth `max.(K, K')` |
+| `diffusion_map.py`'s α-normalization is **one-sided** (`K·D_α`, i.e. `K_ij q_j^{-α}`) then row-normalized; ours is the two-sided Coifman–Lafon form `q_i^{-α} K_ij q_j^{-α}` then row-normalized | **not a discrepancy**: `q_i^{-α}` is constant along row `i` and cancels exactly in the row normalization, so the Markov matrix `P` is identical |
+| `_build_generator` → `L = (P-I)/eps_py`; `_make_diffusion_coords` → `eigs(L, which='LR')`, drops the top pair, sorts descending | `λ_P = 1 + eps_py·evals`, which is what the fixture stores and what `m.λ` holds; the same drop-trivial/sort convention as `spectral_decomp`; `evecs` are right eigenvectors of `P`, matching `m.Ψ` |
+
+`neighbor_params={'algorithm': 'brute'}` is passed so the k-NN is exact and no tree
+tie-breaking enters the comparison.
+
+**Why `ϵ` is pinned, and why at this value.** pyDiffMap's own BGH auto-tuner
+(`epsilon='bgh'`) picks `eps_py = 2⁻⁴ = 0.0625` here. Its *dimension* estimate is right
+(`d̂ = 2.0`), but that bandwidth is degenerate for a **fixed**-bandwidth kernel under a 39×
+density contrast: it gives eigenvalue-gap ratios `1 : 1.59 : 2.04 : 2.05` against the
+analytic `1 : 4 : 9 : 16`, and its eigenvectors correlate with the true Fourier modes at
+only `0.10 … 0.59` — the operator does not resolve the manifold at all. A sweep at `α=1`
+(the density-independent Laplace–Beltrami case, where the analytic ratio applies):
+
+```
+eps_py  eps_jl | (1-λ)/(1-λ₁)                | |corr| with cos(mπu), m=1..4
+0.0625  0.25   | 1.000  1.592  2.038  2.052  | 0.5936 0.1003 0.1154 0.4440   <- BGH's pick
+0.25    1      | 1.000  3.803  8.419 14.831  | 0.9981 0.9949 0.9893 0.9782   <- pinned
+0.5     2      | 1.000  3.989  8.938 15.983  | 0.9965 0.9757 0.9407 0.8935
+1       4      | 1.000  4.200  9.443 16.838  | 0.9874 0.9080 0.7811 0.6312
+```
+
+`eps_py = 0.25` (`ϵ_julia = 1.0`, close to this package's own median-kNN-`d²` heuristic
+value of 1.77) is therefore pinned on **both** sides. This is reported as a finding, not
+worked around: it is an independent reason not to trust either library's *fixed*-bandwidth
+auto-tuner on strongly non-uniform data.
+
+### Reference 2 — `VBDM.m` (variable bandwidth)
+
+`swissroll_vbdm_lambda_ref.csv` (`r × 1`) and `swissroll_vbdm_psi_ref.csv` (`N × r`), run
+under GNU Octave 11.3.0.
+
+**`VBDM.m` has no `ϵ` input, contrary to its own header comment.** Its signature is
+`VBDM(x, k, k2, nvars, operator, dim)` and the header advertises
+`%%% epsilon - optionally choose an arbitrary "global" epsilon`, but no such argument
+exists — `VBDM.m:84-88` always runs its own BGH sweep. So `ϵ` cannot be pinned *into* the
+reference. It is read *out* of it and pinned into the Julia call instead, which achieves
+the same isolation. `dim` is likewise **omitted**, so `VBDM.m` estimates the intrinsic
+dimension itself (`VBDM.m:48`), and that estimate is what gets pinned on the Julia side.
+Unlike the circle fixture, then, this one exercises the reference's own `d̂`, and the test
+additionally checks the fully automatic Julia path against both selected values.
+
+What `VBDM.m` selected on this dataset (recorded in `swissroll_meta.txt`):
+
+```
+epsilon = 0.20306309908905909   (= 2^-2.3, on its own 2.^(-30:.1:10) grid)
+eps0    = 0.53588673126814723   (pre-kernel / pilot bandwidth)
+dim     = 1.7526548018523764  ->  alpha = -dim/4 = -0.43816370046309411
+```
+
+Reality check against the analytic `1 : 4 : 9 : 16`: `VBDM.m`'s `μ` ratios come out
+`1 : 4.044 : 9.056 : 16.133`, agreeing to 1–2 %. The variable-bandwidth kernel handles the
+39× density contrast substantially better than the fixed-bandwidth one
+(`1 : 3.80 : 8.42 : 14.83`) at comparable bandwidth, which is exactly what it is for.
+
+As with the circle fixture, `VBDM.m:118`'s `^(1/epsilon)` rescaling is **inverted** before
+storing, so the file holds raw `λ = 1 + ϵμ` matrix eigenvalues in this package's
+convention. The inversion is done as `1 + expm1(epsilon*log(b))`, not `b^epsilon`, so the
+~1e-4 quantity `1-λ` keeps full relative precision instead of being a difference of two
+numbers near 1.
+
+### Regenerating
+
+Three manual, one-off steps; none runs in CI, and CI needs neither Octave nor Python.
+
+**1. The dataset** (plain Python 3, no dependencies):
+
+```python
+import math
+N, LAM, T0, T1, H = 1500, 1.5, 1.5*math.pi, 4.5*math.pi, 10.0
+
+def halton(i, base):                       # i-th (1-indexed) van der Corput element
+    f, r = 1.0, 0.0
+    while i > 0:
+        f /= base; r += f * (i % base); i //= base
+    return r
+
+with open("swissroll_x_ref.csv", "w") as fh:
+    for i in range(1, N + 1):
+        u, v = halton(i, 2), halton(i, 3)
+        s = -math.log(1.0 - u*(1.0 - math.exp(-LAM)))/LAM      # inverse CDF of exp(-LAM*s)
+        t = T0 + (T1 - T0)*s
+        fh.write("%.17g,%.17g,%.17g\n" % (t*math.cos(t), H*v, t*math.sin(t)))
+```
+
+**2. The pyDiffMap reference** (`python3 -m venv venv && ./venv/bin/pip install pydiffmap`
+→ pydiffmap 0.2.0.1, numpy 2.0.2, scipy 1.13.1, scikit-learn 1.6.1):
+
+```python
+import numpy as np
+from pydiffmap.diffusion_map import DiffusionMap
+
+X = np.loadtxt("swissroll_x_ref.csv", delimiter=",")     # N x 3, points as ROWS
+K_PY, EPS_PY, R = 26, 0.25, 4                            # k INCLUDES self; eps PINNED
+
+for alpha in (0.5, 1.0):
+    dm = DiffusionMap.from_sklearn(
+        alpha=alpha, k=K_PY, kernel_type="gaussian", epsilon=EPS_PY, n_evecs=R,
+        bandwidth_type=None, bandwidth_normalize=False,
+        neighbor_params={"algorithm": "brute"},          # exact kNN, no tree tie-breaking
+    )
+    dm.fit(X)
+    assert dm.epsilon_fitted == EPS_PY
+    lam_P = 1.0 + EPS_PY * dm.evals                      # Markov eigenvalues of P
+    tag = "a%.1f" % alpha
+    np.savetxt("swissroll_py_lambda_ref_%s.csv" % tag, lam_P, delimiter=",", fmt="%.17g")
+    np.savetxt("swissroll_py_psi_ref_%s.csv" % tag, dm.evecs, delimiter=",", fmt="%.17g")
+```
+
+**3. The `VBDM.m` reference** (Octave, from a directory containing `VBDM.m` and
+`knnCPU.m`; `QT_QPA_PLATFORM=offscreen octave-cli --quiet` if a headless Octave refuses to
+start):
+
+```octave
+x = dlmread('swissroll_x_ref.csv', ',');
+k = 26; k2 = 8; r = 4; nvars = r + 1; operator = 2;   % dim OMITTED: VBDM.m estimates it
+[q, b, epsilon, peq, qest] = VBDM(x, k, k2, nvars, operator);
+
+bdiag = diag(b);
+[~, order] = sort(bdiag, 'descend');
+bdiag = bdiag(order);
+q = q(:, order);
+
+% Invert VBDM.m:118's b -> b^(1/epsilon) rescaling back to the raw 1+eps*mu convention.
+% expm1/log, not b^epsilon, so the tiny quantity 1-lambda keeps full relative precision.
+lambda_raw = 1 + expm1(epsilon .* log(bdiag));
+
+dlmwrite('swissroll_vbdm_lambda_ref.csv', lambda_raw(2:end), 'precision', '%.17g');
+dlmwrite('swissroll_vbdm_psi_ref.csv',    q(:, 2:end),       'precision', '%.17g');
+
+% VBDM.m does not RETURN dim, so recompute it with VBDM.m's own lines 29-49 to pin it
+% into Julia (this is where swissroll_meta.txt's dim= and alpha= come from).
+[dd, inds] = knnCPU(x, x, k);
+epss = 2.^(-30:.1:10);
+rho0 = sqrt(mean(dd(:,2:k2).^2, 2));
+dt = dd.^2 ./ (repmat(rho0,1,k) .* rho0(inds));
+for i = 1:length(epss)
+    dpreGlobal(i) = sum(sum(exp(-dt./(2*epss(i))))) / (size(x,1)*k);
+end
+[maxval, maxind] = max(diff(log(dpreGlobal))./diff(log(epss)));
+printf('epsilon=%.17g eps0=%.17g dim=%.17g\n', epsilon, epss(maxind), 2*maxval);
+```
+
+### Why the test compares absolute eigenvalues, never ratios
+
+`test_diffusion_maps_swissroll_parity.jl` asserts **absolute** agreement with the reference
+`μ`, and that assertion must not be relaxed into a ratio, shape, or embedding-geometry
+check. The reason is a concrete measurement, not a preference.
+
+The defect this fixture was built to catch — a missing kernel self-loop `K(xᵢ,xᵢ)=1` —
+biased the generator eigenvalues by 45–58 % (fixed bandwidth) and 30 % (variable
+bandwidth). But removing the self-loop is close to a uniform rescale of the spectrum, so it
+perturbs the `O(ϵ)` finite-bandwidth bias term in a way that, at this `ϵ`, partly cancels
+it. The buggy fixed-bandwidth code at `α=1.0` produced `μ` **ratios** of
+`1 : 4.12 : 9.40 : 16.90` — *closer* to the analytic `1 : 4 : 9 : 16` than the correct
+code's `1 : 3.80 : 8.42 : 14.83`, while being 58 % wrong in absolute terms.
+
+So every ratio-, shape- or geometry-based test would have passed on the buggy code, and one
+of them (`test_diffusion_maps_analytic.jl`'s eigenvalue-ratio checks) was slightly
+*happier* with it. The absolute cross-implementation comparison is the only thing in this
+repository that catches this class of bug.
+
+### Measured agreement
+
+Max relative error on `μ = (λ-1)/ϵ` over the four leading non-trivial modes, current code
+against each reference, and against the same code with the kernel self-loop removed:
+
+| kernel | reference | with the bug | current |
+|---|---|---|---|
+| `FixedBwDiffusionMap`, `α=0.5` | pyDiffMap | 50.0 % | 1.0e-11 |
+| `FixedBwDiffusionMap`, `α=1.0` | pyDiffMap | 58.4 % | 1.4e-11 |
+| `VariableBwDiffusionMap` | `VBDM.m` | 29.8 % | 5.6e-12 |
+
+Sign-matched relative error on `Ψ` is ≤ 2.3e-9 in all three cases (the first three modes
+agree to 1e-12; the ~2e-9 floor is `spectral_decomp`'s `tol=1e-10` ARPACK convergence
+tolerance on the fourth, smallest-gap mode), and the principal angles between the two
+4-dimensional eigenvector subspaces are 0 to within 3e-6 degrees. That is three languages
+and three unrelated sparse-eigensolver stacks (Julia + Arpack.jl, Python +
+`scipy.sparse.linalg`, Octave + ARPACK) computing the same operator to floating-point
+associativity. The test's `rtol = 1e-3` therefore carries ~10⁸ of headroom against
+platform and BLAS variation while remaining ~300× tighter than the smallest bias it must
+catch.
+
+---
+
+## Neighbour-count convention (read before comparing `k` across implementations)
+
+**Both** references count the query point itself as one of its own `k` neighbours; this
+package does not.
+
+- `VBDM.m` calls `knnCPU(x, x, k)`, which returns the query point in column 1 at distance 0.
+- pyDiffMap calls `neigh.kneighbors_graph(Y=self.data, mode='distance')`; passing `Y`
+  explicitly makes sklearn include the query point, stored as an explicit zero.
+- This package's `n_neighbors` counts genuine neighbours only — `fit` uses
+  `NearestNeighbors.allknn`, which excludes each point from its own neighbour list **by
+  index**.
+
+So `circle_meta.txt`'s `k = 30` corresponds to `n_neighbors = 29`, and `swissroll_meta.txt`'s
+`k = 26` corresponds to `n_neighbors = 25`; those are the values the tests pass. The
+fixtures are deliberately *not* regenerated at `k+1`: recording each reference's own
+parameter and translating at the call site keeps this file, the `*_meta.txt` files, and the
+reference implementations in agreement. Measured cost of getting it wrong: ~1.1e-4 in `1-λ`
+on the circle and ~4 % in `μ` on the Swiss roll — small enough to be mistaken for
+tolerance, large enough to mask a later regression.
+
+## Follow-up work (needs Octave and Python; not a blocker for CI)
+
+The two fixture sets now cover both kernels, two manifolds (`d=1` and `d=2`), both
+references, and — through the Swiss roll — the fully automatic BGH path for `ϵ`, `ϵ₀` and
+`d̂`. The remaining gaps, in rough priority order:
+
+1. **A non-compact manifold.** Both fixtures are closed manifolds with no boundary. Berry &
+   Harlim (2016)'s non-compact examples are where the `β` exponent and the `α = -d/4`
+   default do the most work, and neither fixture separates a wrong `β` from a wrong `α`.
+2. **The Nyström out-of-sample path.** Both fixtures check `fit` only. `predict` on unseen
+   points has no cross-implementation reference at all; `VBDM.m` has no out-of-sample mode,
+   so pyDiffMap (`dm.transform`) would have to be the reference.

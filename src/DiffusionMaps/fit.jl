@@ -389,7 +389,8 @@ equation number the paper doesn't use.
 - `maxiter::Int=1000`, `tol::Real=1e-10`, `sigma::Union{Nothing,Real}=nothing`: ARPACK
   parameters; see `spectral_decomp`'s docstring. `tol=0.0`, ARPACK's own default, is a
   footgun here. `sigma` opts into shift-invert mode and is tried automatically at
-  `sigma=1.0` if regular mode fails to converge.
+  `sigma=1.001` (not `1.0` — see `spectral_decomp`'s docstring for why) if regular mode
+  fails to converge.
 
 `Ψ` is normalized so that `(1/n)Σᵢ Ψⱼ(xᵢ)²·d(xᵢ)/mean(d) = 1` — the `d`-weighted
 (invariant-measure) L² norm of C&L Appendix A, on the same `√n` Monte-Carlo scale as
@@ -580,7 +581,8 @@ numbered equations; each comment below says so explicitly rather than inventing 
 - `maxiter::Int=1000`, `tol::Real=1e-10`, `sigma::Union{Nothing,Real}=nothing`: ARPACK
   parameters; see `spectral_decomp`'s docstring. `tol=0.0`, ARPACK's own default, is a
   footgun here. `sigma` opts into shift-invert mode (this is what `VBDM.m:111` does) and
-  is tried automatically at `sigma=1.0` if regular mode fails to converge.
+  is tried automatically at `sigma=1.001` (not `1.0` — see `spectral_decomp`'s docstring
+  for why) if regular mode fails to converge.
 
 Berry & Harlim (2016) Corollary 1's admissibility conditions (`β < 0`, `c₂ < 0`, `c₁ ≥ 0`)
 are checked and `@warn` on violation — the fit still proceeds, since it remains a

@@ -43,6 +43,8 @@ JLD2 = "0.5"
 LinearAlgebra = "1.12.0"
 Logging = "1"
 MultivariateStats = "0.10.3"
+# 0.4.27 is the floor because `allknn` (self-excluding k-NN by index) is not in 0.4.22;
+# src/DiffusionMaps/fit.jl depends on it for its neighbour convention.
 NearestNeighbors = "0.4.27"
 Optim = "1.13.2"
 OrdinaryDiffEq = "6"

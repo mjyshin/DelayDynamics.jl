@@ -105,6 +105,13 @@ using Test
         # native in-sample embedding. α is pinned explicitly (rather than left at the
         # default) so this regression test stays focused on the self-term fix and
         # isn't sensitive to unrelated future changes to α's default.
+        #
+        # The 0.1 tolerance is loose because this configuration is deliberately extreme:
+        # k=30 neighbours out of n=80 points means most k-NN edges are one-directional, and
+        # `fit`'s `(K+Kᵀ)/2` halves every one of those while `predict` sees the raw kernel.
+        # That asymmetry (documented on `predict(::VariableBwDiffusionMap, X)`) is inherent
+        # to Nyström here and dominates the residual — measured 0.097. In a normal regime it
+        # is far smaller: on the n=1000 sphere the same quantity is 0.0011.
         m = fit(VariableBwDiffusionMap, X, 2; n_neighbors = 30, α = 0.5)
         Z_train = predict(m)
         Z_oos = predict(m, X)

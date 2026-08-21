@@ -66,3 +66,34 @@ dlmwrite('circle_lambda_ref.csv', lambda_nontrivial, 'precision', '%.15g');
 
 This is a manual, one-off regeneration step — it is not run in CI, and CI has no Octave
 dependency.
+
+## Neighbour-count convention (read before comparing `k` across the two languages)
+
+`VBDM.m` calls `knnCPU(x, x, k)`, which returns the query point itself in column 1 at
+distance 0. Its `k` therefore counts `k - 1` *genuine* neighbours. This package's
+`n_neighbors` counts genuine neighbours only — `fit` uses `NearestNeighbors.allknn`, which
+excludes each point from its own neighbour list **by index**. So `circle_meta.txt`'s
+`k = 30` corresponds to `n_neighbors = 29`, and that is what
+`test_diffusion_maps_vbdm_parity.jl` passes. The fixture is deliberately *not* regenerated
+at `k = 31`: recording the reference's own parameter and translating at the call site keeps
+this file, `circle_meta.txt`, and the reference implementation in agreement.
+
+## Follow-up work (needs Octave; not a blocker for CI)
+
+The fixture set currently covers **one manifold** (the non-uniform circle) and **one
+kernel** (`VariableBwDiffusionMap`). Two gaps are worth closing, in this order:
+
+1. **A fixed-bandwidth counterpart.** `FixedBwDiffusionMap` has no reference fixture at
+   all, which is why a ~10 % bias in its generator eigenvalues went unnoticed for as long
+   as it did. `VBDM.m` has no fixed-bandwidth mode, so the reference would have to be
+   `pyDiffMap` (`DiffusionMap.from_sklearn(..., alpha=1.0)`, which uses the same
+   `exp(-d²/ε)` isotropic kernel and the same α-normalization) rather than Octave. In the
+   interim, `test_diffusion_maps_analytic.jl` asserts the closed-form eigenvalue ratios
+   `(1-λ)/(1-λ₁) = 1, 4` for the circle at `α = 1`.
+2. **A second manifold, with `ϵ` and `d` left to BGH.** The circle fixture pins both, so
+   the BGH sweep and the `α = -d/4` default are only checked by the looser secondary
+   assertions at the end of the parity test. The non-uniform sphere of
+   `test_diffusion_maps_analytic.jl` (Berry & Harlim 2016, Fig. 7 setup, `dim = 2`) is the
+   natural second case: regenerate with the recipe above, substituting that dataset and
+   calling `VBDM(x, k, k2, nvars, operator)` with `dim` omitted so the reference estimates
+   it too, then compare `d̂` as well as `μ` and `Ψ`.

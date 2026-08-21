@@ -51,6 +51,24 @@ end
             Ψ = permutedims(predict(m))
             @test _subspace_r2(target, Ψ) > 0.95
         end
+
+        # Closed-form eigenvalue check for the FIXED-bandwidth kernel. Unlike
+        # VariableBwDiffusionMap, it has no VBDM.m parity fixture (see
+        # test_diffusion_maps_vbdm_parity.jl and fixtures/README.md — building one needs
+        # Octave and is tracked as follow-up work), so this stands in as the only
+        # quantitative check on its operator.
+        #
+        # At α=1 (Laplace-Beltrami) the limit operator is the plain Laplacian on S¹ *for
+        # any sampling density*, whose eigenfunctions are cos kθ, sin kθ with eigenvalues
+        # -k². C&L's Markov eigenvalues are therefore λ_k ≈ 1 - (ϵ/4)k², k = 1,1,2,2 — so
+        # the *ratios* (1-λ)/(1-λ₁) are 1, 4, 4, independent of ϵ and of the density.
+        # Measured 1.011 and 3.976; the tolerances below are ~4× the observed finite-N
+        # discretization error, so this is a regression guard on the operator, not a
+        # convergence test.
+        m_fx = fit(FixedBwDiffusionMap, X, 4; n_neighbors = 30, α = 1.0)
+        gaps = 1 .- m_fx.λ
+        @test isapprox(gaps[2] / gaps[1], 1.0; atol = 0.08)    # degenerate pair (cos θ, sin θ)
+        @test isapprox(gaps[3] / gaps[1], 4.0; atol = 0.4)     # k=2 mode: (1-λ) scales as k²
     end
 
     @testset "Non-uniform sphere recovers (x, y, z)" begin
@@ -90,14 +108,34 @@ end
         H3 = (x .^ 3 .- 3 .* x) ./ sqrt(6)
 
         best_corr = Dict{Type, Float64}()
+        models = Dict{Type, Any}()
         for KernelMap in (FixedBwDiffusionMap, VariableBwDiffusionMap)
             m = fit(KernelMap, X, 3; n_neighbors = 50)
+            models[KernelMap] = m
             Ψ = permutedims(predict(m))
             cors = [cor(Ψ[:, j], H3) for j in 1:3]
             best_corr[KernelMap] = maximum(abs, cors)
-            @test argmax(abs.(cors)) == 3    # H₃ is the 3rd nontrivial eigenfunction
         end
+        # H₃ is the 3rd nontrivial eigenfunction — recovered in the right slot by the
+        # variable-bandwidth kernel only.
+        m_vb = models[VariableBwDiffusionMap]
+        Ψ_vb = permutedims(predict(m_vb))
+        @test argmax(abs.([cor(Ψ_vb[:, j], H3) for j in 1:3])) == 3
         @test best_corr[VariableBwDiffusionMap] > 0.8
         @test best_corr[VariableBwDiffusionMap] > best_corr[FixedBwDiffusionMap]
+
+        # WHY the fixed-bandwidth kernel fails here, asserted rather than assumed. The
+        # median-heuristic ϵ is set by the dense bulk (ϵ = 8.5e-3), while the two extreme
+        # samples sit x = ±3.09 with a nearest-neighbour gap of 0.34 — kernel weight
+        # exp(-d²/ϵ) = 9.7e-7. Those points are effectively their own components of the
+        # k-NN graph, so the leading "non-trivial" eigenpairs are component indicators
+        # localized on them (λ = 1 - 9.6e-7; participation ratio 2.0 out of N=500), not
+        # geometric coordinates. This is exactly the non-compact failure mode variable
+        # bandwidths exist to remove (Berry & Harlim 2016, Figs. 1-4) and exactly the
+        # degeneracy `spectral_decomp` warns about.
+        Ψ1 = models[FixedBwDiffusionMap].Ψ[:, 1]
+        w = Ψ1 ./ norm(Ψ1)
+        participation = 1 / sum(w .^ 4)    # ≈ number of effectively occupied samples
+        @test participation < 10           # measured 2.0; a delocalized mode would be O(N)
     end
 end

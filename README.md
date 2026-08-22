@@ -36,11 +36,17 @@ This package produces an ensemble of trajectories that match the "geometry" in p
 
 #### 2.1.1&ensp;Delay embedding
 
-This method centers on a process called **delay embedding**, based on [Takens' embedding theorem](https://link.springer.com/chapter/10.1007/BFb0091924). Start with an $M$-dimensional, uniformly-spaced time series of length $N$, $\mathbf{y}_{1:N} := \\{\mathbf{y}(t)\\}_{t=1}^N$, in the "data space" $\mathcal{D} \subseteq \mathbb{R}^M$. Delay embed $\mathbf{y}_{1:N}$ with this algorithm:
+This method centers on a process called **delay embedding**, based on [Takens' embedding theorem](https://link.springer.com/chapter/10.1007/BFb0091924). Start with an $M$-dimensional, uniformly-spaced time series of length $N$ in the "data space" $\mathcal{D} \subseteq \mathbb{R}^M$:
+
+$$\mathbf{y}_{1:N} := \\{\mathbf{y}(t)\\}_{t=1}^N.$$
+
+Delay embed $\mathbf{y}_{1:N}$ with this algorithm:
 
 $$\mathbf{x}(t) \equiv \mathbf{x}[\mathbf{y}_{1:t}] = [\mathbf{y}(t-(d-1)\tau), \dots, \mathbf{y}(t-2\tau), \mathbf{y}(t-\tau), \mathbf{y}(t)] \in \mathcal{D}^d \subseteq \mathbb{R}^{Md},$$
 
-Here, $d$ is the delay dimension and $\tau$ is the delay interval. The result is a shorter time series, $\mathbf{x}_{1:n} := \\{\mathbf{x}(t+(d-1)\tau)\\}_{t=1}^n$, of length $n < N$ and dimension $Md$, in the "delay space".
+Here, $d$ is the delay dimension and $\tau$ is the delay interval. The result is a shorter time series of length $n < N$ and dimension $Md$, in the "delay space":
+
+$$\mathbf{x}_{1:n} := \\{\mathbf{x}(t+(d-1)\tau)\\}_{t=1}^n.$$
 
 #### 2.1.2&ensp;Dimensionality reduction
 
@@ -59,7 +65,12 @@ $$\begin{aligned}
 \hat{\mathbf{z}}(t) &= \texttt{encode}(\hat{\mathbf{y}}(t) \vert \hat{\mathbf{y}}_{1:t-1}, \mathbf{x}_{1:n}),
 \end{aligned}$$
 
-Here, the encoder runs two steps: **(1)** delay embedding, $\hat{\mathbf{x}}(t) = \mathbf{x}[\hat{\mathbf{y}}_{1:t}]$, then **(2)** dimensionality reduction, $\hat{\mathbf{z}}(t) = \texttt{reduce}(\hat{\mathbf{x}}(t) \vert \mathbf{x}_{1:n})$.
+Here, the encoder runs two steps: **(1)** delay embedding, then **(2)** dimensionality reduction:
+
+$$\begin{aligned}
+\hat{\mathbf{x}}(t) &= \mathbf{x}[\hat{\mathbf{y}}_{1:t}], \\\\
+\hat{\mathbf{z}}(t) &= \texttt{reduce}(\hat{\mathbf{x}}(t) \vert \mathbf{x}_{1:n}).
+\end{aligned}$$
 
 This algorithm samples trajectories from the stochastic dynamics in phase space:
 

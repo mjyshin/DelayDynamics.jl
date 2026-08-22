@@ -9,6 +9,8 @@ makedocs(
     remotes = nothing,
     pages = [
         "Home" => "index.md",
+        "Background" => "background.md",
+        "Usage" => "usage.md",
         "Encoding" => "encoding.md",
         "Propagation" => "propagation.md",
         "Decoding" => "decoding.md",
@@ -25,9 +27,7 @@ makedocs(
     ]
 )
 
-# Documenter can also automatically deploy documentation to gh-pages.
-# See "Hosting Documentation" and deploydocs() in the Documenter manual
-# for more information.
-#=deploydocs(
-    repo = "<repository url>"
-)=#
+deploydocs(
+    repo = "github.com/mjyshin/DelayDynamics.jl.git",
+    devbranch = "main",
+)

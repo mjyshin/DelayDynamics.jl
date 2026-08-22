@@ -1,7 +1,7 @@
 # Encoding
 
-Delay embedding and dimensionality reduction: the forward pipeline stage that turns raw
-data into phase-space coordinates.
+Delay embedding and dimensionality reduction. This stage turns raw data into
+phase-space coordinates.
 
 ```@autodocs
 Modules = [DelayDynamics]

@@ -1,7 +1,7 @@
 # ConsensusUMAPs
 
-Ensembles multiple UMAP fits and Procrustes-aligns/averages them into one consensus
-embedding, with a per-point stability diagnostic.
+Fits several UMAP embeddings, then Procrustes-aligns and averages them into one consensus
+embedding. Reports a stability score for each point.
 
 ```@autodocs
 Modules = [DelayDynamics.ConsensusUMAPs]

@@ -120,10 +120,8 @@ paper's own `σ²_fi+ϵ²_i` term happens to *partly* offset the same bias, by a
 argument, but not fully), the empirical evidence for applying it here, and this fix's
 known limits.
 
-Note: this low-level entry point defaults to `SEKernel()`. The higher-level
-`Propagator`/`Decoder`/`Dynamics` constructors default to `Matern52Kernel()` instead.
-This better reflects that real dynamics are only finitely differentiable. Pass
-`kernel=` explicitly here if you want that default too.
+Defaults to `SEKernel()`, like [`fit(::Type{AbstractHomoscedasticGP})`](@ref) — see
+that docstring for why the higher-level constructors default to `Matern52Kernel()` instead.
 """
 function fit(
         ::Type{AbstractMLHGP},
@@ -258,10 +256,8 @@ even though it improved the bias in the highest-noise region. Off by default unt
 better understood — see §5 of the derivation doc for the numbers and what a resolved
 version would need. Pass `loo_correct=true` to opt in.
 
-Note: this low-level entry point defaults to `SEKernel()`. The higher-level
-`Propagator`/`Decoder`/`Dynamics` constructors default to `Matern52Kernel()` instead.
-This better reflects that real dynamics are only finitely differentiable. Pass
-`kernel=` explicitly here if you want that default too.
+Defaults to `SEKernel()`, like [`fit(::Type{AbstractHomoscedasticGP})`](@ref) — see
+that docstring for why the higher-level constructors default to `Matern52Kernel()` instead.
 """
 function fit(
         ::Type{AbstractImprovedMLHGP},

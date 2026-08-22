@@ -90,22 +90,15 @@ end
     DiscreteProblem(dyn::Dynamics, y0, tspan; z0=nothing, filter_phase=true, yt=nothing)
 
 Build a standard `SciMLBase.DiscreteProblem` for one trajectory of the delay
-dynamics. Exactly one of `y0`/`z0` is required, depending on the model and
-`filter_phase` — see [`_dynamics_initial_state`](@ref) for the full contract.
-
-In short: `y0` (a real ambient-data history `(I × n)`, or a `StateSpaceSet` in
-samples × dims) is required for `DataDynamics`/`ExtendedDataDynamics`, and for
-`PhaseDynamics` with `filter_phase=true` (the default). `z0` (a phase-space window
-or vector) is required for `PhaseDynamics` with `filter_phase=false` — pass
-`y0=nothing` explicitly in that case, e.g.
+dynamics. Exactly one of `y0`/`z0` is required — which one depends on the
+model and `filter_phase`; see [`_dynamics_initial_state`](@ref) for the full
+contract. If `z0` is the one required, pass `y0=nothing` explicitly, e.g.
 `DiscreteProblem(dyn, nothing, (0, 5); z0=z0_window)`.
 
-`filter_phase` is fixed here, at construction time, since it changes the required
-state shape. It is not a solve-time choice like `aggregator` — see
-[`PhaseDynamics`](@ref)'s docstring.
-
-The aggregator strategy is not chosen here. It is a solve-time choice, made via
-`solve(prob, aggregator)` or `DynamicalSystem(prob; aggregator=...)`.
+`filter_phase` is fixed here, at construction time, since it changes the
+required state shape — unlike `aggregator`, which is a solve-time choice
+made via `solve(prob, aggregator)` or `DynamicalSystem(prob; aggregator=...)`
+(see [`PhaseDynamics`](@ref)'s docstring).
 
 The returned object is a plain `SciMLBase.DiscreteProblem`. Wrap it with
 `EnsembleProblem(prob_disc)` to run ensembles, or promote it to

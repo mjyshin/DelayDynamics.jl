@@ -1,11 +1,9 @@
 # DelayDynamics.jl
 
-Documentation for DelayDynamics.jl, a package for generating an ensemble of forecast
-trajectories from time-series data.
+DelayDynamics.jl generates an ensemble of forecast trajectories from a time series.
 
-- [Background](@ref): the delay-embedding and phase-space propagation model this package
-  implements.
-- [Usage](@ref): a walkthrough of training the encoder and propagator, and solving via the
+- [Background](@ref): the delay-embedding and phase-space propagation model.
+- [Usage](@ref): how to train the encoder and propagator, and solve with the
   DynamicalSystems.jl or SciML APIs.
 
 The rest of this manual documents the public API, grouped by pipeline stage:

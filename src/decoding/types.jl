@@ -3,9 +3,8 @@
 """
     AbstractDecoder{T, P, D}
 
-Common supertype for [`Decoder`](@ref) and [`TransformedDecoder`](@ref) (a `Decoder`
-fit against an `asinh`-warped target — see [`Propagator`](@ref)'s `asinh` kwarg for the
-analogous propagator-side concept). Lets `PhaseDynamics` hold either.
+Common supertype for [`Decoder`](@ref) and [`TransformedDecoder`](@ref), so
+`PhaseDynamics` can hold either.
 """
 abstract type AbstractDecoder{T <: AbstractFloat, P, D} end
 
@@ -15,10 +14,9 @@ abstract type AbstractDecoder{T <: AbstractFloat, P, D} end
     Decoder{T, P, D, GI, GP}
 
 Maps phase-space coordinates back to the original data variables.
-`gp_indep` is an independent MO/SO GP for `vars_indep` (or `nothing`).
-`gp_corr` is a correlated MO GP for `vars_corr` (or `nothing`). Exactly one or both
-can be present. `vars = sort(union(vars_indep, vars_corr))` is the full set of
-ambient data indices.
+`gp_indep`/`gp_corr` are independent/correlated GPs for `vars_indep`/`vars_corr`
+(each `nothing` if unused; at least one must be set). `vars =
+sort(union(vars_indep, vars_corr))`.
 """
 struct Decoder{T <: AbstractFloat, P, D, GI, GP} <: AbstractDecoder{T, P, D}
     gp_indep::GI   # GaussianProcess{T} subtype, or Nothing
@@ -74,11 +72,9 @@ outdim(::AbstractDecoder{T, P, D}) where {T, P, D} = D
 """
     FiniteDecoder{T, P, D, GI, GP}
 
-A [`Decoder`](@ref) pinned at `N` phase points (P×N matrix). Created by
-calling a decoder: `dec(z)` or `dec(Z)`.
-
-Statistics return `N`-point `StateSpaceSet`s:
-    mean(fd), var(fd), std(fd), rand([rng,] fd)
+A [`Decoder`](@ref) pinned at `N` phase points (`P×N` matrix). Created by
+calling a decoder: `dec(z)` or `dec(Z)`. `mean`/`var`/`std`/`rand` return
+`N`-point `StateSpaceSet`s.
 """
 struct FiniteDecoder{T <: AbstractFloat, P, D, GI, GP}
     gp_indep::GI   # GaussianProcess{T} subtype, or Nothing
@@ -139,12 +135,11 @@ end
 """
     TransformedDecoder{T, P, D, GI, GP} <: AbstractDecoder{T, P, D}
 
-A [`Decoder`](@ref) fit against an `asinh`-warped target (`Decoder(z, y; asinh=true)` or
-`Propagator`'s analogous `asinh` kwarg — see that docstring for the "why"). Wraps the
-underlying `Decoder` (fit in transformed space) plus the `ZScoreTransform` needed to
-invert its predictions back to native `y` units. Its mere presence signals that the
-warp was used, with no separate flag. All fields other than `dec`/`std` delegate
-transparently to the wrapped `Decoder`.
+A [`Decoder`](@ref) fit against an `asinh`-warped target
+(`Decoder(z, y; asinh=true)`). Wraps the underlying `Decoder` (fit in
+transformed space) with the `ZScoreTransform` needed to invert predictions
+back to native `y` units. All fields other than `dec`/`std` delegate to the
+wrapped `Decoder`.
 """
 struct TransformedDecoder{T <: AbstractFloat, P, D, GI, GP} <: AbstractDecoder{T, P, D}
     dec::Decoder{T, P, D, GI, GP}
@@ -159,9 +154,9 @@ end
 """
     TransformedFiniteDecoder{T, P, D, GI, GP}
 
-A [`TransformedDecoder`](@ref) pinned at `N` phase points. Created by calling a
-`TransformedDecoder`: `tdec(z)` or `tdec(Z)`. Statistics (`mean`, `var`, `std`, `rand`) are
-reported in native `y` units — see `src/decoding/predict.jl`.
+A [`TransformedDecoder`](@ref) pinned at `N` phase points. Created by calling
+a `TransformedDecoder`: `tdec(z)` or `tdec(Z)`. `mean`/`var`/`std`/`rand` are
+reported in native `y` units.
 """
 struct TransformedFiniteDecoder{T <: AbstractFloat, P, D, GI, GP}
     fd::FiniteDecoder{T, P, D, GI, GP}

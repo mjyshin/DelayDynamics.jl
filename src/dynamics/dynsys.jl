@@ -189,17 +189,13 @@ end
     DynamicalSystem(dyn::Dynamics, y0=nothing; z0=nothing, filter_phase=true,
                     trajectories=1, aggregator=MomentMatching(), yt=nothing, rng=Random.default_rng())
 
-Build a stateful [`DelayDynamicalSystem`](@ref) from an immutable model spec plus IC
-data. Exactly one of `y0`/`z0` is required. Which one depends on the model and
-`filter_phase` — see [`_dynamics_initial_state`](@ref) for the full contract.
+Build a stateful [`DelayDynamicalSystem`](@ref) from an immutable model spec
+plus IC data. Exactly one of `y0`/`z0` is required — which one depends on
+the model and `filter_phase`; see [`_dynamics_initial_state`](@ref) for the
+full contract.
 
-In short: `y0` (a real ambient-data window, `I × n_hist`, or a `StateSpaceSet` in
-samples × dims) is required for `DataDynamics`/`ExtendedDataDynamics`, and for
-`PhaseDynamics` with `filter_phase=true` (the default). `z0` (a phase-space window or
-vector) is required for `PhaseDynamics` with `filter_phase=false`.
-
-`filter_phase` is fixed at construction time. It determines the per-trajectory state
-shape (`Y_buf` window vs. `y_last` scalar). `aggregator`, by contrast, is a genuine
+`filter_phase` is fixed at construction time (it determines the
+per-trajectory state shape). `aggregator`, by contrast, is a genuine
 solve-time choice — see [`PhaseDynamics`](@ref)'s docstring.
 
 Non-`NaN` entries in `z0` override the encoder output. `NaN` entries (the default) use

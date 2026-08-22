@@ -1,17 +1,10 @@
 ## Gaussian aggregators ##
-#
-# Combine the K per-lag predictive Normals into one distribution. Dispatch happens
-# on the aggregator strategy type (see propagation/specs.jl).
-#
-# `_aggregate_mean`/`_aggregate_variance` return raw scalars — no Normal or
-# MixtureModel object is constructed. This is for the var()/mean()/mean_and_var() hot
-# path (called once per output dimension per timestep across a trajectory ensemble).
-# `_aggregate_normal` builds the actual distribution object needed by rand() to draw a
-# sample, for MomentMatching/Wasserstein. It is defined in terms of the same two scalar
-# helpers, so the μ/σ² formulas exist in exactly one place each. Mixture has no
-# `_aggregate_normal` method: its rand() path samples natively/jointly from each GP
-# instead (see `_sample_at_lag`/`_phase_sample_at_lag` below), to preserve
-# cross-dimension correlation that collapsing to one Normal would lose.
+# Combine the K per-lag predictive Normals into one distribution, dispatching on the
+# aggregator strategy type (propagation/specs.jl). `_aggregate_mean`/`_aggregate_variance`
+# return raw scalars for the var()/mean() hot path; `_aggregate_normal` builds the actual
+# distribution rand() draws from, in terms of those same two helpers. Mixture has no
+# `_aggregate_normal`: it samples natively/jointly from each GP instead (see
+# `_sample_at_lag`/`_phase_sample_at_lag` below), to keep cross-dimension correlation.
 
 _aggregate_mean(𝒩::AbstractVector{<:Normal{<:Real}}) = mean(mean.(𝒩))
 

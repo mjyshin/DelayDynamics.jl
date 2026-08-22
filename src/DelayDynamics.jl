@@ -6,10 +6,8 @@ using Reexport    # must come before any @reexport
 using ComponentArrays
 using Distributions
 import DynamicalSystemsBase: StateSpaceSet    # import before @reexport to allow constructor extension in utils.jl
-@reexport using DynamicalSystemsBase          # brings StateSpaceSet, trajectory, step!,
-# reinit!, current_state, current_time,
-# initial_state, initial_time, dimension, …
-# `import` (NOT `using`) lets us add methods to these without shadowing.
+@reexport using DynamicalSystemsBase  # StateSpaceSet, trajectory, step!, dimension, ...
+# `import` (not `using`) lets us add methods to these without shadowing.
 import DynamicalSystemsBase: trajectory, step!, reinit!,
                              current_state, current_time, initial_state, initial_time,
                              current_parameters, initial_parameters, set_state!,
@@ -145,12 +143,9 @@ include("dynamics/sciml.jl")    # DelayStepParams + DiscreteProblem/EnsembleProb
 
 include("dynamics/dynsys.jl")   # DelayDynamicalSystem + trajectory()
 export DelayDynamicalSystem
-# Note: `step!`, `trajectory`, `reinit!`, `current_state`, `current_time`,
-# `initial_state`, `initial_time`, `dimension`, `ParallelDynamicalSystem`,
-# `StateSpaceSet` are all re-exported via `@reexport using DynamicalSystemsBase`
-# at the top of this module. We extend them via `import`.
-# Do NOT export them again from here. That would create competing bindings.
-# It would also clash if users separately `using DynamicalSystems`.
+# `step!`/`trajectory`/etc. are already re-exported via `@reexport using
+# DynamicalSystemsBase` above; do not export them again here, or this clashes with
+# `using DynamicalSystems`.
 
 ## Stage 5: evaluation ##
 

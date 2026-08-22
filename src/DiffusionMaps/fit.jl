@@ -62,15 +62,12 @@ function _eigs_or_rethrow(A64::AbstractMatrix{Float64}, nev::Int;
     catch e
         e isa Arpack.XYAUPD_Exception || rethrow()
         if isnothing(sigma)
-            # Automatic shift-invert retry, the reference implementation's strategy.
-            # Non-convergence here is almost always eigenvalue clustering at the top of the
-            # spectrum, which is exactly what shift-invert cures and what regular-mode
-            # Lanczos is worst at (measured: 20 matvecs vs 306). It costs one sparse
-            # `factorize` of an indefinite `Symmetric{<:SparseMatrixCSC}`, which CHOLMOD's
-            # LDLᵀ is entitled to refuse — hence the guard, and hence a fallback rather than
-            # the default. We were about to throw regardless, so a failed retry loses
-            # nothing; a *silently wrong* one would not, which is what the residual
-            # post-condition in `spectral_decomp` is for.
+            # Automatic shift-invert retry (the reference implementation's strategy):
+            # non-convergence here is almost always eigenvalue clustering at the top of the
+            # spectrum, which shift-invert cures and regular-mode Lanczos is worst at
+            # (measured: 20 matvecs vs 306). CHOLMOD's LDLᵀ factorization of the indefinite
+            # `Symmetric{<:SparseMatrixCSC}` is entitled to refuse, hence the guard.
+            # `spectral_decomp`'s residual post-condition catches a wrong-but-converged result.
             try
                 return _eigs_call(A64, nev; maxiter, tol, sigma = _SHIFT_INVERT_σ)
             catch
@@ -109,12 +106,15 @@ it; a `Float32` fit therefore still peaks at `Float64` memory here.
 
 `sigma` selects ARPACK's shift-invert mode (eigenvalues nearest `sigma`) instead of
 regular mode. It is `nothing` by default, and `$(_SHIFT_INVERT_σ)` is tried automatically
-if regular mode fails to converge — it needs ~15× fewer matrix-vector products, which is
-the structural cure for the eigenvalue clustering that makes regular mode fail. **Do not
-pass `sigma = 1`**: 1 is exactly an eigenvalue of both operators, `A - I` is exactly
-singular, and the resulting factorization yields eigenvectors that are wrong by ~1e-2
-while still reporting convergence. Shift just past the spectrum's maximum instead. Every
-solve is verified against a residual post-condition regardless.
+if regular mode fails to converge — it needs ~15× fewer matrix-vector products, the
+structural cure for the eigenvalue clustering that makes regular mode fail.
+
+!!! warning
+    Do not pass `sigma = 1`. 1 is exactly an eigenvalue of both operators, so
+    `A - I` is exactly singular, and the resulting factorization yields
+    eigenvectors wrong by ~1e-2 while still reporting convergence. Shift just
+    past the spectrum's maximum instead. Every solve is verified against a
+    residual post-condition regardless.
 """
 function spectral_decomp(
         A::AbstractMatrix{T},
@@ -163,10 +163,10 @@ function spectral_decomp(
     λ = λ[perm]
     Φ = Φ[:, perm]
 
-    # Post-condition. ARPACK can return fewer pairs than requested (`nconv < nev`, or a
-    # silent `nev` reduction when `nev > nevmax`). Previously that only warned, and the
-    # model was then built with `outdim(m) < r` — a silently narrower phase space than the
-    # caller asked for, which feeds the row-range arithmetic in the encoding stage.
+    # Post-condition: ARPACK can return fewer pairs than requested (`nconv < nev`, or a
+    # silent `nev` reduction when `nev > nevmax`). Error rather than silently building a
+    # model with `outdim(m) < r`, which would feed the row-range arithmetic in the
+    # encoding stage a narrower phase space than the caller asked for.
     length(λ) == r || error(
         "ARPACK returned only $(length(λ) + 1) of the $(r + 1) requested eigenpairs " *
         "(nconv=$nconv), so fewer than r=$r components are available. This usually means " *
@@ -737,20 +737,16 @@ function fit(
 
     # Step 5: Pilot density estimate
     # q₀(xᵢ) = (2πϵ₀)^{-d/2} · Σₗ exp(-dt_il/(2ϵ₀)) / (N·ρ₀(xᵢ)^d)
-    # Berry, Giannakis & Harlim (2015), Eq. (A5) is the primary source — it reads
-    # `q_ε(xᵢ) = Σ K_ε / (N(2πε ρ₀(xᵢ)²)^{d/2})`, and `(2πε ρ₀²)^{d/2} = (2πε)^{d/2}ρ₀^d`,
-    # which is exactly this. (Berry & Harlim (2016) Eq. (10) is the same quantity, but its
-    # ε-form divides by the *rescaled* `ρ̃₀^d`, not `ρ₀^d`, so it is not the right
-    # line-by-line reference for this code.) VBDM.m:52,57: qest = sum(dt,2)./(N*rho0.^dim).
+    # Berry, Giannakis & Harlim (2015), Eq. (A5) — not B&H (2016) Eq. (10), which divides
+    # by the rescaled `ρ̃₀^d` instead. VBDM.m:52,57: qest = sum(dt,2)./(N*rho0.^dim).
     #
-    # The `(2πϵ₀)^{-d/2}` prefactor is a global constant: it cancels out of
-    # `ρ = q₀^β/mean(q₀^β)`, which is the only load-bearing use of `q₀`. It is therefore
-    # kept OUT of the hot path and applied once, in Float64, when materializing the stored
-    # diagnostic `q0` below. Evaluated in `T` it reaches `Inf` in Float32 for e.g.
-    # (ϵ₀=1e-3, d=60) — and `d` is BGH-estimated, so a user cannot see it coming.
+    # The `(2πϵ₀)^{-d/2}` prefactor is a global constant that cancels out of
+    # `ρ = q₀^β/mean(q₀^β)`, the only load-bearing use of `q₀`. Kept out of the hot path
+    # and applied once, in Float64, when materializing the stored diagnostic `q0` below:
+    # evaluated in `T` it reaches `Inf` in Float32 for e.g. (ϵ₀=1e-3, d=60), and `d` is
+    # BGH-estimated, so a user cannot see it coming.
     # The self-term l=i (dt_ii = 0, contributing exp(0) = 1) comes from `_knn_kernel`'s
-    # diagonal — the same rule as the other two kernels, replacing a post-hoc row-sum
-    # correction that only this step used.
+    # diagonal, same as the other two kernels.
     K_pre = _knn_kernel(idx, dist, n, n_neighbors, T,
         (i, j, d2) -> exp(-(d2 / (ρ0[i] * ρ0[j])) / (2 * ϵ0_T)))
     K_pre = (K_pre + K_pre') / 2    # symmetrize; VBDM.m: dt = (dt+dt')/2
@@ -868,47 +864,35 @@ function fit(
     # Subtract the diagonal correction (ρ_i^{-2} - 1 per point) in one shot: O(nnz), and
     # bit-identical to mutating L̂[i,i] in a loop.
     # `Symmetric`: `Diagonal * Sparse * Diagonal` is symmetric in exact arithmetic but off
-    # by up to one ulp in floating point ((aᵢKᵢⱼ)aⱼ vs (aⱼKⱼᵢ)aᵢ), and `Arpack` tests
-    # `issymmetric` exactly, so without the wrapper every solve silently runs Arnoldi on a
-    # symmetric problem. Re-symmetrizing K̃ beforehand does *not* fix this — the asymmetry
-    # is reintroduced right here — which is why that second `(K̃+K̃')/2` was removed rather
-    # than moved.
+    # by up to one ulp in floating point, and `Arpack` tests `issymmetric` exactly, so
+    # without the wrapper every solve silently runs Arnoldi on a symmetric problem.
+    # Re-symmetrizing K̃ beforehand does not fix this: the asymmetry is reintroduced here.
     L̂ = Symmetric(D_Pinvsqrt * K̃ * D_Pinvsqrt - Diagonal(one(T) ./ ρ .^ 2 .- one(T)))
 
     # Step 13: Spectral decomposition
-    # L̂ is symmetric; use ARPACK LR (largest real = closest to 1).
-    # VBDM.m: [q,b] = eigs(d, nvars, 1, opts)  — shift σ=1 (eigenvalues nearest 1), not the
-    # string 'LR'; our :LR is result-equivalent for this leading spectrum since the trivial
-    # eigenvalue sits at the maximum ≈1.
-    # VBDM.m:118 additionally rescales eigenvalues b -> b^(1/ε), mapping the one-step
-    # generator-matrix eigenvalues (1+εμ) to the time-1 diffusion eigenvalues e^μ. We
-    # deliberately do NOT replicate this: (i) it only rescales eigenvalues, not
-    # eigenvectors, so it changes no geometry; (ii) BuildModelVBDM.m discards VBDM's
-    # eigenvalues entirely (`[basis,~,epsilon,peq,qest] = VBDM(...)`), so it is unused in
-    # the reference forecasting pipeline; (iii) it is numerically unsafe to port — L̂ admits
-    # negative eigenvalues (see the (-1,1] note above), for which `x^(1/ε)` is complex in
-    # MATLAB and throws `DomainError` in Julia for non-integer `1/ε`. We return the raw
-    # matrix eigenvalues `1+εμ`, which are exactly the discrete-diffusion eigenvalues the
-    # embedding `z = λ^t ψ` scales by. `t::Int` (not `Real`) is load-bearing here: it keeps
-    # `λ^t` real for the negative eigenvalues L̂ legitimately admits.
+    # L̂ is symmetric; use ARPACK LR (largest real = closest to 1). VBDM.m shifts at σ=1
+    # instead; :LR is result-equivalent here since the trivial eigenvalue sits at the
+    # maximum ≈1.
+    #
+    # We return the raw matrix eigenvalues `1+εμ`, not VBDM.m:118's rescaled `b^(1/ε)`:
+    # that rescaling is numerically unsafe to port, since `x^(1/ε)` is complex for the
+    # negative eigenvalues L̂ legitimately admits (`DomainError` in Julia for non-integer
+    # `1/ε`). `1+εμ` are exactly the discrete-diffusion eigenvalues the embedding
+    # `z = λ^t ψ` scales by. `t::Int` (not `Real`) keeps `λ^t` real for those negative
+    # eigenvalues.
     λ, Ψ = spectral_decomp(L̂, r; maxiter, tol, sigma)
     # Recover the generator's eigenvectors U = S^{-1}Û (B&H §3; BGH's `P^{-1}`; VBDM.m:113).
-    # NB the Julia variable `P` (Step 11) is BGH's `P²`, so this divides by `√P`, not `P`.
+    # The Julia variable `P` (Step 11) is BGH's `P²`, so this divides by `√P`, not `P`.
     Ψ ./= sqrt_P    # a per-row rescale, not a matmul
 
-    # q^{c₁-1}-weighted L² normalization. Operative authority is VBDM.m:124-135, which this
-    # reproduces exactly (`peq./qest = peqoversample/mean(peqoversample) = P/mean(P)`).
-    # Berry, Giannakis & Harlim (2015), Appendix A states the general form: the columns
-    # U = P_BGH^{-1}Û are orthonormal in the P_BGH²-weighted inner product, with
-    # (P_BGH²)ᵢᵢ = q(xᵢ)^{c₁-1} + O(ε). BEWARE the notation collision: BGH's `P_BGH` is the
-    # square root of the Julia variable `P` of Step 11, which is why `D_Pinvsqrt` applies
-    # `P^{-1/2}` and not `P^{-1}`. The appendix only exercises c₁=1, so reading it for
-    # arbitrary c₁ is an extrapolation — a well-founded one (against samples from q, the
-    # Monte-Carlo estimator of ⟨f,g⟩ under the invariant measure p_eq ∝ q^{c₁} is
-    # (1/N)Σ f g q^{c₁-1}), but VBDM.m is the thing being matched. At the default c₁=1
-    # (α=-d/4), P is uniform to O(ε) and this reduces to plain L²; for c₁≠1 (e.g. the
-    # Laplace-Beltrami choice α=1/2-d/4, c₁=0) the weight is required for the eigenvectors
-    # to be orthonormal w.r.t. the sampling/invariant measure. Matches VBDM.m:133-135:
+    # q^{c₁-1}-weighted L² normalization, reproducing VBDM.m:124-135
+    # (`peq./qest = peqoversample/mean(peqoversample) = P/mean(P)`). Berry, Giannakis &
+    # Harlim (2015) Appendix A: columns `U = P_BGH^{-1}Û` are orthonormal in the
+    # P_BGH²-weighted inner product, `(P_BGH²)ᵢᵢ = q(xᵢ)^{c₁-1} + O(ε)`; BGH's `P_BGH` is
+    # the square root of the Julia variable `P` from Step 11, hence `D_Pinvsqrt` applying
+    # `P^{-1/2}`. At the default c₁=1 (α=-d/4), P is uniform to O(ε) and this reduces to
+    # plain L²; for c₁≠1 (e.g. Laplace-Beltrami, α=1/2-d/4, c₁=0) the weight is required
+    # for orthonormality w.r.t. the sampling/invariant measure. Matches VBDM.m:133-135:
     # `q(:,i)/sqrt(mean(q(:,i).^2.*(peq./qest)))`, where `peq./qest ∝ P`.
     w = P ./ mean(P)
     Ψ ./= sqrt.(sum(abs2.(Ψ) .* w; dims = 1) ./ n)

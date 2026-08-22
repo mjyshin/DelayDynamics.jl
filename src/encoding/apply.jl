@@ -1,23 +1,16 @@
 ## Stage application primitives (in-place) ##
-#
-# Conventions:
-#  - `apply!(out, stage, in)` writes the stage's output into pre-allocated `out`.
-#  - All matrices are column-major with samples along columns (Julia convention for
-#    multivariate data; one observation = one column).
-#
-# Two flavours are provided per stage:
-#  - matrix flavour: `apply!(Matrix, stage, Matrix)`  — used by `predict!` (full batch)
-#  - vector flavour: `apply_step!(Vector, stage, Vector)` — used by `predict_step!` (1 column)
-# The vector flavour avoids materializing single-column matrix views in the hot path.
+# `apply!(out, stage, in)` writes a stage's output into pre-allocated `out` (column-major,
+# samples along columns). `apply_step!` is the single-column analogue, used by
+# `predict_step!`'s hot path to avoid materializing single-column matrix views.
 
 ## Standardize (ZScoreTransform) ##
 
 """
     apply!(out::AbstractMatrix, stage, src::AbstractMatrix) -> out
 
-Write the result of applying an encoding `stage` (e.g. a `ZScoreTransform`, `NoStage`, or
-a reducer) to `src` (full batch, samples along columns) into pre-allocated `out`, and
-return it. See [`apply_step!`](@ref) for the single-column (rollout) analogue.
+Apply an encoding `stage` (a `ZScoreTransform`, `NoStage`, or a reducer) to
+`src` (full batch), writing into `out`. See [`apply_step!`](@ref) for the
+single-column version.
 """
 function apply!(out::AbstractMatrix{T}, std::ZScoreTransform, src::AbstractMatrix) where {T}
     if out !== src
@@ -30,8 +23,7 @@ end
 """
     apply_step!(out::AbstractVector, stage, src::AbstractVector) -> out
 
-Single-column analogue of [`apply!`](@ref), used by `predict_step!`'s rollout hot path
-to avoid materializing single-column matrix views.
+Single-column version of [`apply!`](@ref).
 """
 function apply_step!(out::AbstractVector{T}, std::ZScoreTransform, src::AbstractVector) where {T}
     if out !== src
@@ -41,9 +33,8 @@ function apply_step!(out::AbstractVector{T}, std::ZScoreTransform, src::Abstract
     return out
 end
 
-# NoStage in a standardization slot (e.g. `std_delay` when not applicable) is a no-op.
-# The generic reducer slots have their own `apply_delay_reducer!`/`apply_phase_reducer!`
-# NoStage methods. These cover the plain `apply!`/`apply_step!` std slot.
+# NoStage in a standardization slot is a no-op. Reducer slots have their own NoStage
+# methods below (apply_delay_reducer!/apply_phase_reducer!).
 function apply!(out::AbstractMatrix, ::NoStage, src::AbstractMatrix)
     (out === src || copyto!(out, src); out)
 end
@@ -70,19 +61,17 @@ end
 """
     delay_embed!(Z, Y, d, τ, delay)
 
-Fill `Z` (`delay_rows(I, delay, d) × n′`) with the delay-embedded representation of
-`Y` (`I × n`). `d`/`τ` are each a uniform scalar, or an `AbstractVector{Int}` aligned
-with `delay` giving a per-variable window depth/lag. Let `wmax = delay_window(d,τ)`
-(the deepest window across every delayed variable). For each input row `i`:
+Fill `Z` (`delay_rows(I, delay, d) × n′`) with the delay-embedded
+representation of `Y` (`I × n`).
 
-- if `i ∈ delay` (at position `vi`, own depth `d_i`/lag `τ_i`): emits `d_i` rows, row
-  `j=1..d_i` at input column `t + wmax - 1 - (d_i-j)*τ_i` — row `j=d_i` is "now" (lag 0,
-  anchored the same way for every variable regardless of its own window depth); row
-  `j=1` is oldest. This reduces to the uniform-`(d,τ)` formula `(j-1)τ+t` exactly when
-  every variable shares one window (`wmax=(d-1)τ+1`).
-- otherwise: emits one row — the most recent `n′` values of `Y[i, :]`.
+Let `wmax = delay_window(d,τ)`. For each input row `i`:
+- if `i ∈ delay` (own depth `d_i`, lag `τ_i`): emits `d_i` rows, row
+  `j=1..d_i` reading column `t + wmax - 1 - (d_i-j)*τ_i`. Row `j=d_i` is
+  "now" (lag 0), anchored the same way regardless of the variable's own
+  window depth; row `j=1` is oldest.
+- otherwise: emits one row, the most recent `n′` values of `Y[i, :]`.
 
-`n′ = n - (wmax-1)` is the number of valid output columns.
+`n′ = n - (wmax-1)`.
 """
 function delay_embed!(
         Z::AbstractMatrix{T},
@@ -136,10 +125,9 @@ end
 """
     delay_embed_step!(z, Y_window, d, τ, delay)
 
-Single-column delay embedding for the hot path. `Y_window` must be `I × delay_window(d,τ)`
-(`= I × wmax`, the deepest window across every delayed variable). `z` is a length-
-`delay_rows(I, delay, d)` vector containing the delay-embedded column *for the most
-recent timestep*.
+Single-column delay embedding for the hot path. `Y_window` is `I ×
+delay_window(d,τ)`; `z` is a length-`delay_rows(I, delay, d)` vector holding
+the delay-embedded column for the most recent timestep.
 """
 function delay_embed_step!(
         z::AbstractVector{T},
@@ -182,17 +170,12 @@ end
 """
     apply_delay_reducer!(Z_out, dr, Z_in, d, dim_data_total)
 
-Apply per-variable reduction to the delay-embedded matrix `Z_in`. Each `d[vi]`-row
-block belonging to a variable in `dr.delay` (`vi` its position in `dr.delay`) either
-gets reduced via the corresponding reducer (when that variable is also in `dr.vars`),
-or passes through unchanged as raw `d[vi]` rows. Rows for variables outside `dr.delay`
-pass through unchanged as a single row.
+Apply per-variable reduction to the delay-embedded matrix `Z_in`. A `d[vi]`-row
+block reduces through its reducer if that variable is in `dr.vars`, otherwise
+passes through unchanged. Rows outside `dr.delay` pass through as one row.
 
-Layout (rows of `Z_in`):
-  [var₁'s d[1] rows] [pass-through rows] [var₂'s d[2] rows] …
-
-Layout (rows of `Z_out`):
-  [var₁'s outdim₁-or-d[1] rows] [pass-through rows] [var₂'s outdim₂-or-d[2] rows] …
+Layout (`Z_in`):  `[var₁'s d[1] rows] [pass-through rows] [var₂'s d[2] rows] …`
+Layout (`Z_out`): `[var₁'s outdim₁-or-d[1] rows] [pass-through rows] …`
 """
 function apply_delay_reducer!(
         Z_out::AbstractMatrix{T},
@@ -232,7 +215,7 @@ function apply_delay_reducer!(
     return Z_out
 end
 
-# NoStage: no reduction. Z_in already has the right shape and is the desired output.
+# NoStage: no reduction, Z_in is already the desired output.
 function apply_delay_reducer!(
         Z_out::AbstractMatrix, ::NoStage, Z_in::AbstractMatrix, ::Vector{Int}, ::Int
 )
@@ -286,10 +269,9 @@ end
 """
     _gather_ranges!(dest, src, ranges)
 
-Copy the rows (matrix) or entries (vector) of `src` named by `ranges` (a list of maximal
-contiguous runs) into `dest` sequentially, one `copyto!` per run. This never touches
-`dest` element-by-element. Shared by the fit-time pooling of `reducer_phase`'s selected
-rows and the apply-time gather/scatter in
+Copy the rows/entries of `src` named by `ranges` into `dest`, one `copyto!`
+per contiguous run. Shared by `reducer_phase` fit-time pooling and the
+apply-time gather/scatter in
 `apply_phase_reducer!`/`apply_phase_reducer_step!`.
 """
 function _gather_ranges!(
@@ -321,17 +303,14 @@ end
 """
     apply_phase_reducer!(Z_out, pr, Z_in, scratch)
 
-Reduce the pooled rows named by each of `pr.sel_ranges`'s groups (independently, with
-each group's own fitted reducer). Write `vcat(reduced_group_1, ..., reduced_group_n,
-passthrough rows named by pr.rest_ranges)` into `Z_out`.
+Reduce the pooled rows in each of `pr.sel_ranges`'s groups independently, and
+write `vcat(reduced_group_1, ..., reduced_group_n, passthrough rows)` into
+`Z_out`.
 
-When a group's `sel_ranges[k]` is a single contiguous run (the common case: a whole
-group pooled, or any prefix/suffix/contiguous subset), that run is fed to `predict`
-directly as a view, with zero gather cost. Only a fragmented selection (>1 run) uses
-(part of) `scratch` to gather into one contiguous block first. Groups share one
-`scratch` buffer sequentially, sized by `_phase_gather_width` (the sum of every
-fragmented group's own gather need). The passthrough side never needs `scratch`,
-fragmented or not. It is always written straight from `Z_in` into `Z_out`.
+A group whose `sel_ranges[k]` is a single contiguous run is fed to `predict`
+directly as a view, at zero gather cost. A fragmented selection (>1 run)
+gathers into part of `scratch` first; groups share one `scratch` buffer
+sequentially, sized by `_phase_gather_width`.
 """
 function apply_phase_reducer!(
         Z_out::AbstractMatrix{T}, pr::PhaseReducer{T, R}, Z_in::AbstractMatrix,
@@ -345,10 +324,8 @@ function apply_phase_reducer!(
         Zsel = gw == 0 ? view(Z_in, only(sr), :) :
                _gather_ranges!(view(scratch, gather_row:(gather_row + gw - 1), :), Z_in, sr)
         gather_row += gw
-        # `predict`'s return type isn't inferrable. Read the output width from the typed
-        # `pr.outdims` field (not `size(reduced, 1)`), so the view/range bounds below
-        # stay concretely `Int`-typed. Only the `copyto!` source itself touches the `Any`
-        # value.
+        # predict's return type isn't inferrable; use pr.outdims (Int), not
+        # size(reduced, 1), so the view bounds below stay concretely typed.
         od = pr.outdims[k]
         copyto!(view(Z_out, out_row:(out_row + od - 1), :),
             MultivariateStats.predict(pr.reducers[k], Zsel))
@@ -373,8 +350,6 @@ function apply_phase_reducer_step!(
     @inbounds for k in eachindex(pr.reducers)
         sr = pr.sel_ranges[k]
         gw = length(sr) > 1 ? sum(length, sr; init = 0) : 0
-        # Reducer's `predict` accepts a vector for single-point inference (returns vector).
-        # Same `pr.outdims`-not-`length(reduced)` reasoning as the batch method above.
         zsel = gw == 0 ? view(z_in, only(sr)) :
                _gather_ranges!(view(scratch, gather_row:(gather_row + gw - 1)), z_in, sr)
         gather_row += gw

@@ -1,7 +1,6 @@
 # Utilities
 
-Shared cross-package plumbing: input coercion, standardization, target transforms, and
-logging helpers.
+Shared helpers: input coercion, standardization, target transforms, and logging.
 
 ```@autodocs
 Modules = [DelayDynamics]

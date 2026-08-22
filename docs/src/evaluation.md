@@ -1,6 +1,6 @@
 # Evaluation
 
-Forecast scoring: the Weighted Interval Score (Bracher et al. 2021).
+Forecast scoring with the Weighted Interval Score (Bracher et al. 2021).
 
 ```@autodocs
 Modules = [DelayDynamics]

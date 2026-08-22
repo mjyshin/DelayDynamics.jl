@@ -1,6 +1,6 @@
 # Decoding
 
-Maps phase-space coordinates back to ambient data variables via GP posteriors — the
+Maps phase-space coordinates back to data variables, via GP posteriors. This is the
 inverse of [Encoding](@ref).
 
 ```@autodocs

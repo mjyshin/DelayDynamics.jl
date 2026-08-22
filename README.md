@@ -36,17 +36,17 @@ This package produces an ensemble of trajectories that match the "geometry" in p
 
 #### 2.1.1&ensp;Delay embedding
 
-This method centers on a process called **delay embedding**, based on [Takens' embedding theorem](https://link.springer.com/chapter/10.1007/BFb0091924). Start with an $M$-dimensional, uniformly-spaced time series of length $N$, $\mathbf y_{1:N} \coloneqq \{\mathbf y(t)\}_{t=1}^N$, in the "data space" $\mathcal D \subseteq \mathbb R^M$. Delay embed $\mathbf y_{1:N}$ with this algorithm:
+This method centers on a process called **delay embedding**, based on [Takens' embedding theorem](https://link.springer.com/chapter/10.1007/BFb0091924). Start with an $M$-dimensional, uniformly-spaced time series of length $N$, $\mathbf{y}_{1:N} \coloneqq \{\mathbf{y}(t)\}_{t=1}^N$, in the "data space" $\mathcal{D} \subseteq \mathbb{R}^M$. Delay embed $\mathbf{y}_{1:N}$ with this algorithm:
 
-$$\mathbf x(t) \equiv \mathbf x[\mathbf y_{1:t}] = [\mathbf y(t-(d-1)\tau), \dots, \mathbf y(t-2\tau), \mathbf y(t-\tau), \mathbf y(t)] \in \mathcal D^d \subseteq \mathbb R^{Md},$$
+$$\mathbf{x}(t) \equiv \mathbf{x}[\mathbf{y}_{1:t}] = [\mathbf{y}(t-(d-1)\tau), \dots, \mathbf{y}(t-2\tau), \mathbf{y}(t-\tau), \mathbf{y}(t)] \in \mathcal{D}^d \subseteq \mathbb{R}^{Md},$$
 
-Here, $d$ is the delay dimension and $\tau$ is the delay interval. The result is a shorter time series, $\mathbf x_{1:n} \coloneqq \{\mathbf x(t+(d-1)\tau)\}_{t=1}^n$, of length $n < N$ and dimension $Md$, in the "delay space".
+Here, $d$ is the delay dimension and $\tau$ is the delay interval. The result is a shorter time series, $\mathbf{x}_{1:n} \coloneqq \{\mathbf{x}(t+(d-1)\tau)\}_{t=1}^n$, of length $n < N$ and dimension $Md$, in the "delay space".
 
 #### 2.1.2&ensp;Dimensionality reduction
 
 Most of the $Md$ dimensions are likely correlated with each other and redundant. To reduce them, train an unsupervised manifold learning model. This model reduces the dimensions of any point in the delay space:
 
-$$\mathbf z(t) = \texttt{reduce}(\mathbf x(t) \vert \mathbf x_{1:n}) \in \mathcal P \subseteq \mathbb R^m$$
+$$\mathbf{z}(t) = \texttt{reduce}(\mathbf{x}(t) \vert \mathbf{x}_{1:n}) \in \mathcal{P} \subseteq \mathbb{R}^m$$
 
 This package implements three reduction methods: principal component analysis (PCA), uniform manifold approximation and projection (UMAP), and diffusion maps.
 
@@ -55,19 +55,19 @@ This package implements three reduction methods: principal component analysis (P
 The propagator is:
 
 $$\begin{aligned}
-\hat y_i(t+1) \text{ and/or } \Delta\hat y_i(t) &= f_i(\mathbf z(t)) + \epsilon_i(\mathbf z(t)),\quad \text{for all } i=1, \dots, M, \\
-\hat{\mathbf z}(t) &= \texttt{encode}(\hat{\mathbf y}(t) \vert \hat{\mathbf y}_{1:t-1}, \mathbf x_{1:n}),
+\hat{y}_i(t+1) \text{ and/or } \Delta\hat{y}_i(t) &= f_i(\mathbf{z}(t)) + \epsilon_i(\mathbf{z}(t)),\quad \text{for all } i=1, \dots, M, \\
+\hat{\mathbf{z}}(t) &= \texttt{encode}(\hat{\mathbf{y}}(t) \vert \hat{\mathbf{y}}_{1:t-1}, \mathbf{x}_{1:n}),
 \end{aligned}$$
 
-Here, the encoder runs two steps: **(1)** delay embedding, $\hat{\mathbf x}(t) = \mathbf x[\hat{\mathbf y}_{1:t}]$, then **(2)** dimensionality reduction, $\hat{\mathbf z}(t) = \texttt{reduce}(\hat{\mathbf x}(t) \vert \mathbf x_{1:n})$.
+Here, the encoder runs two steps: **(1)** delay embedding, $\hat{\mathbf{x}}(t) = \mathbf{x}[\hat{\mathbf{y}}_{1:t}]$, then **(2)** dimensionality reduction, $\hat{\mathbf{z}}(t) = \texttt{reduce}(\hat{\mathbf{x}}(t) \vert \mathbf{x}_{1:n})$.
 
 This algorithm samples trajectories from the stochastic dynamics in phase space:
 
-$$\Delta\mathbf z(t) = \mathbf g(\mathbf z(t)) + \Delta\mathbf w(\mathbf z(t)).$$
+$$\Delta\mathbf{z}(t) = \mathbf{g}(\mathbf{z}(t)) + \Delta\mathbf{w}(\mathbf{z}(t)).$$
 
 ## 3&ensp;Implementation
 
-Julia matrices are column-major. This package stores the time series $\mathbf y_{1:N}$ as a data matrix $Y \in \mathbb R^{M \times N}$, where each *column* is one sample in time. You can work directly with this matrix. We recommend that you instead wrap the data in a `StateSpaceSet` from [`DynamicalSystems.jl`](https://github.com/JuliaDynamics/DynamicalSystems.jl), because this reduces ambiguity and avoids a runtime warning:
+Julia matrices are column-major. This package stores the time series $\mathbf{y}_{1:N}$ as a data matrix $Y \in \mathbb{R}^{M \times N}$, where each *column* is one sample in time. You can work directly with this matrix. We recommend that you instead wrap the data in a `StateSpaceSet` from [`DynamicalSystems.jl`](https://github.com/JuliaDynamics/DynamicalSystems.jl), because this reduces ambiguity and avoids a runtime warning:
 
 ```julia
 y = StateSpaceSet(Y')    # note the transpose
@@ -99,7 +99,7 @@ Pair each group with its own reducer. Pass a matching list, for example `reducer
 
 **Caution:** the flat-vs-nested distinction is silent; it does not raise an error. `vars_phase=[5,6]` means one pooled group of two variables. It does not mean two independent singleton groups. To get two independent singleton groups, write `vars_phase=[[5],[6]]`.
 
-The output `emb` is an `Embedding` with `.encoder` and `.z` fields. The `.z` field holds the time series $\mathbf z_{1:n}$ in phase space. This is the result of applying the encoder `enc` to the training data `y`:
+The output `emb` is an `Embedding` with `.encoder` and `.z` fields. The `.z` field holds the time series $\mathbf{z}_{1:n}$ in phase space. This is the result of applying the encoder `enc` to the training data `y`:
 
 ```julia
 z = predict(enc, y)

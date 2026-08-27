@@ -117,4 +117,51 @@ using Test
             @test snap_r.z[k] ≈ snap0.z[k]
         end
     end
+
+    @testset "sys.rng: reproducibility and per-trajectory independence" begin
+        # Regression tests for the bug where sys.rng was accepted but never read by the
+        # step path (step.jl's rand() calls fell through to Random.default_rng()).
+        y_sss, emb, prop, dyn = _build(DeltaMode())
+
+        @testset "same seed -> bit-identical trajectories, across independent constructions" begin
+            sys1 = DynamicalSystem(dyn, y_sss; rng = MersenneTwister(42))
+            sol1 = trajectory(sys1, 5; trajectories = 4)
+
+            sys2 = DynamicalSystem(dyn, y_sss; rng = MersenneTwister(42))
+            sol2 = trajectory(sys2, 5; trajectories = 4)
+
+            @test Array(sol1.y) == Array(sol2.y)
+            @test Array(sol1.z) == Array(sol2.z)
+        end
+
+        @testset "different trajectories in one ensemble are not identical draws" begin
+            sys = DynamicalSystem(dyn, y_sss; rng = MersenneTwister(7))
+            sol = trajectory(sys, 5; trajectories = 5)
+            Y = Array(sol.y)   # (D, n_t, n_traj)
+            for i in 1:4, j in (i + 1):5
+                @test Y[:, :, i] != Y[:, :, j]
+            end
+        end
+
+        @testset "reinit!/trajectory without a new rng gives a fresh realization" begin
+            sys = DynamicalSystem(dyn, y_sss; rng = MersenneTwister(11))
+            sol_a = trajectory(sys, 5; trajectories = 3)
+            sol_b = trajectory(sys, 5; trajectories = 3)   # same sys, no rng= passed
+            @test Array(sol_a.y) != Array(sol_b.y)
+        end
+
+        @testset "reinit!(sys; rng=...) reseeds deterministically" begin
+            sys = DynamicalSystem(dyn, y_sss; rng = MersenneTwister(1))
+            trajectory(sys, 5; trajectories = 3)   # burn some draws
+            reinit!(sys; rng = MersenneTwister(99))
+            sol_a = trajectory(sys, 5; trajectories = 3)
+
+            sys2 = DynamicalSystem(dyn, y_sss; rng = MersenneTwister(1))
+            trajectory(sys2, 5; trajectories = 3)
+            reinit!(sys2; rng = MersenneTwister(99))
+            sol_b = trajectory(sys2, 5; trajectories = 3)
+
+            @test Array(sol_a.y) == Array(sol_b.y)
+        end
+    end
 end

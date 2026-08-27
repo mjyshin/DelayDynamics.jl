@@ -6,7 +6,39 @@
 #   • `u` is a `ComponentArray` of rolling buffers (`Y_buf`, `Z_buf`, …)
 #   • `f!(du, u, p, t)` advances those buffers by one timestep
 #   • `p::DelayStepParams` carries the dynamics, aggregator, data overlay, and
-#     per-trajectory scratch cache (thread-safe — freshly allocated per trajectory)
+#     per-trajectory scratch cache + rng (thread-safe — freshly allocated per trajectory)
+
+## Per-trajectory RNG derivation ##
+#
+# Mirrors the convention `SciMLBase.SDEProblem`/`StochasticDiffEq` use for reproducible
+# stochastic solves: a plain `UInt64` seed travels on the problem/params struct
+# (`SDEProblem.seed`, here `DelayStepParams.root_seed`), and a stochastic solve
+# materializes a **fresh, concretely-typed** RNG from it
+# (`StochasticDiffEq` builds `Xorshifts.Xoroshiro128Plus(_seed)`; `DiffEqNoiseProcess`
+# guards against handing out a shared/task-local singleton via
+# `rng = rng isa Random.TaskLocalRNG ? copy(rng) : rng`).
+#
+# `_spawn_rng` does the same "seed → fresh instance" step, but as a pure function of
+# `(root_seed, index)` rather than a single ambient seed. This sidesteps the
+# `TaskLocalRNG`-aliasing hazard entirely — every call always allocates a brand-new
+# object, never a reference to a shared/global one — and needs no `Random.default_rng()`
+# version-dependent guard, so it works identically on every supported Julia version
+# (the package's compat floor is 1.6; `Random.Xoshiro`/`TaskLocalRNG`, and hence
+# `StochasticDiffEq`'s own `Xoroshiro128Plus` choice, need 1.7+). `MersenneTwister` is
+# used instead of `Xoroshiro128Plus` for the same reason: it needs no extra dependency
+# and has been in Base since Julia 1.0.
+#
+# Being a pure function of `(root_seed, index)` (no shared mutable state) also makes it
+# safe to call concurrently for different `index` values — relevant if `EnsembleThreads()`
+# is ever exercised for real (see the `EnsembleProblem` `prob_func` in `sciml.jl`).
+"""
+    _spawn_rng(root_seed::UInt64, index::Integer) -> Random.MersenneTwister
+
+Deterministically derive trajectory `index`'s own independent RNG from a shared
+`root_seed`. Pure function of its arguments — safe to call from multiple trajectories
+concurrently, unlike reseeding or advancing one shared RNG object.
+"""
+_spawn_rng(root_seed::UInt64, index::Integer) = Random.MersenneTwister(hash((root_seed, index)))
 
 ## Lag-window indexing ##
 
@@ -152,7 +184,7 @@ function simple_data_step!(du, u, p, t)
     Z_past = ColVecs(view(u.Z_buf, :, j_z))
 
     # Sample next data state for the predicted variables.
-    y_sss = rand(prop(Z_past), Y_past; aggregator = p.aggregator)    # StateSpaceSet{D}
+    y_sss = rand(p.rng, prop(Z_past), Y_past; aggregator = p.aggregator)    # StateSpaceSet{D}
     y_sv = only(y_sss)                                              # SVector{D}
 
     _shift_write_y!(du, u, p, t, prop.vars, y_sv)
@@ -193,7 +225,7 @@ function extended_data_step!(du, u, p, t)
     Y_past = ColVecs(view(u.Y_buf, :, j_y))
     Z_past = ColVecs(view(u.Z_buf, :, j_z))
 
-    y_sss = rand(prop(Z_past), Y_past; aggregator = p.aggregator)
+    y_sss = rand(p.rng, prop(Z_past), Y_past; aggregator = p.aggregator)
     y_sv = only(y_sss)
 
     _shift_write_y!(du, u, p, t, prop.vars, y_sv)
@@ -233,10 +265,10 @@ function phase_step!(du, u, p, t)
     Z_past = ColVecs(view(u.Z_buf, :, j_z))
 
     # Propose the next phase point.
-    z_prop = only(rand(prop(Z_past); aggregator = p.aggregator))
+    z_prop = only(rand(p.rng, prop(Z_past); aggregator = p.aggregator))
 
     # Decode to data.
-    y_sv = only(rand(dec(z_prop)))
+    y_sv = only(rand(p.rng, dec(z_prop)))
 
     if p.filter_phase
         enc = p.dynamics.embedding.encoder

@@ -32,11 +32,15 @@ mutable struct DelayCache{T <: AbstractFloat}
 end
 
 """
-    DelayStepParams{D, F, M, C}
+    DelayStepParams{D, F, M, C, R}
 
 Parameters passed to the SciML step function. `dynamics`, `aggregator`, `yt`, and
-`filter_phase` are shared (same reference/value) across all trajectories. `cache` is
-freshly allocated per trajectory to avoid thread races.
+`filter_phase` are shared (same reference/value) across all trajectories. `cache` and
+`rng` are freshly allocated per trajectory to avoid thread races: `cache` holds scratch
+buffers, `rng` is this trajectory's own independent RNG (see [`_spawn_rng`](@ref)).
+`root_seed` is shared — it is the seed every trajectory's `rng` was derived from, kept
+around so a later trajectory can be spawned (`make_step_params_like`) consistently with
+the ones already built.
 
 `filter_phase` only affects [`PhaseDynamics`](@ref)'s step function. It is fixed at
 `DiscreteProblem`/`DynamicalSystem` construction time. Unlike `aggregator`, it
@@ -44,33 +48,49 @@ changes the required state shape, so it cannot be a solve-time override — see
 [`PhaseDynamics`](@ref)'s docstring.
 """
 struct DelayStepParams{
-    D <: Dynamics, F, M <: Union{Nothing, AbstractMatrix}, C <: DelayCache}
+    D <: Dynamics, F, M <: Union{Nothing, AbstractMatrix}, C <: DelayCache,
+    R <: Random.AbstractRNG}
     dynamics::D
     aggregator::F
     yt::M
     filter_phase::Bool
     cache::C
+    root_seed::UInt64
+    rng::R
 end
 
 """
-    make_step_params(dyn; aggregator=MomentMatching(), yt=nothing, filter_phase=true) -> DelayStepParams
+    make_step_params(dyn; aggregator=MomentMatching(), yt=nothing, filter_phase=true,
+                      root_seed, index=1) -> DelayStepParams
+
+`root_seed`/`index` are required (no default) — every caller must consciously supply a
+seed, rather than silently sharing one RNG across trajectories. `index` picks this
+trajectory's RNG out of the `root_seed`-derived family via [`_spawn_rng`](@ref).
 """
 function make_step_params(
         dyn::Dynamics; aggregator::AbstractAggregator = MomentMatching(), yt = nothing,
-        filter_phase::Bool = true
+        filter_phase::Bool = true, root_seed::UInt64, index::Integer = 1
 )
     return DelayStepParams(
-        dyn, aggregator, _normalize_yt(yt, eltype(dyn)), filter_phase, _make_cache(dyn))
+        dyn, aggregator, _normalize_yt(yt, eltype(dyn)), filter_phase, _make_cache(dyn),
+        root_seed, _spawn_rng(root_seed, index))
 end
 
 """
-    make_step_params_like(p) -> DelayStepParams
+    make_step_params_like(p, index; root_seed=p.root_seed) -> DelayStepParams
 
 New `DelayStepParams` with the same `dynamics`, `aggregator`, `yt`, and `filter_phase` as
-`p` but a fresh `cache`. Used when spawning additional trajectories.
+`p`, but a fresh `cache` and a fresh `rng` (trajectory `index`, derived from
+`root_seed` via [`_spawn_rng`](@ref)). Used when spawning additional trajectories.
+
+Pass `root_seed` explicitly to start a new independent family (e.g. `reinit!`
+re-deriving trajectories from a freshly-drawn seed); omit it to spawn another
+trajectory from the *same* family `p` already belongs to (e.g. the `EnsembleProblem`
+`prob_func`, where every trajectory must trace back to one `DiscreteProblem`'s seed).
 """
-function make_step_params_like(p::DelayStepParams)
-    DelayStepParams(p.dynamics, p.aggregator, p.yt, p.filter_phase, _make_cache(p.dynamics))
+function make_step_params_like(p::DelayStepParams, index::Integer; root_seed::UInt64 = p.root_seed)
+    DelayStepParams(p.dynamics, p.aggregator, p.yt, p.filter_phase, _make_cache(p.dynamics),
+        root_seed, _spawn_rng(root_seed, index))
 end
 
 # Every `Dynamics` type now carries a real `.embedding.encoder` (PhaseDynamics
@@ -87,7 +107,8 @@ end
 ## DiscreteProblem ##
 
 """
-    DiscreteProblem(dyn::Dynamics, y0, tspan; z0=nothing, filter_phase=true, yt=nothing)
+    DiscreteProblem(dyn::Dynamics, y0, tspan; z0=nothing, filter_phase=true, yt=nothing,
+                     rng=Random.default_rng())
 
 Build a standard `SciMLBase.DiscreteProblem` for one trajectory of the delay
 dynamics. Exactly one of `y0`/`z0` is required — which one depends on the
@@ -100,6 +121,13 @@ required state shape — unlike `aggregator`, which is a solve-time choice
 made via `solve(prob, aggregator)` or `DynamicalSystem(prob; aggregator=...)`
 (see [`PhaseDynamics`](@ref)'s docstring).
 
+`rng` seeds this trajectory's stochastic draws (both the IC's, if any, and the
+step function's). `DynamicalSystem(prob)`/`solve(prob)` rebuild `p` fresh with
+their own `rng` before stepping (matching how they already rebuild `aggregator`),
+so this `rng` mainly matters if you feed the raw `EnsembleProblem(prob_disc)` into
+SciML's own ensemble solvers instead of this package's `solve` — see
+[`DelayStepParams`](@ref).
+
 The returned object is a plain `SciMLBase.DiscreteProblem`. Wrap it with
 `EnsembleProblem(prob_disc)` to run ensembles, or promote it to
 `DynamicalSystem(prob_disc)` for the DynamicalSystems-style API.
@@ -110,12 +138,14 @@ function SciMLBase.DiscreteProblem(
         tspan::Tuple{<:Integer, <:Integer};
         z0 = nothing,
         filter_phase::Bool = true,
-        yt = nothing
+        yt = nothing,
+        rng::Random.AbstractRNG = Random.default_rng()
 )
-    u0, _ = _dynamics_initial_state(dyn, y0, z0, filter_phase)
+    u0, _ = _dynamics_initial_state(dyn, y0, z0, filter_phase, rng)
     # aggregator here is a structural placeholder — solve()/DynamicalSystem(prob)
     # always rebuild `p` fresh with the caller's real choice before stepping.
-    p = make_step_params(dyn; yt = yt, filter_phase = filter_phase)
+    root_seed = rand(rng, UInt64)
+    p = make_step_params(dyn; yt = yt, filter_phase = filter_phase, root_seed = root_seed)
     step_fn = dyn isa ExtendedDataDynamics ? extended_data_step! :
               dyn isa PhaseDynamics ? phase_step! : simple_data_step!
     return DiscreteProblem(step_fn, u0, tspan, p)
@@ -142,8 +172,11 @@ function SciMLBase.EnsembleProblem(
         u_init = nothing,
         safetycopy = false
 )
+    # Every spawned trajectory `i` derives its own rng from the same `prob.p.root_seed`
+    # (pure function of `(root_seed, i)`, see `_spawn_rng`) — safe even if this prob_func
+    # is ever invoked concurrently by a real `EnsembleThreads()` solve.
     pf = isnothing(prob_func) ?
-         ((prob_in, _i, _repeat) -> remake(prob_in; p = make_step_params_like(prob.p))) :
+         ((prob_in, i, _repeat) -> remake(prob_in; p = make_step_params_like(prob.p, i))) :
          prob_func
     # Bypass our own method by invoking the SciMLBase fallback signature.
     return invoke(
@@ -177,9 +210,12 @@ function DynamicalSystemsBase.DynamicalSystem(
     dyn = prob.p.dynamics
     # filter_phase is fixed at DiscreteProblem-construction time (it determines
     # u0's shape). It is carried through unchanged here, not re-supplied, unlike
-    # aggregator.
+    # aggregator. `p.rng`/`p.root_seed` from `prob.p` are discarded here too, just
+    # like `p.cache`/`p.aggregator` already were — this constructor derives its own
+    # from its own `rng` kwarg, matching `_build_system`'s single-trajectory case.
+    root_seed = rand(rng, UInt64)
     p = make_step_params(dyn; aggregator = aggregator, yt = prob.p.yt,
-        filter_phase = prob.p.filter_phase)
+        filter_phase = prob.p.filter_phase, root_seed = root_seed)
     return DelayDynamicalSystem(
         dyn, prob.u0, [copy(prob.u0)], [copy(prob.u0)],
         [p],

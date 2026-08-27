@@ -130,7 +130,7 @@ combination. `filter_phase` only ever means something for `PhaseDynamics`.
 _z0_is_primary(dyn::Dynamics, filter_phase::Bool) = dyn isa PhaseDynamics && !filter_phase
 
 """
-    _dynamics_initial_state(dyn::Dynamics, y0, z0, filter_phase) -> (u0, ic)
+    _dynamics_initial_state(dyn::Dynamics, y0, z0, filter_phase, rng) -> (u0, ic)
 
 Shared IC-building logic for [`DynamicalSystem`](@ref) and [`DiscreteProblem`](@ref).
 It covers every `Dynamics` type. Exactly one of `y0`/`z0` is required.
@@ -144,8 +144,13 @@ It covers every `Dynamics` type. Exactly one of `y0`/`z0` is required.
   propagator conditions on real ambient data. For `PhaseDynamics` with
   `filter_phase=true`, it also re-encodes the data every step. `z0` is an optional
   `NaN`-sentinel override of the encoder-derived phase — see [`_normalize_z0`](@ref).
+
+`rng` seeds this canonical `u0`'s own decoder resampling (`NaN` entries in `y0`, `z0`
+primary branch only). It is drawn from once, directly — this is a single shared
+snapshot (`initial_state(sys)`), not a per-trajectory draw; per-trajectory IC draws
+happen later, in `_build_u_vec`, from `rng`-derived children.
 """
-function _dynamics_initial_state(dyn::Dynamics, y0, z0, filter_phase::Bool)
+function _dynamics_initial_state(dyn::Dynamics, y0, z0, filter_phase::Bool, rng::Random.AbstractRNG)
     F = eltype(dyn)
     if _z0_is_primary(dyn, filter_phase)
         z0 === nothing && throw(ArgumentError(
@@ -156,7 +161,7 @@ function _dynamics_initial_state(dyn::Dynamics, y0, z0, filter_phase::Bool)
         Z0 = Matrix{F}(_to_colmajor(z0))
         D = outdim(dyn.decoder)
         y0_raw = y0 === nothing ? fill(F(NaN), D) : _normalize_phase_y0(y0, F)
-        y0_init = _resolve_phase_y0(dyn, Z0, y0_raw)
+        y0_init = _resolve_phase_y0(dyn, Z0, y0_raw, rng)
         u0 = build_initial_state(dyn, Z0, y0_init)
 
         ic = any(isnan, y0_raw) ? PhaseICSpec(y0_raw) : NoICSpec()
@@ -213,7 +218,7 @@ function DynamicalSystemsBase.DynamicalSystem(
         yt = nothing,
         rng::Random.AbstractRNG = Random.default_rng()
 )
-    u0, ic = _dynamics_initial_state(dyn, y0, z0, filter_phase)
+    u0, ic = _dynamics_initial_state(dyn, y0, z0, filter_phase, rng)
     return _build_system(dyn, u0, ic, trajectories, aggregator, yt, rng, filter_phase)
 end
 
@@ -232,18 +237,27 @@ end
 
 function _build_system(dyn, u0, ic, trajectories, agg, yt, rng, filter_phase::Bool = true)
     trajectories ≥ 1 || throw(ArgumentError("trajectories must be ≥ 1, got $trajectories"))
-    u_vec = _build_u_vec(ic, u0, dyn, trajectories)
+    # Two independent seed families, drawn once up front — one for per-trajectory IC
+    # resampling, one for per-trajectory step draws — so the two don't interleave/couple.
+    # See `_spawn_rng` (step.jl) for how a family turns into trajectory `k`'s own rng.
+    ic_root_seed = rand(rng, UInt64)
+    step_root_seed = rand(rng, UInt64)
+    u_vec = _build_u_vec(ic, u0, dyn, trajectories, ic_root_seed)
     u_next_vec = [copy(u) for u in u_vec]
-    p_vec = [make_step_params(dyn; aggregator = agg, yt = yt, filter_phase = filter_phase)
-             for _ in 1:trajectories]
+    p_vec = [make_step_params(dyn; aggregator = agg, yt = yt, filter_phase = filter_phase,
+                 root_seed = step_root_seed, index = k)
+             for k in 1:trajectories]
     return DelayDynamicalSystem(dyn, u0, u_vec, u_next_vec, p_vec, rng, 0, ic)
 end
 
-# Per-trajectory IC builders
+# Per-trajectory IC builders. `ic_root_seed` is only actually consumed by the
+# `PhaseICSpec` method (the only one with a controllable stochastic draw — see
+# `_resolve_phase_y0`); the other two ignore it, but all three share one signature so
+# `_build_system`/`reinit!` can call through `ic` polymorphically without branching.
 
-_build_u_vec(::NoICSpec, u0, ::Any, n) = [copy(u0) for _ in 1:n]
+_build_u_vec(::NoICSpec, u0, ::Any, n, ::UInt64) = [copy(u0) for _ in 1:n]
 
-function _build_u_vec(ic::DataICSpec, ::Any, dyn::Dynamics, n)
+function _build_u_vec(ic::DataICSpec, ::Any, dyn::Dynamics, n, ::UInt64)
     return [begin
                 u_k = build_initial_state(dyn, ic.Y0_hist)  # independent encoder call per trajectory
                 _apply_z0!(dyn, u_k, ic.z0_raw)              # pin any non-NaN dims
@@ -252,25 +266,26 @@ function _build_u_vec(ic::DataICSpec, ::Any, dyn::Dynamics, n)
             for _ in 1:n]
 end
 
-function _build_u_vec(ic::PhaseICSpec, u0, dyn::PhaseDynamics, n)
+function _build_u_vec(ic::PhaseICSpec, u0, dyn::PhaseDynamics, n, ic_root_seed::UInt64)
     return [begin
                 u_k = copy(u0)
-                y0_k = _resolve_phase_y0(dyn, u0.Z_buf, ic.y0_raw)  # independent decoder sample
+                # independent decoder sample, trajectory k's own rng (see `_spawn_rng`)
+                y0_k = _resolve_phase_y0(dyn, u0.Z_buf, ic.y0_raw, _spawn_rng(ic_root_seed, k))
                 u_k.y_last .= y0_k
                 u_k
             end
-            for _ in 1:n]
+            for k in 1:n]
 end
 
 # Phase y0 resolver
 
-function _resolve_phase_y0(dyn::PhaseDynamics, Z, y0)
+function _resolve_phase_y0(dyn::PhaseDynamics, Z, y0, rng::Random.AbstractRNG)
     F = eltype(dyn)
     if any(isnan, y0)
         resample = findall(isnan, y0)
         z_last = Vector{F}(view(Z, :, size(Z, 2)))
         fd = dyn.decoder(z_last)
-        y_sample = only(rand(fd; vars = fd.vars[resample]))
+        y_sample = only(rand(rng, fd; vars = fd.vars[resample]))
         y0_resolved = Vector{F}(y0)
         y0_resolved[resample] .= y_sample
         return y0_resolved
@@ -342,6 +357,12 @@ end
 
 Reset all active trajectories to the IC. Optionally change `trajectories` and
 reseed the RNG.
+
+Every call re-derives fresh per-trajectory RNGs from `rng` (both for IC resampling and
+for step draws) — even when `rng` is left at its default `sys.rng`, so calling
+`reinit!`/`trajectory` again on the same `sys` gives a new realization, not a replay.
+Pass an explicit `rng` (e.g. the same `MersenneTwister(seed)` used before) to replay
+deterministically instead.
 """
 function reinit!(
         sys::DelayDynamicalSystem;
@@ -349,9 +370,12 @@ function reinit!(
         rng::Random.AbstractRNG = sys.rng
 )
     trajectories ≥ 1 || throw(ArgumentError("trajectories must be ≥ 1, got $trajectories"))
-    sys.u = _build_u_vec(sys._ic, sys.u0, sys.f, trajectories)
+    ic_root_seed = rand(rng, UInt64)
+    step_root_seed = rand(rng, UInt64)
+    sys.u = _build_u_vec(sys._ic, sys.u0, sys.f, trajectories, ic_root_seed)
     sys.u_next = [copy(u) for u in sys.u]
-    sys.p = [make_step_params_like(sys.p[1]) for _ in 1:trajectories]
+    sys.p = [make_step_params_like(sys.p[1], k; root_seed = step_root_seed)
+             for k in 1:trajectories]
     sys.rng = rng
     sys.t = 0
     return sys

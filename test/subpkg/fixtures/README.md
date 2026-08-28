@@ -1,14 +1,16 @@
-# Diffusion-map reference fixtures
+# Reference fixtures
 
 Every `.csv` here is **numeric output only** from running a reference implementation on a
-fixed synthetic dataset. They exist to give the parity tests a ground truth to check
-`fit(FixedBwDiffusionMap, ...)` and `fit(VariableBwDiffusionMap, ...)` against, independent
-of the paper-derivation cross-checks already in the source comments.
+fixed synthetic dataset. They exist to give the parity tests a ground truth to check this
+package's subpackages against, independent of the paper-derivation cross-checks already in
+the source comments. Originally just the diffusion-map fixtures (`circle_*`/`swissroll_*`
+below); `pacmap_*` covers `PaCMAPs`.
 
-| prefix | manifold | kernel(s) covered | reference(s) | test |
+| prefix | manifold | kernel(s)/subpackage covered | reference(s) | test |
 |---|---|---|---|---|
 | `circle_*` | non-uniform unit circle, `N=300`, `d=1` | `VariableBwDiffusionMap` | `VBDM.m` (Octave) | `test_diffusion_maps_vbdm_parity.jl` |
 | `swissroll_*` | non-uniform Swiss roll, `N=1500`, `d=2` | `FixedBwDiffusionMap`, `VariableBwDiffusionMap` | pyDiffMap 0.2.0.1, `VBDM.m` | `test_diffusion_maps_swissroll_parity.jl` |
+| `pacmap_rng_*` | none (raw RNG streams) | `PaCMAPs`' NumPy-legacy MT19937 port | `numpy.random.RandomState` 2.0.2 | `test_pacmap_rng_parity.jl` |
 
 Both sets follow the same recipe: recreate one example manifold in the reference language
 and in Julia, run both on identical inputs with **identical neighbour semantics**, pin `ϵ`
@@ -340,6 +342,66 @@ parameter and translating at the call site keeps this file, the `*_meta.txt` fil
 reference implementations in agreement. Measured cost of getting it wrong: ~1.1e-4 in `1-λ`
 on the circle and ~4 % in `μ` on the Swiss roll — small enough to be mistaken for
 tolerance, large enough to mask a later regression.
+
+---
+
+## `pacmap_rng_*` — NumPy-legacy MT19937 parity
+
+`PaCMAPs`' `random_state=` path (the *only* reproducible sampling path the reference PaCMAP
+package itself offers — see `src/PaCMAPs/rng.jl`'s docstring) depends on a from-scratch,
+bit-exact Julia port of NumPy's legacy `RandomState`'s Mersenne Twister. These fixtures are
+the ground truth for that port alone, checked in isolation from anything PaCMAP-specific
+(no pairs, no embedding, no k-NN) — deliberately, so a failure here can never be confused
+with a PaCMAP algorithm bug.
+
+`pacmap_rng_double_ref.csv` (`1000 × 5`): `RandomState(seed).random_sample(1000)` for
+`seed ∈ {0, 1, 42, 12345, 2^31-1}`, one column per seed in that order.
+
+`pacmap_rng_randint_ref.csv` (`2000 × 50`): `RandomState(seed).randint(0, high, 2000)` for
+`high ∈ {6, 15, 16, 17, 255, 256, 257, 300, 1500, 65537}` × the same 5 seeds. Column order is
+**bounds outer, seeds inner** — column index `= bound_idx*5 + seed_idx` (0-based) — matching
+`test_pacmap_rng_parity.jl`'s `_BOUNDS`/`_SEEDS` constants exactly; changing either list on
+one side without the other silently misaligns every column.
+
+Why `K=2000` for the integer draws and `K=1000` for the doubles: MT19937 regenerates its
+624-word state after every 624 raw draws (doubles consume 2 words each, so 1000 doubles is
+already 2000 words). Both counts cross that regeneration boundary at least 3 times — this is
+what a too-small draw count would miss entirely: PaCMAP's own real usage never asks for more
+than ~10 draws per reseed (6 for a mid-near candidate set, a handful more for further-point
+rejection retries), so a bug in the twist-regeneration logic specifically would pass every
+realistic PaCMAP-shaped check and only show up here.
+
+Why these particular bounds: `6`, `300`, `1500` are realistic PaCMAP call shapes (mid-near
+candidate count; typical dataset sizes). `15/16/17` and `255/256/257` straddle powers of two,
+which is what catches a mask-width-by-one-bit error in the bounded-draw rejection sampler —
+the classic place this kind of port goes wrong (mask the *low* bits of the drawn word, not
+shift off the high bits). `65537` sits just above `2^16`, forcing a ~50% rejection rate and
+exercising the reject-and-redraw loop heavily rather than only its fast path.
+
+### Regenerating
+
+Manual, one-off; requires only `numpy` (no `numba`, no `pacmap` — the RNG algorithm itself is
+independent of both, and is verified against NumPy directly). Not run in CI.
+
+```python
+import numpy as np
+
+SEEDS = [0, 1, 42, 12345, 2**31 - 1]
+BOUNDS = [6, 15, 16, 17, 255, 256, 257, 300, 1500, 65537]
+
+doubles = np.empty((1000, len(SEEDS)))
+for c, s in enumerate(SEEDS):
+    doubles[:, c] = np.random.RandomState(s).random_sample(1000)
+np.savetxt("pacmap_rng_double_ref.csv", doubles, fmt="%.17g", delimiter=",")
+
+cols = [np.random.RandomState(s).randint(0, b, size=2000) for b in BOUNDS for s in SEEDS]
+np.savetxt("pacmap_rng_randint_ref.csv", np.array(cols).T, fmt="%d", delimiter=",")
+```
+
+Generated and verified against `numpy` 2.0.2. All 5×1000 double draws and 50×2000 bounded
+integer draws matched Julia's `NumpyLegacyMT19937` exactly (`test_pacmap_rng_parity.jl`,
+107/107 checks passing) — this is a true bit-exact port, not a tolerance-based comparison;
+there is no measured-agreement table for this fixture because there is nothing to tolerate.
 
 ## Follow-up work (needs Octave and Python; not a blocker for CI)
 

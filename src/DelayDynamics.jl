@@ -45,6 +45,11 @@ export ConsensusUMAP
 export spatial_median
 export ConsensusMetric, GeometricMedian, ArithmeticMean
 
+# Under active development — see src/PaCMAPs/ for the file-by-file build order. Nothing is
+# exported yet; exports land as each piece of the public API is implemented and tested.
+include("PaCMAPs/PaCMAPs.jl")
+using .PaCMAPs
+
 include("HeteroscedasticGPs/HeteroscedasticGPs.jl")
 using .HeteroscedasticGPs
 # GP type hierarchy

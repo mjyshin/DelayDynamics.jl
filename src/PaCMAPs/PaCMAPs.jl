@@ -15,6 +15,7 @@ include("gradient.jl")
 include("adam.jl")
 include("pairs.jl")
 include("fit.jl")
+include("predict.jl")
 
 export PaCMAP
 export PaCMAPPairs

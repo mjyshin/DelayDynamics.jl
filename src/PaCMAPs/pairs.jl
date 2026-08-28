@@ -30,7 +30,7 @@ function _preprocess(
     if D > 100 && apply_pca
         center = vec(mean(X; dims = 2))
         Xc = X .- center
-        Xp = _svd_reduce(Xc, min(100, D))
+        Xp = _svd_reduce(Xc, min(100, D, size(Xc, 2)))
         return Xp, center, zero(T), zero(T), nothing
     else
         xmin = minimum(X)

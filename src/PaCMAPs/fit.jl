@@ -116,8 +116,11 @@ function fit(
     D, n = size(Xm)
 
     n_components ≥ 1 || throw(ArgumentError("n_components must be ≥ 1, got $n_components"))
-    n_components ≤ min(100, D) || throw(ArgumentError(
-        "n_components ($n_components) must be ≤ min(100, D) = $(min(100, D))"
+    # min(100,D): gotcha #15 (Branch A's Y=0.01*X[:,1:n_dims] silently truncates past 100 in
+    # the reference). min(...,n): a well-defined SVD/PCA reduction needs at least n_components
+    # points to begin with, regardless of ambient dimension.
+    n_components ≤ min(100, D, n) || throw(ArgumentError(
+        "n_components ($n_components) must be ≤ min(100, D, n) = $(min(100, D, n))"
     ))
 
     n_iters_t = num_iters isa NTuple{3, Int} ? num_iters : (100, 100, num_iters)

@@ -19,6 +19,7 @@ makedocs(
         "Utilities" => "utilities.md",
         "DiffusionMaps" => "diffusionmaps.md",
         "ConsensusUMAPs" => "consensusumaps.md",
+        "PaCMAPs" => "pacmaps.md",
         "HeteroscedasticGPs" => [
             "heteroscedasticgps.md",
             "correlated_heteroscedastic_derivation.md"

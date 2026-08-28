@@ -134,9 +134,29 @@ end
         @test all(isfinite, z_step)
     end
 
+    @testset "PaCMAPReducer" begin
+        emb = Embedding(StateSpaceSet(y3), 3, 1; reducer_delay = nothing,
+            reducer_phase = PaCMAPReducer(n_components = 2, n_neighbors = 8))
+        @test outdim(emb.encoder) == 2
+        @test dimension(emb.z) == 2
+        @test !uses_umap(emb.encoder)    # no spectral-init hazard; see PaCMAPReducer's docstring
+
+        Z = predict(emb.encoder, StateSpaceSet(y3))
+        @test dimension(Z) == 2
+        @test length(Z) == length(emb.z)
+        @test all(isfinite, Matrix(Z))
+
+        enc = emb.encoder
+        Y3 = Matrix(y3')
+        z_step = predict_step(enc, Y3)
+        @test length(z_step) == outdim(enc)
+        @test all(isfinite, z_step)
+    end
+
     @testset "n_neighbors=nothing defers to callee default, even on small N" begin
         @test UMAPReducer().n_neighbors === nothing
         @test DMapReducer().n_neighbors === nothing
+        @test PaCMAPReducer().n_neighbors === nothing
 
         # N=24 is comfortably below the old hardcoded n_neighbors=32 default, which used
         # to throw here (n_neighbors < N required by the wrapped fits). With n_neighbors

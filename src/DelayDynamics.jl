@@ -92,7 +92,7 @@ include("encoding/apply.jl")     # shared stage-application primitives (used by 
 include("encoding/predict.jl")
 export predict_step, predict_step!, make_step_cache
 include("encoding/fit.jl")
-export Reducer, PCAReducer, UMAPReducer, DMapReducer
+export Reducer, PCAReducer, UMAPReducer, DMapReducer, PaCMAPReducer
 
 ## Stage 2: propagation ##
 

@@ -102,6 +102,7 @@ end
 _reducer_outdim(r::PCA) = MultivariateStats.outdim(r)
 _reducer_outdim(r::DiffusionMap) = MultivariateStats.outdim(r)
 _reducer_outdim(r::UMAP.UMAPResult) = length(r.embedding[1])
+_reducer_outdim(r::PaCMAP) = outdim(r)
 
 ## Encoder ##
 

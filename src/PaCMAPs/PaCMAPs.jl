@@ -14,7 +14,9 @@ include("rng.jl")
 include("gradient.jl")
 include("adam.jl")
 include("pairs.jl")
+include("fit.jl")
 
+export PaCMAP
 export PaCMAPPairs
 export PaCMAPInit, PCAInit, RandomInit, GivenInit, ReferenceInit
 export GradientBackend, SerialBackend, ThreadedBackend
@@ -26,8 +28,8 @@ export sample_pairs
 # not the package's recommended RNG.
 #
 # `_pacmap_grad!`, `_phase_weights`, `_adam_state`/`_adam_step!`, `_preprocess`, and the
-# individual sampler internals are also not yet exported — they are internal, reachable in
-# tests via qualified names, until `fit` itself lands (see the module docstring / plan
-# sequencing).
+# individual sampler internals are also not exported — internal, reachable in tests via
+# qualified names. `predict` (out-of-sample `predict(m, X_new)`) is not yet implemented —
+# see the plan; `predict(m) = m.Y` will land with it.
 
 end  # module PaCMAPs

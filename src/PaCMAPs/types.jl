@@ -141,3 +141,128 @@ struct ThreadedBackend <: GradientBackend
     nthreads::Int
 end
 ThreadedBackend() = ThreadedBackend(Threads.nthreads())
+
+## The fitted model ##
+
+"""
+    PaCMAP{T<:AbstractFloat, K}
+
+A fitted PaCMAP embedding — see [`fit`](@ref)`(PaCMAP, X, n_components; kwargs...)`.
+
+# Fields
+- `Y`: the embedding, `n_components × n`.
+- `X`: the *preprocessed* training data (`indim(m) × n` on the D≤100 branch; `min(100,D) × n`
+  if the D>100 branch fired — see `_preprocess`). Retained for `predict` on new points.
+- `center`, `xmin`, `xmax`: preprocessing artifacts needed to preprocess new points the same
+  way (`xmin`/`xmax` are meaningless placeholders when the D>100 branch fired).
+- `basis`: the PCA component basis (`n_components × D`) used to build `PCAInit`'s embedding
+  on the D≤100 branch, or `nothing` on the D>100 branch (`X` is already the reduced data
+  there).
+- `tree`: the k-NN tree over `X`, retained for `predict`.
+- `σ`: per-point distance scale (`n`), the mean of each point's 4th–6th nearest-neighbor
+  distances.
+- `pairs`: the neighbor/mid-near/further-point graph actually optimized against.
+- `n_in`: the **raw** ambient dimension (`length(center)`, not `size(X,1)` — those differ
+  when the D>100 branch fired).
+- `n_out`: `n_components`.
+- `n_neighbors`, `n_MN`, `n_FP`: the resolved (not necessarily user-supplied) pair counts.
+- `MN_ratio`, `FP_ratio`, `lr`, `num_iters`: the hyperparameters used.
+- `apply_pca`: whether the D>100 branch was allowed to fire.
+- `random_state`: the seed used for pair sampling, or `nothing` if `rng=` was used instead.
+- `loss`: `3 × sum(num_iters)`, the (NB, MN, FP) loss components per iteration — always
+  `Float64` regardless of `T` (the reference's own `Float32` accumulator loses precision at
+  scale; this is diagnostic-only and never fed back into the optimization).
+- `snapshot_iters`, `snapshots`: embedding checkpoints, if `snapshots=` was requested.
+"""
+struct PaCMAP{T <: AbstractFloat, K}
+    Y::Matrix{T}
+    X::Matrix{T}
+    center::Vector{T}
+    xmin::T
+    xmax::T
+    basis::Union{Nothing, Matrix{T}}
+    tree::K
+    σ::Vector{T}
+    pairs::PaCMAPPairs
+    n_in::Int
+    n_out::Int
+    n_neighbors::Int
+    n_MN::Int
+    n_FP::Int
+    MN_ratio::T
+    FP_ratio::T
+    lr::T
+    num_iters::NTuple{3, Int}
+    apply_pca::Bool
+    random_state::Union{Nothing, UInt32}
+    loss::Matrix{Float64}
+    snapshot_iters::Vector{Int}
+    snapshots::Vector{Matrix{T}}
+
+    function PaCMAP{T}(
+            Y::Matrix{T}, X::Matrix{T}, center::Vector{T}, xmin::T, xmax::T,
+            basis::Union{Nothing, Matrix{T}}, tree::K, σ::Vector{T}, pairs::PaCMAPPairs,
+            n_in::Int, n_neighbors::Int, n_MN::Int, n_FP::Int,
+            MN_ratio::T, FP_ratio::T, lr::T, num_iters::NTuple{3, Int},
+            apply_pca::Bool, random_state::Union{Nothing, UInt32},
+            loss::Matrix{Float64}, snapshot_iters::Vector{Int},
+            snapshots::Vector{Matrix{T}}
+    ) where {T <: AbstractFloat, K}
+        n_out, n = size(Y)
+        size(X, 2) == n ||
+            throw(DimensionMismatch("X has $(size(X, 2)) columns but Y has $n"))
+        length(center) == n_in ||
+            throw(DimensionMismatch("center has length $(length(center)) but n_in=$n_in"))
+        length(σ) == n || throw(DimensionMismatch("σ has length $(length(σ)) but n=$n"))
+        pairs.n == n || throw(DimensionMismatch("pairs.n=$(pairs.n) but n=$n"))
+        n_out ≥ 1 || throw(ArgumentError("n_components must be ≥ 1, got $n_out"))
+        n_out ≤ 100 || throw(ArgumentError("n_components must be ≤ 100, got $n_out"))
+        n_neighbors ≥ 1 || throw(ArgumentError("n_neighbors must be ≥ 1, got $n_neighbors"))
+        n_MN ≥ 0 || throw(ArgumentError("n_MN must be ≥ 0, got $n_MN"))
+        n_FP ≥ 0 || throw(ArgumentError("n_FP must be ≥ 0, got $n_FP"))
+        n ≥ n_MN + 6 ||
+            throw(ArgumentError("n=$n is too small for n_MN=$n_MN (need n ≥ n_MN + 6)"))
+        MN_ratio > zero(T) || throw(ArgumentError("MN_ratio must be positive"))
+        FP_ratio > zero(T) || throw(ArgumentError("FP_ratio must be positive"))
+        lr > zero(T) || throw(ArgumentError("lr must be positive"))
+        all(≥(0), num_iters) || throw(ArgumentError("num_iters entries must be ≥ 0"))
+        size(loss, 1) == 3 || throw(DimensionMismatch("loss must have 3 rows"))
+        length(snapshot_iters) == length(snapshots) ||
+            throw(DimensionMismatch("snapshot_iters and snapshots must have equal length"))
+        return new{T, K}(
+            Y, X, center, xmin, xmax, basis, tree, σ, pairs, n_in, n_out,
+            n_neighbors, n_MN, n_FP, MN_ratio, FP_ratio, lr, num_iters,
+            apply_pca, random_state, loss, snapshot_iters, snapshots
+        )
+    end
+end
+
+function PaCMAP(
+        Y::Matrix{T}, X::Matrix{T}, center::Vector{T}, xmin::T, xmax::T,
+        basis::Union{Nothing, Matrix{T}}, tree, σ::Vector{T}, pairs::PaCMAPPairs,
+        n_in::Int, n_neighbors::Int, n_MN::Int, n_FP::Int,
+        MN_ratio::T, FP_ratio::T, lr::T, num_iters::NTuple{3, Int},
+        apply_pca::Bool, random_state::Union{Nothing, UInt32},
+        loss::Matrix{Float64}, snapshot_iters::Vector{Int},
+        snapshots::Vector{Matrix{T}}
+) where {T <: AbstractFloat}
+    return PaCMAP{T}(
+        Y, X, center, xmin, xmax, basis, tree, σ, pairs, n_in, n_neighbors, n_MN, n_FP,
+        MN_ratio, FP_ratio, lr, num_iters, apply_pca, random_state, loss, snapshot_iters,
+        snapshots
+    )
+end
+
+indim(m::PaCMAP) = m.n_in
+outdim(m::PaCMAP) = m.n_out
+Base.eltype(::PaCMAP{T}) where {T} = T
+Base.size(m::PaCMAP) = (m.n_in, m.n_out)
+Base.size(m::PaCMAP, i::Int) = size(m)[i]
+
+function Base.show(io::IO, m::PaCMAP{T}) where {T}
+    print(
+        io, "PaCMAP{$T} $(m.n_in) → $(m.n_out)  ",
+        "(n=$(size(m.Y, 2)), n_neighbors=$(m.n_neighbors), n_MN=$(m.n_MN), ",
+        "n_FP=$(m.n_FP), iters=$(sum(m.num_iters)))"
+    )
+end

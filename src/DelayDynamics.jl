@@ -45,10 +45,15 @@ export ConsensusUMAP
 export spatial_median
 export ConsensusMetric, GeometricMedian, ArithmeticMean
 
-# Under active development — see src/PaCMAPs/ for the file-by-file build order. Nothing is
-# exported yet; exports land as each piece of the public API is implemented and tested.
+# Under active development — see src/PaCMAPs/ for the file-by-file build order.
+# `predict(m, X_new)` (out-of-sample) is not yet implemented.
 include("PaCMAPs/PaCMAPs.jl")
 using .PaCMAPs
+export PaCMAP
+export PaCMAPPairs
+export PaCMAPInit, PCAInit, RandomInit, GivenInit, ReferenceInit
+export GradientBackend, SerialBackend, ThreadedBackend
+export sample_pairs
 
 include("HeteroscedasticGPs/HeteroscedasticGPs.jl")
 using .HeteroscedasticGPs

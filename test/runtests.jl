@@ -5,7 +5,7 @@ using Random
 Random.seed!(20260525)
 
 # Layout mirrors src/'s modular structure: subpkg/ owns internal-math correctness of the
-# four standalone subpackages (ConsensusUMAPs, DiffusionMaps, HeteroscedasticGPs, PaCMAPs);
+# four standalone subpackages (ConsensusMAPs, DiffusionMaps, HeteroscedasticGPs, PaCMAPs);
 # encoding/decoding/propagation/dynamics/evaluation test only wiring/shapes/dispatch for
 # the corresponding src/ stage; crosscutting/ exercises one orthogonal concern (a target
 # transform, a numeric dtype) through the whole pipeline end-to-end.
@@ -16,7 +16,8 @@ Random.seed!(20260525)
         include("subpkg/test_diffusion_maps_vbdm_parity.jl")
         include("subpkg/test_diffusion_maps_swissroll_parity.jl")
         include("subpkg/test_consensus_umap.jl")
-        include("subpkg/test_consensus_umap_procrustes.jl")
+        include("subpkg/test_consensus_pacmap.jl")
+        include("subpkg/test_consensus_maps_procrustes.jl")
         include("subpkg/test_pacmap.jl")
         include("subpkg/test_pacmap_rng_parity.jl")
         include("subpkg/test_pacmap_optimizer_parity.jl")

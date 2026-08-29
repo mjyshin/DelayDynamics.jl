@@ -355,9 +355,10 @@ function uses_umap(enc::Encoder)
     _stage_uses_umap(enc.reducer_delay) || _stage_uses_umap(enc.reducer_phase)
 end
 
-## ConsensusUMAP reducer extension ##
-# Defined here, not above, since ConsensusUMAP lives in a submodule loaded later.
+## ConsensusUMAP / ConsensusPaCMAP reducer extension ##
+# Defined here, not above, since these types live in a submodule loaded later.
 _reducer_outdim(c::ConsensusUMAP) = outdim(c)
+_reducer_outdim(c::ConsensusPaCMAP) = outdim(c)
 
 ## predict() on a raw (non-Consensus) UMAP result ##
 

@@ -1,5 +1,5 @@
 using DelayDynamics
-using DelayDynamics.ConsensusUMAPs: spatial_median, align    # private utilities; imported explicitly for testing
+using DelayDynamics.ConsensusMAPs: spatial_median, align    # private utilities; imported explicitly for testing
 using LinearAlgebra
 using Random
 using Statistics

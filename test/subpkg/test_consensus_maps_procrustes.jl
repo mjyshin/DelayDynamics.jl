@@ -1,6 +1,7 @@
 using DelayDynamics
-using DelayDynamics.ConsensusUMAPs: align, procrustes, _rotation_and_scale, _ten_berge_scale,
-                                     GeometricMedian, ArithmeticMean
+using DelayDynamics.ConsensusMAPs: align, procrustes, _rotation_and_scale, _ten_berge_scale,
+                                    GeometricMedian, ArithmeticMean, PointwiseMedian,
+                                    pointwise_median
 using LinearAlgebra
 using Random
 using Statistics
@@ -106,7 +107,7 @@ const _OCTAVE_Z_2 = permutedims([
     2.149227346823223 -3.52378267034601
 ])
 
-@testset "ConsensusUMAP Procrustes: MATLAB/scipy parity" begin
+@testset "ConsensusMAPs Procrustes: MATLAB/scipy parity" begin
     @testset "proper rotation: _rotation_and_scale matches scipy and Octave `procrustes`" begin
         X1c = _X1 .- mean(_X1, dims = 2)
         X2c = _X2 .- mean(_X2, dims = 2)
@@ -273,5 +274,35 @@ const _OCTAVE_Z_2 = permutedims([
         λ = sqrt(3 / sum(x -> sum(abs2, x .- mean(x, dims = 2)), X))
         Sr = 3 * λ^2 * sum(abs2, stability)
         @test 0.55 < Sr < 0.65
+    end
+
+    @testset "PointwiseMedian: robust to a single point, not just a single run" begin
+        # frobenius_median (GeometricMedian) protects against an entire *run* disagreeing;
+        # pointwise_median must additionally protect against one *point* within an otherwise
+        # good run — a failure mode a whole-matrix aggregator (mean OR frobenius_median) does
+        # not specifically target. Construct L near-identical aligned runs with one severe,
+        # single-point corruption in one run, and confirm pointwise_median rejects it at that
+        # point while agreeing with the arithmetic mean everywhere else.
+        Random.seed!(9)
+        d, n, L = 3, 8, 7
+        base = randn(d, n)
+        Xs = [base .+ 0.01 .* randn(d, n) for _ in 1:L]
+        outlier_col = 4
+        Xs[1][:, outlier_col] .+= 1000.0
+
+        Mp = pointwise_median(Xs)
+        Mm = mean(Xs)
+
+        @test norm(Mp[:, outlier_col] .- base[:, outlier_col]) < 1.0
+        @test norm(Mm[:, outlier_col] .- base[:, outlier_col]) > 100.0
+
+        other_cols = setdiff(1:n, outlier_col)
+        @test Mp[:, other_cols]≈Mm[:, other_cols] atol=0.05
+
+        # Wired through procrustes()'s L≥3 iterative path, not just the standalone function.
+        consensus, stability = procrustes(Xs; metric = PointwiseMedian())
+        @test size(consensus) == (d, n)
+        @test length(stability) == n
+        @test all(isfinite, stability)
     end
 end

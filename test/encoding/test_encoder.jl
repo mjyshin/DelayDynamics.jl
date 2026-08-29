@@ -90,8 +90,9 @@ end
     # Everything above only ever exercises PCAReducer. These are smoke tests confirming
     # the UMAP/DiffusionMap dispatch branches in the encoder (_fit_one_reducer, uses_umap,
     # and predict/predict_step's non-linear out-of-sample path) actually work end-to-end.
-    # Internal correctness of ConsensusUMAP/DiffusionMap themselves is covered in
-    # test/subpkg/test_consensus_umap.jl and test/subpkg/test_diffusion_maps.jl.
+    # Internal correctness of ConsensusUMAP/ConsensusPaCMAP/DiffusionMap themselves is
+    # covered in test/subpkg/test_consensus_umap.jl, test_consensus_pacmap.jl, and
+    # test_diffusion_maps.jl.
     Random.seed!(13)
     n_vars3, N3 = 3, 60
     y3 = randn(N3, n_vars3)
@@ -302,6 +303,15 @@ end
         @test DMapReducer(n_neighbors = 8).n_neighbors == 8
         @test DMapReducer(kernel = FixedBandwidth()).kernel isa FixedBandwidth
         @test DMapReducer().kernel isa VariableBandwidth
+    end
+
+    @testset "PaCMAPReducer" begin
+        @test_throws ArgumentError PaCMAPReducer(
+            n_neighbors = 8, kwargs = (; n_neighbors = 99))
+        @test_throws ArgumentError PaCMAPReducer(
+            n_consensus = 3, kwargs = (; n_consensus = 99))
+        @test PaCMAPReducer(kwargs = (; n_consensus = 5)).n_consensus == 1  # field untouched
+        @test PaCMAPReducer(n_consensus = 5).n_consensus == 5
     end
 end
 

@@ -12,7 +12,7 @@ function _match_umap_dtype(u::UMAP.UMAPResult, X::AbstractMatrix)
     # UMAP.jl's `transform` requires `queries` to have the *exact* concrete type of
     # `result.data` (its own docstring: "the type of `result` must match exactly
     # `result.data`"). A compatible eltype is not enough. So `u.data` must always be a
-    # plain `Matrix` (see the `Matrix(X)` fit-time fix in ConsensusUMAPs/fit.jl). This
+    # plain `Matrix` (see the `Matrix(X)` fit-time fix in ConsensusMAPs/fit.jl). This
     # makes the `convert` reachable from any AbstractMatrix query, including the SubArray
     # views the encoder's default zero-copy predict path passes in.
     X isa typeof(u.data) ? X : convert(typeof(u.data), X)
@@ -35,3 +35,15 @@ function predict(c::ConsensusUMAP, X::AbstractMatrix{<:Real})
 end
 
 predict(c::ConsensusUMAP, x::AbstractVector{<:Real}) = vec(predict(c, reshape(x, :, 1)))
+
+"""
+    predict(c::ConsensusPaCMAP, X) -> Matrix
+    predict(c::ConsensusPaCMAP, x) -> Vector
+
+Embed `X` into the consensus space, via `PaCMAPs.predict` on the consensus-swapped `base`
+model. Deterministic (bit-identical across repeated calls on the same input) — see
+[`ConsensusPaCMAP`](@ref)'s docstring for why there is no `n_median`-style call-averaging
+here, unlike [`ConsensusUMAP`](@ref).
+"""
+predict(c::ConsensusPaCMAP, X::AbstractMatrix{<:Real}) = predict(c.base, X)
+predict(c::ConsensusPaCMAP, x::AbstractVector{<:Real}) = predict(c.base, x)

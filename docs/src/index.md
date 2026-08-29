@@ -14,5 +14,5 @@ The rest of this manual documents the public API, grouped by pipeline stage:
 - [Dynamics](@ref): the stateful simulation engine and SciML/DynamicalSystems.jl interop.
 - [Evaluation](@ref): forecast scoring (Weighted Interval Score).
 - [Utilities](@ref): shared helpers.
-- [DiffusionMaps](@ref), [ConsensusUMAPs](@ref), [HeteroscedasticGPs](@ref): the three
-  standalone subpackages.
+- [DiffusionMaps](@ref), [ConsensusMAPs](@ref), [PaCMAPs](@ref), [HeteroscedasticGPs](@ref):
+  the standalone subpackages.

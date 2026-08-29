@@ -91,3 +91,84 @@ function fit(
     )
     return ConsensusUMAP{T}(base, n_consensus, n_median, stability)
 end
+
+"""
+    fit(ConsensusPaCMAP, X, n_components=2; n_consensus=1, metric=GeometricMedian(), kwargs...)
+
+Fit a [`ConsensusPaCMAP`](@ref) on data `X` (`D × n`). MultivariateStats-style entry
+point — analogous to `fit(PCA, X)` and `fit(ConsensusUMAP, X)`.
+
+`n_components` is a positional argument with default 2.
+
+# Stochasticity controls
+- `n_consensus::Int=1`: number of independent PaCMAP fits to combine via Procrustes
+  consensus (Wang & Mahadevan 2008, ICML). With PaCMAP's default `init=PCAInit()`, each
+  fit's diversity comes entirely from its mid-near/further-point pair *sampling* — unlike
+  UMAP's SGD, PaCMAP's optimization is deterministic full-batch gradient descent given a
+  fixed pair set, so successive `fit(PaCMAP, …)` calls here diverge only because each one
+  draws fresh pairs from `Random.default_rng()` (or whatever `rng=` is forwarded).
+- `metric::`[`ConsensusMetric`](@ref)`=GeometricMedian()`: as in `fit(ConsensusUMAP, …)`.
+  [`PointwiseMedian`](@ref) is also available, and is the more targeted choice when
+  individual points, not whole runs, are the expected source of instability.
+
+Passing `random_state=` (PaCMAP's Python-parity deterministic seed) together with
+`n_consensus > 1` throws `ArgumentError`: it pins every one of the `n_consensus` fits to
+identical pairs, producing `n_consensus` identical embeddings and defeating the point of a
+consensus. Use `rng=` (or the default) for `n_consensus > 1`.
+
+Remaining kwargs are forwarded to `fit(PaCMAP, …)`.
+
+```julia
+c = fit(ConsensusPaCMAP, X)                        # 2 components (default)
+c = fit(ConsensusPaCMAP, X, 3; n_consensus=5)
+Z = predict(c, X)
+```
+"""
+function fit(
+        ::Type{ConsensusPaCMAP},
+        X::AbstractMatrix{<:Real},
+        n_components::Int = 2;
+        n_consensus::Int = 1,
+        metric::ConsensusMetric = GeometricMedian(),
+        kwargs...
+)
+    n_consensus ≥ 1 || throw(ArgumentError("n_consensus must be ≥ 1"))
+    if n_consensus > 1
+        rs = get(kwargs, :random_state, nothing)
+        rs === nothing || throw(ArgumentError(
+            "random_state=$rs pins every one of the n_consensus=$n_consensus fits to " *
+            "identical deterministic pair sampling, producing n_consensus identical " *
+            "embeddings — use rng= (or the default) for a genuine consensus."
+        ))
+    end
+
+    T0 = float(eltype(X))
+    Xm = X isa Matrix{T0} ? X : Matrix{T0}(X)
+
+    # Fast path: a single fit — no alignment/consensus needed.
+    if n_consensus == 1
+        m = fit(PaCMAP, Xm, n_components; kwargs...)
+        T = eltype(m)
+        return ConsensusPaCMAP{T}(m, 1, zeros(T, size(m.Y, 2)))
+    end
+
+    # (1) Run n_consensus independent fits.
+    models = [fit(PaCMAP, Xm, n_components; kwargs...) for _ in 1:n_consensus]
+    T = eltype(models[1])
+
+    # (2) GPA consensus across fits' training embeddings.
+    embeddings = [copy(m.Y) for m in models]
+    consensus, stability = procrustes(embeddings; metric = metric)
+
+    # (3) Swap the consensus embedding into a PaCMAP (using models[1] as the carrier —
+    #     X/tree/center/xmin/xmax/basis/pairs/hyperparameters are all training-preprocessing
+    #     artifacts, unaffected by which Y is stored, so PaCMAPs.predict keeps working
+    #     unmodified on the swapped struct).
+    m1 = models[1]
+    base = PaCMAP(
+        consensus, m1.X, m1.center, m1.xmin, m1.xmax, m1.basis, m1.tree, m1.σ, m1.pairs,
+        m1.n_in, m1.n_neighbors, m1.n_MN, m1.n_FP, m1.MN_ratio, m1.FP_ratio, m1.lr,
+        m1.num_iters, m1.apply_pca, m1.random_state, m1.loss, m1.snapshot_iters, m1.snapshots
+    )
+    return ConsensusPaCMAP{T}(base, n_consensus, stability)
+end

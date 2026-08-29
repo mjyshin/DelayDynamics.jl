@@ -113,10 +113,10 @@ function DataDeltaPropagator(
     (isnothing(gps_indep) && isnothing(gps_corr)) &&
         throw(ArgumentError("At least one of gps_indep, gps_corr must be non-nothing"))
     ref_gp = isnothing(gps_indep) ? first(gps_corr) : first(gps_indep)
-    T = eltype(ref_gp);
-    P = indim(ref_gp);
+    T = eltype(ref_gp)
+    P = indim(ref_gp)
     K = length(Δt)
-    vars = sort(union(vars_indep, vars_corr));
+    vars = sort(union(vars_indep, vars_corr))
     D = length(vars)
     GI = isnothing(gps_indep) ? typeof(ref_gp) : eltype(gps_indep)
     GP = isnothing(gps_corr) ? typeof(ref_gp) : eltype(gps_corr)
@@ -178,10 +178,10 @@ function DataValuePropagator(
     (isnothing(gps_indep) && isnothing(gps_corr)) &&
         throw(ArgumentError("At least one of gps_indep, gps_corr must be non-nothing"))
     ref_gp = isnothing(gps_indep) ? first(gps_corr) : first(gps_indep)
-    T = eltype(ref_gp);
-    P = indim(ref_gp);
+    T = eltype(ref_gp)
+    P = indim(ref_gp)
     K = length(Δt)
-    vars = sort(union(vars_indep, vars_corr));
+    vars = sort(union(vars_indep, vars_corr))
     D = length(vars)
     GI = isnothing(gps_indep) ? typeof(ref_gp) : eltype(gps_indep)
     GP = isnothing(gps_corr) ? typeof(ref_gp) : eltype(gps_corr)
@@ -359,7 +359,7 @@ struct JointExtendedDataPropagator{T <: AbstractFloat, Pe, Do, K} <:
             vars::AbstractVector{Int},
             Δt::AbstractVector{Int}
     ) where {T, Pe}
-        Do = length(vars);
+        Do = length(vars)
         K = length(Δt)
         vars == sort(union(delta.vars, value.vars)) ||
             throw(ArgumentError("Invalid joint extended propagator vars."))
@@ -504,8 +504,8 @@ function PhaseDeltaPropagator(
     (isnothing(gps_indep) && isnothing(gps_corr)) &&
         throw(ArgumentError("At least one of gps_indep, gps_corr must be non-nothing"))
     ref_gp = isnothing(gps_indep) ? first(gps_corr) : first(gps_indep)
-    T = eltype(ref_gp);
-    P = indim(ref_gp);
+    T = eltype(ref_gp)
+    P = indim(ref_gp)
     K = length(Δt)
     GI = isnothing(gps_indep) ? typeof(ref_gp) : eltype(gps_indep)
     GP = isnothing(gps_corr) ? typeof(ref_gp) : eltype(gps_corr)
@@ -562,8 +562,8 @@ function PhaseValuePropagator(
     (isnothing(gps_indep) && isnothing(gps_corr)) &&
         throw(ArgumentError("At least one of gps_indep, gps_corr must be non-nothing"))
     ref_gp = isnothing(gps_indep) ? first(gps_corr) : first(gps_indep)
-    T = eltype(ref_gp);
-    P = indim(ref_gp);
+    T = eltype(ref_gp)
+    P = indim(ref_gp)
     K = length(Δt)
     GI = isnothing(gps_indep) ? typeof(ref_gp) : eltype(gps_indep)
     GP = isnothing(gps_corr) ? typeof(ref_gp) : eltype(gps_corr)

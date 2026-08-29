@@ -51,7 +51,7 @@ function Decoder(
             throw(DimensionMismatch("vars_corr has length $(length(vars_corr)) but GP predicts $D_p outputs"))
     end
     ref = isnothing(gp_indep) ? gp_corr : gp_indep
-    T = eltype(ref);
+    T = eltype(ref)
     P = indim(ref)
     vars = sort(union(vars_indep, vars_corr))
     D = length(vars)

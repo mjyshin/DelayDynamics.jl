@@ -32,15 +32,15 @@ function load_gp(path::AbstractString)
             return SOHomoscedasticGP{T, P}(ρ, θ, T(lml), k, X, y)
 
         elseif kind === :improved_mlhgp
-            θ_t = f["θ_signal"];
-            X_t = f["X_signal"];
+            θ_t = f["θ_signal"]
+            X_t = f["X_signal"]
             y_t = f["y_signal"]
-            lml_t = f["lml_signal"];
+            lml_t = f["lml_signal"]
             k_t = f["kernel_signal"]
-            θ_n = f["θ_noise"];
-            X_n = f["X_noise"];
+            θ_n = f["θ_noise"]
+            X_n = f["X_noise"]
             y_n = f["y_noise"]
-            lml_n = f["lml_noise"];
+            lml_n = f["lml_noise"]
             k_n = f["kernel_noise"]
             v = f["v"]
             ρ_t = build_het_post(k_t, θ_t, ColVecs(X_t), y_t, 0)
@@ -50,15 +50,15 @@ function load_gp(path::AbstractString)
             return SOImprovedMLHGP(signal, noise, v)
 
         elseif kind === :mlhgp
-            θ_t = f["θ_signal"];
-            X_t = f["X_signal"];
+            θ_t = f["θ_signal"]
+            X_t = f["X_signal"]
             y_t = f["y_signal"]
-            lml_t = f["lml_signal"];
+            lml_t = f["lml_signal"]
             k_t = f["kernel_signal"]
-            θ_n = f["θ_noise"];
-            X_n = f["X_noise"];
+            θ_n = f["θ_noise"]
+            X_n = f["X_noise"]
             y_n = f["y_noise"]
-            lml_n = f["lml_noise"];
+            lml_n = f["lml_noise"]
             k_n = f["kernel_noise"]
             ρ_t = build_het_post(k_t, θ_t, ColVecs(X_t), y_t, 0)
             signal = SOHomoscedasticGP{T, P}(ρ_t, θ_t, T(lml_t), k_t, X_t, y_t)

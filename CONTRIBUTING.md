@@ -1,9 +1,38 @@
-# Comment and docstring conventions
+# Engineering conventions
 
-This package follows the comment and docstring conventions of AbstractGPs.jl,
-KernelFunctions.jl, DynamicPPL.jl, and SciMLBase.jl. Every rule below comes
-from reading real files in those packages, not from general style advice —
-each one cites the example it's based on.
+This package follows the conventions of AbstractGPs.jl, KernelFunctions.jl,
+DynamicPPL.jl, and SciMLBase.jl — comment/docstring style below, and
+dependency choice first.
+
+## Dependency choice for well-known algorithms
+
+Before implementing an extensive, well-known routine or algorithm — an
+optimizer, a k-NN search, an SVD/eigendecomposition, an RNG, an ODE/SDE
+solver, automatic differentiation — look for an established, actively
+maintained Julia package that already provides it, and depend on that
+rather than writing a bespoke version.
+
+This package's own `PaCMAPs` submodule is the model: `src/PaCMAPs/adam.jl`
+uses Optimisers.jl's `Adam` rather than a hand-rolled optimizer, and
+`src/PaCMAPs/pairs.jl` uses NearestNeighbors.jl's `KDTree`/`BallTree` rather
+than a custom k-NN search. SciML (`OrdinaryDiffEq.jl`'s common solver
+interface, `NonlinearSolve.jl`), JuliaGPs (`AbstractGPs.jl` calling
+`LinearAlgebra.cholesky` rather than its own factorization), and Turing
+(`AdvancedHMC.jl` for HMC/NUTS rather than an inline sampler) all compose
+the same way: depend on the standard implementation of a well-known
+routine, don't reimplement its contents.
+
+A hand-rolled routine that saves a small constant factor of runtime, at the
+cost of code a future reviewer can no longer check against a reference
+implementation, is not a good trade here. Depart from the standard package
+only for a genuine mathematical reason it doesn't fit the problem
+(dimension, numeric type, an interface it lacks) — not for a performance
+guess. If a hand-rolled version is kept anyway, its docstring or adjacent
+comment should name that reason concretely, the way `adam.jl` records its
+one documented, re-derived algorithmic gap from `Optimisers.Adam` rather
+than asserting one was measured to be worth it.
+
+## Comment and docstring conventions
 
 The single principle: **comments state contracts and external constraints.
 They do not explain the author's reasoning.** A reader needs to know what a

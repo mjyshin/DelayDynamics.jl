@@ -198,8 +198,7 @@ end
     # `Test.collect_test_logs` (the public primitive `@test_logs` is built on) and scanning
     # their messages for ours — rather than asserting zero Warn-level logs at all.
     _captured_records(f) = ((logs, result) = Test.collect_test_logs(f); (result, logs))
-    _warned_min_components(logs) =
-        any(l -> occursin("min_components", string(l.message)), logs)
+    _warned_min_components(logs) = any(l -> occursin("min_components", string(l.message)), logs)
 
     @testset "PCAReducer: pratio collapse floored" begin
         emb = @test_logs (:warn, r"min_components") match_mode=:any Embedding(
@@ -435,7 +434,8 @@ end
             delay = 1:5, reducer_delay = nothing,
             reducer_phase = PCAReducer(pratio = 0.5), vars_phase = 1:3)
         @test emb1.encoder.reducer_phase.sel_ranges == emb2.encoder.reducer_phase.sel_ranges
-        @test emb1.encoder.reducer_phase.rest_ranges == emb2.encoder.reducer_phase.rest_ranges
+        @test emb1.encoder.reducer_phase.rest_ranges ==
+              emb2.encoder.reducer_phase.rest_ranges
         @test Matrix(emb1.z) ≈ Matrix(emb2.z)
     end
 
@@ -452,7 +452,8 @@ end
     @testset "validation errors" begin
         @test_throws ArgumentError Embedding(StateSpaceSet(y2), d2, 1;
             delay = 1:3, reducer_delay = PCAReducer(), vars_delay = [4])
-        @test_throws ArgumentError Embedding(StateSpaceSet(y2), d2, 1; reducer_delay = nothing,
+        @test_throws ArgumentError Embedding(
+            StateSpaceSet(y2), d2, 1; reducer_delay = nothing,
             reducer_phase = PCAReducer(), vars_phase = [n_vars2 + 1])
     end
 

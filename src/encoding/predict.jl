@@ -123,7 +123,7 @@ function predict!(
     n = N - (delay_window(enc.d, enc.τ) - 1)
     n > 0 ||
         throw(ArgumentError("Y must have more than delay_window(d,τ)-1 = " *
-            "$(delay_window(enc.d, enc.τ) - 1) columns"))
+                            "$(delay_window(enc.d, enc.τ) - 1) columns"))
     size(Z, 1) == enc.dim_phase || throw(
         DimensionMismatch(
         "Z has $(size(Z, 1)) rows, expected dim_phase = $(enc.dim_phase)"

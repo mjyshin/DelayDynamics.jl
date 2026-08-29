@@ -215,7 +215,8 @@ end
     y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N)))
 
     emb = Embedding(y, 3; reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99))
-    prop = Propagator(emb.z, y; prop_mode = JointMode(), Δt = [1, 3], noise = Homoscedastic())
+    prop = Propagator(
+        emb.z, y; prop_mode = JointMode(), Δt = [1, 3], noise = Homoscedastic())
     dyn = Dynamics(emb, prop)
     @test dyn isa DataDynamics
 

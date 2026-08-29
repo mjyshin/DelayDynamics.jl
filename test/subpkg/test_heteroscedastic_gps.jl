@@ -161,7 +161,8 @@ using Distributions: Normal
             y1 = f1.(xs) .+ σ_true .* randn(rng, N)
             Xso = ColVecs(reshape(xs, 1, :))
             gp_default = fit(AbstractImprovedMLHGP, Xso, y1; v = 1)
-            gp_explicit_off = fit(AbstractImprovedMLHGP, Xso, y1; v = 1, loo_correct = false)
+            gp_explicit_off = fit(
+                AbstractImprovedMLHGP, Xso, y1; v = 1, loo_correct = false)
             @test gp_default.signal.θ.ϵ == gp_explicit_off.signal.θ.ϵ
         end
 

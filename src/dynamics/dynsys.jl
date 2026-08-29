@@ -150,7 +150,8 @@ primary branch only). It is drawn from once, directly — this is a single share
 snapshot (`initial_state(sys)`), not a per-trajectory draw; per-trajectory IC draws
 happen later, in `_build_u_vec`, from `rng`-derived children.
 """
-function _dynamics_initial_state(dyn::Dynamics, y0, z0, filter_phase::Bool, rng::Random.AbstractRNG)
+function _dynamics_initial_state(
+        dyn::Dynamics, y0, z0, filter_phase::Bool, rng::Random.AbstractRNG)
     F = eltype(dyn)
     if _z0_is_primary(dyn, filter_phase)
         z0 === nothing && throw(ArgumentError(

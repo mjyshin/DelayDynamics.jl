@@ -6,10 +6,10 @@
 # is built from.
 
 function _write_mo_header(f, kind, T, P, D)
-    f["format"] = _GP_FORMAT_VERSION;
+    f["format"] = _GP_FORMAT_VERSION
     f["kind"] = kind
-    f["T"] = T;
-    f["P"] = P;
+    f["T"] = T
+    f["P"] = P
     f["D"] = D
 end
 
@@ -29,8 +29,7 @@ function save_gp(path::AbstractString, gp::IndependentHomoscedasticGP{
     JLD2.jldopen(path, "w") do f
         _write_mo_header(f, :indep_homoscedastic, T, P, D)
         for (d, m) in enumerate(gp.models)
-            ;
-            _save_so_to_file(f, m, "m$d");
+            _save_so_to_file(f, m, "m$d")
         end
     end
     return path
@@ -41,8 +40,7 @@ function save_gp(path::AbstractString, gp::IndependentImprovedMLHGP{
     JLD2.jldopen(path, "w") do f
         _write_mo_header(f, :indep_improved_mlhgp, T, P, D)
         for (d, m) in enumerate(gp.models)
-            ;
-            _save_imlhgp_to_file(f, m, "m$d");
+            _save_imlhgp_to_file(f, m, "m$d")
         end
     end
     return path
@@ -52,8 +50,7 @@ function save_gp(path::AbstractString, gp::IndependentMLHGP{T, P, D}) where {T, 
     JLD2.jldopen(path, "w") do f
         _write_mo_header(f, :indep_mlhgp, T, P, D)
         for (d, m) in enumerate(gp.models)
-            ;
-            _save_mlhgp_to_file(f, m, "m$d");
+            _save_mlhgp_to_file(f, m, "m$d")
         end
     end
     return path
@@ -63,18 +60,16 @@ function save_gp(path::AbstractString, gp::ResidualPCAMLHGP{T, P, D}) where {T, 
     K = length(gp.noise)
     JLD2.jldopen(path, "w") do f
         _write_mo_header(f, :residual_pca_mlhgp, T, P, D)
-        f["std"] = gp.std;
-        f["W"] = gp.W;
+        f["std"] = gp.std
+        f["W"] = gp.W
         f["λ_pc"] = gp.λ_pc
-        f["λ_res"] = gp.λ_res;
+        f["λ_res"] = gp.λ_res
         f["K"] = K
         for (d, m) in enumerate(gp.signal)
-            ;
-            _save_so_to_file(f, m, "tr$d");
+            _save_so_to_file(f, m, "tr$d")
         end
         for (k, m) in enumerate(gp.noise)
-            ;
-            _save_mlhgp_to_file(f, m, "n$k");
+            _save_mlhgp_to_file(f, m, "n$k")
         end
     end
     return path
@@ -82,9 +77,9 @@ end
 
 function _load_residual_pca_mlhgp_mo(T, P, f)
     std = f["std"]
-    W = f["W"];
-    λ_pc = f["λ_pc"];
-    λ_res = f["λ_res"];
+    W = f["W"]
+    λ_pc = f["λ_pc"]
+    λ_res = f["λ_res"]
     D = f["D"]
     K = size(W, 2)
     signal = [_load_so_het_signal_from_file(T, P, f, "tr$d") for d in 1:D]
@@ -97,19 +92,17 @@ function save_gp(path::AbstractString, gp::ResidualPCAImprovedMLHGP{
     K = length(gp.noise)
     JLD2.jldopen(path, "w") do f
         _write_mo_header(f, :residual_pca_improved_mlhgp, T, P, D)
-        f["std"] = gp.std;
-        f["W"] = gp.W;
+        f["std"] = gp.std
+        f["W"] = gp.W
         f["λ_pc"] = gp.λ_pc
-        f["λ_res"] = gp.λ_res;
-        f["v"] = gp.v;
+        f["λ_res"] = gp.λ_res
+        f["v"] = gp.v
         f["K"] = K
         for (d, m) in enumerate(gp.signal)
-            ;
-            _save_so_to_file(f, m, "tr$d");
+            _save_so_to_file(f, m, "tr$d")
         end
         for (k, m) in enumerate(gp.noise)
-            ;
-            _save_so_to_file(f, m, "n$k");
+            _save_so_to_file(f, m, "n$k")
         end
     end
     return path
@@ -117,10 +110,10 @@ end
 
 function _load_residual_pca_mo(T, P, f)
     std = f["std"]
-    W = f["W"];
-    λ_pc = f["λ_pc"];
-    λ_res = f["λ_res"];
-    v = f["v"];
+    W = f["W"]
+    λ_pc = f["λ_pc"]
+    λ_res = f["λ_res"]
+    v = f["v"]
     D = f["D"]
     K = size(W, 2)
     signal = [_load_so_het_signal_from_file(T, P, f, "tr$d") for d in 1:D]
@@ -132,19 +125,17 @@ function save_gp(path::AbstractString, gp::DualPCAImprovedMLHGP{T, P, D}) where 
     JLD2.jldopen(path, "w") do f
         _write_mo_header(f, :dual_pca_improved_mlhgp, T, P, D)
         f["std"] = gp.std
-        f["V"] = gp.V;
+        f["V"] = gp.V
         f["λ_f"] = gp.λ_f       # signal basis (D×K_f)
-        f["W"] = gp.W;
+        f["W"] = gp.W
         f["λ_ϵ"] = gp.λ_ϵ       # noise basis  (D×K_ϵ)
-        f["λ_res"] = gp.λ_res;
+        f["λ_res"] = gp.λ_res
         f["v"] = gp.v
         for (k, m) in enumerate(gp.signal)
-            ;
-            _save_so_to_file(f, m, "tf$k");
+            _save_so_to_file(f, m, "tf$k")
         end
         for (k, m) in enumerate(gp.noise)
-            ;
-            _save_so_to_file(f, m, "n$k");
+            _save_so_to_file(f, m, "n$k")
         end
     end
     return path
@@ -152,12 +143,12 @@ end
 
 function _load_dual_pca_imlhgp_mo(T, P, f)
     std = f["std"]
-    V = f["V"];
-    λ_f = f["λ_f"];
-    W = f["W"];
+    V = f["V"]
+    λ_f = f["λ_f"]
+    W = f["W"]
     λ_ϵ = f["λ_ϵ"]
-    λ_res = f["λ_res"];
-    v = f["v"];
+    λ_res = f["λ_res"]
+    v = f["v"]
     D = f["D"]
     K_f = size(V, 2)
     K_ϵ = size(W, 2)
@@ -172,18 +163,16 @@ function save_gp(path::AbstractString, gp::DualPCAMLHGP{T, P, D}) where {T, P, D
     JLD2.jldopen(path, "w") do f
         _write_mo_header(f, :dual_pca_mlhgp, T, P, D)
         f["std"] = gp.std
-        f["V"] = gp.V;
+        f["V"] = gp.V
         f["λ_f"] = gp.λ_f       # signal basis (D×K_f)
-        f["W"] = gp.W;
+        f["W"] = gp.W
         f["λ_ϵ"] = gp.λ_ϵ       # noise basis  (D×K_ϵ)
         f["λ_res"] = gp.λ_res
         for (k, m) in enumerate(gp.signal)
-            ;
-            _save_so_to_file(f, m, "tf$k");
+            _save_so_to_file(f, m, "tf$k")
         end
         for (k, m) in enumerate(gp.noise)
-            ;
-            _save_mlhgp_to_file(f, m, "n$k");
+            _save_mlhgp_to_file(f, m, "n$k")
         end
     end
     return path
@@ -191,11 +180,11 @@ end
 
 function _load_dual_pca_mlhgp_mo(T, P, f)
     std = f["std"]
-    V = f["V"];
-    λ_f = f["λ_f"];
-    W = f["W"];
+    V = f["V"]
+    λ_f = f["λ_f"]
+    W = f["W"]
     λ_ϵ = f["λ_ϵ"]
-    λ_res = f["λ_res"];
+    λ_res = f["λ_res"]
     D = f["D"]
     K_f = size(V, 2)
     K_ϵ = size(W, 2)
@@ -210,13 +199,12 @@ function save_gp(path::AbstractString, gp::ResidualPCAHomoscedasticGP{
         T, P, D}) where {T, P, D}
     JLD2.jldopen(path, "w") do f
         _write_mo_header(f, :residual_pca_homoscedastic, T, P, D)
-        f["std"] = gp.std;
-        f["W"] = gp.W;
-        f["λ_pc"] = gp.λ_pc;
+        f["std"] = gp.std
+        f["W"] = gp.W
+        f["λ_pc"] = gp.λ_pc
         f["λ_res"] = gp.λ_res
         for (d, m) in enumerate(gp.signal)
-            ;
-            _save_so_to_file(f, m, "tr$d");
+            _save_so_to_file(f, m, "tr$d")
         end
     end
     return path
@@ -224,9 +212,9 @@ end
 
 function _load_residual_pca_hom_mo(T, P, f)
     std = f["std"]
-    W = f["W"];
-    λ_pc = f["λ_pc"];
-    λ_res = f["λ_res"];
+    W = f["W"]
+    λ_pc = f["λ_pc"]
+    λ_res = f["λ_res"]
     D = f["D"]
     # Signal GPs are genuine homoscedastic (scalar θ.ϵ). Use the standard build_post loader.
     signal = [_load_so_from_file(T, P, f, "tr$d") for d in 1:D]
@@ -237,14 +225,13 @@ function save_gp(path::AbstractString, gp::DualPCAHomoscedasticGP{T, P, D}) wher
     JLD2.jldopen(path, "w") do f
         _write_mo_header(f, :dual_pca_homoscedastic, T, P, D)
         f["std"] = gp.std
-        f["V"] = gp.V;
+        f["V"] = gp.V
         f["λ_f"] = gp.λ_f       # signal basis (D×K_f)
-        f["W"] = gp.W;
+        f["W"] = gp.W
         f["λ_ϵ"] = gp.λ_ϵ       # noise basis  (D×K_ϵ)
         f["λ_res"] = gp.λ_res
         for (k, m) in enumerate(gp.signal)
-            ;
-            _save_so_to_file(f, m, "tf$k");
+            _save_so_to_file(f, m, "tf$k")
         end
     end
     return path
@@ -252,11 +239,11 @@ end
 
 function _load_dual_pca_hom_mo(T, P, f)
     std = f["std"]
-    V = f["V"];
-    λ_f = f["λ_f"];
-    W = f["W"];
+    V = f["V"]
+    λ_f = f["λ_f"]
+    W = f["W"]
     λ_ϵ = f["λ_ϵ"]
-    λ_res = f["λ_res"];
+    λ_res = f["λ_res"]
     D = f["D"]
     K_f = size(V, 2)
     # Signal GPs are genuine homoscedastic (scalar θ.ϵ). Use the standard build_post loader.

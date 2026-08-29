@@ -58,12 +58,10 @@ end
 function _dec_assemble_mean(fd::FiniteDecoder{T}) where {T}
     M = Matrix{T}(undef, outdim(fd), size(fd.X, 2))
     if !isnothing(fd.gp_indep)
-        ;
-        _dec_fill!(M, fd.vars_indep, fd.vars, _dec_gp_mean(fd.gp_indep, fd.X));
+        _dec_fill!(M, fd.vars_indep, fd.vars, _dec_gp_mean(fd.gp_indep, fd.X))
     end
     if !isnothing(fd.gp_corr)
-        ;
-        _dec_fill!(M, fd.vars_corr, fd.vars, _dec_gp_mean(fd.gp_corr, fd.X));
+        _dec_fill!(M, fd.vars_corr, fd.vars, _dec_gp_mean(fd.gp_corr, fd.X))
     end
     return M
 end
@@ -71,12 +69,10 @@ end
 function _dec_assemble_var(fd::FiniteDecoder{T}) where {T}
     M = Matrix{T}(undef, outdim(fd), size(fd.X, 2))
     if !isnothing(fd.gp_indep)
-        ;
-        _dec_fill!(M, fd.vars_indep, fd.vars, _dec_gp_var(fd.gp_indep, fd.X));
+        _dec_fill!(M, fd.vars_indep, fd.vars, _dec_gp_var(fd.gp_indep, fd.X))
     end
     if !isnothing(fd.gp_corr)
-        ;
-        _dec_fill!(M, fd.vars_corr, fd.vars, _dec_gp_var(fd.gp_corr, fd.X));
+        _dec_fill!(M, fd.vars_corr, fd.vars, _dec_gp_var(fd.gp_corr, fd.X))
     end
     return M
 end
@@ -84,12 +80,10 @@ end
 function _dec_assemble_std(fd::FiniteDecoder{T}) where {T}
     M = Matrix{T}(undef, outdim(fd), size(fd.X, 2))
     if !isnothing(fd.gp_indep)
-        ;
-        _dec_fill!(M, fd.vars_indep, fd.vars, _dec_gp_std(fd.gp_indep, fd.X));
+        _dec_fill!(M, fd.vars_indep, fd.vars, _dec_gp_std(fd.gp_indep, fd.X))
     end
     if !isnothing(fd.gp_corr)
-        ;
-        _dec_fill!(M, fd.vars_corr, fd.vars, _dec_gp_std(fd.gp_corr, fd.X));
+        _dec_fill!(M, fd.vars_corr, fd.vars, _dec_gp_std(fd.gp_corr, fd.X))
     end
     return M
 end
@@ -97,20 +91,18 @@ end
 function _dec_assemble_rand(rng, fd::FiniteDecoder{T}) where {T}
     M = Matrix{T}(undef, outdim(fd), size(fd.X, 2))
     if !isnothing(fd.gp_indep)
-        ;
-        _dec_fill!(M, fd.vars_indep, fd.vars, _dec_gp_rand(rng, fd.gp_indep, fd.X));
+        _dec_fill!(M, fd.vars_indep, fd.vars, _dec_gp_rand(rng, fd.gp_indep, fd.X))
     end
     if !isnothing(fd.gp_corr)
-        ;
-        _dec_fill!(M, fd.vars_corr, fd.vars, _dec_gp_rand(rng, fd.gp_corr, fd.X));
+        _dec_fill!(M, fd.vars_corr, fd.vars, _dec_gp_rand(rng, fd.gp_corr, fd.X))
     end
     return M
 end
 
 function _dec_assemble_mv(fd::FiniteDecoder{T}) where {T}
-    D = outdim(fd);
+    D = outdim(fd)
     N = size(fd.X, 2)
-    M = Matrix{T}(undef, D, N);
+    M = Matrix{T}(undef, D, N)
     V = Matrix{T}(undef, D, N)
     if !isnothing(fd.gp_indep)
         fgp = _dec_finite_gp(fd.gp_indep, fd.X)
@@ -126,9 +118,9 @@ function _dec_assemble_mv(fd::FiniteDecoder{T}) where {T}
 end
 
 function _dec_assemble_ms(fd::FiniteDecoder{T}) where {T}
-    D = outdim(fd);
+    D = outdim(fd)
     N = size(fd.X, 2)
-    M = Matrix{T}(undef, D, N);
+    M = Matrix{T}(undef, D, N)
     S = Matrix{T}(undef, D, N)
     if !isnothing(fd.gp_indep)
         fgp = _dec_finite_gp(fd.gp_indep, fd.X)

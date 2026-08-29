@@ -30,5 +30,5 @@ makedocs(
 
 deploydocs(
     repo = "github.com/mjyshin/DelayDynamics.jl.git",
-    devbranch = "main",
+    devbranch = "main"
 )

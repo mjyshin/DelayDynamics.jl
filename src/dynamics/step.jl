@@ -38,7 +38,9 @@ Deterministically derive trajectory `index`'s own independent RNG from a shared
 `root_seed`. Pure function of its arguments — safe to call from multiple trajectories
 concurrently, unlike reseeding or advancing one shared RNG object.
 """
-_spawn_rng(root_seed::UInt64, index::Integer) = Random.MersenneTwister(hash((root_seed, index)))
+function _spawn_rng(root_seed::UInt64, index::Integer)
+    Random.MersenneTwister(hash((root_seed, index)))
+end
 
 ## Lag-window indexing ##
 

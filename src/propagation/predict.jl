@@ -12,7 +12,7 @@ _aggregate_mean(𝒩::AbstractVector{<:Normal{<:Real}}) = mean(mean.(𝒩))
 # (law-of-total-variance identity for a uniform-weight Gaussian mixture). Hence the
 # shared method below.
 function _aggregate_variance(::Union{Mixture, MomentMatching}, 𝒩::AbstractVector{<:Normal{<:Real}})
-    μs = mean.(𝒩);
+    μs = mean.(𝒩)
     μ̄ = mean(μs)
     mean(var.(𝒩)) + mean((μs .- μ̄) .^ 2)
 end
@@ -48,8 +48,9 @@ _propmode(::PhaseValuePropagator) = ValueMode
 # _fill_normals!: places D_gp Normals into the right rows of a D×K out matrix.
 # _collect_normals: builds the full D×K Normal matrix from a propagator.
 
-_gp_marginals(gp::SOGaussianProcess, z::AbstractVector) =
+function _gp_marginals(gp::SOGaussianProcess, z::AbstractVector)
     [only(HeteroscedasticGPs._safe_marginals(gp(ColVecs(reshape(z, :, 1)))))]
+end
 _gp_marginals(gp::MOGaussianProcess, z::AbstractVector) = marginals(gp(z))
 
 function _fill_normals!(
@@ -68,18 +69,16 @@ function _collect_normals(
         prop::Union{DataDeltaPropagator, DataValuePropagator},
         zs::AbstractMatrix{T}
 ) where {T}
-    K = length(prop.Δt);
+    K = length(prop.Δt)
     D = length(prop.vars)
     out = Matrix{Normal{T}}(undef, D, K)
     @inbounds for k in 1:K
         z = view(zs, :, k)
         if !isnothing(prop.gps_indep)
-            ;
-            _fill_normals!(out, k, prop.gps_indep[k], z, prop.vars_indep, prop.vars);
+            _fill_normals!(out, k, prop.gps_indep[k], z, prop.vars_indep, prop.vars)
         end
         if !isnothing(prop.gps_corr)
-            ;
-            _fill_normals!(out, k, prop.gps_corr[k], z, prop.vars_corr, prop.vars);
+            _fill_normals!(out, k, prop.gps_corr[k], z, prop.vars_corr, prop.vars)
         end
     end
     return out
@@ -90,18 +89,16 @@ function _collect_normals(
         zs::AbstractMatrix{T}
 ) where {T}
     all_vars = sort(union(prop.vars_indep, prop.vars_corr))
-    K = length(prop.Δt);
+    K = length(prop.Δt)
     D = length(all_vars)
     out = Matrix{Normal{T}}(undef, D, K)
     @inbounds for k in 1:K
         z = view(zs, :, k)
         if !isnothing(prop.gps_indep)
-            ;
-            _fill_normals!(out, k, prop.gps_indep[k], z, prop.vars_indep, all_vars);
+            _fill_normals!(out, k, prop.gps_indep[k], z, prop.vars_indep, all_vars)
         end
         if !isnothing(prop.gps_corr)
-            ;
-            _fill_normals!(out, k, prop.gps_corr[k], z, prop.vars_corr, all_vars);
+            _fill_normals!(out, k, prop.gps_corr[k], z, prop.vars_corr, all_vars)
         end
     end
     return out
@@ -317,7 +314,7 @@ end
 # Shared by JointDataPropagator and JointExtendedDataPropagator rand (identical
 # logic on both: prop.delta/prop.value/prop.vars have the same field names).
 function _rand_joint(rng, prop, zs, Δt_delta, Δt_value, Ym, sel, T, ::Mixture)
-    Kd = sum(Δt_delta);
+    Kd = sum(Δt_delta)
     Kv = sum(Δt_value)
     idx = rand(rng, 1:(Kd + Kv))
     if idx ≤ Kv
@@ -632,7 +629,7 @@ end
 
 function _rand_joint_phase(
         rng, prop, zs, Δt_delta, Δt_value, all_vars_d, all_vars_v, T, P, ::Mixture)
-    Kd = sum(Δt_delta);
+    Kd = sum(Δt_delta)
     Kv = sum(Δt_value)
     idx = rand(rng, 1:(Kd + Kv))
     if idx ≤ Kv

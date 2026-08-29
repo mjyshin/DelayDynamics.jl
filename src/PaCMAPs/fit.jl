@@ -121,11 +121,12 @@ function _pacmap_graph_prep(
     n_neighbors_r < n ||
         throw(ArgumentError("n_neighbors ($n_neighbors_r) must be < n = $n"))
     n_MN = round(Int, n_neighbors_r * MN_ratio)
-    n_MN == 0 && @warn "n_MN=0 (n_neighbors=$n_neighbors_r, MN_ratio=$MN_ratio rounds to " *
-                        "zero mid-near pairs) — the paper identifies this as PaCMAP's one " *
-                        "sharp failure mode: without mid-near pairs, global structure is " *
-                        "not preserved (Wang et al. 2021, §8.3, Fig. 14). Raise n_neighbors " *
-                        "or MN_ratio unless this is deliberate."
+    n_MN == 0 &&
+        @warn "n_MN=0 (n_neighbors=$n_neighbors_r, MN_ratio=$MN_ratio rounds to " *
+              "zero mid-near pairs) — the paper identifies this as PaCMAP's one " *
+              "sharp failure mode: without mid-near pairs, global structure is " *
+              "not preserved (Wang et al. 2021, §8.3, Fig. 14). Raise n_neighbors " *
+              "or MN_ratio unless this is deliberate."
     n_FP = round(Int, n_neighbors_r * FP_ratio)
     # The stronger of the reference's two n_FP clamps (decide_num_pairs's, not
     # generate_pair's weaker one) — this is what guarantees the FP rejection sampler
@@ -143,7 +144,8 @@ function _pacmap_graph_prep(
     # each point's 4th-6th nearest *other*-point distance, which needs ≥6 candidates, i.e.
     # n ≥ 7 — the n_MN+6 check above is insufficient on its own when n_MN=0 (n=6 would pass
     # it). See `_sigma`.
-    n ≥ 7 || throw(ArgumentError("n=$n is too small: σ needs at least 6 other points (n ≥ 7)"))
+    n ≥ 7 ||
+        throw(ArgumentError("n=$n is too small: σ needs at least 6 other points (n ≥ 7)"))
 
     Xp, center, xmin, xmax, basis = _preprocess(Xm, apply_pca, n_components)
 
@@ -358,7 +360,8 @@ function fit(
     n_components ≤ min(100, D, n) || throw(ArgumentError(
         "n_components ($n_components) must be ≤ min(100, D, n) = $(min(100, D, n))"
     ))
-    n ≥ 7 || throw(ArgumentError("n=$n is too small: σ needs at least 6 other points (n ≥ 7)"))
+    n ≥ 7 ||
+        throw(ArgumentError("n=$n is too small: σ needs at least 6 other points (n ≥ 7)"))
 
     Xp, center, xmin, xmax, basis = _preprocess(Xm, apply_pca, n_components)
     dist, tree = _knn_for_sigma(Xp)

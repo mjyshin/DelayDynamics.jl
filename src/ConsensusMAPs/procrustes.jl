@@ -116,7 +116,8 @@ matrix is treated as a single point in `ℝ^{d⋅n}` and Weiszfeld is applied di
 `init` seeds the iteration (default: the arithmetic mean); see [`spatial_median`](@ref).
 """
 function frobenius_median(Xs::AbstractVector{<:AbstractMatrix{T}};
-        init::AbstractMatrix{T} = mean(Xs), maxiter::Int = 200, tol::Real = 1.0e-9) where {T <: Real}
+        init::AbstractMatrix{T} = mean(Xs), maxiter::Int = 200, tol::Real = 1.0e-9) where {T <:
+                                                                                           Real}
     M = Matrix{T}(init)    # see spatial_median's identical conversion; same rationale
     d, n = size(M)
     for _ in 1:maxiter
@@ -154,7 +155,8 @@ unit-normalised configurations is provably (Cauchy–Schwarz) never better, and 
 strictly worse, than additionally allowing this scalar correction — see the derivation
 in `test_consensus_umap_procrustes.jl`'s docstring-adjacent comments.
 """
-function _rotation_and_scale(X_src::AbstractMatrix{T}, X_tgt::AbstractMatrix{T}) where {T <: Real}
+function _rotation_and_scale(X_src::AbstractMatrix{T}, X_tgt::AbstractMatrix{T}) where {T <:
+                                                                                        Real}
     F = svd(X_tgt * X_src')
     R = F.U * F.V'
     s = sum(F.S) / sum(abs2, X_src)
@@ -272,7 +274,8 @@ function procrustes(
     μ = mean.(X, dims = 2)
     Xc = [x .- m for (x, m) in zip(X, μ)]
     ss = sum(x -> sum(abs2, x), Xc)
-    ss > 0 || throw(ArgumentError("all embeddings collapse to a single point after centering"))
+    ss > 0 ||
+        throw(ArgumentError("all embeddings collapse to a single point after centering"))
 
     d, n = size(X[1])
     if L == 1
@@ -361,11 +364,11 @@ function procrustes(
         end
     end
     converged || @warn "Generalized Procrustes analysis did not converge within " *
-                        "iterations=$iterations (tol=$tol) — the returned consensus is the " *
-                        "last iterate, not a verified fixed point. Not observed in any " *
-                        "real-embedding case tested while adding this warning; if you see " *
-                        "it, the ensemble may be genuinely too dissimilar to reconcile, or " *
-                        "`tol`/`iterations` may need adjusting for this problem's scale."
+          "iterations=$iterations (tol=$tol) — the returned consensus is the " *
+          "last iterate, not a verified fixed point. Not observed in any " *
+          "real-embedding case tested while adding this warning; if you see " *
+          "it, the ensemble may be genuinely too dissimilar to reconcile, or " *
+          "`tol`/`iterations` may need adjusting for this problem's scale."
 
     consensus = (Y ./ λ) .+ mean(μ)
     stability = Vector{T}(undef, n)

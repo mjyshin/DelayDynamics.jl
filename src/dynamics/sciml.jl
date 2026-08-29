@@ -89,7 +89,8 @@ trajectory from the *same* family `p` already belongs to (e.g. the `EnsembleProb
 `prob_func`, where every trajectory must trace back to one `DiscreteProblem`'s seed).
 """
 function make_step_params_like(p::DelayStepParams, index::Integer; root_seed::UInt64 = p.root_seed)
-    DelayStepParams(p.dynamics, p.aggregator, p.yt, p.filter_phase, _make_cache(p.dynamics),
+    DelayStepParams(
+        p.dynamics, p.aggregator, p.yt, p.filter_phase, _make_cache(p.dynamics),
         root_seed, _spawn_rng(root_seed, index))
 end
 

@@ -139,6 +139,7 @@ using Test
             sol = trajectory(sys, 5; trajectories = 5)
             Y = Array(sol.y)   # (D, n_t, n_traj)
             for i in 1:4, j in (i + 1):5
+
                 @test Y[:, :, i] != Y[:, :, j]
             end
         end

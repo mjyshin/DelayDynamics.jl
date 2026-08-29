@@ -613,7 +613,9 @@ const _EnsembleComponent = Union{EnsembleDataSolution, EnsemblePhaseSolution}
 
 # Reduce over traj dim (dim=3) and wrap as StateSpaceSet.
 # With (D, n_t, n_traj) layout, dropdims gives (D, n_t); SSS needs (n_t, D) → permute.
-_reduced_to_sss(a::AbstractArray) = StateSpaceSet(permutedims(dropdims(a, dims = 3), (2, 1)))
+function _reduced_to_sss(a::AbstractArray)
+    StateSpaceSet(permutedims(dropdims(a, dims = 3), (2, 1)))
+end
 _stat_sss(arr3d::AbstractArray{T, 3}, f) where {T} = _reduced_to_sss(f(arr3d; dims = 3))
 
 Statistics.mean(s::_EnsembleComponent) = _stat_sss(getfield(s, :_data), mean)
@@ -642,11 +644,14 @@ function Statistics.quantile(s::_EnsembleComponent, q::Real)
     nd, n_t = size(raw, 1), size(raw, 2)
     out = Matrix{eltype(raw)}(undef, n_t, nd)
     for ti in 1:n_t, vi in 1:nd
+
         out[ti, vi] = quantile(view(raw, vi, ti, :), q)   # (D, n_t, n_traj): vi first
     end
     return StateSpaceSet(out)
 end
-Statistics.quantile(s::_EnsembleComponent, qs::AbstractVector) = [quantile(s, q) for q in qs]
+function Statistics.quantile(s::_EnsembleComponent, qs::AbstractVector)
+    [quantile(s, q) for q in qs]
+end
 
 function Statistics.mean(sol::EnsembleDelaySolution)
     DelayEnsembleStatistic(mean(sol.y), mean(sol.z), sol.t, sol.vars)

@@ -82,7 +82,8 @@ struct PhaseReducer{T <: AbstractFloat, R}
     rest_ranges::Vector{UnitRange{Int}}
     outdim::Int
 
-    function PhaseReducer{T, R}(sel_ranges::Vector{Vector{UnitRange{Int}}}, reducers::Vector{R},
+    function PhaseReducer{T, R}(
+            sel_ranges::Vector{Vector{UnitRange{Int}}}, reducers::Vector{R},
             rest_ranges::Vector{UnitRange{Int}}) where {T, R}
         length(sel_ranges) == length(reducers) ||
             throw(DimensionMismatch("sel_ranges and reducers must have equal length"))
@@ -92,7 +93,8 @@ struct PhaseReducer{T <: AbstractFloat, R}
     end
 end
 function PhaseReducer(::Type{T}, sel_ranges::Vector{Vector{UnitRange{Int}}},
-        reducers::Vector{R}, rest_ranges::Vector{UnitRange{Int}}) where {T <: AbstractFloat, R}
+        reducers::Vector{R}, rest_ranges::Vector{UnitRange{Int}}) where {
+        T <: AbstractFloat, R}
     PhaseReducer{T, R}(sel_ranges, reducers, rest_ranges)
 end
 
@@ -340,10 +342,12 @@ _reduced_vars(enc::Encoder) = sort(setdiff(1:enc.dim_data, _unreduced_vars(enc))
 _stage_uses_umap(::NoStage) = false
 # Runtime check, not type-parameter dispatch: `DelayReducer{T,R}`'s `R` can be a small
 # Union across mixed reducer specs, where a parametric check would miss a UMAP reducer.
-_stage_uses_umap(dr::DelayReducer) =
+function _stage_uses_umap(dr::DelayReducer)
     any(r -> r isa UMAP.UMAPResult || r isa ConsensusUMAP, dr.reducers)
-_stage_uses_umap(pr::PhaseReducer) =
+end
+function _stage_uses_umap(pr::PhaseReducer)
     any(r -> r isa UMAP.UMAPResult || r isa ConsensusUMAP, pr.reducers)
+end
 
 """
     uses_umap(enc::Encoder) -> Bool

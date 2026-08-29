@@ -41,7 +41,8 @@ end
         for (i, ui) in enumerate(u)
             j = clamp(searchsortedfirst(Fgrid, ui), 2, Ngrid)
             θ[i] = θgrid[j - 1] +
-                   (θgrid[j] - θgrid[j - 1]) * (ui - Fgrid[j - 1]) / (Fgrid[j] - Fgrid[j - 1])
+                   (θgrid[j] - θgrid[j - 1]) * (ui - Fgrid[j - 1]) /
+                   (Fgrid[j] - Fgrid[j - 1])
         end
         X = permutedims([cos.(θ) sin.(θ)])    # 2×N
         target = [cos.(θ) sin.(θ)]              # N×2

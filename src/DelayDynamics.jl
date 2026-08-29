@@ -52,7 +52,7 @@ include("ConsensusMAPs/ConsensusMAPs.jl")
 using .ConsensusMAPs
 export ConsensusUMAP, ConsensusPaCMAP
 export spatial_median
-export ConsensusMetric, GeometricMedian, ArithmeticMean, PointwiseMedian
+export ConsensusMetric, GeometricMedian, ArithmeticMean
 
 include("HeteroscedasticGPs/HeteroscedasticGPs.jl")
 using .HeteroscedasticGPs

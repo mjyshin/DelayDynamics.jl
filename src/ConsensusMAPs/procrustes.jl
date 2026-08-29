@@ -5,8 +5,7 @@
 
 Spec selecting the consensus metric used by [`procrustes`](@ref) /
 `fit(ConsensusUMAP, …)`/`fit(ConsensusPaCMAP, …)`: [`GeometricMedian`](@ref) (default,
-robust to an outlier *run*), [`PointwiseMedian`](@ref) (robust to outlier *points* within
-otherwise-good runs), or [`ArithmeticMean`](@ref).
+robust to an outlier *run*) or [`ArithmeticMean`](@ref).
 """
 abstract type ConsensusMetric end
 
@@ -22,24 +21,11 @@ with the rest). Reflection already handles the more common "mirrored solution" c
 struct GeometricMedian <: ConsensusMetric end
 
 """
-    PointwiseMedian
-
-Selects the per-point geometric median (via [`pointwise_median`](@ref)) as the consensus
-metric for [`procrustes`](@ref)/`fit(ConsensusUMAP, …)`/`fit(ConsensusPaCMAP, …)`. Unlike
-[`GeometricMedian`](@ref) — which treats each whole aligned embedding as one point in
-`ℝ^{d·n}`, so it is robust only to an entire *run* being an outlier — this computes the
-geometric median independently *per training point*, across its `n_consensus` aligned
-positions. Use this when individual points, not just whole-run orientation/residual, are
-expected to land unstably across the ensemble.
-"""
-struct PointwiseMedian <: ConsensusMetric end
-
-"""
     ArithmeticMean
 
 Selects the arithmetic mean as the consensus metric for
 [`procrustes`](@ref)/`fit(ConsensusUMAP, …)`/`fit(ConsensusPaCMAP, …)` — fastest, but not
-robust to outlier runs or outlier points.
+robust to outlier runs.
 """
 struct ArithmeticMean <: ConsensusMetric end
 
@@ -129,36 +115,8 @@ function frobenius_median(Xs::AbstractVector{<:AbstractMatrix{T}};
     return M
 end
 
-"""
-    pointwise_median(Xs; init=mean(Xs), maxiter=200, tol=1e-9) -> Matrix
-
-Per-point geometric median of a set of equal-shape, already-aligned embeddings: for each
-column (training point) independently, the geometric median ([`spatial_median`](@ref),
-Weiszfeld) of that point's position across the ensemble `Xs`. Unlike
-[`frobenius_median`](@ref) — which treats each whole embedding as a single point in
-`ℝ^{d·n}` and is therefore robust only to an entire *run* being an outlier — this is robust
-to a single *point* landing unstably across a handful of the runs, even when those runs are
-each individually unremarkable overall. Selected via `metric=`[`PointwiseMedian`](@ref)`()`.
-
-`init` seeds each point's Weiszfeld iteration (default: the arithmetic mean); see
-[`spatial_median`](@ref) for the per-point iteration itself.
-"""
-function pointwise_median(Xs::AbstractVector{<:AbstractMatrix{T}};
-        init::AbstractMatrix{T} = mean(Xs), maxiter::Int = 200, tol::Real = 1.0e-9) where {T <: Real}
-    d, n = size(Xs[1])
-    M = Matrix{T}(undef, d, n)
-    @inbounds for j in 1:n
-        pts = [Vector{T}(view(X, :, j)) for X in Xs]
-        M[:, j] = spatial_median(
-            pts; init = Vector{T}(view(init, :, j)), maxiter = maxiter, tol = tol)
-    end
-    return M
-end
-
-# Resolved lazily so `frobenius_median`/`pointwise_median` (defined above) are in scope at
-# call time.
+# Resolved lazily so `frobenius_median` (defined above) is in scope at call time.
 _consensus_fn(::GeometricMedian) = frobenius_median
-_consensus_fn(::PointwiseMedian) = pointwise_median
 _consensus_fn(::ArithmeticMean) = (Xs; init = nothing) -> Statistics.mean(Xs)
 
 """
@@ -252,10 +210,6 @@ scipy's `scipy.spatial.procrustes` and MATLAB's `procrustes` (verified in
   genuine outlier (e.g. non-convergent). Reflection already handles the more common
   "mirrored solution" case (Fletcher et al. 2009), so this metric is reserved for
   protecting against fits whose *residual*, not just orientation, disagrees with the rest.
-- `metric = PointwiseMedian()`: the per-point geometric median ([`pointwise_median`](@ref))
-  instead of the whole-embedding one — robust to individual points landing unstably across
-  the ensemble, even within otherwise-good runs. Use when per-point, not just per-run,
-  instability is the expected failure mode.
 - `metric = ArithmeticMean()`: arithmetic mean throughout — breakdown point 0, but exactly
   the criterion the [`_ten_berge_scale`](@ref) closed form is derived to minimise.
 

@@ -108,8 +108,6 @@ point — analogous to `fit(PCA, X)` and `fit(ConsensusUMAP, X)`.
   fixed pair set, so successive `fit(PaCMAP, …)` calls here diverge only because each one
   draws fresh pairs from `Random.default_rng()` (or whatever `rng=` is forwarded).
 - `metric::`[`ConsensusMetric`](@ref)`=GeometricMedian()`: as in `fit(ConsensusUMAP, …)`.
-  [`PointwiseMedian`](@ref) is also available, and is the more targeted choice when
-  individual points, not whole runs, are the expected source of instability.
 
 Passing `random_state=` (PaCMAP's Python-parity deterministic seed) together with
 `n_consensus > 1` throws `ArgumentError`: it pins every one of the `n_consensus` fits to

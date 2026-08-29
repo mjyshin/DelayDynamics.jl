@@ -37,20 +37,21 @@ using Test
         @test predict(m, Xnew) == predict(m, Xnew)
     end
 
-    @testset "predict(m, X_new) cost is independent of training-set size" begin
-        # Regression guard for the self-loop-sweep performance bug: predicting the SAME new
-        # points against a much larger training set (same underlying data, replicated) must
-        # not take meaningfully longer — a symptom of a hidden O(n_train) sweep would show up
-        # here as growth roughly proportional to n_train.
-        Xtrain_big = hcat(Xtrain, Xtrain, Xtrain, Xtrain, Xtrain, Xtrain, Xtrain, Xtrain)
+    @testset "predict(m, X_new) allocation is independent of training-set size" begin
+        # Regression guard for the self-loop-sweep performance bug: the old implementation
+        # allocated O(n_train) memory every call (a k×(n_train+n_new) pairs array, a
+        # hcat(m.Y, Y_new_init) copy of the WHOLE training embedding, and Adam/grad buffers
+        # sized n_train+n_new) on top of doing O(n_train) wasted gradient work. `@allocated`
+        # is a deterministic proxy for that — no timing noise, and it directly targets the
+        # mechanism of the bug rather than its downstream wall-clock symptom.
+        Xtrain_big = repeat(Xtrain, 1, 8)
         m_big = fit(PaCMAP, Xtrain_big, 2; random_state = 20260525)
-        predict(m_big, Xnew)    # warm up (JIT)
         predict(m, Xnew)
-        t_small = @elapsed predict(m, Xnew)
-        t_big = @elapsed predict(m_big, Xnew)
-        # 8x the training points; a healthy margin above 1x guards against O(n_train) growth
-        # (which would show ~8x here) while tolerating ordinary run-to-run noise.
-        @test t_big < 4 * t_small
+        predict(m_big, Xnew)    # warm up (JIT) both before measuring
+        a_small = @allocated predict(m, Xnew)
+        a_big = @allocated predict(m_big, Xnew)
+        # 8x the training points; true O(n_train) growth would show ~8x here.
+        @test a_big < 2 * a_small
     end
 
     @testset "new points land near their nearest training neighbors, not randomly" begin
@@ -76,5 +77,10 @@ using Test
 
     @testset "dimension mismatch is rejected" begin
         @test_throws DimensionMismatch predict(m, randn(Float32, 5, 3))
+    end
+
+    @testset "n_new=0 degenerates cleanly" begin
+        Y0 = predict(m, zeros(Float32, size(Xtrain, 1), 0))
+        @test size(Y0) == (2, 0)
     end
 end

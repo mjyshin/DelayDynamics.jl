@@ -239,8 +239,7 @@ Consensus-PaCMAP reduction (`fit(ConsensusPaCMAP, …)`).
   [`UMAPReducer`](@ref)) since `PaCMAPs.predict` is deterministic — see `ConsensusPaCMAP`'s
   docstring.
 - `kwargs`: forwarded to `fit(ConsensusPaCMAP, …)` (e.g. `MN_ratio`, `FP_ratio`, `lr`,
-  `num_iters`, `apply_pca`, `metric`). Do **not** pass `random_state` together with
-  `n_consensus > 1` — see `fit(ConsensusPaCMAP, …)`'s docstring for why that throws.
+  `num_iters`, `apply_pca`, `metric`).
 
 PaCMAP has no closed-form out-of-sample map — `predict` on new points re-optimizes a small
 Adam loop against the frozen training embedding (see `PaCMAPs.predict`'s docstring). This is

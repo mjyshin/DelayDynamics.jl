@@ -70,7 +70,9 @@ struct PCAInit <: PaCMAPInit end
     RandomInit()
 
 Initialize `Y` from `N(0, 1)` samples scaled by `1e-4`, matching the reference's
-`Yinit="random"`.
+`Yinit="random"`. Draws from the same `rng=`/`Random.default_rng()` that `fit(PaCMAP, ...)`
+uses for pair sampling — passing the same `rng=` twice gives a bit-identical fit end to end,
+including this draw, not just the pair graph.
 """
 struct RandomInit <: PaCMAPInit end
 
@@ -111,8 +113,11 @@ end
     GradientBackend
 
 Spec selecting how `_pacmap_grad!` accumulates the gradient over pairs, passed as
-`backend=…` to `fit(PaCMAP, ...)`: [`SerialBackend`](@ref) (default) or
-[`ThreadedBackend`](@ref).
+`backend=…` to `fit(PaCMAP, ...)`. [`SerialBackend`](@ref) is the only implementation and the
+default; the abstract type exists as a documented extension seam for a future threaded
+accumulator, not because a second implementation exists today — floating-point addition is
+not associative, so any such accumulator would need its own accuracy/tolerance story (see
+`SerialBackend`'s docstring) rather than being a drop-in.
 """
 abstract type GradientBackend end
 
@@ -121,26 +126,12 @@ abstract type GradientBackend end
 
 Accumulate the gradient in one pass, in the exact order the reference package uses (neighbor
 pairs, then mid-near, then further, each in column-then-row order over
-[`PaCMAPPairs`](@ref)). The default, and the only backend the bit-exact parity tests use —
-floating-point addition is not associative, so a different accumulation order cannot claim
-bit-parity with the reference regardless of correctness.
+[`PaCMAPPairs`](@ref)). The default, and the only backend implemented — floating-point
+addition is not associative, so a different accumulation order cannot claim bit-parity with
+the reference regardless of correctness, which is why this one is written to match the
+reference's order exactly rather than, say, parallelizing across pairs.
 """
 struct SerialBackend <: GradientBackend end
-
-"""
-    ThreadedBackend(nthreads=Threads.nthreads())
-
-Accumulate the gradient using `nthreads` private per-thread buffers (partitioned by owning
-point, reduced in a fixed thread order after the parallel pass), for datasets past where
-`SerialBackend` is fast enough (guidance: `n * (n_neighbors+n_MN+n_FP) ≳ 5e6`). Deterministic
-for a **fixed** thread count, but its accumulation order differs from `SerialBackend`'s and
-is therefore never compared against the reference package — only against `SerialBackend`'s
-own Julia output, at a documented tolerance.
-"""
-struct ThreadedBackend <: GradientBackend
-    nthreads::Int
-end
-ThreadedBackend() = ThreadedBackend(Threads.nthreads())
 
 ## The fitted model ##
 
@@ -168,7 +159,6 @@ A fitted PaCMAP embedding — see [`fit`](@ref)`(PaCMAP, X, n_components; kwargs
 - `n_neighbors`, `n_MN`, `n_FP`: the resolved (not necessarily user-supplied) pair counts.
 - `MN_ratio`, `FP_ratio`, `lr`, `num_iters`: the hyperparameters used.
 - `apply_pca`: whether the D>100 branch was allowed to fire.
-- `random_state`: the seed used for pair sampling, or `nothing` if `rng=` was used instead.
 - `loss`: `3 × sum(num_iters)`, the (NB, MN, FP) loss components per iteration — always
   `Float64` regardless of `T` (the reference's own `Float32` accumulator loses precision at
   scale; this is diagnostic-only and never fed back into the optimization).
@@ -194,7 +184,6 @@ struct PaCMAP{T <: AbstractFloat, K}
     lr::T
     num_iters::NTuple{3, Int}
     apply_pca::Bool
-    random_state::Union{Nothing, UInt32}
     loss::Matrix{Float64}
     snapshot_iters::Vector{Int}
     snapshots::Vector{Matrix{T}}
@@ -204,7 +193,7 @@ struct PaCMAP{T <: AbstractFloat, K}
             basis::Union{Nothing, Matrix{T}}, tree::K, σ::Vector{T}, pairs::PaCMAPPairs,
             n_in::Int, n_neighbors::Int, n_MN::Int, n_FP::Int,
             MN_ratio::T, FP_ratio::T, lr::T, num_iters::NTuple{3, Int},
-            apply_pca::Bool, random_state::Union{Nothing, UInt32},
+            apply_pca::Bool,
             loss::Matrix{Float64}, snapshot_iters::Vector{Int},
             snapshots::Vector{Matrix{T}}
     ) where {T <: AbstractFloat, K}
@@ -222,6 +211,9 @@ struct PaCMAP{T <: AbstractFloat, K}
         n_FP ≥ 0 || throw(ArgumentError("n_FP must be ≥ 0, got $n_FP"))
         n ≥ n_MN + 6 ||
             throw(ArgumentError("n=$n is too small for n_MN=$n_MN (need n ≥ n_MN + 6)"))
+        n ≥ 7 || throw(ArgumentError(
+            "n=$n is too small: σ needs at least 6 other points (n ≥ 7)"
+        ))
         MN_ratio > zero(T) || throw(ArgumentError("MN_ratio must be positive"))
         FP_ratio > zero(T) || throw(ArgumentError("FP_ratio must be positive"))
         lr > zero(T) || throw(ArgumentError("lr must be positive"))
@@ -232,7 +224,7 @@ struct PaCMAP{T <: AbstractFloat, K}
         return new{T, K}(
             Y, X, center, xmin, xmax, basis, tree, σ, pairs, n_in, n_out,
             n_neighbors, n_MN, n_FP, MN_ratio, FP_ratio, lr, num_iters,
-            apply_pca, random_state, loss, snapshot_iters, snapshots
+            apply_pca, loss, snapshot_iters, snapshots
         )
     end
 end
@@ -242,13 +234,13 @@ function PaCMAP(
         basis::Union{Nothing, Matrix{T}}, tree, σ::Vector{T}, pairs::PaCMAPPairs,
         n_in::Int, n_neighbors::Int, n_MN::Int, n_FP::Int,
         MN_ratio::T, FP_ratio::T, lr::T, num_iters::NTuple{3, Int},
-        apply_pca::Bool, random_state::Union{Nothing, UInt32},
+        apply_pca::Bool,
         loss::Matrix{Float64}, snapshot_iters::Vector{Int},
         snapshots::Vector{Matrix{T}}
 ) where {T <: AbstractFloat}
     return PaCMAP{T}(
         Y, X, center, xmin, xmax, basis, tree, σ, pairs, n_in, n_neighbors, n_MN, n_FP,
-        MN_ratio, FP_ratio, lr, num_iters, apply_pca, random_state, loss, snapshot_iters,
+        MN_ratio, FP_ratio, lr, num_iters, apply_pca, loss, snapshot_iters,
         snapshots
     )
 end

@@ -5,7 +5,13 @@ using Statistics
 using UMAP
 
 # Sibling submodule — `..` reaches DelayDynamics's scope, where `PaCMAPs` was already
-# `include`d (see DelayDynamics.jl: PaCMAPs must load before ConsensusMAPs).
+# `include`d (see DelayDynamics.jl: PaCMAPs must load before ConsensusMAPs). `import` (not
+# just `using ..PaCMAPs: PaCMAP`) brings the module itself into scope, needed to reach
+# `PaCMAPs._pacmap_graph_prep`/`_pacmap_optimize` by qualified name — the internal seam
+# `fit(ConsensusPaCMAP, ...; n_consensus>1)` uses to build the (deterministic, RNG-free)
+# neighbor graph once and reuse it across all `n_consensus` fits, rather than paying for
+# full graph construction `n_consensus` times over (see `ConsensusMAPs/fit.jl`).
+import ..PaCMAPs
 using ..PaCMAPs: PaCMAP
 
 # `import` (not `using`) for functions we are *extending* with new methods.

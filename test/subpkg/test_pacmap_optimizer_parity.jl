@@ -46,7 +46,11 @@ end
         num_iters = (100, 100, 250)
         # Literal values, not derived from the code under test.
         @test _phase_weights(0, num_iters) == (2.0f0, 1000.0f0, 1.0f0)
-        @test _phase_weights(99, num_iters) == (2.0f0, 12.97f0, 1.0f0)    # NOT 3.0f0 — gotcha #1
+        # NOT (2.0f0, 3.0f0, 1.0f0): the phase-1 w_MN ramp `t = itr/phase1` never reaches
+        # `t=1` (itr only runs 0..phase1-1), so the *last* phase-1 iteration's w_MN is
+        # 1000*(1/100) + 3*(99/100) = 12.97, not the phase-2 value 3.0 — see `_phase_weights`'
+        # own docstring for the full derivation.
+        @test _phase_weights(99, num_iters) == (2.0f0, 12.97f0, 1.0f0)
         @test _phase_weights(100, num_iters) == (3.0f0, 3.0f0, 1.0f0)
         @test _phase_weights(199, num_iters) == (3.0f0, 3.0f0, 1.0f0)
         @test _phase_weights(200, num_iters) == (1.0f0, 0.0f0, 1.0f0)

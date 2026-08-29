@@ -1,7 +1,10 @@
 using DelayDynamics
 using DelayDynamics.PaCMAPs: PaCMAPPairs, GivenInit, ReferenceInit, PCAInit, RandomInit
+using DelayDynamics.PaCMAPs: _pacmap_grad_transform!, _pacmap_grad!, SerialBackend
 using DelimitedFiles
+using LinearAlgebra
 using Random
+using Statistics
 using Test
 
 # Structure/contract/dispatch tests for `fit(PaCMAP, ...)` — no parity claims here; see
@@ -56,8 +59,6 @@ using Test
         @test_throws ArgumentError fit(PaCMAP, X32, 0)               # n_components < 1
         @test_throws ArgumentError fit(PaCMAP, X32, 101)              # n_components > min(100,D)
         @test_throws ArgumentError fit(PaCMAP, X32, 2; distance = :manhattan)
-        @test_throws ArgumentError fit(
-            PaCMAP, X32, 2; random_state = 1, rng = Random.default_rng())
         @test_throws ArgumentError fit(PaCMAP, X32, 2; n_neighbors = 0)
     end
 
@@ -87,7 +88,7 @@ using Test
     end
 
     @testset "pairs= bypasses graph construction and round-trips" begin
-        m1 = fit(PaCMAP, X32, 2; random_state = 1)
+        m1 = fit(PaCMAP, X32, 2; rng = MersenneTwister(1))
         m2 = fit(PaCMAP, X32, 2; pairs = m1.pairs,
             init = GivenInit(zeros(Float32, 2, 200)), num_iters = (0, 0, 0))
         @test m2.pairs === m1.pairs
@@ -103,5 +104,111 @@ using Test
     @testset "too-small n_components is rejected before too-small n" begin
         tiny = randn(Float32, 3, 5)    # n=5 < n_MN+6=11 at default ratios
         @test_throws ArgumentError fit(PaCMAP, tiny, 2)
+    end
+
+    @testset "constant X (Branch B) is a clean error, not a silent NaN embedding" begin
+        Xconst = fill(3.0f0, 3, 50)
+        @test_throws ArgumentError fit(PaCMAP, Xconst, 2)
+    end
+
+    @testset "n=6 (was a silent-garbage-σ bug) is now a clean error, n=7 fits fine" begin
+        @test_throws ArgumentError fit(
+            PaCMAP, randn(Float32, 2, 6), 2; n_neighbors = 1, MN_ratio = 0.01, FP_ratio = 0.5)
+        m = fit(PaCMAP, randn(Float32, 2, 7), 2; n_neighbors = 1, MN_ratio = 0.01,
+            FP_ratio = 4.0, num_iters = (0, 0, 0))    # FP_ratio=4 => n_FP=round(1*4)=4 ≥ 1
+        @test all(isfinite, m.Y)
+    end
+
+    @testset "n_FP<1 is rejected (no repulsion would collapse the embedding)" begin
+        # n_neighbors=199 of n=200: n_FP = round(199*0.001) = 0, clamped to
+        # min(0, 200-1-199)=0 either way — no room for further pairs.
+        @test_throws ArgumentError fit(PaCMAP, X32, 2; n_neighbors = 199, FP_ratio = 0.001)
+    end
+
+    @testset "n_MN=0 warns rather than silently dropping global-structure preservation" begin
+        # n_neighbors=1, MN_ratio=0.01 => n_MN = round(0.01) = 0.
+        @test_logs (:warn, r"n_MN=0") match_mode=:any fit(
+            PaCMAP, X32, 2; n_neighbors = 1, MN_ratio = 0.01, num_iters = (0, 0, 0))
+    end
+
+    @testset "σ-floor warns on near-duplicate points" begin
+        base = randn(Float32, 3, 10)
+        Xdup = repeat(base, 1, 8)    # 80 points, 8 exact copies of each of 10 distinct ones
+        @test_logs (:warn, r"σ floored at 1e-10") match_mode=:any fit(
+            PaCMAP, Xdup, 2; n_neighbors = 5, num_iters = (0, 0, 0))
+    end
+
+    @testset "RandomInit draws from rng=, not the global RNG stream" begin
+        Random.seed!(1)
+        m1 = fit(PaCMAP, X32, 2; init = RandomInit(), rng = MersenneTwister(7),
+            num_iters = (0, 0, 0))
+        Random.seed!(2)    # different global RNG state before the second call
+        m2 = fit(PaCMAP, X32, 2; init = RandomInit(), rng = MersenneTwister(7),
+            num_iters = (0, 0, 0))
+        @test m1.Y == m2.Y      # same rng= => bit-identical, regardless of global RNG state
+        @test std(m1.Y) < 1e-3  # 1e-4-scale draws, not order-1
+    end
+
+    @testset "apply_pca=false forces Branch B even for D>100" begin
+        Xwide = randn(Float32, 150, 60)
+        m = fit(PaCMAP, Xwide, 2; apply_pca = false, num_iters = (0, 0, 0))
+        @test m.basis !== nothing    # Branch B fired despite D=150>100
+        @test size(m.X, 1) == 150    # data kept at full ambient dimensionality
+        @test all(isfinite, m.Y)
+    end
+
+    @testset "_svd_reduce (Branch A) — algebraic correctness, independent of sign convention" begin
+        Random.seed!(3)
+        Xc = randn(Float64, 150, 300)
+        Xc .-= mean(Xc, dims = 2)    # _svd_reduce expects already-centered input
+        r = 20
+        Xp = DelayDynamics.PaCMAPs._svd_reduce(Xc, r)
+        @test size(Xp) == (r, 300)
+        # Xp = Diagonal(S)*V' for Xc's top-r {values,vectors}: its own singular values must
+        # equal Xc's top r exactly (V' has orthonormal rows, so left-scaling by Diagonal(S)
+        # cannot change the singular values) — a sign-convention-independent identity that
+        # almost any real bug in the SVD/reduction/truncation logic would violate.
+        @test svdvals(Xp)≈svdvals(Xc)[1:r] atol=1e-8
+        # Rows of Xp (the r component scores) must be mutually orthogonal — another
+        # sign-independent consequence of V's columns being orthonormal.
+        G = Xp * Xp'
+        @test G≈Diagonal(diag(G)) atol=1e-6
+    end
+
+    @testset "_pacmap_grad_transform! matches the general kernel's self-loop construction" begin
+        # Direct check of the docstring's precise claim: calling the general kernel on
+        # hcat(Y_train, Y_new) with one self-loop pair appended per training column produces
+        # the identical grad_new values this specialized transform-only kernel computes —
+        # not merely "similar", the literal same numbers (self-loops contribute exactly zero
+        # gradient, per Δ=Y[:,i]-Y[:,i]=0, though NOT zero loss, so only grad is compared).
+        Random.seed!(11)
+        n_train, n_new, dim, k = 8, 3, 2, 3
+        Y_train = randn(Float32, dim, n_train)
+        Y_new = randn(Float32, dim, n_new)
+        neighbors_new = Int32.(rand(1:n_train, k, n_new))
+        w_NB = 2.0f0
+
+        grad_new = zeros(Float32, dim, n_new)
+        loss = zeros(Float64, 1)
+        _pacmap_grad_transform!(grad_new, loss, Y_new, Y_train, neighbors_new, w_NB)
+
+        Y_full = hcat(Y_train, Y_new)
+        neighbors_full = Matrix{Int32}(undef, k, n_train + n_new)
+        for i in 1:n_train
+            neighbors_full[:, i] .= Int32(i)    # self-loop, k copies
+        end
+        for j in 1:n_new
+            neighbors_full[:, n_train + j] .= neighbors_new[:, j]
+        end
+        pairs_full = PaCMAPPairs(
+            neighbors_full, Matrix{Int32}(undef, 0, n_train + n_new),
+            Matrix{Int32}(undef, 0, n_train + n_new), n_train + n_new
+        )
+        grad_full = zeros(Float32, dim, n_train + n_new)
+        loss_full = zeros(Float64, 3)
+        _pacmap_grad!(
+            grad_full, loss_full, Y_full, pairs_full, w_NB, 0.0f0, 0.0f0, SerialBackend())
+
+        @test grad_new≈grad_full[:, (n_train + 1):end] atol=1e-6
     end
 end

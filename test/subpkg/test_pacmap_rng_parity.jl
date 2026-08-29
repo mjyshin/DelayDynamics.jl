@@ -1,13 +1,15 @@
 using DelayDynamics
-using DelayDynamics.PaCMAPs: NumpyLegacyMT19937, next_uint32!, next_double!, next_bounded!
 using DelimitedFiles
 using Test
 
+include(joinpath(@__DIR__, "support", "pacmap_python_parity_rng.jl"))
+
 # Numerical parity of the from-scratch NumPy-legacy MT19937 port against live
 # `numpy.random.RandomState` output. See test/subpkg/fixtures/README.md for the exact
-# regeneration recipe. This file gates every other PaCMAPs parity test (test_pacmap_
-# pairs_parity.jl, test_pacmap_endtoend_parity.jl): those tests assume this RNG is bit-exact,
-# and must not be trusted before this one passes.
+# regeneration recipe, and support/pacmap_python_parity_rng.jl's header comment for why this
+# port lives in test/ rather than in `src/PaCMAPs/`. This file gates every other PaCMAPs
+# parity test that reaches for it (test_pacmap_pairs_parity.jl): those tests assume this RNG
+# is bit-exact, and must not be trusted before this one passes.
 #
 # SEEDS/BOUNDS and the column order (bounds outer, seeds inner) must match
 # scripts/gen_rng_fixtures.py exactly — see fixtures/README.md.
@@ -55,7 +57,7 @@ const _BOUNDS = [6, 15, 16, 17, 255, 256, 257, 300, 1500, 65537]
         for _ in 1:1000
             next_uint32!(rng)
         end
-        DelayDynamics.PaCMAPs._mt_seed!(rng, 42)
+        _mt_seed!(rng, 42)
         fresh = NumpyLegacyMT19937(42)
         @test [next_double!(rng) for _ in 1:100] == [next_double!(fresh) for _ in 1:100]
     end

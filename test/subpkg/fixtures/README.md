@@ -348,12 +348,14 @@ tolerance, large enough to mask a later regression.
 
 ## `pacmap_rng_*` — NumPy-legacy MT19937 parity
 
-`PaCMAPs`' `random_state=` path (the *only* reproducible sampling path the reference PaCMAP
-package itself offers — see `src/PaCMAPs/rng.jl`'s docstring) depends on a from-scratch,
-bit-exact Julia port of NumPy's legacy `RandomState`'s Mersenne Twister. These fixtures are
-the ground truth for that port alone, checked in isolation from anything PaCMAP-specific
-(no pairs, no embedding, no k-NN) — deliberately, so a failure here can never be confused
-with a PaCMAP algorithm bug.
+Validating this package's pair-sampling logic against the reference PaCMAP package's own
+(NumPy-legacy-RNG-seeded) `random_state=` runs depends on a from-scratch, bit-exact Julia
+port of NumPy's legacy `RandomState`'s Mersenne Twister — see
+`test/subpkg/support/pacmap_python_parity_rng.jl`'s header comment for what it is and why it
+lives in `test/` rather than as a shipped `random_state=` kwarg on `fit(PaCMAP, ...)`. These
+fixtures are the ground truth for the port alone, checked in isolation from anything
+PaCMAP-specific (no pairs, no embedding, no k-NN) — deliberately, so a failure here can never
+be confused with a PaCMAP algorithm bug.
 
 `pacmap_rng_double_ref.csv` (`1000 × 5`): `RandomState(seed).random_sample(1000)` for
 `seed ∈ {0, 1, 42, 12345, 2^31-1}`, one column per seed in that order.

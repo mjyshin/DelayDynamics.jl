@@ -44,7 +44,7 @@ using .PaCMAPs
 export PaCMAP
 export PaCMAPPairs
 export PaCMAPInit, PCAInit, RandomInit, GivenInit, ReferenceInit
-export GradientBackend, SerialBackend, ThreadedBackend
+export GradientBackend, SerialBackend
 export sample_pairs
 
 # Must load after PaCMAPs — ConsensusMAPs's `ConsensusPaCMAP` wraps `PaCMAP`.

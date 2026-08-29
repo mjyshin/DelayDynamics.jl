@@ -15,14 +15,27 @@ Embed new points `X_new` (`indim(m) × n_new`) into `m`'s existing embedding spa
 
 **This is not a closed-form out-of-sample map.** Like the reference package's own
 `transform`, this re-optimizes: it builds neighbor pairs from each new point to its nearest
-*training* points only (no mid-near or further pairs — gotcha #13), initializes each new
-point at the mean position of those neighbors' training embedding, and runs Adam with the
-training embedding **frozen** (via [`_pacmap_grad_transform!`](@ref), which never writes to
-the training side at all — see its docstring). Unlike the reference package's own
-`transform` (whose docstring warns repeated calls can place points differently, due to
-Numba's unsynchronized multi-threaded gradient accumulation), this is deterministic: no RNG
-is touched anywhere in this method, and the gradient/Adam steps have a fixed, single-threaded
-accumulation order — calling this twice on the same `m`/`X_new` returns bit-identical output.
+*training* points only (no mid-near or further pairs — the reference's `transform` doesn't
+sample those either), and runs Adam with the training embedding **frozen** (via
+[`_pacmap_grad_transform!`](@ref), which never writes to the training side at all — see its
+docstring).
+
+Two deliberate divergences from the reference's own `transform`, both checked to be
+inconsequential rather than just assumed so:
+- **Initialization.** This method initializes each new point at the mean position of its
+  neighbors' training embedding. The reference instead initializes at `0.01 · (PCA
+  projection of the new point)` — i.e. near the origin, unrelated to where its neighbors
+  landed. Re-running this method's optimizer from the reference's own init instead gives
+  results agreeing to ~1e-6 relative (embedding-scale ~15) on held-out points, so the two
+  inits converge to the same basin here; the neighbor-mean choice is kept because it is the
+  better starting point in general (with no mid-near/further pairs the new-point objective is
+  separable and low-dimensional, so a poor init has more room to matter on harder data than
+  it happened to here).
+- **Determinism.** Unlike the reference's own `transform` (whose docstring warns repeated
+  calls can place points differently, due to Numba's unsynchronized multi-threaded gradient
+  accumulation), this is deterministic: no RNG is touched anywhere in this method, and the
+  gradient/Adam steps have a fixed, single-threaded accumulation order — calling this twice
+  on the same `m`/`X_new` returns bit-identical output.
 
 Cost is `O(n_new · n_neighbors · sum(m.num_iters))`, **independent of the training set size**
 — see [`_pacmap_grad_transform!`](@ref)'s docstring for why placing new points does not

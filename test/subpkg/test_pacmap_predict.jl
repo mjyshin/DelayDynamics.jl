@@ -1,5 +1,6 @@
 using DelayDynamics
 using DelimitedFiles
+using Random
 using Statistics
 using Test
 
@@ -9,7 +10,7 @@ using Test
     X = permutedims(Float32.(X_full[1:250, :]))
     Xtrain, Xnew = X[:, 1:200], X[:, 201:250]
 
-    m = fit(PaCMAP, Xtrain, 2; random_state = 20260525)
+    m = fit(PaCMAP, Xtrain, 2; rng = MersenneTwister(20260525))
 
     @testset "predict(m) returns the training embedding" begin
         @test predict(m) == m.Y
@@ -44,8 +45,12 @@ using Test
         # sized n_train+n_new) on top of doing O(n_train) wasted gradient work. `@allocated`
         # is a deterministic proxy for that — no timing noise, and it directly targets the
         # mechanism of the bug rather than its downstream wall-clock symptom.
-        Xtrain_big = repeat(Xtrain, 1, 8)
-        m_big = fit(PaCMAP, Xtrain_big, 2; random_state = 20260525)
+        # Jittered, not an exact `repeat`, so every point stays distinct — an exact repeat
+        # gives every point ≥6 zero-distance "neighbors", which floors σ (see `_sigma`) and
+        # fires its near-duplicate `@warn` on all 1600 points, an accident of this test's
+        # fixture rather than a signal worth testing here.
+        Xtrain_big = repeat(Xtrain, 1, 8) .+ 1f-3 .* randn(MersenneTwister(0), Float32, size(Xtrain, 1), 1600)
+        m_big = fit(PaCMAP, Xtrain_big, 2; rng = MersenneTwister(20260525))
         predict(m, Xnew)
         predict(m_big, Xnew)    # warm up (JIT) both before measuring
         a_small = @allocated predict(m, Xnew)

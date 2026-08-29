@@ -226,6 +226,29 @@ const _OCTAVE_Z_2 = permutedims([
         @test all(iszero, stability)
     end
 
+    @testset "_ten_berge_scale rejects a zero-norm configuration distinctly from a genuinely divergent one" begin
+        # A regression test for a real bug found by re-audit: one embedding collapsed to a
+        # single point (zero norm after alignment/centering) makes Φ's cosine similarities
+        # 0/0 = NaN. Before this fix, that NaN reached `eigen`, which throws `ArgumentError`
+        # too — the SAME exception type `procrustes`'s L≥3 loop's transient-guard `catch`
+        # swallows — so a genuinely collapsed ensemble member was silently (mis)reported as
+        # "not a sign the ensemble itself is irreconcilable" and papered over with ρ=1. This
+        # must now throw `DomainError`, not `ArgumentError`, specifically so it CANNOT be
+        # caught by that transient-fallback catch block (see procrustes.jl's own comments).
+        Random.seed!(8)
+        base = randn(3, 15)
+        A = [align(base .+ 0.05 .* randn(3, 15), base) for _ in 1:2]
+        push!(A, zeros(3, 15))    # a collapsed (zero-norm) third configuration
+        @test_throws DomainError _ten_berge_scale(A)
+        # And the L≥3 GPA loop itself must let this propagate, not fall back and continue:
+        # one genuinely-finite embedding plus one that collapses only after its own
+        # per-embedding centering (unlike the all-zero `[z,z,z]` case above, whose global
+        # `ss>0` check already catches it before the L≥3 loop even starts).
+        Xs = [base .+ 0.05 .* randn(3, 15) for _ in 1:2]
+        push!(Xs, fill(3.0, 3, 15))    # constant columns -> exactly zero after centering
+        @test_throws DomainError procrustes(Xs)
+    end
+
     @testset "Gower (1975) Table 2/5 worked example: beef-carcass judges (L=3)" begin
         # The actual published data (3 judges x 9 carcasses x 7 characters, Table 2) and its
         # converged residual sum-of-squares with scaling, Table 5: Sr -> 0.598842. This package's

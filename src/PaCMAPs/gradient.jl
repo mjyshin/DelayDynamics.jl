@@ -42,7 +42,7 @@ coefficient's sign is genuinely negative (`d/dd[1/(1+d)] < 0`), so the code flip
 gets `+=` instead of negating the coefficient (`grad[:,i] -= c·Δ; grad[:,j] += c·Δ`). This
 flip is the correct calculus for a repulsive term, not a transcription error to "fix."
 
-`SerialBackend()` (the only backend implemented so far) visits `pairs.neighbors` then
+`SerialBackend()` (the only implemented [`GradientBackend`](@ref)) visits `pairs.neighbors` then
 `pairs.mn` then `pairs.fp`, column `i` ascending then row `r` ascending within each — the
 reference package's own pair order, which is what makes this reproducible bit-for-bit against
 it given identical `Y`/`pairs`/weights.

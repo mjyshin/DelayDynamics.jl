@@ -146,7 +146,8 @@ function _pacmap_grad_transform!(
         neighbors_new::Matrix{Int32}, w_NB::T
 ) where {T <: AbstractFloat}
     dim, n_new = size(Y_new)
-    size(grad_new) == (dim, n_new) || throw(DimensionMismatch("grad_new must be $(dim)×$(n_new)"))
+    size(grad_new) == (dim, n_new) ||
+        throw(DimensionMismatch("grad_new must be $(dim)×$(n_new)"))
     size(Y_train, 1) == dim || throw(DimensionMismatch("Y_train must have $dim rows"))
     size(neighbors_new, 2) == n_new ||
         throw(DimensionMismatch("neighbors_new must have $n_new columns"))
@@ -158,6 +159,7 @@ function _pacmap_grad_transform!(
     total_loss = 0.0
 
     @inbounds for i in 1:n_new, r in axes(neighbors_new, 1)
+
         j = Int(neighbors_new[r, i])    # index into Y_train — frozen, never written
         d_ij = 1.0
         for d in 1:dim

@@ -71,6 +71,7 @@ function predict(m::PaCMAP{T}, X_new::AbstractMatrix{<:Real}) where {T <: Abstra
 
     neighbors_new = Matrix{Int32}(undef, k, n_new)
     @inbounds for j in 1:n_new, r in 1:k
+
         neighbors_new[r, j] = Int32(idxs[j][r])
     end
 

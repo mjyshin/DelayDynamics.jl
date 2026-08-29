@@ -207,5 +207,4 @@ using Test
         z_next = rand(fp)
         @test all(isfinite, z_next[1])
     end
-
 end

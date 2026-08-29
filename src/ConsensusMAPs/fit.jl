@@ -156,10 +156,11 @@ function fit(
         :rng, :distance, :backend, :snapshots
     )
     for k in keys(kwargs)
-        k === :pairs || k in _valid_pacmap_kwargs || throw(ArgumentError(
-            "unrecognized keyword `$k` — fit(ConsensusPaCMAP, ...) forwards keywords to " *
-            "fit(PaCMAP, ...), whose valid keywords are $(_valid_pacmap_kwargs)"
-        ))
+        k === :pairs || k in _valid_pacmap_kwargs ||
+            throw(ArgumentError(
+                "unrecognized keyword `$k` — fit(ConsensusPaCMAP, ...) forwards keywords to " *
+                "fit(PaCMAP, ...), whose valid keywords are $(_valid_pacmap_kwargs)"
+            ))
     end
 
     # (1) Build the neighbor graph ONCE — deterministic given (X, n_neighbors, MN_ratio,
@@ -185,8 +186,9 @@ function fit(
     #     again here — `_pacmap_optimize` has no use for them (they don't affect anything it
     #     does).
     optimize_kwargs = NamedTuple(
-        k => v for (k, v) in pairs(kwargs)
-        if k in (:init, :MN_ratio, :FP_ratio, :lr, :num_iters, :backend, :snapshots, :rng)
+        k => v
+    for (k, v) in pairs(kwargs)
+    if k in (:init, :MN_ratio, :FP_ratio, :lr, :num_iters, :backend, :snapshots, :rng)
     )
     models = [PaCMAPs._pacmap_optimize(prep; optimize_kwargs...) for _ in 1:n_consensus]
     T = eltype(models[1])

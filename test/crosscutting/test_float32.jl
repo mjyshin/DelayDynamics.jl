@@ -100,7 +100,7 @@ using AbstractGPs: ColVecs
             (kernels[1], corrs[1], noises[1]),
             (kernels[1], corrs[2], noises[2]),
             (kernels[2], corrs[1], noises[2]),
-            (kernels[2], corrs[2], noises[1]),
+            (kernels[2], corrs[2], noises[1])
         )
         for (kernel, corr, noise) in combos
             prop = Propagator(

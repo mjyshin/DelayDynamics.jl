@@ -49,7 +49,8 @@ using Test
         # gives every point ≥6 zero-distance "neighbors", which floors σ (see `_sigma`) and
         # fires its near-duplicate `@warn` on all 1600 points, an accident of this test's
         # fixture rather than a signal worth testing here.
-        Xtrain_big = repeat(Xtrain, 1, 8) .+ 1f-3 .* randn(MersenneTwister(0), Float32, size(Xtrain, 1), 1600)
+        Xtrain_big = repeat(Xtrain, 1, 8) .+
+                     1.0f-3 .* randn(MersenneTwister(0), Float32, size(Xtrain, 1), 1600)
         m_big = fit(PaCMAP, Xtrain_big, 2; rng = MersenneTwister(20260525))
         predict(m, Xnew)
         predict(m_big, Xnew)    # warm up (JIT) both before measuring

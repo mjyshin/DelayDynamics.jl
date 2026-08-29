@@ -180,11 +180,10 @@ function spectral_decomp(
     # 2006, Appendix A, p. 21: "The graph being connected, it is also irreducible…").
     # Otherwise `[2:end]` hands back a component indicator as the leading coordinate.
     # sklearn's SpectralEmbedding warns for the same reason.
-    (one(T) - λ[1]) < 100 * max(T(tol), eps(T)) && @warn(
-        "The second eigenvalue is numerically 1 (1-λ₁ = $(1 - λ[1])). The k-NN graph is " *
-        "(near-)disconnected, so the leading 'non-trivial' coordinate is a component " *
-        "indicator, not a geometric coordinate. Increase n_neighbors."
-    )
+    (one(T) - λ[1]) < 100 * max(T(tol), eps(T)) &&
+        @warn("The second eigenvalue is numerically 1 (1-λ₁ = $(1 - λ[1])). The k-NN graph is " *
+              "(near-)disconnected, so the leading 'non-trivial' coordinate is a component " *
+              "indicator, not a geometric coordinate. Increase n_neighbors.")
 
     return λ, Φ
 end

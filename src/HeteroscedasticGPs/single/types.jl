@@ -68,8 +68,9 @@ noise variance before building the `FiniteGP`. `_indep_rand`/`_dec_gp_rand` use 
 retry sampling with escalating jitter on `PosDefException`. The default is `false`, not
 `0`/`0.0`, so it never silently promotes a `Float32`-precision GP's arithmetic to `Float64`.
 """
-(gp::SOHomoscedasticGP)(X::AbstractVector{<:AbstractVector}, δ::Real = false) =
+function (gp::SOHomoscedasticGP)(X::AbstractVector{<:AbstractVector}, δ::Real = false)
     gp.ρ(X, gp.θ.ϵ^2 + eltype(gp)(δ))
+end
 
 ## AbstractMLHGP ##
 

@@ -1,8 +1,10 @@
 # Extract the D×N per-point diagonal from a D×D×N covariance tensor. Shared by every
 # ResidualPCA*/DualPCA* `var` method below, and by their `mean_and_var` overrides (which
 # reuse an already-computed `mean_and_cov` tensor instead of rebuilding it separately).
-_diag_stack(Σ::AbstractArray{T, 3}) where {T} = stack(
-    (diag(@view Σ[:, :, n]) for n in axes(Σ, 3)); dims = 2)
+function _diag_stack(Σ::AbstractArray{T, 3}) where {T}
+    stack(
+        (diag(@view Σ[:, :, n]) for n in axes(Σ, 3)); dims = 2)
+end
 
 ## Independent ##
 #
@@ -19,9 +21,9 @@ function _indep_var(fgp::FiniteMOGP)
     # slightly below zero from floating-point roundoff (worse in Float32).
     # That would otherwise blow up sqrt() downstream in std()/marginals().
     stack(begin
-        v = var(m(ColVecs(fgp.X)))
-        max.(zero(eltype(v)), v)
-    end for m in fgp.gp.models; dims = 1)
+              v = var(m(ColVecs(fgp.X)))
+              max.(zero(eltype(v)), v)
+          end for m in fgp.gp.models; dims = 1)
 end
 function _indep_rand(rng::Random.AbstractRNG, fgp::FiniteMOGP)
     T = eltype(fgp.X)
@@ -31,7 +33,8 @@ function _indep_rand(rng::Random.AbstractRNG, fgp::FiniteMOGP)
             samp, δ_used = _fit_with_jitter(zero(T), δ_max) do δ_curr
                 rand(rng, m(ColVecs(fgp.X), δ_curr))
             end
-            δ_used > 0 && @debug "GP sample required jitter to avoid PosDefException" δ_used
+            δ_used > 0 &&
+                @debug "GP sample required jitter to avoid PosDefException" δ_used
             samp
         end
         for m in fgp.gp.models; dims = 1
@@ -129,7 +132,8 @@ function StatsBase.mean_and_var(fgp::FiniteMOGP{
         T, P, D, <:IndependentHomoscedasticGP}) where {T, P, D}
     (Statistics.mean(fgp), Statistics.var(fgp))
 end
-function StatsBase.mean_and_var(fgp::FiniteMOGP{T, P, D, <:IndependentMLHGP}) where {T, P, D}
+function StatsBase.mean_and_var(fgp::FiniteMOGP{
+        T, P, D, <:IndependentMLHGP}) where {T, P, D}
     (Statistics.mean(fgp), Statistics.var(fgp))
 end
 function StatsBase.mean_and_var(fgp::FiniteMOGP{

@@ -46,7 +46,8 @@ using Test
 
     X = permutedims(X_ref)    # 2×N, this package's n_in × n convention
 
-    m = fit(VariableBwDiffusionMap, X, r; n_neighbors = k, k0 = k0, d = d_ref, β = -0.5, ϵ = ϵ_ref)
+    m = fit(VariableBwDiffusionMap, X, r; n_neighbors = k,
+        k0 = k0, d = d_ref, β = -0.5, ϵ = ϵ_ref)
 
     @test m.ϵ == ϵ_ref
 

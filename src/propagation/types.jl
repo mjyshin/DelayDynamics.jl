@@ -315,11 +315,11 @@ end
 
 function Base.getproperty(p::ExtendedDataDeltaPropagator, s::Symbol)
     s === :prop || s === :std || s === :vars_extend ? getfield(p, s) :
-        getproperty(getfield(p, :prop), s)
+    getproperty(getfield(p, :prop), s)
 end
 function Base.getproperty(p::ExtendedDataValuePropagator, s::Symbol)
     s === :prop || s === :std || s === :vars_extend ? getfield(p, s) :
-        getproperty(getfield(p, :prop), s)
+    getproperty(getfield(p, :prop), s)
 end
 
 """

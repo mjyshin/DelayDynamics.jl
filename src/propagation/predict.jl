@@ -48,8 +48,9 @@ _propmode(::PhaseValuePropagator) = ValueMode
 # _fill_normals!: places D_gp Normals into the right rows of a D×K out matrix.
 # _collect_normals: builds the full D×K Normal matrix from a propagator.
 
-_gp_marginals(gp::SOGaussianProcess, z::AbstractVector) =
+function _gp_marginals(gp::SOGaussianProcess, z::AbstractVector)
     [only(HeteroscedasticGPs._safe_marginals(gp(ColVecs(reshape(z, :, 1)))))]
+end
 _gp_marginals(gp::MOGaussianProcess, z::AbstractVector) = marginals(gp(z))
 
 function _fill_normals!(

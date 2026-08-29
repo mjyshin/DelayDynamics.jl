@@ -98,10 +98,12 @@ function _check_no_kwargs_overlap(
     as_pair(n::Pair{Symbol, Symbol}) = n
     dup = filter(p -> haskey(kwargs, p.second), map(as_pair, names))
     isempty(dup) && return nothing
-    desc = join((p.first === p.second ? string(p.first) :
-                 "$(p.first) (kwargs key :$(p.second))" for p in dup), ", ")
+    desc = join(
+        (p.first === p.second ? string(p.first) :
+         "$(p.first) (kwargs key :$(p.second))" for p in dup),
+        ", ")
     throw(ArgumentError("kwargs=$(kwargs) duplicates the named field(s) $desc; " *
-                         "pass $(join(first.(dup), ", ")) directly instead of via kwargs=(...)"))
+                        "pass $(join(first.(dup), ", ")) directly instead of via kwargs=(...)"))
 end
 
 """
@@ -172,8 +174,9 @@ function UMAPReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Real
         min_components::Int = 2, kwargs::NamedTuple = NamedTuple())
     min_components ≥ 1 ||
         throw(ArgumentError("min_components must be ≥ 1, got $min_components"))
-    explicit = Tuple(n for (n, v) in ((:n_neighbors, n_neighbors), (:n_consensus, n_consensus),
-        (:n_median, n_median)) if v !== nothing)
+    explicit = Tuple(n
+    for (n, v) in ((:n_neighbors, n_neighbors), (:n_consensus, n_consensus),
+            (:n_median, n_median)) if v !== nothing)
     _check_no_kwargs_overlap(kwargs, explicit...)
     UMAPReducer(n_components, Float64(pratio), n_neighbors,
         something(n_consensus, 1), something(n_median, 1), min_components, kwargs)
@@ -212,7 +215,8 @@ function DMapReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Real
         min_components::Int = 2, kwargs::NamedTuple = NamedTuple())
     min_components ≥ 1 ||
         throw(ArgumentError("min_components must be ≥ 1, got $min_components"))
-    explicit = Tuple(n for (n, v) in ((:n_neighbors, n_neighbors), (:kernel, kernel))
+    explicit = Tuple(n
+    for (n, v) in ((:n_neighbors, n_neighbors), (:kernel, kernel))
     if v !== nothing)
     _check_no_kwargs_overlap(kwargs, explicit...)
     DMapReducer(n_components, Float64(pratio), n_neighbors,
@@ -263,7 +267,8 @@ function PaCMAPReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Re
         min_components::Int = 2, kwargs::NamedTuple = NamedTuple())
     min_components ≥ 1 ||
         throw(ArgumentError("min_components must be ≥ 1, got $min_components"))
-    explicit = Tuple(n for (n, v) in ((:n_neighbors, n_neighbors), (:n_consensus, n_consensus))
+    explicit = Tuple(n
+    for (n, v) in ((:n_neighbors, n_neighbors), (:n_consensus, n_consensus))
     if v !== nothing)
     _check_no_kwargs_overlap(kwargs, explicit...)
     PaCMAPReducer(n_components, Float64(pratio), n_neighbors, something(n_consensus, 1),
@@ -331,7 +336,9 @@ function _fit_one_reducer(spec::PCAReducer, B)
     end
     return M
 end
-_nn_kw(spec::Reducer) = spec.n_neighbors === nothing ? (;) : (; n_neighbors = spec.n_neighbors)
+function _nn_kw(spec::Reducer)
+    spec.n_neighbors === nothing ? (;) : (; n_neighbors = spec.n_neighbors)
+end
 
 function _fit_one_reducer(spec::UMAPReducer, B)
     MultivariateStats.fit(ConsensusUMAP, B, _reducer_nc(spec, B);
@@ -382,7 +389,8 @@ function _fit_delay_reducer(
         end
     end
     isempty(kept_vars) && return _NO, copy(X)
-    reducers = [_fit_one_reducer(kept_specs[i], kept_blocks[i]) for i in eachindex(kept_blocks)]
+    reducers = [_fit_one_reducer(kept_specs[i], kept_blocks[i])
+                for i in eachindex(kept_blocks)]
     dr = DelayReducer(T, delay, kept_vars, reducers)
     Z_out = _apply_delay_reducer_alloc(dr, X, d, dim_data)
     return dr, Z_out
@@ -428,7 +436,8 @@ function _fit_phase_reducer(
         Zsels[i] = length(sr) == 1 ? view(Z_in, only(sr), :) :
                    _gather_ranges!(Matrix{T}(undef, nsel, n), Z_in, sr)
     end
-    reducers = [_fit_one_reducer(kept_specs[i], Zsels[i]) for i in eachindex(kept_sel_ranges)]
+    reducers = [_fit_one_reducer(kept_specs[i], Zsels[i])
+                for i in eachindex(kept_sel_ranges)]
     pr = PhaseReducer(T, kept_sel_ranges, reducers, rest_ranges)
 
     Z = Matrix{T}(undef, pr.outdim, n)
@@ -513,7 +522,8 @@ function _normalise_delay_dτ(x, n::Int, paramname::AbstractString)
     v = x isa Integer ? fill(Int(x), n) : collect(Int.(x))
     length(v) == n || throw(DimensionMismatch(
         "$paramname has $(length(v)) entries but delay specifies $n variable(s)"))
-    all(>(0), v) || throw(ArgumentError("every entry of $paramname must be positive, got $v"))
+    all(>(0), v) ||
+        throw(ArgumentError("every entry of $paramname must be positive, got $v"))
     return v
 end
 
@@ -693,10 +703,11 @@ function _fit_embedding(
 
     n = N - (delay_window(d_vec, τ_vec) - 1)
     n > 0 || throw(ArgumentError("Y must have more than delay_window(d,τ)-1 = " *
-        "$(delay_window(d_vec, τ_vec) - 1) columns"))
+                        "$(delay_window(d_vec, τ_vec) - 1) columns"))
 
-    vars_delay !== nothing && isnothing(reducer_delay) && @warn "vars_delay was given but " *
-        "reducer_delay is `nothing` — ignoring vars_delay, nothing to reduce."
+    vars_delay !== nothing && isnothing(reducer_delay) &&
+        @warn "vars_delay was given but " *
+              "reducer_delay is `nothing` — ignoring vars_delay, nothing to reduce."
 
     if reducer_delay isa AbstractVector{<:Reducer}
         raw, nm = vars_delay !== nothing ? (vars_delay, "vars_delay") : (delay, "delay")
@@ -727,14 +738,14 @@ function _fit_embedding(
 
     r1, Z_phase = if isnothing(reducer_phase)
         vars_phase !== nothing && @warn "vars_phase was given but reducer_phase is " *
-            "`nothing` — ignoring vars_phase, nothing to reduce."
+              "`nothing` — ignoring vars_phase, nothing to reduce."
         (_NO, copy(Z_delay))
     else
         reducer_phase isa AbstractVector{<:Reducer} && !_is_multi_group(vars_phase) &&
             throw(ArgumentError("reducer_phase was given as a Vector of " *
-                "$(length(reducer_phase)) reducers, but vars_phase does not specify that " *
-                "many groups (got vars_phase=$vars_phase) — pass a matching vector-of-" *
-                "vectors, or a scalar Reducer to broadcast across groups"))
+                                "$(length(reducer_phase)) reducers, but vars_phase does not specify that " *
+                                "many groups (got vars_phase=$vars_phase) — pass a matching vector-of-" *
+                                "vectors, or a scalar Reducer to broadcast across groups"))
         r0_vars = r0 isa DelayReducer ? r0.vars : Int[]
         r0_outdims = r0 isa DelayReducer ? r0.outdims : Int[]
         spans = _var_row_spans(dim_data, delay_vec, r0_vars, r0_outdims, d_vec)

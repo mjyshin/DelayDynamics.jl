@@ -295,7 +295,8 @@ function DataDynamics(
         g_tol::Real = 1.0e-6,
         show_trace::Bool = false
 )
-    emb = Embedding(y, d, τ; delay, asinh, reducer_delay, vars_delay, reducer_phase, vars_phase)
+    emb = Embedding(
+        y, d, τ; delay, asinh, reducer_delay, vars_delay, reducer_phase, vars_phase)
     prop = Propagator(emb, y; prop_mode, extend_phase, vars, corr, vars_corr, asinh,
         Δt, noise, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
     return Dynamics(emb, prop)
@@ -361,8 +362,10 @@ function PhaseDynamics(
         g_tol::Real = 1.0e-6,
         show_trace::Bool = false
 )
-    emb = Embedding(y, d, τ; delay, asinh, reducer_delay, vars_delay, reducer_phase, vars_phase)
-    prop = Propagator(emb; prop_mode, corr = prop_space.corr, vars_corr = prop_space.vars_corr,
+    emb = Embedding(
+        y, d, τ; delay, asinh, reducer_delay, vars_delay, reducer_phase, vars_phase)
+    prop = Propagator(
+        emb; prop_mode, corr = prop_space.corr, vars_corr = prop_space.vars_corr,
         Δt, noise, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
     dec = Decoder(emb, y; vars, noise, corr, vars_corr, asinh, θ_init, kernel, δ, δ_max,
         optimizer, backend, iterations, g_tol, show_trace)

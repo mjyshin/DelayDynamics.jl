@@ -241,8 +241,8 @@ function _extended_data_propagator(
     Z = _to_colmajor(z)
     Y = _align_yz(Z, _targets_to_colmajor(y))
     std, Y_std = _fit_std(Y)               # ONE fit, over ALL dim_data rows. Kept
-                                            # full-width so `tr` below can still slice to
-                                            # any `vars`, independent of `vars_extend`.
+    # full-width so `tr` below can still slice to
+    # any `vars`, independent of `vars_extend`.
     asinh && (Y_std .= Base.asinh.(Y_std)) # input block warps too, when asinh=true
     # (`Base.` needed above: the `asinh::Bool` kwarg shadows the function in this scope.)
 

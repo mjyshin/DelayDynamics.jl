@@ -121,10 +121,14 @@ Base.BroadcastStyle(::Type{<:StateSpaceSet}) = StateSpaceSetStyle()
 Base.BroadcastStyle(s::StateSpaceSetStyle, ::Broadcast.AbstractArrayStyle) = s
 
 _unwrap_ssset(x::StateSpaceSet) = Matrix(x)
-_unwrap_ssset(bc::Broadcast.Broadcasted) = Broadcast.broadcasted(bc.f, map(_unwrap_ssset, bc.args)...)
+function _unwrap_ssset(bc::Broadcast.Broadcasted)
+    Broadcast.broadcasted(bc.f, map(_unwrap_ssset, bc.args)...)
+end
 _unwrap_ssset(x) = x
 
-Base.copy(bc::Broadcast.Broadcasted{StateSpaceSetStyle}) = StateSpaceSet(copy(_unwrap_ssset(bc)))
+function Base.copy(bc::Broadcast.Broadcasted{StateSpaceSetStyle})
+    StateSpaceSet(copy(_unwrap_ssset(bc)))
+end
 
 ## Lag-difference helpers ##
 # Package-local n-lag difference for plain arrays — not a `Base.diff` extension, since

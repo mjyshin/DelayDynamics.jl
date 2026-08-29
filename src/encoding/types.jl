@@ -102,6 +102,7 @@ end
 _reducer_outdim(r::PCA) = MultivariateStats.outdim(r)
 _reducer_outdim(r::DiffusionMap) = MultivariateStats.outdim(r)
 _reducer_outdim(r::UMAP.UMAPResult) = length(r.embedding[1])
+_reducer_outdim(r::PaCMAP) = outdim(r)
 
 ## Encoder ##
 
@@ -354,9 +355,10 @@ function uses_umap(enc::Encoder)
     _stage_uses_umap(enc.reducer_delay) || _stage_uses_umap(enc.reducer_phase)
 end
 
-## ConsensusUMAP reducer extension ##
-# Defined here, not above, since ConsensusUMAP lives in a submodule loaded later.
+## ConsensusUMAP / ConsensusPaCMAP reducer extension ##
+# Defined here, not above, since these types live in a submodule loaded later.
 _reducer_outdim(c::ConsensusUMAP) = outdim(c)
+_reducer_outdim(c::ConsensusPaCMAP) = outdim(c)
 
 ## predict() on a raw (non-Consensus) UMAP result ##
 

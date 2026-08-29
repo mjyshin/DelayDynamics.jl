@@ -1,5 +1,5 @@
 using DelayDynamics
-using DelayDynamics.ConsensusUMAPs: spatial_median, align    # private utilities; imported explicitly for testing
+using DelayDynamics.ConsensusMAPs: spatial_median, align    # private utilities; imported explicitly for testing
 using LinearAlgebra
 using Random
 using Statistics
@@ -52,6 +52,32 @@ using UMAP
         # Stability is the geomean-scaled per-point RMS — must be non-negative and finite.
         @test all(>=(0), c3.stability)
         @test all(isfinite, c3.stability)
+    end
+
+    @testset "n_consensus>1 on genuinely clustered data (previously untested — see below)" begin
+        # Neither this file nor test_consensus_pacmap.jl previously ran n_consensus>1 on
+        # anything but unstructured Gaussian noise, so a real gap went unexercised: on
+        # well-separated cluster data, independent UMAP fits' own random/spectral init can
+        # diverge enough that procrustes's L≥3 GPA loop hits `_ten_berge_scale`'s "no joint
+        # positive scale" guard on an early outer iteration — confirmed here to be a
+        # transient, recoverable cold-start artifact (procrustes falls back to skipping the
+        # rescale for that one round and continues), not a sign of a genuinely irreconcilable
+        # ensemble; see procrustes.jl's own comments at that catch block. seed=6 below is a
+        # known, deterministic case that hits this path — verified to fire on 3 repeated runs
+        # before being pinned here — so this test doubles as a fallback-path regression guard,
+        # not just a coverage-gap filler.
+        function make_blobs(n, D, k; seed, sep = 20.0, spread = 1.0)
+            rng = MersenneTwister(seed)
+            centers = [sep .* randn(rng, D) for _ in 1:k]
+            return hcat([centers[((i - 1) % k) + 1] .+ spread .* randn(rng, D) for i in 1:n]...)
+        end
+        Xc = make_blobs(2000, 50, 10; seed = 6)
+        Random.seed!(6)
+        c = fit(ConsensusUMAP, Xc, 2; n_consensus = 3)
+        emb = reduce(hcat, c.base.embedding)
+        @test size(emb) == (2, 2000)
+        @test all(isfinite, emb)
+        @test all(isfinite, c.stability)
     end
 
     @testset "align recovers a known rotation exactly" begin

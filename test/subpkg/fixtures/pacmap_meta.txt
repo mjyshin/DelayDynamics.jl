@@ -1,0 +1,15 @@
+pacmap version: 0.9.1
+numba version: 0.60.0
+numpy version: 2.0.2
+scikit-learn version: 1.6.1
+NUMBA_NUM_THREADS: 1
+dataset: first 300 rows of swissroll_x_ref.csv (D=3, points as rows)
+random_state (seeds MN/FP sampling AND TruncatedSVD/PCA-for-init): 20260525
+PaCMAP(n_components=2, n_neighbors=10, MN_ratio=0.5, FP_ratio=2.0, lr=1.0, num_iters=(100, 100, 250), apply_pca=True, distance='euclidean', random_state=20260525, intermediate=True, intermediate_snapshots=[0, 10, 30, 60, 100, 120, 140, 170, 200, 250, 300, 350, 450])
+  NOTE: num_iters passed as the explicit tuple, not the int 450 -- the reference's own int-to-tuple rule is `(100, 100, k)` for an int k, giving total=200+k, NOT `(100, 100, k-200)`; confirmed by reading PaCMAP.__init__.
+n_neighbors=10 n_MN=5 n_FP=20
+pacmap_grad phase weights (w_NB, w_MN, w_FP), one block each:
+  (2.0, 1000.0, 1.0)
+  (3.0, 3.0, 1.0)
+  (1.0, 0.0, 1.0)
+pacmap_grad_ref.csv block layout: 3 stacked (N+1) x 2 blocks (phase 1, 2, 3 weights above), each block's row N+1 (0-indexed N) holds the loss sum in column 1 (column 2 is always 0 -- unused 4th loss slot in the reference); drop that row before comparing gradients, read it separately for the loss.

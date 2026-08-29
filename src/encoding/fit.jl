@@ -85,7 +85,8 @@ end
     Reducer
 
 Supertype for dimensionality-reduction specs: [`PCAReducer`](@ref),
-[`UMAPReducer`](@ref), [`DMapReducer`](@ref). `nothing` skips the reduction stage.
+[`UMAPReducer`](@ref), [`DMapReducer`](@ref), [`PaCMAPReducer`](@ref). `nothing` skips the
+reduction stage.
 """
 abstract type Reducer end
 
@@ -218,6 +219,57 @@ function DMapReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Real
         something(kernel, VariableBandwidth()), min_components, kwargs)
 end
 
+"""
+    PaCMAPReducer(; n_components=nothing, pratio=0.9, n_neighbors=nothing, n_consensus=1,
+                  min_components=2, kwargs=NamedTuple())
+
+Consensus-PaCMAP reduction (`fit(ConsensusPaCMAP, …)`).
+
+- `n_components`, `pratio`, `min_components`: as in [`PCAReducer`](@ref) — if
+  `n_components` is `nothing`, it's estimated from a preliminary PCA at variance ratio
+  `pratio`, same as [`UMAPReducer`](@ref)/[`DMapReducer`](@ref) (`PaCMAPs.fit`'s own
+  `n_components=2` default is not used here).
+- `n_neighbors`: k-NN pair count. `nothing` (default) defers to `PaCMAPs.fit`'s own default
+  (`10`, unconditionally — *not* the size-adaptive rule `PaCMAPs.fit(...; n_neighbors=
+  nothing)` opts into; pass `n_neighbors=nothing` inside `kwargs` to get that instead, since
+  this field's own `nothing` means "let PaCMAPs pick its ordinary default").
+- `n_consensus::Int=1`: number of independent PaCMAP fits combined via Procrustes consensus
+  (see `fit(ConsensusPaCMAP, …)`). Each fit's diversity comes from its mid-near/further-point
+  pair sampling; there is no `n_median`-style predict-time smoothing here (unlike
+  [`UMAPReducer`](@ref)) since `PaCMAPs.predict` is deterministic — see `ConsensusPaCMAP`'s
+  docstring.
+- `kwargs`: forwarded to `fit(ConsensusPaCMAP, …)` (e.g. `MN_ratio`, `FP_ratio`, `lr`,
+  `num_iters`, `apply_pca`, `metric`).
+
+PaCMAP has no closed-form out-of-sample map — `predict` on new points re-optimizes a small
+Adam loop against the frozen training embedding (see `PaCMAPs.predict`'s docstring). This is
+markedly more expensive per call than [`PCAReducer`](@ref)'s, though its cost scales with the
+number of *new* points only, not the training set size, and it carries none of
+[`UMAPReducer`](@ref)'s spectral-init thread-safety hazard (`fit(PaCMAP, ...)`/`predict`
+allocate fresh state per call, so `uses_umap` does not need to, and does not, cover this
+reducer — see that function's docstring).
+"""
+struct PaCMAPReducer <: Reducer
+    n_components::Union{Nothing, Int}
+    pratio::Float64
+    n_neighbors::Union{Nothing, Int}
+    n_consensus::Int
+    min_components::Int
+    kwargs::NamedTuple
+end
+function PaCMAPReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Real = 0.9,
+        n_neighbors::Union{Nothing, Int} = nothing,
+        n_consensus::Union{Nothing, Int} = nothing,
+        min_components::Int = 2, kwargs::NamedTuple = NamedTuple())
+    min_components ≥ 1 ||
+        throw(ArgumentError("min_components must be ≥ 1, got $min_components"))
+    explicit = Tuple(n for (n, v) in ((:n_neighbors, n_neighbors), (:n_consensus, n_consensus))
+    if v !== nothing)
+    _check_no_kwargs_overlap(kwargs, explicit...)
+    PaCMAPReducer(n_components, Float64(pratio), n_neighbors, something(n_consensus, 1),
+        min_components, kwargs)
+end
+
 # PCA keyword bundle. `n_components`, when set, is authoritative (`maxoutdim`); `pratio`
 # is used only when it's not. `maxoutdim` alone isn't enough to make `n_components`
 # authoritative, since `fit(PCA, ...)` always applies some `pratio` cutoff underneath it
@@ -289,6 +341,10 @@ end
 function _fit_one_reducer(spec::DMapReducer, B)
     MultivariateStats.fit(DiffusionMap, B, _reducer_nc(spec, B); kernel = spec.kernel,
         _nn_kw(spec)..., spec.kwargs...)
+end
+function _fit_one_reducer(spec::PaCMAPReducer, B)
+    MultivariateStats.fit(ConsensusPaCMAP, B, _reducer_nc(spec, B);
+        _nn_kw(spec)..., n_consensus = spec.n_consensus, spec.kwargs...)
 end
 
 """
@@ -577,7 +633,7 @@ The pipeline:
 ## Reducer specs and pairing
 
 `reducer_delay`/`reducer_phase` take the same spec types
-([`PCAReducer`](@ref)/[`UMAPReducer`](@ref)/[`DMapReducer`](@ref)), or
+([`PCAReducer`](@ref)/[`UMAPReducer`](@ref)/[`DMapReducer`](@ref)/[`PaCMAPReducer`](@ref)), or
 `nothing` to skip that stage. A scalar spec broadcasts across every target
 (each `vars_delay` variable, or each `vars_phase` group); a `Vector` must
 match the target count and pairs positionally. A `vars_*` selector given

@@ -39,9 +39,18 @@ using .DiffusionMaps
 export DiffusionMap
 export DiffusionKernel, FixedBandwidth, VariableBandwidth
 
-include("ConsensusUMAPs/ConsensusUMAPs.jl")
-using .ConsensusUMAPs
-export ConsensusUMAP
+include("PaCMAPs/PaCMAPs.jl")
+using .PaCMAPs
+export PaCMAP
+export PaCMAPPairs
+export PaCMAPInit, PCAInit, RandomInit, GivenInit, ReferenceInit
+export GradientBackend, SerialBackend
+export sample_pairs
+
+# Must load after PaCMAPs — ConsensusMAPs's `ConsensusPaCMAP` wraps `PaCMAP`.
+include("ConsensusMAPs/ConsensusMAPs.jl")
+using .ConsensusMAPs
+export ConsensusUMAP, ConsensusPaCMAP
 export spatial_median
 export ConsensusMetric, GeometricMedian, ArithmeticMean
 
@@ -82,7 +91,7 @@ include("encoding/apply.jl")     # shared stage-application primitives (used by 
 include("encoding/predict.jl")
 export predict_step, predict_step!, make_step_cache
 include("encoding/fit.jl")
-export Reducer, PCAReducer, UMAPReducer, DMapReducer
+export Reducer, PCAReducer, UMAPReducer, DMapReducer, PaCMAPReducer
 
 ## Stage 2: propagation ##
 

@@ -103,7 +103,7 @@ end
 # Shared by DelayReducer and PhaseReducer layout math.
 _reducer_outdim(r::PCA) = MultivariateStats.outdim(r)
 _reducer_outdim(r::DiffusionMap) = MultivariateStats.outdim(r)
-_reducer_outdim(r::UMAP.UMAPResult) = length(r.embedding[1])
+_reducer_outdim(r::UMAP.UMAPResult) = size(r.embedding, 1)
 _reducer_outdim(r::PaCMAP) = outdim(r)
 
 ## Encoder ##
@@ -372,9 +372,12 @@ end
 
 function MultivariateStats.predict(umap::UMAP.UMAPResult, X::AbstractMatrix{<:Real})
     Xq = _match_umap_dtype(umap, X)
-    return reduce(hcat, UMAP.transform(umap, Xq).embedding)
+    # UMAP.jl ≥0.3 returns `embedding` as an already-assembled `n_components × n` Matrix
+    # (0.2's Vector-of-Vectors, needing `reduce(hcat, ...)`, is gone — see
+    # ConsensusMAPs/fit.jl's header comment for the fuller migration note).
+    return UMAP.transform(umap, Xq).embedding
 end
 function MultivariateStats.predict(umap::UMAP.UMAPResult, x::AbstractVector{<:Real})
     Xq = _match_umap_dtype(umap, reshape(x, :, 1))
-    return UMAP.transform(umap, Xq).embedding[1]
+    return vec(UMAP.transform(umap, Xq).embedding)
 end

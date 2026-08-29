@@ -23,11 +23,11 @@ using UMAP
     @testset "n_consensus=1, n_median=1 ≡ plain UMAP.fit" begin
         Random.seed!(42)
         u_raw = UMAP.fit(X, 2)
-        emb_raw = reduce(hcat, u_raw.embedding)
+        emb_raw = u_raw.embedding
 
         Random.seed!(42)
         c = fit(ConsensusUMAP, X, 2; n_consensus = 1, n_median = 1)
-        emb_c = reduce(hcat, c.base.embedding)
+        emb_c = c.base.embedding
 
         # Fast path preserves the underlying UMAP.fit embedding byte-for-byte.
         @test emb_c == emb_raw
@@ -46,7 +46,7 @@ using UMAP
     @testset "n_consensus=3, n_median=2 preserves scale" begin
         Random.seed!(11)
         c3 = fit(ConsensusUMAP, X, 2; n_consensus = 3, n_median = 2)
-        emb_c3 = reduce(hcat, c3.base.embedding)
+        emb_c3 = c3.base.embedding
         @test size(emb_c3) == (2, n)
         @test all(s -> 0.5 < s < 20, std(emb_c3, dims = 2))
         # Stability is the geomean-scaled per-point RMS — must be non-negative and finite.
@@ -74,7 +74,7 @@ using UMAP
         Xc = make_blobs(2000, 50, 10; seed = 6)
         Random.seed!(6)
         c = fit(ConsensusUMAP, Xc, 2; n_consensus = 3)
-        emb = reduce(hcat, c.base.embedding)
+        emb = c.base.embedding
         @test size(emb) == (2, 2000)
         @test all(isfinite, emb)
         @test all(isfinite, c.stability)

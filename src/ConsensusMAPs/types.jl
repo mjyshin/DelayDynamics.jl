@@ -30,9 +30,9 @@ struct ConsensusUMAP{T <: AbstractFloat, U <: UMAP.UMAPResult}
             stability::Vector{T}) where {T <: AbstractFloat, U <: UMAP.UMAPResult}
         n_consensus ≥ 1 || throw(ArgumentError("n_consensus must be ≥ 1, got $n_consensus"))
         n_median ≥ 1 || throw(ArgumentError("n_median must be ≥ 1, got $n_median"))
-        length(stability) == length(base.embedding) || throw(
+        length(stability) == size(base.embedding, 2) || throw(
             DimensionMismatch(
-            "stability has length $(length(stability)) but base has $(length(base.embedding)) training points"
+            "stability has length $(length(stability)) but base has $(size(base.embedding, 2)) training points"
         )
         )
         return new{T, U}(base, n_consensus, n_median, stability)
@@ -55,13 +55,13 @@ indim(c::ConsensusUMAP) = size(c.base.data, 1)
 
 Number of embedding components produced by `predict`.
 """
-outdim(c::ConsensusUMAP) = length(c.base.embedding[1])
+outdim(c::ConsensusUMAP) = size(c.base.embedding, 1)
 
 Base.size(c::ConsensusUMAP) = (indim(c), outdim(c))
 Base.size(c::ConsensusUMAP, i::Int) = size(c)[i]
 
 function Base.show(io::IO, c::ConsensusUMAP{T}) where {T}
-    n = length(c.base.embedding)
+    n = size(c.base.embedding, 2)
     s = round(mean(c.stability); sigdigits = 3)
     return print(
         io, "ConsensusUMAP{$T} $(indim(c)) → $(outdim(c)) components ",

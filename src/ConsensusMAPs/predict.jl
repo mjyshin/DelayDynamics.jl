@@ -1,8 +1,10 @@
 ## predict ##
 
 function _median_predict_matrix(u::UMAP.UMAPResult, X::AbstractMatrix, n_median::Int)
+    # `.embedding` is already the `n_components × n` Matrix `transform` returns (UMAP.jl
+    # ≥0.3 — no `hcat`/splat needed to assemble it from a Vector-of-Vectors anymore).
     stack = cat(
-        [hcat(UMAP.transform(u, _match_umap_dtype(u, X)).embedding...) for _ in 1:n_median]...,
+        [UMAP.transform(u, _match_umap_dtype(u, X)).embedding for _ in 1:n_median]...,
         dims = 3
     )
     return dropdims(median(stack; dims = 3), dims = 3)
@@ -29,7 +31,7 @@ suppress SGD negative-sampling noise. With `n_median == 1`, a single call.
 function predict(c::ConsensusUMAP, X::AbstractMatrix{<:Real})
     Xq = _match_umap_dtype(c.base, X)
     if c.n_median == 1
-        return reduce(hcat, UMAP.transform(c.base, Xq).embedding)
+        return UMAP.transform(c.base, Xq).embedding
     end
     return _median_predict_matrix(c.base, Xq, c.n_median)
 end

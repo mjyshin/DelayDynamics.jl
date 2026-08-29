@@ -52,8 +52,8 @@ function fit(
     # here. n_median is stored and applied at predict time only.
     if n_consensus == 1
         u = UMAP.fit(Xm, n_components; kwargs...)
-        T = eltype(u.embedding[1])
-        return ConsensusUMAP{T}(u, 1, n_median, zeros(T, length(u.embedding)))
+        T = eltype(u.embedding)
+        return ConsensusUMAP{T}(u, 1, n_median, zeros(T, size(u.embedding, 2)))
     end
 
     # (1) Run n_consensus independent fits
@@ -61,12 +61,15 @@ function fit(
 
     # The element type we'll use for the consensus + stability outputs is whatever
     # UMAP picks for its embedding (currently always Float64 due to spectral init).
-    T = eltype(umaps[1].embedding[1])
+    T = eltype(umaps[1].embedding)
 
     # (2) Use the converged trained embedding for each fit. n_median only applies
     #     at predict time. Transform jitters around umap.embedding, so the fit
-    #     embedding itself is already the right representative.
-    embeddings = [reduce(hcat, u.embedding) for u in umaps]
+    #     embedding itself is already the right representative. `UMAPResult.embedding` is
+    #     already an `n_components × n` Matrix (UMAP.jl ≥0.3 — 0.2's Vector-of-Vectors
+    #     representation, which needed `reduce(hcat, ...)` here, is gone); `Matrix(...)`
+    #     below only guards against a non-concrete wrapper type, not a shape change.
+    embeddings = [Matrix(u.embedding) for u in umaps]
 
     # (3) GPA consensus across fits.
     consensus, stability = procrustes(embeddings; metric = metric)
@@ -74,16 +77,11 @@ function fit(
     # (4) Swap the consensus embedding into a UMAPResult (using umaps[1] as the
     #     carrier). Its `data`, `config`, `knns_dists` are read by `UMAP.transform`
     #     and are all consistent with the consensus. `fs_sets` and `graph` are
-    #     stored but not consulted by transform.
-    #
-    # `UMAP.initialize_embedding` does `embed = V[]; push!(embed, …)`, and the
-    # pushed point is a freshly-built `Vector{T}`. Each column MUST be materialized
-    # into `Vector{T}` rather than handing over `SubArray` views, or the inner
-    # push will fail to convert.
-    consensus_vov = [Vector{T}(emb) for emb in eachcol(consensus)]
+    #     stored but not consulted by transform. `consensus` is already the `n_components
+    #     × n` Matrix `UMAPResult.embedding` expects — no reshaping needed.
     base = UMAP.UMAPResult(
         umaps[1].data,
-        consensus_vov,
+        Matrix{T}(consensus),
         umaps[1].config,
         umaps[1].knns_dists,
         umaps[1].fs_sets,

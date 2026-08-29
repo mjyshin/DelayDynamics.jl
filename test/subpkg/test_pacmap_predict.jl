@@ -26,9 +26,31 @@ using Test
         y1 = predict(m, Xnew[:, 1])
         y2 = vec(predict(m, Xnew[:, 1:1]))
         @test y1 isa Vector{Float32}
-        # Each call re-optimizes (not a fixed function — see predict's docstring), so these
-        # need not be bit-identical; both should land in a comparable, sane region.
         @test length(y1) == 2
+        @test y1 == y2
+    end
+
+    @testset "predict(m, X_new) is deterministic (bit-identical across repeated calls)" begin
+        # No RNG touched, fixed accumulation order (see predict's docstring) — unlike the
+        # reference package's own `transform`, repeated calls are not just "similar", they're
+        # bit-identical.
+        @test predict(m, Xnew) == predict(m, Xnew)
+    end
+
+    @testset "predict(m, X_new) cost is independent of training-set size" begin
+        # Regression guard for the self-loop-sweep performance bug: predicting the SAME new
+        # points against a much larger training set (same underlying data, replicated) must
+        # not take meaningfully longer — a symptom of a hidden O(n_train) sweep would show up
+        # here as growth roughly proportional to n_train.
+        Xtrain_big = hcat(Xtrain, Xtrain, Xtrain, Xtrain, Xtrain, Xtrain, Xtrain, Xtrain)
+        m_big = fit(PaCMAP, Xtrain_big, 2; random_state = 20260525)
+        predict(m_big, Xnew)    # warm up (JIT)
+        predict(m, Xnew)
+        t_small = @elapsed predict(m, Xnew)
+        t_big = @elapsed predict(m_big, Xnew)
+        # 8x the training points; a healthy margin above 1x guards against O(n_train) growth
+        # (which would show ~8x here) while tolerating ordinary run-to-run noise.
+        @test t_big < 4 * t_small
     end
 
     @testset "new points land near their nearest training neighbors, not randomly" begin

@@ -244,7 +244,8 @@ Consensus-PaCMAP reduction (`fit(ConsensusPaCMAP, …)`).
 
 PaCMAP has no closed-form out-of-sample map — `predict` on new points re-optimizes a small
 Adam loop against the frozen training embedding (see `PaCMAPs.predict`'s docstring). This is
-markedly more expensive per call than [`PCAReducer`](@ref)'s, though it carries none of
+markedly more expensive per call than [`PCAReducer`](@ref)'s, though its cost scales with the
+number of *new* points only, not the training set size, and it carries none of
 [`UMAPReducer`](@ref)'s spectral-init thread-safety hazard (`fit(PaCMAP, ...)`/`predict`
 allocate fresh state per call, so `uses_umap` does not need to, and does not, cover this
 reducer — see that function's docstring).

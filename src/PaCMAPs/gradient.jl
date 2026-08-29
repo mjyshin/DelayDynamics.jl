@@ -114,3 +114,63 @@ function _pacmap_grad!(
 
     return nothing
 end
+
+"""
+    _pacmap_grad_transform!(grad_new, loss, Y_new, Y_train, neighbors_new, w_NB) -> nothing
+
+Neighbor-only gradient for [`predict`](@ref)`(m, X_new)`'s out-of-sample optimization:
+`Y_train` (`n_components × n_train`) is **frozen** (read-only, never written), `Y_new`
+(`n_components × n_new`) is what's being optimized, and `neighbors_new` (`k × n_new`) holds
+each new point's `k` nearest **training**-point indices (into `Y_train`) — no mid-near or
+further pairs, matching the reference package's own `transform` (see [`predict`](@ref)'s
+docstring).
+
+This is the same math as [`_pacmap_grad!`](@ref)'s neighbor-pair branch specialized to a
+frozen reference set, **not** an approximation of it: calling the general kernel on
+`hcat(Y_train, Y_new)` with `n_train` self-loop pairs appended (one per training column, so
+every column has a pairs-array entry) computes the identical `grad_new` values here, because
+(a) a self-loop's `Δ = Y[:,i] - Y[:,i] = 0` contributes exactly zero to every training
+column's own gradient slot, and (b) the general kernel's writes *into* the training columns'
+gradient (the `j`-side of each neighbor pair) are moot either way, since the caller
+immediately zeros them before the Adam step. What the self-loop formulation actually costs is
+an O(n_train·k) sweep every iteration that only ever produces zeros — this function skips
+that sweep entirely, so predicting `n_new` points costs `O(n_new·k)` per iteration,
+independent of training-set size `n_train` (previously the dominant cost: for `n_train ≫
+n_new`, predicting even a single point still paid the full training-graph traversal).
+
+`loss` is a length-1 `Float64` vector, overwritten with the total (un-averaged) neighbor
+loss — diagnostic-only, matching [`_pacmap_grad!`](@ref)'s loss convention.
+"""
+function _pacmap_grad_transform!(
+        grad_new::Matrix{T}, loss::Vector{Float64}, Y_new::Matrix{T}, Y_train::Matrix{T},
+        neighbors_new::Matrix{Int32}, w_NB::T
+) where {T <: AbstractFloat}
+    dim, n_new = size(Y_new)
+    size(grad_new) == (dim, n_new) || throw(DimensionMismatch("grad_new must be $(dim)×$(n_new)"))
+    size(Y_train, 1) == dim || throw(DimensionMismatch("Y_train must have $dim rows"))
+    size(neighbors_new, 2) == n_new ||
+        throw(DimensionMismatch("neighbors_new must have $n_new columns"))
+    length(loss) == 1 || throw(DimensionMismatch("loss must have length 1"))
+
+    fill!(grad_new, zero(T))
+    y_ij = Vector{T}(undef, dim)
+    w_NB64 = Float64(w_NB)
+    total_loss = 0.0
+
+    @inbounds for i in 1:n_new, r in axes(neighbors_new, 1)
+        j = Int(neighbors_new[r, i])    # index into Y_train — frozen, never written
+        d_ij = 1.0
+        for d in 1:dim
+            y_ij[d] = Y_new[d, i] - Y_train[d, j]
+            d_ij += Float64(y_ij[d]^2)
+        end
+        total_loss += w_NB64 * (d_ij / (10.0 + d_ij))
+        c = w_NB64 * (20.0 / (10.0 + d_ij)^2)
+        for d in 1:dim
+            grad_new[d, i] = T(Float64(grad_new[d, i]) + c * Float64(y_ij[d]))
+        end
+    end
+
+    loss[1] = total_loss
+    return nothing
+end

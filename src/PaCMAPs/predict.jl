@@ -13,13 +13,20 @@ predict(m::PaCMAP) = copy(m.Y)
 
 Embed new points `X_new` (`indim(m) × n_new`) into `m`'s existing embedding space.
 
-**This is not a true out-of-sample map.** Like the reference package's own `transform`, this
-re-optimizes: it builds neighbor pairs from each new point to its nearest *training* points
-only (no mid-near or further pairs — gotcha #13), initializes each new point at the mean
-position of those neighbors' training embedding, and runs Adam with the training embedding
-**frozen** (its gradient zeroed every step). Calling this twice on the same new points can
-place them slightly differently each time, since it is a fresh optimization, not a fixed
-function — the reference package's own docstring carries the same caveat.
+**This is not a closed-form out-of-sample map.** Like the reference package's own
+`transform`, this re-optimizes: it builds neighbor pairs from each new point to its nearest
+*training* points only (no mid-near or further pairs — gotcha #13), initializes each new
+point at the mean position of those neighbors' training embedding, and runs Adam with the
+training embedding **frozen** (via [`_pacmap_grad_transform!`](@ref), which never writes to
+the training side at all — see its docstring). Unlike the reference package's own
+`transform` (whose docstring warns repeated calls can place points differently, due to
+Numba's unsynchronized multi-threaded gradient accumulation), this is deterministic: no RNG
+is touched anywhere in this method, and the gradient/Adam steps have a fixed, single-threaded
+accumulation order — calling this twice on the same `m`/`X_new` returns bit-identical output.
+
+Cost is `O(n_new · n_neighbors · sum(m.num_iters))`, **independent of the training set size**
+— see [`_pacmap_grad_transform!`](@ref)'s docstring for why placing new points does not
+revisit the training graph.
 
 Currently supported only when `m` was fit with the `D≤100` preprocessing branch (i.e.
 `apply_pca=false`, or `apply_pca=true` with `indim(m)≤100` — the common case). When the
@@ -44,49 +51,33 @@ function predict(m::PaCMAP{T}, X_new::AbstractMatrix{<:Real}) where {T <: Abstra
     Xn = (Xn .- m.xmin) ./ m.xmax
     Xn = Xn .- m.center
 
-    n_train = size(m.X, 2)
     n_new = size(Xn, 2)
     k = m.n_neighbors
 
     idxs, _ = knn(m.tree, Xn, k)    # each idxs[j]::Vector{Int}, k training-point indices
 
-    # Self-loop trick: reuse `_pacmap_grad!`/`_adam_step!` unmodified by giving every
-    # TRAINING column k self-loops (Δ=0 always, so they contribute exactly zero gradient and
-    # a constant, ignored loss term) and giving every NEW column its real training-neighbor
-    # pairs. Combined with zeroing the training columns' gradient before each Adam step
-    # (below), this reproduces the reference's own "freeze the training embedding" behavior
-    # without a second gradient-kernel implementation.
-    n = n_train + n_new
-    neighbors = Matrix{Int32}(undef, k, n)
-    @inbounds for i in 1:n_train
-        neighbors[:, i] .= Int32(i)
+    neighbors_new = Matrix{Int32}(undef, k, n_new)
+    @inbounds for j in 1:n_new, r in 1:k
+        neighbors_new[r, j] = Int32(idxs[j][r])
     end
-    @inbounds for j in 1:n_new
-        for r in 1:k
-            neighbors[r, n_train + j] = Int32(idxs[j][r])
-        end
-    end
-    pairs = PaCMAPPairs(neighbors, Matrix{Int32}(undef, 0, n), Matrix{Int32}(undef, 0, n), n)
 
-    Y_new_init = Matrix{T}(undef, outdim(m), n_new)
+    Y_new = Matrix{T}(undef, outdim(m), n_new)
     @inbounds for j in 1:n_new
-        Y_new_init[:, j] .= vec(mean(view(m.Y, :, idxs[j]); dims = 2))
+        Y_new[:, j] .= vec(mean(view(m.Y, :, idxs[j]); dims = 2))
     end
-    Y = hcat(m.Y, Y_new_init)
 
     total_iters = sum(m.num_iters)
-    state = _adam_state(Y, m.lr)
-    grad = zeros(T, outdim(m), n)
-    loss = zeros(Float64, 3)
+    state = _adam_state(Y_new, m.lr)
+    grad_new = zeros(T, outdim(m), n_new)
+    loss = zeros(Float64, 1)
 
     for itr in 0:(total_iters - 1)
         w_NB, _, _ = T.(_phase_weights(itr, m.num_iters))    # w_MN/w_FP unused: no such pairs
-        _pacmap_grad!(grad, loss, Y, pairs, w_NB, zero(T), zero(T))
-        grad[:, 1:n_train] .= zero(T)    # freeze the training embedding
-        state = _adam_step!(Y, grad, state)
+        _pacmap_grad_transform!(grad_new, loss, Y_new, m.Y, neighbors_new, w_NB)
+        state = _adam_step!(Y_new, grad_new, state)
     end
 
-    return Y[:, (n_train + 1):end]
+    return Y_new
 end
 
 function predict(m::PaCMAP{T}, x::AbstractVector{<:Real}) where {T <: AbstractFloat}

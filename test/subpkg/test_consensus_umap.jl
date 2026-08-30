@@ -20,13 +20,13 @@ using UMAP
         @test length(c.stability) == n
     end
 
-    @testset "n_consensus=1, n_median=1 ≡ plain UMAP.fit" begin
+    @testset "n_embeddings=1, n_transforms=1 ≡ plain UMAP.fit" begin
         Random.seed!(42)
         u_raw = UMAP.fit(X, 2)
         emb_raw = u_raw.embedding
 
         Random.seed!(42)
-        c = fit(ConsensusUMAP, X, 2; n_consensus = 1, n_median = 1)
+        c = fit(ConsensusUMAP, X, 2; n_embeddings = 1, n_transforms = 1)
         emb_c = c.base.embedding
 
         # Fast path preserves the underlying UMAP.fit embedding byte-for-byte.
@@ -36,16 +36,16 @@ using UMAP
 
     @testset "predict on training data, natural scale" begin
         Random.seed!(7)
-        c = fit(ConsensusUMAP, X, 2; n_consensus = 1, n_median = 1)
+        c = fit(ConsensusUMAP, X, 2; n_embeddings = 1, n_transforms = 1)
         Z = predict(c, X)
         @test size(Z) == (2, n)
         # UMAP natural per-axis spread should be O(1) — at least not collapsed.
         @test all(s -> 0.1 < s < 100, std(Z, dims = 2))
     end
 
-    @testset "n_consensus=3, n_median=2 preserves scale" begin
+    @testset "n_embeddings=3, n_transforms=2 preserves scale" begin
         Random.seed!(11)
-        c3 = fit(ConsensusUMAP, X, 2; n_consensus = 3, n_median = 2)
+        c3 = fit(ConsensusUMAP, X, 2; n_embeddings = 3, n_transforms = 2)
         emb_c3 = c3.base.embedding
         @test size(emb_c3) == (2, n)
         @test all(s -> 0.5 < s < 20, std(emb_c3, dims = 2))
@@ -54,8 +54,8 @@ using UMAP
         @test all(isfinite, c3.stability)
     end
 
-    @testset "n_consensus>1 on genuinely clustered data (previously untested — see below)" begin
-        # Neither this file nor test_consensus_pacmap.jl previously ran n_consensus>1 on
+    @testset "n_embeddings>1 on genuinely clustered data (previously untested — see below)" begin
+        # Neither this file nor test_consensus_pacmap.jl previously ran n_embeddings>1 on
         # anything but unstructured Gaussian noise, so a real gap went unexercised: on
         # well-separated cluster data, independent UMAP fits' own random/spectral init can
         # diverge enough that procrustes's L≥3 GPA loop hits `_ten_berge_scale`'s "no joint
@@ -73,7 +73,7 @@ using UMAP
         end
         Xc = make_blobs(2000, 50, 10; seed = 6)
         Random.seed!(6)
-        c = fit(ConsensusUMAP, Xc, 2; n_consensus = 3)
+        c = fit(ConsensusUMAP, Xc, 2; n_embeddings = 3)
         emb = c.base.embedding
         @test size(emb) == (2, 2000)
         @test all(isfinite, emb)

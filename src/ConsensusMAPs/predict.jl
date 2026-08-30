@@ -1,10 +1,10 @@
 ## predict ##
 
-function _median_predict_matrix(u::UMAP.UMAPResult, X::AbstractMatrix, n_median::Int)
+function _median_predict_matrix(u::UMAP.UMAPResult, X::AbstractMatrix, n_transforms::Int)
     # `.embedding` is already the `n_components × n` Matrix `transform` returns (UMAP.jl
     # ≥0.3 — no `hcat`/splat needed to assemble it from a Vector-of-Vectors anymore).
     stack = cat(
-        [UMAP.transform(u, _match_umap_dtype(u, X)).embedding for _ in 1:n_median]...,
+        [UMAP.transform(u, _match_umap_dtype(u, X)).embedding for _ in 1:n_transforms]...,
         dims = 3
     )
     return dropdims(median(stack; dims = 3), dims = 3)
@@ -24,16 +24,16 @@ end
     predict(c::ConsensusUMAP, X) -> Matrix
     predict(c::ConsensusUMAP, x) -> Vector
 
-Embed `X` into the consensus space. With `n_median > 1`, runs `UMAP.transform`
-`n_median` times and returns the coordinate-wise median across those runs to
-suppress SGD negative-sampling noise. With `n_median == 1`, a single call.
+Embed `X` into the consensus space. With `n_transforms > 1`, runs `UMAP.transform`
+`n_transforms` times and returns the coordinate-wise median across those runs to
+suppress SGD negative-sampling noise. With `n_transforms == 1`, a single call.
 """
 function predict(c::ConsensusUMAP, X::AbstractMatrix{<:Real})
     Xq = _match_umap_dtype(c.base, X)
-    if c.n_median == 1
+    if c.n_transforms == 1
         return UMAP.transform(c.base, Xq).embedding
     end
-    return _median_predict_matrix(c.base, Xq, c.n_median)
+    return _median_predict_matrix(c.base, Xq, c.n_transforms)
 end
 
 predict(c::ConsensusUMAP, x::AbstractVector{<:Real}) = vec(predict(c, reshape(x, :, 1)))
@@ -44,7 +44,7 @@ predict(c::ConsensusUMAP, x::AbstractVector{<:Real}) = vec(predict(c, reshape(x,
 
 Embed `X` into the consensus space, via `PaCMAPs.predict` on the consensus-swapped `base`
 model. Deterministic (bit-identical across repeated calls on the same input) — see
-[`ConsensusPaCMAP`](@ref)'s docstring for why there is no `n_median`-style call-averaging
+[`ConsensusPaCMAP`](@ref)'s docstring for why there is no `n_transforms`-style call-averaging
 here, unlike [`ConsensusUMAP`](@ref).
 """
 predict(c::ConsensusPaCMAP, X::AbstractMatrix{<:Real}) = predict(c.base, X)

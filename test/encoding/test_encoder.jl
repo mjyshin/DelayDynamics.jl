@@ -288,10 +288,10 @@ end
         @test_throws ArgumentError UMAPReducer(
             n_neighbors = 8, kwargs = (; n_neighbors = 99))
         @test_throws ArgumentError UMAPReducer(
-            n_consensus = 3, kwargs = (; n_consensus = 99))
-        @test_throws ArgumentError UMAPReducer(n_median = 3, kwargs = (; n_median = 99))
-        @test UMAPReducer(kwargs = (; n_consensus = 5)).n_consensus == 1  # field untouched
-        @test UMAPReducer(n_consensus = 5).n_consensus == 5
+            n_embeddings = 3, kwargs = (; n_embeddings = 99))
+        @test_throws ArgumentError UMAPReducer(n_transforms = 3, kwargs = (; n_transforms = 99))
+        @test UMAPReducer(kwargs = (; n_embeddings = 5)).n_embeddings == 1  # field untouched
+        @test UMAPReducer(n_embeddings = 5).n_embeddings == 5
     end
 
     @testset "DMapReducer" begin
@@ -308,9 +308,9 @@ end
         @test_throws ArgumentError PaCMAPReducer(
             n_neighbors = 8, kwargs = (; n_neighbors = 99))
         @test_throws ArgumentError PaCMAPReducer(
-            n_consensus = 3, kwargs = (; n_consensus = 99))
-        @test PaCMAPReducer(kwargs = (; n_consensus = 5)).n_consensus == 1  # field untouched
-        @test PaCMAPReducer(n_consensus = 5).n_consensus == 5
+            n_embeddings = 3, kwargs = (; n_embeddings = 99))
+        @test PaCMAPReducer(kwargs = (; n_embeddings = 5)).n_embeddings == 1  # field untouched
+        @test PaCMAPReducer(n_embeddings = 5).n_embeddings == 5
     end
 end
 

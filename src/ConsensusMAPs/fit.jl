@@ -1,7 +1,7 @@
 ## fit ##
 
 """
-    fit(ConsensusUMAP, X, n_components=2; n_consensus=1, n_median=1, metric=GeometricMedian(), kwargs...)
+    fit(ConsensusUMAP, X, n_components=2; n_embeddings=1, n_transforms=1, metric=GeometricMedian(), kwargs...)
 
 Fit a [`ConsensusUMAP`](@ref) on data `X` (`D × n`). MultivariateStats-style entry
 point — analogous to `fit(PCA, X)` and `fit(DiffusionMap, X)`.
@@ -9,20 +9,20 @@ point — analogous to `fit(PCA, X)` and `fit(DiffusionMap, X)`.
 `n_components` is a positional argument with default 2.
 
 # Stochasticity controls
-- `n_consensus::Int=1`: number of independent UMAP fits to combine via Procrustes
+- `n_embeddings::Int=1`: number of independent UMAP fits to combine via Procrustes
   consensus (Wang & Mahadevan 2008, ICML). Each fit gets a fresh random init, so the
   consensus averages out basin-to-basin variance.
-- `n_median::Int=1`: number of `UMAP.transform` calls medianed per `predict`
+- `n_transforms::Int=1`: number of `UMAP.transform` calls medianed per `predict`
   invocation. Smooths the per-call SGD (negative-sampling) noise.
 - `metric::`[`ConsensusMetric`](@ref)`=GeometricMedian()`: consensus metric across the
-  `n_consensus` fits. `GeometricMedian()` uses the Frobenius geometric median (50%
+  `n_embeddings` fits. `GeometricMedian()` uses the Frobenius geometric median (50%
   breakdown — recommended). `ArithmeticMean()` uses the arithmetic mean.
 
 Remaining kwargs are forwarded to `UMAP.fit`.
 
 ```julia
 c = fit(ConsensusUMAP, X)                        # 2 components (default)
-c = fit(ConsensusUMAP, X, 3; n_consensus=5, n_median=3)
+c = fit(ConsensusUMAP, X, 3; n_embeddings=5, n_transforms=3)
 Z = predict(c, X)
 ```
 """
@@ -30,13 +30,13 @@ function fit(
         ::Type{ConsensusUMAP},
         X::AbstractMatrix{<:Real},
         n_components::Int = 2;
-        n_consensus::Int = 1,
-        n_median::Int = 1,
+        n_embeddings::Int = 1,
+        n_transforms::Int = 1,
         metric::ConsensusMetric = GeometricMedian(),
         kwargs...
 )
-    n_consensus ≥ 1 || throw(ArgumentError("n_consensus must be ≥ 1"))
-    n_median ≥ 1 || throw(ArgumentError("n_median must be ≥ 1"))
+    n_embeddings ≥ 1 || throw(ArgumentError("n_embeddings must be ≥ 1"))
+    n_transforms ≥ 1 || throw(ArgumentError("n_transforms must be ≥ 1"))
 
     # Materialize to a plain Matrix. UMAP.jl's `transform` requires future queries to have
     # the *exact* concrete type of the fitted `result.data` (see `_match_umap_dtype` in
@@ -48,22 +48,22 @@ function fit(
 
     # Fast path: a single fit. `umap.embedding` IS the converged training embedding.
     # UMAP.fit runs hundreds of SGD epochs (move_ref=true). Transform runs 30 at lr/4
-    # with the reference frozen. There is no benefit to running transform n_median times
-    # here. n_median is stored and applied at predict time only.
-    if n_consensus == 1
+    # with the reference frozen. There is no benefit to running transform n_transforms times
+    # here. n_transforms is stored and applied at predict time only.
+    if n_embeddings == 1
         u = UMAP.fit(Xm, n_components; kwargs...)
         T = eltype(u.embedding)
-        return ConsensusUMAP{T}(u, 1, n_median, zeros(T, size(u.embedding, 2)))
+        return ConsensusUMAP{T}(u, 1, n_transforms, zeros(T, size(u.embedding, 2)))
     end
 
-    # (1) Run n_consensus independent fits
-    umaps = [UMAP.fit(Xm, n_components; kwargs...) for _ in 1:n_consensus]
+    # (1) Run n_embeddings independent fits
+    umaps = [UMAP.fit(Xm, n_components; kwargs...) for _ in 1:n_embeddings]
 
     # The element type we'll use for the consensus + stability outputs is whatever
     # UMAP picks for its embedding (currently always Float64 due to spectral init).
     T = eltype(umaps[1].embedding)
 
-    # (2) Use the converged trained embedding for each fit. n_median only applies
+    # (2) Use the converged trained embedding for each fit. n_transforms only applies
     #     at predict time. Transform jitters around umap.embedding, so the fit
     #     embedding itself is already the right representative. `UMAPResult.embedding` is
     #     already an `n_components × n` Matrix (UMAP.jl ≥0.3 — 0.2's Vector-of-Vectors
@@ -87,11 +87,11 @@ function fit(
         umaps[1].fs_sets,
         umaps[1].graph
     )
-    return ConsensusUMAP{T}(base, n_consensus, n_median, stability)
+    return ConsensusUMAP{T}(base, n_embeddings, n_transforms, stability)
 end
 
 """
-    fit(ConsensusPaCMAP, X, n_components=2; n_consensus=1, metric=GeometricMedian(), kwargs...)
+    fit(ConsensusPaCMAP, X, n_components=2; n_embeddings=1, metric=GeometricMedian(), kwargs...)
 
 Fit a [`ConsensusPaCMAP`](@ref) on data `X` (`D × n`). MultivariateStats-style entry
 point — analogous to `fit(PCA, X)` and `fit(ConsensusUMAP, X)`.
@@ -99,7 +99,7 @@ point — analogous to `fit(PCA, X)` and `fit(ConsensusUMAP, X)`.
 `n_components` is a positional argument with default 2.
 
 # Stochasticity controls
-- `n_consensus::Int=1`: number of independent PaCMAP fits to combine via Procrustes
+- `n_embeddings::Int=1`: number of independent PaCMAP fits to combine via Procrustes
   consensus (Wang & Mahadevan 2008, ICML). With PaCMAP's default `init=PCAInit()`, each
   fit's diversity comes entirely from its mid-near/further-point pair *sampling* — unlike
   UMAP's SGD, PaCMAP's optimization is deterministic full-batch gradient descent given a
@@ -111,7 +111,7 @@ Remaining kwargs are forwarded to `fit(PaCMAP, …)`.
 
 ```julia
 c = fit(ConsensusPaCMAP, X)                        # 2 components (default)
-c = fit(ConsensusPaCMAP, X, 3; n_consensus=5)
+c = fit(ConsensusPaCMAP, X, 3; n_embeddings=5)
 Z = predict(c, X)
 ```
 """
@@ -119,17 +119,17 @@ function fit(
         ::Type{ConsensusPaCMAP},
         X::AbstractMatrix{<:Real},
         n_components::Int = 2;
-        n_consensus::Int = 1,
+        n_embeddings::Int = 1,
         metric::ConsensusMetric = GeometricMedian(),
         kwargs...
 )
-    n_consensus ≥ 1 || throw(ArgumentError("n_consensus must be ≥ 1"))
+    n_embeddings ≥ 1 || throw(ArgumentError("n_embeddings must be ≥ 1"))
 
     T0 = float(eltype(X))
     Xm = X isa Matrix{T0} ? X : Matrix{T0}(X)
 
     # Fast path: a single fit — no alignment/consensus needed.
-    if n_consensus == 1
+    if n_embeddings == 1
         m = fit(PaCMAP, Xm, n_components; kwargs...)
         T = eltype(m)
         return ConsensusPaCMAP{T}(m, 1, zeros(T, size(m.Y, 2)))
@@ -137,13 +137,13 @@ function fit(
 
     if haskey(kwargs, :pairs) && !isnothing(kwargs[:pairs])
         throw(ArgumentError(
-            "pairs=<...> pins every one of the n_consensus=$n_consensus fits to an " *
+            "pairs=<...> pins every one of the n_embeddings=$n_embeddings fits to an " *
             "identical graph — including identical mid-near/further pairs, the one thing " *
-            "that's supposed to differ per fit — producing n_consensus identical " *
-            "embeddings; omit pairs= (or use n_consensus=1) for a genuine consensus."
+            "that's supposed to differ per fit — producing n_embeddings identical " *
+            "embeddings; omit pairs= (or use n_embeddings=1) for a genuine consensus."
         ))
     end
-    # Unlike the n_consensus==1 fast path above (which forwards `kwargs...` straight into
+    # Unlike the n_embeddings==1 fast path above (which forwards `kwargs...` straight into
     # `fit(PaCMAP, ...)` and lets ITS signature reject an unrecognized keyword), this branch
     # picks individual keywords out of `kwargs` by name below rather than splatting the whole
     # bag into one call — so an unrecognized keyword here would otherwise be silently dropped
@@ -164,8 +164,8 @@ function fit(
     # (1) Build the neighbor graph ONCE — deterministic given (X, n_neighbors, MN_ratio,
     #     FP_ratio, apply_pca), no RNG involved anywhere in it (see
     #     `PaCMAPs._pacmap_graph_prep`'s own docstring) — and reuse it across all
-    #     `n_consensus` fits below, instead of rebuilding it (the dominant cost of a PaCMAP
-    #     fit — k-NN tree construction and search) `n_consensus` times over for a result
+    #     `n_embeddings` fits below, instead of rebuilding it (the dominant cost of a PaCMAP
+    #     fit — k-NN tree construction and search) `n_embeddings` times over for a result
     #     that's provably identical every time.
     n_neighbors = get(kwargs, :n_neighbors, 10)
     MN_ratio = get(kwargs, :MN_ratio, 0.5)
@@ -176,7 +176,7 @@ function fit(
         Xm, n_components; n_neighbors, MN_ratio, FP_ratio, apply_pca, distance
     )
 
-    # (2) Run n_consensus independent optimizations against the shared graph — cross-fit
+    # (2) Run n_embeddings independent optimizations against the shared graph — cross-fit
     #     diversity still comes entirely from each call's own fresh mid-near/further-point
     #     draw (via `rng`, threaded through exactly as `fit(PaCMAP, ...)` itself would),
     #     matching this function's own docstring claim about where diversity comes from.
@@ -188,7 +188,7 @@ function fit(
     for (k, v) in pairs(kwargs)
     if k in (:init, :MN_ratio, :FP_ratio, :lr, :num_iters, :backend, :snapshots, :rng)
     )
-    models = [PaCMAPs._pacmap_optimize(prep; optimize_kwargs...) for _ in 1:n_consensus]
+    models = [PaCMAPs._pacmap_optimize(prep; optimize_kwargs...) for _ in 1:n_embeddings]
     T = eltype(models[1])
 
     # (2) GPA consensus across fits' training embeddings.
@@ -205,5 +205,5 @@ function fit(
         m1.n_in, m1.n_neighbors, m1.n_MN, m1.n_FP, m1.MN_ratio, m1.FP_ratio, m1.lr,
         m1.num_iters, m1.apply_pca, m1.loss, m1.snapshot_iters, m1.snapshots
     )
-    return ConsensusPaCMAP{T}(base, n_consensus, stability)
+    return ConsensusPaCMAP{T}(base, n_embeddings, stability)
 end

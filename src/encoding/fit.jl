@@ -142,8 +142,8 @@ function PCAReducer(; n_components::Union{Nothing, Int} = nothing,
 end
 
 """
-    UMAPReducer(; n_components=nothing, pratio=0.9, n_neighbors=nothing, n_consensus=1,
-                n_median=1, min_components=2, kwargs=NamedTuple())
+    UMAPReducer(; n_components=nothing, pratio=0.9, n_neighbors=nothing, n_embeddings=1,
+                n_transforms=1, min_components=2, kwargs=NamedTuple())
 
 Consensus-UMAP reduction.
 
@@ -153,7 +153,7 @@ Consensus-UMAP reduction.
 - `n_neighbors`: k-NN graph size. `nothing` (default) defers to `UMAP.jl`'s
   own default (currently 15) — a fixed structure dial, not one that scales
   with sample size (unlike [`DMapReducer`](@ref)'s).
-- `n_consensus`/`n_median`: stochasticity controls forwarded to
+- `n_embeddings`/`n_transforms`: stochasticity controls forwarded to
   `fit(ConsensusUMAP, …)` (independent UMAP fits consensused, and
   `transform` calls medianed per `predict`; see that docstring).
 - `kwargs`: forwarded to `fit(ConsensusUMAP, …)` (e.g. `metric`).
@@ -162,24 +162,24 @@ struct UMAPReducer <: Reducer
     n_components::Union{Nothing, Int}
     pratio::Float64
     n_neighbors::Union{Nothing, Int}
-    n_consensus::Int
-    n_median::Int
+    n_embeddings::Int
+    n_transforms::Int
     min_components::Int
     kwargs::NamedTuple
 end
 function UMAPReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Real = 0.9,
         n_neighbors::Union{Nothing, Int} = nothing,
-        n_consensus::Union{Nothing, Int} = nothing,
-        n_median::Union{Nothing, Int} = nothing,
+        n_embeddings::Union{Nothing, Int} = nothing,
+        n_transforms::Union{Nothing, Int} = nothing,
         min_components::Int = 2, kwargs::NamedTuple = NamedTuple())
     min_components ≥ 1 ||
         throw(ArgumentError("min_components must be ≥ 1, got $min_components"))
     explicit = Tuple(n
-    for (n, v) in ((:n_neighbors, n_neighbors), (:n_consensus, n_consensus),
-            (:n_median, n_median)) if v !== nothing)
+    for (n, v) in ((:n_neighbors, n_neighbors), (:n_embeddings, n_embeddings),
+            (:n_transforms, n_transforms)) if v !== nothing)
     _check_no_kwargs_overlap(kwargs, explicit...)
     UMAPReducer(n_components, Float64(pratio), n_neighbors,
-        something(n_consensus, 1), something(n_median, 1), min_components, kwargs)
+        something(n_embeddings, 1), something(n_transforms, 1), min_components, kwargs)
 end
 
 """
@@ -224,7 +224,7 @@ function DMapReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Real
 end
 
 """
-    PaCMAPReducer(; n_components=nothing, pratio=0.9, n_neighbors=nothing, n_consensus=1,
+    PaCMAPReducer(; n_components=nothing, pratio=0.9, n_neighbors=nothing, n_embeddings=1,
                   min_components=2, kwargs=NamedTuple())
 
 Consensus-PaCMAP reduction (`fit(ConsensusPaCMAP, …)`).
@@ -237,9 +237,9 @@ Consensus-PaCMAP reduction (`fit(ConsensusPaCMAP, …)`).
   (`10`, unconditionally — *not* the size-adaptive rule `PaCMAPs.fit(...; n_neighbors=
   nothing)` opts into; pass `n_neighbors=nothing` inside `kwargs` to get that instead, since
   this field's own `nothing` means "let PaCMAPs pick its ordinary default").
-- `n_consensus::Int=1`: number of independent PaCMAP fits combined via Procrustes consensus
+- `n_embeddings::Int=1`: number of independent PaCMAP fits combined via Procrustes consensus
   (see `fit(ConsensusPaCMAP, …)`). Each fit's diversity comes from its mid-near/further-point
-  pair sampling; there is no `n_median`-style predict-time smoothing here (unlike
+  pair sampling; there is no `n_transforms`-style predict-time smoothing here (unlike
   [`UMAPReducer`](@ref)) since `PaCMAPs.predict` is deterministic — see `ConsensusPaCMAP`'s
   docstring.
 - `kwargs`: forwarded to `fit(ConsensusPaCMAP, …)` (e.g. `MN_ratio`, `FP_ratio`, `lr`,
@@ -257,21 +257,21 @@ struct PaCMAPReducer <: Reducer
     n_components::Union{Nothing, Int}
     pratio::Float64
     n_neighbors::Union{Nothing, Int}
-    n_consensus::Int
+    n_embeddings::Int
     min_components::Int
     kwargs::NamedTuple
 end
 function PaCMAPReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Real = 0.9,
         n_neighbors::Union{Nothing, Int} = nothing,
-        n_consensus::Union{Nothing, Int} = nothing,
+        n_embeddings::Union{Nothing, Int} = nothing,
         min_components::Int = 2, kwargs::NamedTuple = NamedTuple())
     min_components ≥ 1 ||
         throw(ArgumentError("min_components must be ≥ 1, got $min_components"))
     explicit = Tuple(n
-    for (n, v) in ((:n_neighbors, n_neighbors), (:n_consensus, n_consensus))
+    for (n, v) in ((:n_neighbors, n_neighbors), (:n_embeddings, n_embeddings))
     if v !== nothing)
     _check_no_kwargs_overlap(kwargs, explicit...)
-    PaCMAPReducer(n_components, Float64(pratio), n_neighbors, something(n_consensus, 1),
+    PaCMAPReducer(n_components, Float64(pratio), n_neighbors, something(n_embeddings, 1),
         min_components, kwargs)
 end
 
@@ -342,7 +342,7 @@ end
 
 function _fit_one_reducer(spec::UMAPReducer, B)
     MultivariateStats.fit(ConsensusUMAP, B, _reducer_nc(spec, B);
-        _nn_kw(spec)..., n_consensus = spec.n_consensus, n_median = spec.n_median,
+        _nn_kw(spec)..., n_embeddings = spec.n_embeddings, n_transforms = spec.n_transforms,
         spec.kwargs...)
 end
 function _fit_one_reducer(spec::DMapReducer, B)
@@ -351,7 +351,7 @@ function _fit_one_reducer(spec::DMapReducer, B)
 end
 function _fit_one_reducer(spec::PaCMAPReducer, B)
     MultivariateStats.fit(ConsensusPaCMAP, B, _reducer_nc(spec, B);
-        _nn_kw(spec)..., n_consensus = spec.n_consensus, spec.kwargs...)
+        _nn_kw(spec)..., n_embeddings = spec.n_embeddings, spec.kwargs...)
 end
 
 """

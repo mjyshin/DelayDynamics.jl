@@ -15,27 +15,27 @@ continue to work unchanged: it only consults `data`, `config`, `embedding`,
 
 # Fields
 - `base`: the underlying `UMAP.UMAPResult` with its `embedding` set to the consensus
-- `n_consensus`: number of independent UMAP fits combined
-- `n_median`: number of `UMAP.transform` calls medianed per `predict` invocation
+- `n_embeddings`: number of independent UMAP fits combined
+- `n_transforms`: number of `UMAP.transform` calls medianed per `predict` invocation
 - `stability`: per-training-point RMS displacement across the aligned ensemble (a
-  diagnostic; length-`n` vector, all zeros when `n_consensus == 1`)
+  diagnostic; length-`n` vector, all zeros when `n_embeddings == 1`)
 """
 struct ConsensusUMAP{T <: AbstractFloat, U <: UMAP.UMAPResult}
     base::U
-    n_consensus::Int
-    n_median::Int
+    n_embeddings::Int
+    n_transforms::Int
     stability::Vector{T}
 
-    function ConsensusUMAP{T}(base::U, n_consensus::Int, n_median::Int,
+    function ConsensusUMAP{T}(base::U, n_embeddings::Int, n_transforms::Int,
             stability::Vector{T}) where {T <: AbstractFloat, U <: UMAP.UMAPResult}
-        n_consensus ≥ 1 || throw(ArgumentError("n_consensus must be ≥ 1, got $n_consensus"))
-        n_median ≥ 1 || throw(ArgumentError("n_median must be ≥ 1, got $n_median"))
+        n_embeddings ≥ 1 || throw(ArgumentError("n_embeddings must be ≥ 1, got $n_embeddings"))
+        n_transforms ≥ 1 || throw(ArgumentError("n_transforms must be ≥ 1, got $n_transforms"))
         length(stability) == size(base.embedding, 2) || throw(
             DimensionMismatch(
             "stability has length $(length(stability)) but base has $(size(base.embedding, 2)) training points"
         )
         )
-        return new{T, U}(base, n_consensus, n_median, stability)
+        return new{T, U}(base, n_embeddings, n_transforms, stability)
     end
 end
 
@@ -65,7 +65,7 @@ function Base.show(io::IO, c::ConsensusUMAP{T}) where {T}
     s = round(mean(c.stability); sigdigits = 3)
     return print(
         io, "ConsensusUMAP{$T} $(indim(c)) → $(outdim(c)) components ",
-        "(n=$n training points, n_consensus=$(c.n_consensus), n_median=$(c.n_median), ",
+        "(n=$n training points, n_embeddings=$(c.n_embeddings), n_transforms=$(c.n_transforms), ",
         "mean stability=$s)"
     )
 end
@@ -81,10 +81,10 @@ replaced by the consensus. `predict` reuses `PaCMAPs.predict` on `base` unchange
 consults `X`, `tree`, `center`/`xmin`/`xmax`/`basis`, `pairs`, and the hyperparameter fields,
 none of which are affected by swapping `Y`.
 
-Unlike [`ConsensusUMAP`](@ref), there is no `n_median` field. `PaCMAPs.predict` re-optimizes
+Unlike [`ConsensusUMAP`](@ref), there is no `n_transforms` field. `PaCMAPs.predict` re-optimizes
 via deterministic full-batch Adam against a fixed (non-random) neighbor-pair set, so repeated
 calls on the same input are bit-identical — there is no per-call noise to median away. All of
-this type's stochasticity control is at *fit* time, via `n_consensus` (each independent fit's
+this type's stochasticity control is at *fit* time, via `n_embeddings` (each independent fit's
 diversity comes from its mid-near/further-point pair *sampling*, not from the optimization
 itself — see `fit(ConsensusPaCMAP, …)`'s docstring).
 
@@ -94,24 +94,24 @@ itself — see `fit(ConsensusPaCMAP, …)`'s docstring).
 
 # Fields
 - `base`: the underlying `PaCMAP` with its `Y` set to the consensus.
-- `n_consensus`: number of independent PaCMAP fits combined.
+- `n_embeddings`: number of independent PaCMAP fits combined.
 - `stability`: per-training-point RMS displacement across the aligned ensemble (a
-  diagnostic; length-`n` vector, all zeros when `n_consensus == 1`).
+  diagnostic; length-`n` vector, all zeros when `n_embeddings == 1`).
 """
 struct ConsensusPaCMAP{T <: AbstractFloat, K}
     base::PaCMAP{T, K}
-    n_consensus::Int
+    n_embeddings::Int
     stability::Vector{T}
 
-    function ConsensusPaCMAP{T}(base::PaCMAP{T, K}, n_consensus::Int,
+    function ConsensusPaCMAP{T}(base::PaCMAP{T, K}, n_embeddings::Int,
             stability::Vector{T}) where {T <: AbstractFloat, K}
-        n_consensus ≥ 1 || throw(ArgumentError("n_consensus must be ≥ 1, got $n_consensus"))
+        n_embeddings ≥ 1 || throw(ArgumentError("n_embeddings must be ≥ 1, got $n_embeddings"))
         length(stability) == size(base.Y, 2) || throw(
             DimensionMismatch(
             "stability has length $(length(stability)) but base has $(size(base.Y, 2)) training points"
         )
         )
-        return new{T, K}(base, n_consensus, stability)
+        return new{T, K}(base, n_embeddings, stability)
     end
 end
 
@@ -141,6 +141,6 @@ function Base.show(io::IO, c::ConsensusPaCMAP{T}) where {T}
     s = round(mean(c.stability); sigdigits = 3)
     return print(
         io, "ConsensusPaCMAP{$T} $(indim(c)) → $(outdim(c))  ",
-        "(n=$n, n_consensus=$(c.n_consensus), mean stability=$s)"
+        "(n=$n, n_embeddings=$(c.n_embeddings), mean stability=$s)"
     )
 end

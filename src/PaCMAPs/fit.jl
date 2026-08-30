@@ -56,9 +56,9 @@ end
 
 ## Graph construction (shared across an ensemble) ##
 
-# Split out of `fit(PaCMAP, ...)` so `ConsensusMAPs.fit(ConsensusPaCMAP, ...; n_consensus>1)`
-# can build the neighbor graph ONCE and reuse it across all `n_consensus` independent fits,
-# instead of paying for it `n_consensus` times over. This split is a pure refactor of what
+# Split out of `fit(PaCMAP, ...)` so `ConsensusMAPs.fit(ConsensusPaCMAP, ...; n_embeddings>1)`
+# can build the neighbor graph ONCE and reuse it across all `n_embeddings` independent fits,
+# instead of paying for it `n_embeddings` times over. This split is a pure refactor of what
 # `fit(PaCMAP, ...)` already computed in the `pairs===nothing` case — see `_pacmap_optimize`
 # for the other half, and `fit`'s own body below for how the two are recombined for ordinary
 # single-fit use.
@@ -233,7 +233,7 @@ have to be listed in the filter, but never their values — see that file's call
 `MN_ratio`/`FP_ratio` are stored on the returned struct as-is (the resolved `n_MN`/`n_FP`
 counts already live in `prep`) — passed separately because [`PaCMAP`](@ref) keeps the ratio
 and the resolved count as distinct fields. Calling this repeatedly on the same `prep` with
-different `rng`s is exactly what `ConsensusMAPs.fit(ConsensusPaCMAP, ...; n_consensus>1)` does
+different `rng`s is exactly what `ConsensusMAPs.fit(ConsensusPaCMAP, ...; n_embeddings>1)` does
 to build an ensemble without repeating `prep`'s (much more expensive) graph-construction work.
 """
 function _pacmap_optimize(

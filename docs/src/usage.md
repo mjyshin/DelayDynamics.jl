@@ -24,7 +24,7 @@ Encoding runs two stages:
 - `reducer_phase` then pools variables into a shared phase space. It is off by default.
 
 Defaults: `reducer_delay=PCAReducer()`, `reducer_phase=nothing`. Set either to `nothing` to
-skip that stage. Use `DMapReducer()` or `UMAPReducer()` instead of `PCAReducer()` to reduce
+skip that stage. Use `DMapsReducer()` or `UMAPReducer()` instead of `PCAReducer()` to reduce
 with diffusion maps or UMAP.
 
 To pool variables, pass `vars_phase`:

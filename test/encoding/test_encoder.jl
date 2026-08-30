@@ -116,9 +116,9 @@ end
         @test all(isfinite, z_step)
     end
 
-    @testset "DMapReducer" begin
+    @testset "DMapsReducer" begin
         emb = Embedding(StateSpaceSet(y3), 3, 1; reducer_delay = nothing,
-            reducer_phase = DMapReducer(n_components = 2, n_neighbors = 8))
+            reducer_phase = DMapsReducer(n_components = 2, n_neighbors = 8))
         @test outdim(emb.encoder) == 2
         @test dimension(emb.z) == 2
         @test !uses_umap(emb.encoder)
@@ -156,7 +156,7 @@ end
 
     @testset "n_neighbors=nothing defers to callee default, even on small N" begin
         @test UMAPReducer().n_neighbors === nothing
-        @test DMapReducer().n_neighbors === nothing
+        @test DMapsReducer().n_neighbors === nothing
         @test PaCMAPReducer().n_neighbors === nothing
 
         # N=24 is comfortably below the old hardcoded n_neighbors=32 default, which used
@@ -173,7 +173,7 @@ end
         @test all(isfinite, Matrix(emb_umap.z))
 
         emb_dmap = Embedding(StateSpaceSet(y_small), 3, 1;
-            reducer_delay = nothing, reducer_phase = DMapReducer(n_components = 2))
+            reducer_delay = nothing, reducer_phase = DMapsReducer(n_components = 2))
         @test outdim(emb_dmap.encoder) == 2
         @test all(isfinite, Matrix(emb_dmap.z))
     end
@@ -248,15 +248,15 @@ end
         @test !_warned_min_components(logs)
     end
 
-    @testset "DMapReducer floor + opt-out" begin
+    @testset "DMapsReducer floor + opt-out" begin
         emb = @test_logs (:warn, r"min_components") match_mode=:any Embedding(
             StateSpaceSet(y4), 3, 1; reducer_delay = nothing,
-            reducer_phase = DMapReducer(n_components = 1, n_neighbors = 8))
+            reducer_phase = DMapsReducer(n_components = 1, n_neighbors = 8))
         @test outdim(emb.encoder) == 2
 
         emb2, logs = _captured_records() do
             Embedding(StateSpaceSet(y4), 3, 1; reducer_delay = nothing,
-                reducer_phase = DMapReducer(
+                reducer_phase = DMapsReducer(
                     n_components = 1, min_components = 1, n_neighbors = 8))
         end
         @test outdim(emb2.encoder) == 1
@@ -266,7 +266,7 @@ end
     @testset "min_components constructor validation" begin
         @test_throws ArgumentError PCAReducer(min_components = 0)
         @test_throws ArgumentError UMAPReducer(min_components = 0)
-        @test_throws ArgumentError DMapReducer(min_components = 0)
+        @test_throws ArgumentError DMapsReducer(min_components = 0)
     end
 end
 
@@ -294,14 +294,14 @@ end
         @test UMAPReducer(n_embeddings = 5).n_embeddings == 5
     end
 
-    @testset "DMapReducer" begin
-        @test_throws ArgumentError DMapReducer(
+    @testset "DMapsReducer" begin
+        @test_throws ArgumentError DMapsReducer(
             n_neighbors = 8, kwargs = (; n_neighbors = 99))
-        @test_throws ArgumentError DMapReducer(
+        @test_throws ArgumentError DMapsReducer(
             kernel = VariableBandwidth(), kwargs = (; kernel = FixedBandwidth()))
-        @test DMapReducer(n_neighbors = 8).n_neighbors == 8
-        @test DMapReducer(kernel = FixedBandwidth()).kernel isa FixedBandwidth
-        @test DMapReducer().kernel isa VariableBandwidth
+        @test DMapsReducer(n_neighbors = 8).n_neighbors == 8
+        @test DMapsReducer(kernel = FixedBandwidth()).kernel isa FixedBandwidth
+        @test DMapsReducer().kernel isa VariableBandwidth
     end
 
     @testset "PaCMAPReducer" begin

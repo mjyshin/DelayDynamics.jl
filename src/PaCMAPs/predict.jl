@@ -1,17 +1,17 @@
 ## predict ##
 
 """
-    predict(m::PaCMAP) -> Matrix{T}
+    predict(model::PaCMAP) -> Matrix{T}
 
-The fitted training embedding, `n_components × n` (a copy of `m.Y`).
+The fitted training embedding, `n_components × n` (a copy of `model.Y`).
 """
-predict(m::PaCMAP) = copy(m.Y)
+predict(model::PaCMAP) = copy(model.Y)
 
 """
-    predict(m::PaCMAP, X_new::AbstractMatrix{<:Real}) -> Matrix{T}
-    predict(m::PaCMAP, x::AbstractVector{<:Real}) -> Vector{T}
+    predict(model::PaCMAP, X_new::AbstractMatrix{<:Real}) -> Matrix{T}
+    predict(model::PaCMAP, x::AbstractVector{<:Real}) -> Vector{T}
 
-Embed new points `X_new` (`indim(m) × n_new`) into `m`'s existing embedding space.
+Embed new points `X_new` (`indim(model) × n_new`) into `model`'s existing embedding space.
 
 **This is not a closed-form out-of-sample map.** Like the reference package's own
 `transform`, this re-optimizes: it builds neighbor pairs from each new point to its nearest
@@ -35,39 +35,39 @@ inconsequential rather than just assumed so:
   calls can place points differently, due to Numba's unsynchronized multi-threaded gradient
   accumulation), this is deterministic: no RNG is touched anywhere in this method, and the
   gradient/Adam steps have a fixed, single-threaded accumulation order — calling this twice
-  on the same `m`/`X_new` returns bit-identical output.
+  on the same `model`/`X_new` returns bit-identical output.
 
-Cost is `O(n_new · n_neighbors · sum(m.num_iters))`, **independent of the training set size**
+Cost is `O(n_new · n_neighbors · sum(model.num_iters))`, **independent of the training set size**
 — see [`_pacmap_grad_transform!`](@ref)'s docstring for why placing new points does not
 revisit the training graph.
 
-Currently supported only when `m` was fit with the `D≤100` preprocessing branch (i.e.
-`apply_pca=false`, or `apply_pca=true` with `indim(m)≤100` — the common case). When the
+Currently supported only when `model` was fit with the `D≤100` preprocessing branch (i.e.
+`apply_pca=false`, or `apply_pca=true` with `indim(model)≤100` — the common case). When the
 `D>100` branch fired during `fit`, this throws `ArgumentError`: doing so faithfully needs the
 training SVD's left singular vectors, which are not currently retained (a scoped limitation,
 not a fundamental one — see `_preprocess`'s `basis` field if extending this later).
 """
-function predict(m::PaCMAP{T}, X_new::AbstractMatrix{<:Real}) where {T <: AbstractFloat}
-    m.basis !== nothing || throw(ArgumentError(
-        "predict(m, X_new) is not yet supported when `m` was fit with the D>100 " *
-        "preprocessing branch (apply_pca=true and indim(m)>100) — see this method's " *
+function predict(model::PaCMAP{T}, X_new::AbstractMatrix{<:Real}) where {T <: AbstractFloat}
+    model.basis !== nothing || throw(ArgumentError(
+        "predict(model, X_new) is not yet supported when `model` was fit with the D>100 " *
+        "preprocessing branch (apply_pca=true and indim(model)>100) — see this method's " *
         "docstring."
     ))
-    size(X_new, 1) == indim(m) || throw(DimensionMismatch(
-        "X_new has $(size(X_new, 1)) rows, expected indim(m) = $(indim(m))"
+    size(X_new, 1) == indim(model) || throw(DimensionMismatch(
+        "X_new has $(size(X_new, 1)) rows, expected indim(model) = $(indim(model))"
     ))
 
     Xn = T.(X_new)
     # Branch B preprocessing, replayed with the STORED training xmin/xmax/center — matching
     # `_preprocess`'s three-step order exactly (global min, global max of the shifted data,
     # then per-column center).
-    Xn = (Xn .- m.xmin) ./ m.xmax
-    Xn = Xn .- m.center
+    Xn = (Xn .- model.xmin) ./ model.xmax
+    Xn = Xn .- model.center
 
     n_new = size(Xn, 2)
-    k = m.n_neighbors
+    k = model.n_neighbors
 
-    idxs, _ = knn(m.tree, Xn, k)    # each idxs[j]::Vector{Int}, k training-point indices
+    idxs, _ = knn(model.tree, Xn, k)    # each idxs[j]::Vector{Int}, k training-point indices
 
     neighbors_new = Matrix{Int32}(undef, k, n_new)
     @inbounds for j in 1:n_new, r in 1:k
@@ -75,25 +75,25 @@ function predict(m::PaCMAP{T}, X_new::AbstractMatrix{<:Real}) where {T <: Abstra
         neighbors_new[r, j] = Int32(idxs[j][r])
     end
 
-    Y_new = Matrix{T}(undef, outdim(m), n_new)
+    Y_new = Matrix{T}(undef, outdim(model), n_new)
     @inbounds for j in 1:n_new
-        Y_new[:, j] .= vec(mean(view(m.Y, :, idxs[j]); dims = 2))
+        Y_new[:, j] .= vec(mean(view(model.Y, :, idxs[j]); dims = 2))
     end
 
-    total_iters = sum(m.num_iters)
-    state = _adam_state(Y_new, m.lr)
-    grad_new = zeros(T, outdim(m), n_new)
+    total_iters = sum(model.num_iters)
+    state = _adam_state(Y_new, model.lr)
+    grad_new = zeros(T, outdim(model), n_new)
     loss = zeros(Float64, 1)
 
     for itr in 0:(total_iters - 1)
-        w_NB, _, _ = T.(_phase_weights(itr, m.num_iters))    # w_MN/w_FP unused: no such pairs
-        _pacmap_grad_transform!(grad_new, loss, Y_new, m.Y, neighbors_new, w_NB)
+        w_NB, _, _ = T.(_phase_weights(itr, model.num_iters))    # w_MN/w_FP unused: no such pairs
+        _pacmap_grad_transform!(grad_new, loss, Y_new, model.Y, neighbors_new, w_NB)
         state = _adam_step!(Y_new, grad_new, state)
     end
 
     return Y_new
 end
 
-function predict(m::PaCMAP{T}, x::AbstractVector{<:Real}) where {T <: AbstractFloat}
-    return vec(predict(m, reshape(x, :, 1)))
+function predict(model::PaCMAP{T}, x::AbstractVector{<:Real}) where {T <: AbstractFloat}
+    return vec(predict(model, reshape(x, :, 1)))
 end

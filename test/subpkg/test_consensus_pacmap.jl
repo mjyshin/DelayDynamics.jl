@@ -10,46 +10,46 @@ using Test
     X = randn(n_vars, n)
 
     @testset "fit / indim / outdim / eltype" begin
-        c = fit(ConsensusPaCMAP, X, 2; n_neighbors = 8)
-        @test c isa ConsensusPaCMAP
-        @test indim(c) == n_vars
-        @test outdim(c) == 2
-        @test eltype(c) <: AbstractFloat
-        @test length(c.stability) == n
+        model = fit(ConsensusPaCMAP, X, 2; n_neighbors = 8)
+        @test model isa ConsensusPaCMAP
+        @test indim(model) == n_vars
+        @test outdim(model) == 2
+        @test eltype(model) <: AbstractFloat
+        @test length(model.stability) == n
     end
 
     @testset "n_embeddings=1 ≡ plain PaCMAP fit" begin
         Random.seed!(42)
-        m_raw = fit(PaCMAP, X, 2; n_neighbors = 8)
+        model_raw = fit(PaCMAP, X, 2; n_neighbors = 8)
 
         Random.seed!(42)
-        c = fit(ConsensusPaCMAP, X, 2; n_neighbors = 8, n_embeddings = 1)
+        model = fit(ConsensusPaCMAP, X, 2; n_neighbors = 8, n_embeddings = 1)
 
         # Fast path preserves the underlying PaCMAP fit byte-for-byte.
-        @test c.base.Y == m_raw.Y
-        @test all(iszero, c.stability)
+        @test model.base.Y == model_raw.Y
+        @test all(iszero, model.stability)
     end
 
     @testset "predict on training data, natural scale, deterministic" begin
         Random.seed!(7)
-        c = fit(ConsensusPaCMAP, X, 2; n_neighbors = 8)
-        Z = predict(c, X)
+        model = fit(ConsensusPaCMAP, X, 2; n_neighbors = 8)
+        Z = predict(model, X)
         @test size(Z) == (2, n)
         @test all(isfinite, Z)
 
         # Unlike ConsensusUMAP's predict, PaCMAPs.predict has no per-call SGD noise to
         # median away — repeated calls on the same input must be bit-identical.
-        Z2 = predict(c, X)
+        Z2 = predict(model, X)
         @test Z == Z2
     end
 
     @testset "n_embeddings=3 preserves scale, stability well-formed" begin
         Random.seed!(11)
-        c3 = fit(ConsensusPaCMAP, X, 2; n_neighbors = 8, n_embeddings = 3)
-        @test size(c3.base.Y) == (2, n)
-        @test all(s -> 0.01 < s < 100, std(c3.base.Y, dims = 2))
-        @test all(>=(0), c3.stability)
-        @test all(isfinite, c3.stability)
+        model = fit(ConsensusPaCMAP, X, 2; n_neighbors = 8, n_embeddings = 3)
+        @test size(model.base.Y) == (2, n)
+        @test all(s -> 0.01 < s < 100, std(model.base.Y, dims = 2))
+        @test all(>=(0), model.stability)
+        @test all(isfinite, model.stability)
     end
 
     @testset "n_embeddings>1 diversity: independent fits actually differ" begin
@@ -76,10 +76,10 @@ using Test
         Random.seed!(9)
         centers = [20.0 .* randn(4) for _ in 1:5]
         Xc = hcat([centers[((i - 1) % 5) + 1] .+ randn(4) for i in 1:200]...)
-        c = fit(ConsensusPaCMAP, Xc, 2; n_neighbors = 8, n_embeddings = 3)
-        @test size(c.base.Y) == (2, 200)
-        @test all(isfinite, c.base.Y)
-        @test all(isfinite, c.stability)
+        model = fit(ConsensusPaCMAP, Xc, 2; n_neighbors = 8, n_embeddings = 3)
+        @test size(model.base.Y) == (2, 200)
+        @test all(isfinite, model.base.Y)
+        @test all(isfinite, model.stability)
     end
 
     @testset "shared graph-prep dedup produces the same graph an ordinary fit would" begin
@@ -90,10 +90,10 @@ using Test
         # shared-graph-prep optimization relies on (see _pacmap_graph_prep's own docstring:
         # deterministic given X/n_neighbors/apply_pca, no RNG involved).
         Random.seed!(17)
-        c3 = fit(ConsensusPaCMAP, X, 2; n_neighbors = 8, n_embeddings = 3)
-        m_solo = fit(PaCMAP, X, 2; n_neighbors = 8, num_iters = (0, 0, 0))
-        @test c3.base.pairs.neighbors == m_solo.pairs.neighbors
-        @test c3.base.σ == m_solo.σ
+        consensus_model = fit(ConsensusPaCMAP, X, 2; n_neighbors = 8, n_embeddings = 3)
+        solo_model = fit(PaCMAP, X, 2; n_neighbors = 8, num_iters = (0, 0, 0))
+        @test consensus_model.base.pairs.neighbors == solo_model.pairs.neighbors
+        @test consensus_model.base.σ == solo_model.σ
         # And the whole point of resampling per member: mn/fp must differ across the 3
         # members that shared this one graph (diversity survives the refactor too).
         models = [fit(PaCMAP, X, 2; n_neighbors = 8, num_iters = (0, 0, 0)) for _ in 1:3]
@@ -101,12 +101,13 @@ using Test
     end
 
     @testset "pairs= is rejected together with n_embeddings>1" begin
-        m = fit(PaCMAP, X, 2; n_neighbors = 8)
+        solo_model = fit(PaCMAP, X, 2; n_neighbors = 8)
         @test_throws ArgumentError fit(
-            ConsensusPaCMAP, X, 2; n_neighbors = 8, n_embeddings = 3, pairs = m.pairs)
+            ConsensusPaCMAP, X, 2; n_neighbors = 8, n_embeddings = 3, pairs = solo_model.pairs)
         # Single-fit fast path is unaffected — pairs= alone is fine there.
-        c = fit(ConsensusPaCMAP, X, 2; n_neighbors = 8, n_embeddings = 1, pairs = m.pairs)
-        @test c isa ConsensusPaCMAP
+        model = fit(
+            ConsensusPaCMAP, X, 2; n_neighbors = 8, n_embeddings = 1, pairs = solo_model.pairs)
+        @test model isa ConsensusPaCMAP
     end
 
     @testset "an unrecognized keyword is rejected, not silently dropped, for n_embeddings>1" begin

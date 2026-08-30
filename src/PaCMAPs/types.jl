@@ -142,7 +142,7 @@ A fitted PaCMAP embedding — see [`fit`](@ref)`(PaCMAP, X, n_components; kwargs
 
 # Fields
 - `Y`: the embedding, `n_components × n`.
-- `X`: the *preprocessed* training data (`indim(m) × n` on the D≤100 branch; `min(100,D) × n`
+- `X`: the *preprocessed* training data (`indim(model) × n` on the D≤100 branch; `min(100,D) × n`
   if the D>100 branch fired — see `_preprocess`). Retained for `predict` on new points.
 - `center`, `xmin`, `xmax`: preprocessing artifacts needed to preprocess new points the same
   way (`xmin`/`xmax` are meaningless placeholders when the D>100 branch fired).
@@ -245,16 +245,16 @@ function PaCMAP(
     )
 end
 
-indim(m::PaCMAP) = m.n_in
-outdim(m::PaCMAP) = m.n_out
+indim(model::PaCMAP) = model.n_in
+outdim(model::PaCMAP) = model.n_out
 Base.eltype(::PaCMAP{T}) where {T} = T
-Base.size(m::PaCMAP) = (m.n_in, m.n_out)
-Base.size(m::PaCMAP, i::Int) = size(m)[i]
+Base.size(model::PaCMAP) = (model.n_in, model.n_out)
+Base.size(model::PaCMAP, i::Int) = size(model)[i]
 
-function Base.show(io::IO, m::PaCMAP{T}) where {T}
+function Base.show(io::IO, model::PaCMAP{T}) where {T}
     print(
-        io, "PaCMAP{$T} $(m.n_in) → $(m.n_out)  ",
-        "(n=$(size(m.Y, 2)), n_neighbors=$(m.n_neighbors), n_MN=$(m.n_MN), ",
-        "n_FP=$(m.n_FP), iters=$(sum(m.num_iters)))"
+        io, "PaCMAP{$T} $(model.n_in) → $(model.n_out)  ",
+        "(n=$(size(model.Y, 2)), n_neighbors=$(model.n_neighbors), n_MN=$(model.n_MN), ",
+        "n_FP=$(model.n_FP), iters=$(sum(model.num_iters)))"
     )
 end

@@ -17,42 +17,42 @@ using Test
     X64 = permutedims(X_full[1:200, :])              # 3×200, Float64
 
     @testset "basic fit — Float32" begin
-        m = fit(PaCMAP, X32, 2)
-        @test m isa PaCMAP{Float32}
-        @test eltype(m) === Float32
-        @test indim(m) == 3
-        @test outdim(m) == 2
-        @test size(m) == (3, 2)
-        @test size(m.Y) == (2, 200)
-        @test all(isfinite, m.Y)
-        @test sprint(show, m) isa String
+        model = fit(PaCMAP, X32, 2)
+        @test model isa PaCMAP{Float32}
+        @test eltype(model) === Float32
+        @test indim(model) == 3
+        @test outdim(model) == 2
+        @test size(model) == (3, 2)
+        @test size(model.Y) == (2, 200)
+        @test all(isfinite, model.Y)
+        @test sprint(show, model) isa String
     end
 
     @testset "basic fit — Float64" begin
-        m = fit(PaCMAP, X64, 3)
-        @test m isa PaCMAP{Float64}
-        @test outdim(m) == 3
-        @test all(isfinite, m.Y)
+        model = fit(PaCMAP, X64, 3)
+        @test model isa PaCMAP{Float64}
+        @test outdim(model) == 3
+        @test all(isfinite, model.Y)
     end
 
     @testset "pair-count arithmetic" begin
-        m = fit(PaCMAP, X32, 2; n_neighbors = 10, MN_ratio = 0.5, FP_ratio = 2.0)
-        @test m.n_neighbors == 10
-        @test m.n_MN == 5     # round(10*0.5)
-        @test m.n_FP == 20    # round(10*2.0), well under the n-1-n_neighbors clamp here
+        model = fit(PaCMAP, X32, 2; n_neighbors = 10, MN_ratio = 0.5, FP_ratio = 2.0)
+        @test model.n_neighbors == 10
+        @test model.n_MN == 5     # round(10*0.5)
+        @test model.n_FP == 20    # round(10*2.0), well under the n-1-n_neighbors clamp here
     end
 
     @testset "n_neighbors=nothing opts into the adaptive n>10000 rule" begin
         # Below 10000 the rule and the default both give 10 — same result either way.
-        m1 = fit(PaCMAP, X32, 2; n_neighbors = 10)
-        m2 = fit(PaCMAP, X32, 2; n_neighbors = nothing)
-        @test m1.n_neighbors == m2.n_neighbors == 10
+        model1 = fit(PaCMAP, X32, 2; n_neighbors = 10)
+        model2 = fit(PaCMAP, X32, 2; n_neighbors = nothing)
+        @test model1.n_neighbors == model2.n_neighbors == 10
     end
 
     @testset "num_iters: Int k gives (100,100,k), total 200+k — not (100,100,k-200)" begin
-        m = fit(PaCMAP, X32, 2; num_iters = 50)
-        @test m.num_iters == (100, 100, 50)
-        @test size(m.loss, 2) == 250
+        model = fit(PaCMAP, X32, 2; num_iters = 50)
+        @test model.num_iters == (100, 100, 50)
+        @test size(model.loss, 2) == 250
     end
 
     @testset "validation errors" begin
@@ -64,41 +64,41 @@ using Test
 
     @testset "GivenInit is used verbatim" begin
         Y0 = randn(Float32, 2, 200)
-        m = fit(PaCMAP, X32, 2; init = GivenInit(Y0), num_iters = (0, 0, 0))    # zero optimization steps
-        @test m.Y == Y0    # no iterations run, so the verbatim init survives unchanged
+        model = fit(PaCMAP, X32, 2; init = GivenInit(Y0), num_iters = (0, 0, 0))    # zero optimization steps
+        @test model.Y == Y0    # no iterations run, so the verbatim init survives unchanged
     end
 
     @testset "ReferenceInit z-scores then scales by 1e-4" begin
         n_small = 15    # ≥ n_neighbors(10)+1 and ≥ n_MN(5)+6
         Y0 = Float32.(reshape(1:(2 * n_small), 2, n_small))
-        m = fit(
+        model = fit(
             PaCMAP, X32[:, 1:n_small], 2; init = ReferenceInit(Y0), num_iters = (0, 0, 0))
         # Each row z-scored to mean 0, std 1 (population), then ×1e-4.
         for d in 1:2
-            @test abs(sum(m.Y[d, :])) < 1e-6
+            @test abs(sum(model.Y[d, :])) < 1e-6
         end
     end
 
     @testset "snapshots" begin
-        m = fit(PaCMAP, X32, 2; num_iters = 50, snapshots = [0, 20, 250])
-        @test m.snapshot_iters == [0, 20, 250]
-        @test length(m.snapshots) == 3
-        @test m.snapshots[1] != m.Y    # snapshot 0 is the (unoptimized) init, not the final Y
-        @test m.snapshots[end] == m.Y    # snapshot at the LAST iteration matches the final Y
+        model = fit(PaCMAP, X32, 2; num_iters = 50, snapshots = [0, 20, 250])
+        @test model.snapshot_iters == [0, 20, 250]
+        @test length(model.snapshots) == 3
+        @test model.snapshots[1] != model.Y    # snapshot 0 is the (unoptimized) init, not the final Y
+        @test model.snapshots[end] == model.Y    # snapshot at the LAST iteration matches the final Y
     end
 
     @testset "pairs= bypasses graph construction and round-trips" begin
-        m1 = fit(PaCMAP, X32, 2; rng = MersenneTwister(1))
-        m2 = fit(PaCMAP, X32, 2; pairs = m1.pairs,
+        model1 = fit(PaCMAP, X32, 2; rng = MersenneTwister(1))
+        model2 = fit(PaCMAP, X32, 2; pairs = model1.pairs,
             init = GivenInit(zeros(Float32, 2, 200)), num_iters = (0, 0, 0))
-        @test m2.pairs === m1.pairs
+        @test model2.pairs === model1.pairs
     end
 
     @testset "loss: NB/FP finite throughout, MN goes to exactly 0 once w_MN hits 0 (phase 3)" begin
-        m = fit(PaCMAP, X32, 2)
-        @test all(isfinite, m.loss)
-        @test m.loss[2, end] == 0.0    # phase 3: w_MN = 0
-        @test m.loss[2, 1] > 0.0       # phase 1: w_MN = 1000
+        model = fit(PaCMAP, X32, 2)
+        @test all(isfinite, model.loss)
+        @test model.loss[2, end] == 0.0    # phase 3: w_MN = 0
+        @test model.loss[2, 1] > 0.0       # phase 1: w_MN = 1000
     end
 
     @testset "too-small n_components is rejected before too-small n" begin
@@ -114,9 +114,9 @@ using Test
     @testset "n=6 (was a silent-garbage-σ bug) is now a clean error, n=7 fits fine" begin
         @test_throws ArgumentError fit(
             PaCMAP, randn(Float32, 2, 6), 2; n_neighbors = 1, MN_ratio = 0.01, FP_ratio = 0.5)
-        m = fit(PaCMAP, randn(Float32, 2, 7), 2; n_neighbors = 1, MN_ratio = 0.01,
+        model = fit(PaCMAP, randn(Float32, 2, 7), 2; n_neighbors = 1, MN_ratio = 0.01,
             FP_ratio = 4.0, num_iters = (0, 0, 0))    # FP_ratio=4 => n_FP=round(1*4)=4 ≥ 1
-        @test all(isfinite, m.Y)
+        @test all(isfinite, model.Y)
     end
 
     @testset "n_FP<1 is rejected (no repulsion would collapse the embedding)" begin
@@ -140,21 +140,21 @@ using Test
 
     @testset "RandomInit draws from rng=, not the global RNG stream" begin
         Random.seed!(1)
-        m1 = fit(PaCMAP, X32, 2; init = RandomInit(), rng = MersenneTwister(7),
+        model1 = fit(PaCMAP, X32, 2; init = RandomInit(), rng = MersenneTwister(7),
             num_iters = (0, 0, 0))
         Random.seed!(2)    # different global RNG state before the second call
-        m2 = fit(PaCMAP, X32, 2; init = RandomInit(), rng = MersenneTwister(7),
+        model2 = fit(PaCMAP, X32, 2; init = RandomInit(), rng = MersenneTwister(7),
             num_iters = (0, 0, 0))
-        @test m1.Y == m2.Y      # same rng= => bit-identical, regardless of global RNG state
-        @test std(m1.Y) < 1e-3  # 1e-4-scale draws, not order-1
+        @test model1.Y == model2.Y      # same rng= => bit-identical, regardless of global RNG state
+        @test std(model1.Y) < 1e-3  # 1e-4-scale draws, not order-1
     end
 
     @testset "apply_pca=false forces Branch B even for D>100" begin
         Xwide = randn(Float32, 150, 60)
-        m = fit(PaCMAP, Xwide, 2; apply_pca = false, num_iters = (0, 0, 0))
-        @test m.basis !== nothing    # Branch B fired despite D=150>100
-        @test size(m.X, 1) == 150    # data kept at full ambient dimensionality
-        @test all(isfinite, m.Y)
+        model = fit(PaCMAP, Xwide, 2; apply_pca = false, num_iters = (0, 0, 0))
+        @test model.basis !== nothing    # Branch B fired despite D=150>100
+        @test size(model.X, 1) == 150    # data kept at full ambient dimensionality
+        @test all(isfinite, model.Y)
     end
 
     @testset "_svd_reduce (Branch A) — algebraic correctness, independent of sign convention" begin

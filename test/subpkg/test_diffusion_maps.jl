@@ -12,19 +12,19 @@ using Test
 
     # ── FixedBwDiffusionMap (Coifman & Lafon 2006) ──────────────────────────────
     @testset "FixedBwDiffusionMap — basic" begin
-        m = fit(FixedBwDiffusionMap, X, 3; n_neighbors = 15)
-        @test m isa FixedBwDiffusionMap
-        @test m isa DiffusionMap
-        @test indim(m) == n_vars
-        @test outdim(m) == 3
-        @test eltype(m) == eltype(X)
-        @test size(m) == (n_vars, 3)
+        model = fit(FixedBwDiffusionMap, X, 3; n_neighbors = 15)
+        @test model isa FixedBwDiffusionMap
+        @test model isa DiffusionMap
+        @test indim(model) == n_vars
+        @test outdim(model) == 3
+        @test eltype(model) == eltype(X)
+        @test size(model) == (n_vars, 3)
     end
 
     @testset "FixedBwDiffusionMap — predict shapes" begin
-        m = fit(FixedBwDiffusionMap, X, 2; n_neighbors = 15)
-        Z_train = predict(m)
-        Z_oos = predict(m, X)
+        model = fit(FixedBwDiffusionMap, X, 2; n_neighbors = 15)
+        Z_train = predict(model)
+        Z_oos = predict(model, X)
         @test size(Z_train) == (2, n)
         @test size(Z_oos) == (2, n)
         @test all(isfinite, Z_train)
@@ -34,48 +34,48 @@ using Test
     end
 
     @testset "FixedBwDiffusionMap — new points Nyström" begin
-        m = fit(FixedBwDiffusionMap, X, 2; n_neighbors = 15)
+        model = fit(FixedBwDiffusionMap, X, 2; n_neighbors = 15)
         X_new = randn(n_vars, 7)
-        Z_new = predict(m, X_new)
+        Z_new = predict(model, X_new)
         @test size(Z_new) == (2, 7)
         @test all(isfinite, Z_new)
     end
 
     @testset "FixedBwDiffusionMap — eigenvalue order and Markov bound" begin
-        m = fit(FixedBwDiffusionMap, X, 3; n_neighbors = 15)
-        @test all(0 .< m.λ .< 1)
-        @test issorted(m.λ; rev = true)
+        model = fit(FixedBwDiffusionMap, X, 3; n_neighbors = 15)
+        @test all(0 .< model.λ .< 1)
+        @test issorted(model.λ; rev = true)
     end
 
     @testset "FixedBwDiffusionMap — α=0 means q_α = ones" begin
-        m = fit(FixedBwDiffusionMap, X, 2; n_neighbors = 15, α = 0.0)
-        @test all(≈(1.0), m.q_α)
+        model = fit(FixedBwDiffusionMap, X, 2; n_neighbors = 15, α = 0.0)
+        @test all(≈(1.0), model.q_α)
     end
 
     @testset "FixedBwDiffusionMap — Float32" begin
         X32 = Float32.(X)
-        m32 = fit(FixedBwDiffusionMap, X32, 3; n_neighbors = 15)
-        @test eltype(m32) == Float32
-        Z32 = predict(m32)
+        model = fit(FixedBwDiffusionMap, X32, 3; n_neighbors = 15)
+        @test eltype(model) == Float32
+        Z32 = predict(model)
         @test eltype(Z32) == Float32
         @test size(Z32) == (3, n)
     end
 
     # ── VariableBwDiffusionMap (Berry & Harlim 2016) ────────────────────────────
     @testset "VariableBwDiffusionMap — basic" begin
-        m = fit(VariableBwDiffusionMap, X, 3; n_neighbors = 15)
-        @test m isa VariableBwDiffusionMap
-        @test m isa DiffusionMap
-        @test indim(m) == n_vars
-        @test outdim(m) == 3
-        @test eltype(m) == eltype(X)
-        @test size(m) == (n_vars, 3)
+        model = fit(VariableBwDiffusionMap, X, 3; n_neighbors = 15)
+        @test model isa VariableBwDiffusionMap
+        @test model isa DiffusionMap
+        @test indim(model) == n_vars
+        @test outdim(model) == 3
+        @test eltype(model) == eltype(X)
+        @test size(model) == (n_vars, 3)
     end
 
     @testset "VariableBwDiffusionMap — predict shapes" begin
-        m = fit(VariableBwDiffusionMap, X, 2; n_neighbors = 15)
-        Z_train = predict(m)
-        Z_oos = predict(m, X)
+        model = fit(VariableBwDiffusionMap, X, 2; n_neighbors = 15)
+        Z_train = predict(model)
+        Z_oos = predict(model, X)
         @test size(Z_train) == (2, n)
         @test size(Z_oos) == (2, n)
         @test all(isfinite, Z_train)
@@ -84,22 +84,22 @@ using Test
     end
 
     @testset "VariableBwDiffusionMap — new points Nyström" begin
-        m = fit(VariableBwDiffusionMap, X, 2; n_neighbors = 15)
+        model = fit(VariableBwDiffusionMap, X, 2; n_neighbors = 15)
         X_new = randn(n_vars, 7)
-        Z_new = predict(m, X_new)
+        Z_new = predict(model, X_new)
         @test size(Z_new) == (2, 7)
         @test all(isfinite, Z_new)
     end
 
     @testset "VariableBwDiffusionMap — non-trivial eigenvalues in (-1,1)" begin
-        m = fit(VariableBwDiffusionMap, X, 3; n_neighbors = 15)
+        model = fit(VariableBwDiffusionMap, X, 3; n_neighbors = 15)
         # Non-trivial eigenvalues of L̂ lie in (-1,1); sorted descending.
-        @test all(-1 .< m.λ .< 1)
-        @test issorted(m.λ; rev = true)
+        @test all(-1 .< model.λ .< 1)
+        @test issorted(model.λ; rev = true)
     end
 
     @testset "VariableBwDiffusionMap — Nyström reconstruction matches in-sample embedding" begin
-        # predict(m) and predict(m, X) both use the same fitted λ/Ψ, so — absent a
+        # predict(model) and predict(model, X) both use the same fitted λ/Ψ, so — absent a
         # stray self-term inflating the out-of-sample pilot density — reconstructing
         # the training points via the Nyström formula should closely track their
         # native in-sample embedding. α is pinned explicitly (rather than left at the
@@ -112,30 +112,30 @@ using Test
         # That asymmetry (documented on `predict(::VariableBwDiffusionMap, X)`) is inherent
         # to Nyström here and dominates the residual — measured 0.097. In a normal regime it
         # is far smaller: on the n=1000 sphere the same quantity is 0.0011.
-        m = fit(VariableBwDiffusionMap, X, 2; n_neighbors = 30, α = 0.5)
-        Z_train = predict(m)
-        Z_oos = predict(m, X)
+        model = fit(VariableBwDiffusionMap, X, 2; n_neighbors = 30, α = 0.5)
+        Z_train = predict(model)
+        Z_oos = predict(model, X)
         @test norm(Z_oos .- Z_train) / norm(Z_train) < 0.1
     end
 
     @testset "VariableBwDiffusionMap — bandwidth ρ varies spatially" begin
-        m = fit(VariableBwDiffusionMap, X, 2; n_neighbors = 15)
-        @test std(m.ρ) > 0
+        model = fit(VariableBwDiffusionMap, X, 2; n_neighbors = 15)
+        @test std(model.ρ) > 0
     end
 
     @testset "VariableBwDiffusionMap — explicit ϵ bypasses BGH" begin
-        m = fit(VariableBwDiffusionMap, X, 2; n_neighbors = 15, ϵ = 1.0)
-        @test m.ϵ == 1.0
-        @test all(isfinite, predict(m))
+        model = fit(VariableBwDiffusionMap, X, 2; n_neighbors = 15, ϵ = 1.0)
+        @test model.ϵ == 1.0
+        @test all(isfinite, predict(model))
     end
 
     @testset "VariableBwDiffusionMap — duplicate points: warns and floors instead of erroring" begin
         Xd = copy(X)
         Xd[:, 1:6] .= X[:, 1]    # 6 exact duplicates ⇒ ≥ k0-1 dupes for k0=4
-        m = @test_logs (:warn, r"pilot bandwidth") match_mode=:any fit(
+        model = @test_logs (:warn, r"pilot bandwidth") match_mode=:any fit(
             VariableBwDiffusionMap, Xd, 2; n_neighbors = 15, k0 = 4)
-        @test all(isfinite, predict(m))
-        @test all(isfinite, predict(m, Xd[:, 1:1]))    # out-of-sample duplicate query
+        @test all(isfinite, predict(model))
+        @test all(isfinite, predict(model, Xd[:, 1:1]))    # out-of-sample duplicate query
     end
 
     @testset "VariableBwDiffusionMap — all-duplicate data still errors clearly" begin
@@ -146,20 +146,20 @@ using Test
 
     @testset "VariableBwDiffusionMap — Float32" begin
         X32 = Float32.(X)
-        m32 = fit(VariableBwDiffusionMap, X32, 2; n_neighbors = 15)
-        @test eltype(m32) == Float32
-        @test size(predict(m32)) == (2, n)
+        model = fit(VariableBwDiffusionMap, X32, 2; n_neighbors = 15)
+        @test eltype(model) == Float32
+        @test size(predict(model)) == (2, n)
     end
 
     # ── fit(DiffusionMap, ...) convenience dispatcher ───────────────────────────
     @testset "DiffusionMap dispatcher — default :variable" begin
-        m = fit(DiffusionMap, X, 2; n_neighbors = 15)
-        @test m isa VariableBwDiffusionMap
+        model = fit(DiffusionMap, X, 2; n_neighbors = 15)
+        @test model isa VariableBwDiffusionMap
     end
 
     @testset "DiffusionMap dispatcher — kernel=:fixed" begin
-        m = fit(DiffusionMap, X, 2; kernel = FixedBandwidth(), n_neighbors = 15)
-        @test m isa FixedBwDiffusionMap
+        model = fit(DiffusionMap, X, 2; kernel = FixedBandwidth(), n_neighbors = 15)
+        @test model isa FixedBwDiffusionMap
     end
 
     @testset "DiffusionMap dispatcher — invalid kernel" begin

@@ -12,32 +12,32 @@ using UMAP
     X = randn(n_vars, n)
 
     @testset "fit / indim / outdim / eltype" begin
-        c = fit(ConsensusUMAP, X, 2)
-        @test c isa ConsensusUMAP
-        @test indim(c) == n_vars
-        @test outdim(c) == 2
-        @test eltype(c) <: AbstractFloat
-        @test length(c.stability) == n
+        model = fit(ConsensusUMAP, X, 2)
+        @test model isa ConsensusUMAP
+        @test indim(model) == n_vars
+        @test outdim(model) == 2
+        @test eltype(model) <: AbstractFloat
+        @test length(model.stability) == n
     end
 
     @testset "n_embeddings=1, n_transforms=1 ≡ plain UMAP.fit" begin
         Random.seed!(42)
-        u_raw = UMAP.fit(X, 2)
-        emb_raw = u_raw.embedding
+        model_raw = UMAP.fit(X, 2)
+        emb_raw = model_raw.embedding
 
         Random.seed!(42)
-        c = fit(ConsensusUMAP, X, 2; n_embeddings = 1, n_transforms = 1)
-        emb_c = c.base.embedding
+        model = fit(ConsensusUMAP, X, 2; n_embeddings = 1, n_transforms = 1)
+        emb_model = model.base.embedding
 
         # Fast path preserves the underlying UMAP.fit embedding byte-for-byte.
-        @test emb_c == emb_raw
-        @test all(iszero, c.stability)
+        @test emb_model == emb_raw
+        @test all(iszero, model.stability)
     end
 
     @testset "predict on training data, natural scale" begin
         Random.seed!(7)
-        c = fit(ConsensusUMAP, X, 2; n_embeddings = 1, n_transforms = 1)
-        Z = predict(c, X)
+        model = fit(ConsensusUMAP, X, 2; n_embeddings = 1, n_transforms = 1)
+        Z = predict(model, X)
         @test size(Z) == (2, n)
         # UMAP natural per-axis spread should be O(1) — at least not collapsed.
         @test all(s -> 0.1 < s < 100, std(Z, dims = 2))
@@ -45,13 +45,13 @@ using UMAP
 
     @testset "n_embeddings=3, n_transforms=2 preserves scale" begin
         Random.seed!(11)
-        c3 = fit(ConsensusUMAP, X, 2; n_embeddings = 3, n_transforms = 2)
-        emb_c3 = c3.base.embedding
-        @test size(emb_c3) == (2, n)
-        @test all(s -> 0.5 < s < 20, std(emb_c3, dims = 2))
+        model = fit(ConsensusUMAP, X, 2; n_embeddings = 3, n_transforms = 2)
+        emb = model.base.embedding
+        @test size(emb) == (2, n)
+        @test all(s -> 0.5 < s < 20, std(emb, dims = 2))
         # Stability is the geomean-scaled per-point RMS — must be non-negative and finite.
-        @test all(>=(0), c3.stability)
-        @test all(isfinite, c3.stability)
+        @test all(>=(0), model.stability)
+        @test all(isfinite, model.stability)
     end
 
     @testset "n_embeddings>1 on genuinely clustered data (previously untested — see below)" begin
@@ -73,11 +73,11 @@ using UMAP
         end
         Xc = make_blobs(2000, 50, 10; seed = 6)
         Random.seed!(6)
-        c = fit(ConsensusUMAP, Xc, 2; n_embeddings = 3)
-        emb = c.base.embedding
+        model = fit(ConsensusUMAP, Xc, 2; n_embeddings = 3)
+        emb = model.base.embedding
         @test size(emb) == (2, 2000)
         @test all(isfinite, emb)
-        @test all(isfinite, c.stability)
+        @test all(isfinite, model.stability)
     end
 
     @testset "align recovers a known rotation exactly" begin

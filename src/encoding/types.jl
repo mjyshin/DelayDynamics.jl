@@ -101,10 +101,10 @@ end
 ## Reducer outdim ##
 
 # Shared by DelayReducer and PhaseReducer layout math.
-_reducer_outdim(r::PCA) = MultivariateStats.outdim(r)
-_reducer_outdim(r::DiffusionMap) = MultivariateStats.outdim(r)
-_reducer_outdim(r::UMAP.UMAPResult) = size(r.embedding, 1)
-_reducer_outdim(r::PaCMAP) = outdim(r)
+_reducer_outdim(model::PCA) = MultivariateStats.outdim(model)
+_reducer_outdim(model::DiffusionMap) = MultivariateStats.outdim(model)
+_reducer_outdim(model::UMAP.UMAPResult) = size(model.embedding, 1)
+_reducer_outdim(model::PaCMAP) = outdim(model)
 
 ## Encoder ##
 
@@ -361,23 +361,23 @@ end
 
 ## ConsensusUMAP / ConsensusPaCMAP reducer extension ##
 # Defined here, not above, since these types live in a submodule loaded later.
-_reducer_outdim(c::ConsensusUMAP) = outdim(c)
-_reducer_outdim(c::ConsensusPaCMAP) = outdim(c)
+_reducer_outdim(model::ConsensusUMAP) = outdim(model)
+_reducer_outdim(model::ConsensusPaCMAP) = outdim(model)
 
 ## predict() on a raw (non-Consensus) UMAP result ##
 
-function _match_umap_dtype(u::UMAP.UMAPResult, X::AbstractMatrix)
-    X isa typeof(u.data) ? X : convert(typeof(u.data), X)
+function _match_umap_dtype(model::UMAP.UMAPResult, X::AbstractMatrix)
+    X isa typeof(model.data) ? X : convert(typeof(model.data), X)
 end
 
-function MultivariateStats.predict(umap::UMAP.UMAPResult, X::AbstractMatrix{<:Real})
-    Xq = _match_umap_dtype(umap, X)
+function MultivariateStats.predict(model::UMAP.UMAPResult, X::AbstractMatrix{<:Real})
+    Xq = _match_umap_dtype(model, X)
     # UMAP.jl ≥0.3 returns `embedding` as an already-assembled `n_components × n` Matrix
     # (0.2's Vector-of-Vectors, needing `reduce(hcat, ...)`, is gone — see
     # ConsensusMAPs/fit.jl's header comment for the fuller migration note).
-    return UMAP.transform(umap, Xq).embedding
+    return UMAP.transform(model, Xq).embedding
 end
-function MultivariateStats.predict(umap::UMAP.UMAPResult, x::AbstractVector{<:Real})
-    Xq = _match_umap_dtype(umap, reshape(x, :, 1))
-    return vec(UMAP.transform(umap, Xq).embedding)
+function MultivariateStats.predict(model::UMAP.UMAPResult, x::AbstractVector{<:Real})
+    Xq = _match_umap_dtype(model, reshape(x, :, 1))
+    return vec(UMAP.transform(model, Xq).embedding)
 end

@@ -74,18 +74,18 @@ using Test
         λ_ref = vec(readdlm(joinpath(dir, "swissroll_py_lambda_ref_a$(α).csv"), ','))
         Ψ_ref = readdlm(joinpath(dir, "swissroll_py_psi_ref_a$(α).csv"), ',')
 
-        m = fit(FixedBwDiffusionMap, X, r; n_neighbors = k, ϵ = ϵ_fixed, α = α, t = 1)
-        @test m.ϵ == ϵ_fixed
+        model = fit(FixedBwDiffusionMap, X, r; n_neighbors = k, ϵ = ϵ_fixed, α = α, t = 1)
+        @test model.ϵ == ϵ_fixed
 
         # Tolerance: this fixture is reproduced to 1.4e-11 relative on μ, so rtol = 1e-3
         # leaves ~10⁸× of headroom for k-d-tree tie-breaking and BLAS/eigensolver ordering
         # differences across platforms, while being ~450× tighter than the 0.45–0.58 bias
         # it must catch.
-        μ = generator_evals(m.λ, ϵ_fixed)
+        μ = generator_evals(model.λ, ϵ_fixed)
         μ_ref = generator_evals(λ_ref, ϵ_fixed)
         @test isapprox(μ, μ_ref; rtol = 1e-3)
 
-        # Compare the raw eigenvectors `m.Ψ`, not `predict(m)` — `predict` applies `λ^t`,
+        # Compare the raw eigenvectors `model.Ψ`, not `predict(model)` — `predict` applies `λ^t`,
         # which puts a floor of exactly `1-λⱼ` under any relative-error comparison and so
         # would measure the `t` convention rather than eigenvector parity.
         #
@@ -99,9 +99,9 @@ using Test
         # convention on both sides (`fix_signs!` here, ARPACK's output there) and are
         # likewise matched before differencing.
         for j in 1:r
-            c = cor(m.Ψ[:, j], Ψ_ref[:, j])
+            c = cor(model.Ψ[:, j], Ψ_ref[:, j])
             @test abs(c) > 0.995
-            u = m.Ψ[:, j] ./ norm(m.Ψ[:, j])
+            u = model.Ψ[:, j] ./ norm(model.Ψ[:, j])
             v = Ψ_ref[:, j] ./ norm(Ψ_ref[:, j])
             @test norm(u .- sign(c) .* v) < 1e-3    # measured ≤ 2.4e-9
         end
@@ -123,18 +123,18 @@ using Test
         d_ref = 1.7526548018523764
         k0 = 8      # VBDM.m's k2 = 8; both use k0-1 = 7 genuine pilot neighbours
 
-        m = fit(VariableBwDiffusionMap, X, r;
+        model = fit(VariableBwDiffusionMap, X, r;
             n_neighbors = k, k0 = k0, ϵ = ϵ_ref, d = d_ref,
             α = -d_ref / 4, β = -0.5, t = 1)
-        @test m.ϵ == ϵ_ref
-        @test m.d == d_ref
+        @test model.ϵ == ϵ_ref
+        @test model.d == d_ref
 
         # `swissroll_vbdm_lambda_ref.csv` already stores VBDM.m:118's `^(1/ϵ)` rescaling
         # INVERTED back to the raw `1 + ϵμ` matrix-eigenvalue convention this package
         # returns; fit.jl deliberately does not replicate that rescaling (its Step 13
         # comment), which at `1/ϵ ≈ 4.9` here would only amplify floating-point noise.
         # Measured agreement on μ: 5.6e-12 relative; the bias this must catch is 0.30.
-        μ = generator_evals(m.λ, ϵ_ref)
+        μ = generator_evals(model.λ, ϵ_ref)
         μ_ref = generator_evals(λ_ref, ϵ_ref)
         @test isapprox(μ, μ_ref; rtol = 1e-3)
 
@@ -142,9 +142,9 @@ using Test
         # fit.jl's `w = P/mean(P)` block), so this is a direct comparison with no
         # renormalization applied — stricter than the fixed-bandwidth case above.
         for j in 1:r
-            c = cor(m.Ψ[:, j], Ψ_ref[:, j])
+            c = cor(model.Ψ[:, j], Ψ_ref[:, j])
             @test abs(c) > 0.995
-            rel = norm(m.Ψ[:, j] .- sign(c) .* Ψ_ref[:, j]) / norm(Ψ_ref[:, j])
+            rel = norm(model.Ψ[:, j] .- sign(c) .* Ψ_ref[:, j]) / norm(Ψ_ref[:, j])
             @test rel < 1e-3    # measured ≤ 1.8e-9
         end
     end
@@ -159,10 +159,10 @@ using Test
     # tighter than that (≤ 1e-13 relative on all three), so a failure here means a real
     # divergence in the sweep, not grid jitter.
     @testset "auto-BGH against VBDM.m's own ϵ, ϵ₀ and d̂" begin
-        m_auto = fit(VariableBwDiffusionMap, X, r; n_neighbors = k, k0 = 8, β = -0.5)
-        @test isapprox(m_auto.ϵ, 0.20306309908905909; rtol = 0.1)     # measured 1e-15
-        @test isapprox(m_auto.ϵ0, 0.53588673126814723; rtol = 0.1)    # measured 2e-15
-        @test isapprox(m_auto.d, 1.7526548018523764; rtol = 0.05)     # measured 1e-13
-        @test isapprox(m_auto.α, -m_auto.d / 4)    # the α = -d/4 default, keyed off d̂
+        model_auto = fit(VariableBwDiffusionMap, X, r; n_neighbors = k, k0 = 8, β = -0.5)
+        @test isapprox(model_auto.ϵ, 0.20306309908905909; rtol = 0.1)     # measured 1e-15
+        @test isapprox(model_auto.ϵ0, 0.53588673126814723; rtol = 0.1)    # measured 2e-15
+        @test isapprox(model_auto.d, 1.7526548018523764; rtol = 0.05)     # measured 1e-13
+        @test isapprox(model_auto.α, -model_auto.d / 4)    # the α = -d/4 default, keyed off d̂
     end
 end

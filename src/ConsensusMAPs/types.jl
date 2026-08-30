@@ -28,8 +28,10 @@ struct ConsensusUMAP{T <: AbstractFloat, U <: UMAP.UMAPResult}
 
     function ConsensusUMAP{T}(base::U, n_embeddings::Int, n_transforms::Int,
             stability::Vector{T}) where {T <: AbstractFloat, U <: UMAP.UMAPResult}
-        n_embeddings ≥ 1 || throw(ArgumentError("n_embeddings must be ≥ 1, got $n_embeddings"))
-        n_transforms ≥ 1 || throw(ArgumentError("n_transforms must be ≥ 1, got $n_transforms"))
+        n_embeddings ≥ 1 ||
+            throw(ArgumentError("n_embeddings must be ≥ 1, got $n_embeddings"))
+        n_transforms ≥ 1 ||
+            throw(ArgumentError("n_transforms must be ≥ 1, got $n_transforms"))
         length(stability) == size(base.embedding, 2) || throw(
             DimensionMismatch(
             "stability has length $(length(stability)) but base has $(size(base.embedding, 2)) training points"
@@ -44,28 +46,28 @@ end
 Base.eltype(::ConsensusUMAP{T}) where {T} = T
 
 """
-    indim(c::ConsensusUMAP) -> Int
+    indim(model::ConsensusUMAP) -> Int
 
 Ambient input dimension (number of rows in the training data).
 """
-indim(c::ConsensusUMAP) = size(c.base.data, 1)
+indim(model::ConsensusUMAP) = size(model.base.data, 1)
 
 """
-    outdim(c::ConsensusUMAP) -> Int
+    outdim(model::ConsensusUMAP) -> Int
 
 Number of embedding components produced by `predict`.
 """
-outdim(c::ConsensusUMAP) = size(c.base.embedding, 1)
+outdim(model::ConsensusUMAP) = size(model.base.embedding, 1)
 
-Base.size(c::ConsensusUMAP) = (indim(c), outdim(c))
-Base.size(c::ConsensusUMAP, i::Int) = size(c)[i]
+Base.size(model::ConsensusUMAP) = (indim(model), outdim(model))
+Base.size(model::ConsensusUMAP, i::Int) = size(model)[i]
 
-function Base.show(io::IO, c::ConsensusUMAP{T}) where {T}
-    n = size(c.base.embedding, 2)
-    s = round(mean(c.stability); sigdigits = 3)
+function Base.show(io::IO, model::ConsensusUMAP{T}) where {T}
+    n = size(model.base.embedding, 2)
+    s = round(mean(model.stability); sigdigits = 3)
     return print(
-        io, "ConsensusUMAP{$T} $(indim(c)) → $(outdim(c)) components ",
-        "(n=$n training points, n_embeddings=$(c.n_embeddings), n_transforms=$(c.n_transforms), ",
+        io, "ConsensusUMAP{$T} $(indim(model)) → $(outdim(model)) components ",
+        "(n=$n training points, n_embeddings=$(model.n_embeddings), n_transforms=$(model.n_transforms), ",
         "mean stability=$s)"
     )
 end
@@ -105,7 +107,8 @@ struct ConsensusPaCMAP{T <: AbstractFloat, K}
 
     function ConsensusPaCMAP{T}(base::PaCMAP{T, K}, n_embeddings::Int,
             stability::Vector{T}) where {T <: AbstractFloat, K}
-        n_embeddings ≥ 1 || throw(ArgumentError("n_embeddings must be ≥ 1, got $n_embeddings"))
+        n_embeddings ≥ 1 ||
+            throw(ArgumentError("n_embeddings must be ≥ 1, got $n_embeddings"))
         length(stability) == size(base.Y, 2) || throw(
             DimensionMismatch(
             "stability has length $(length(stability)) but base has $(size(base.Y, 2)) training points"
@@ -120,27 +123,27 @@ end
 Base.eltype(::ConsensusPaCMAP{T}) where {T} = T
 
 """
-    indim(c::ConsensusPaCMAP) -> Int
+    indim(model::ConsensusPaCMAP) -> Int
 
 Ambient input dimension of the wrapped [`PaCMAP`](@ref) fit.
 """
-indim(c::ConsensusPaCMAP) = indim(c.base)
+indim(model::ConsensusPaCMAP) = indim(model.base)
 
 """
-    outdim(c::ConsensusPaCMAP) -> Int
+    outdim(model::ConsensusPaCMAP) -> Int
 
 Number of embedding components produced by `predict`.
 """
-outdim(c::ConsensusPaCMAP) = outdim(c.base)
+outdim(model::ConsensusPaCMAP) = outdim(model.base)
 
-Base.size(c::ConsensusPaCMAP) = (indim(c), outdim(c))
-Base.size(c::ConsensusPaCMAP, i::Int) = size(c)[i]
+Base.size(model::ConsensusPaCMAP) = (indim(model), outdim(model))
+Base.size(model::ConsensusPaCMAP, i::Int) = size(model)[i]
 
-function Base.show(io::IO, c::ConsensusPaCMAP{T}) where {T}
-    n = size(c.base.Y, 2)
-    s = round(mean(c.stability); sigdigits = 3)
+function Base.show(io::IO, model::ConsensusPaCMAP{T}) where {T}
+    n = size(model.base.Y, 2)
+    s = round(mean(model.stability); sigdigits = 3)
     return print(
-        io, "ConsensusPaCMAP{$T} $(indim(c)) → $(outdim(c))  ",
-        "(n=$n, n_embeddings=$(c.n_embeddings), mean stability=$s)"
+        io, "ConsensusPaCMAP{$T} $(indim(model)) → $(outdim(model))  ",
+        "(n=$n, n_embeddings=$(model.n_embeddings), mean stability=$s)"
     )
 end

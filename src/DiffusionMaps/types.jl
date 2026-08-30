@@ -267,25 +267,25 @@ end
 
 ## Query interface ##
 
-indim(m::DiffusionMap) = m.n_in
-outdim(m::DiffusionMap) = m.n_out
+indim(model::DiffusionMap) = model.n_in
+outdim(model::DiffusionMap) = model.n_out
 Base.eltype(::DiffusionMap{T}) where {T} = T
-Base.size(m::DiffusionMap) = (m.n_in, m.n_out)
-Base.size(m::DiffusionMap, i::Int) = size(m)[i]
+Base.size(model::DiffusionMap) = (model.n_in, model.n_out)
+Base.size(model::DiffusionMap, i::Int) = size(model)[i]
 
-function Base.show(io::IO, m::FixedBwDiffusionMap{T}) where {T}
-    n = size(m.X, 2)
+function Base.show(io::IO, model::FixedBwDiffusionMap{T}) where {T}
+    n = size(model.X, 2)
     print(
-        io, "FixedBwDiffusionMap{$T} $(m.n_in) → $(m.n_out)  ",
-        "(n=$n, ϵ=$(round(m.ϵ; sigdigits = 3)), α=$(m.α), t=$(m.t))"
+        io, "FixedBwDiffusionMap{$T} $(model.n_in) → $(model.n_out)  ",
+        "(n=$n, ϵ=$(round(model.ϵ; sigdigits = 3)), α=$(model.α), t=$(model.t))"
     )
 end
 
-function Base.show(io::IO, m::VariableBwDiffusionMap{T}) where {T}
-    n = size(m.X, 2)
+function Base.show(io::IO, model::VariableBwDiffusionMap{T}) where {T}
+    n = size(model.X, 2)
     print(
-        io, "VariableBwDiffusionMap{$T} $(m.n_in) → $(m.n_out)  ",
-        "(n=$n, ϵ=$(round(m.ϵ; sigdigits = 3)), α=$(m.α), β=$(m.β), ",
-        "d=$(round(m.d; sigdigits = 3)), t=$(m.t))"
+        io, "VariableBwDiffusionMap{$T} $(model.n_in) → $(model.n_out)  ",
+        "(n=$n, ϵ=$(round(model.ϵ; sigdigits = 3)), α=$(model.α), β=$(model.β), ",
+        "d=$(round(model.d; sigdigits = 3)), t=$(model.t))"
     )
 end

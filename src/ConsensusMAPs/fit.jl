@@ -21,9 +21,9 @@ point — analogous to `fit(PCA, X)` and `fit(DiffusionMap, X)`.
 Remaining kwargs are forwarded to `UMAP.fit`.
 
 ```julia
-c = fit(ConsensusUMAP, X)                        # 2 components (default)
-c = fit(ConsensusUMAP, X, 3; n_embeddings=5, n_transforms=3)
-Z = predict(c, X)
+model = fit(ConsensusUMAP, X)                        # 2 components (default)
+model = fit(ConsensusUMAP, X, 3; n_embeddings=5, n_transforms=3)
+Z = predict(model, X)
 ```
 """
 function fit(
@@ -46,46 +46,46 @@ function fit(
     # concrete array type, and would then fail to dispatch into `UMAP.transform` at all.
     Xm = Matrix(X)
 
-    # Fast path: a single fit. `umap.embedding` IS the converged training embedding.
+    # Fast path: a single fit. `model.embedding` IS the converged training embedding.
     # UMAP.fit runs hundreds of SGD epochs (move_ref=true). Transform runs 30 at lr/4
     # with the reference frozen. There is no benefit to running transform n_transforms times
     # here. n_transforms is stored and applied at predict time only.
     if n_embeddings == 1
-        u = UMAP.fit(Xm, n_components; kwargs...)
-        T = eltype(u.embedding)
-        return ConsensusUMAP{T}(u, 1, n_transforms, zeros(T, size(u.embedding, 2)))
+        model = UMAP.fit(Xm, n_components; kwargs...)
+        T = eltype(model.embedding)
+        return ConsensusUMAP{T}(model, 1, n_transforms, zeros(T, size(model.embedding, 2)))
     end
 
     # (1) Run n_embeddings independent fits
-    umaps = [UMAP.fit(Xm, n_components; kwargs...) for _ in 1:n_embeddings]
+    models = [UMAP.fit(Xm, n_components; kwargs...) for _ in 1:n_embeddings]
 
     # The element type we'll use for the consensus + stability outputs is whatever
     # UMAP picks for its embedding (currently always Float64 due to spectral init).
-    T = eltype(umaps[1].embedding)
+    T = eltype(models[1].embedding)
 
     # (2) Use the converged trained embedding for each fit. n_transforms only applies
-    #     at predict time. Transform jitters around umap.embedding, so the fit
+    #     at predict time. Transform jitters around model.embedding, so the fit
     #     embedding itself is already the right representative. `UMAPResult.embedding` is
     #     already an `n_components × n` Matrix (UMAP.jl ≥0.3 — 0.2's Vector-of-Vectors
     #     representation, which needed `reduce(hcat, ...)` here, is gone); `Matrix(...)`
     #     below only guards against a non-concrete wrapper type, not a shape change.
-    embeddings = [Matrix(u.embedding) for u in umaps]
+    embeddings = [Matrix(model.embedding) for model in models]
 
     # (3) GPA consensus across fits.
     consensus, stability = procrustes(embeddings; metric = metric)
 
-    # (4) Swap the consensus embedding into a UMAPResult (using umaps[1] as the
+    # (4) Swap the consensus embedding into a UMAPResult (using models[1] as the
     #     carrier). Its `data`, `config`, `knns_dists` are read by `UMAP.transform`
     #     and are all consistent with the consensus. `fs_sets` and `graph` are
     #     stored but not consulted by transform. `consensus` is already the `n_components
     #     × n` Matrix `UMAPResult.embedding` expects — no reshaping needed.
     base = UMAP.UMAPResult(
-        umaps[1].data,
+        models[1].data,
         Matrix{T}(consensus),
-        umaps[1].config,
-        umaps[1].knns_dists,
-        umaps[1].fs_sets,
-        umaps[1].graph
+        models[1].config,
+        models[1].knns_dists,
+        models[1].fs_sets,
+        models[1].graph
     )
     return ConsensusUMAP{T}(base, n_embeddings, n_transforms, stability)
 end
@@ -110,9 +110,9 @@ point — analogous to `fit(PCA, X)` and `fit(ConsensusUMAP, X)`.
 Remaining kwargs are forwarded to `fit(PaCMAP, …)`.
 
 ```julia
-c = fit(ConsensusPaCMAP, X)                        # 2 components (default)
-c = fit(ConsensusPaCMAP, X, 3; n_embeddings=5)
-Z = predict(c, X)
+model = fit(ConsensusPaCMAP, X)                        # 2 components (default)
+model = fit(ConsensusPaCMAP, X, 3; n_embeddings=5)
+Z = predict(model, X)
 ```
 """
 function fit(
@@ -130,9 +130,9 @@ function fit(
 
     # Fast path: a single fit — no alignment/consensus needed.
     if n_embeddings == 1
-        m = fit(PaCMAP, Xm, n_components; kwargs...)
-        T = eltype(m)
-        return ConsensusPaCMAP{T}(m, 1, zeros(T, size(m.Y, 2)))
+        model = fit(PaCMAP, Xm, n_components; kwargs...)
+        T = eltype(model)
+        return ConsensusPaCMAP{T}(model, 1, zeros(T, size(model.Y, 2)))
     end
 
     if haskey(kwargs, :pairs) && !isnothing(kwargs[:pairs])
@@ -192,18 +192,19 @@ function fit(
     T = eltype(models[1])
 
     # (2) GPA consensus across fits' training embeddings.
-    embeddings = [copy(m.Y) for m in models]
+    embeddings = [copy(model.Y) for model in models]
     consensus, stability = procrustes(embeddings; metric = metric)
 
     # (3) Swap the consensus embedding into a PaCMAP (using models[1] as the carrier —
     #     X/tree/center/xmin/xmax/basis/pairs/hyperparameters are all training-preprocessing
     #     artifacts, unaffected by which Y is stored, so PaCMAPs.predict keeps working
     #     unmodified on the swapped struct).
-    m1 = models[1]
+    model1 = models[1]
     base = PaCMAP(
-        consensus, m1.X, m1.center, m1.xmin, m1.xmax, m1.basis, m1.tree, m1.σ, m1.pairs,
-        m1.n_in, m1.n_neighbors, m1.n_MN, m1.n_FP, m1.MN_ratio, m1.FP_ratio, m1.lr,
-        m1.num_iters, m1.apply_pca, m1.loss, m1.snapshot_iters, m1.snapshots
+        consensus, model1.X, model1.center, model1.xmin, model1.xmax, model1.basis,
+        model1.tree, model1.σ, model1.pairs, model1.n_in, model1.n_neighbors, model1.n_MN,
+        model1.n_FP, model1.MN_ratio, model1.FP_ratio, model1.lr, model1.num_iters,
+        model1.apply_pca, model1.loss, model1.snapshot_iters, model1.snapshots
     )
     return ConsensusPaCMAP{T}(base, n_embeddings, stability)
 end

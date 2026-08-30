@@ -85,7 +85,7 @@ end
     Reducer
 
 Supertype for dimensionality-reduction specs: [`PCAReducer`](@ref),
-[`UMAPReducer`](@ref), [`DMapReducer`](@ref), [`PaCMAPReducer`](@ref). `nothing` skips the
+[`UMAPReducer`](@ref), [`DMapsReducer`](@ref), [`PaCMAPReducer`](@ref). `nothing` skips the
 reduction stage.
 """
 abstract type Reducer end
@@ -152,7 +152,7 @@ Consensus-UMAP reduction.
   variance ratio `pratio`.
 - `n_neighbors`: k-NN graph size. `nothing` (default) defers to `UMAP.jl`'s
   own default (currently 15) — a fixed structure dial, not one that scales
-  with sample size (unlike [`DMapReducer`](@ref)'s).
+  with sample size (unlike [`DMapsReducer`](@ref)'s).
 - `n_embeddings`/`n_transforms`: stochasticity controls forwarded to
   `fit(ConsensusUMAP, …)` (independent UMAP fits consensused, and
   `transform` calls medianed per `predict`; see that docstring).
@@ -183,7 +183,7 @@ function UMAPReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Real
 end
 
 """
-    DMapReducer(; n_components=nothing, pratio=0.9, n_neighbors=nothing,
+    DMapsReducer(; n_components=nothing, pratio=0.9, n_neighbors=nothing,
                 kernel=VariableBandwidth(), min_components=2, kwargs=NamedTuple())
 
 Diffusion-map reduction.
@@ -201,7 +201,7 @@ a *global* truncation choice, how many of the operator's eigenvectors to
 keep. `n_components ≥ ⌈d⌉` is a sensible floor, but `n_components >> d` is
 normal for forecasting.
 """
-struct DMapReducer <: Reducer
+struct DMapsReducer <: Reducer
     n_components::Union{Nothing, Int}
     pratio::Float64
     n_neighbors::Union{Nothing, Int}
@@ -209,7 +209,7 @@ struct DMapReducer <: Reducer
     min_components::Int
     kwargs::NamedTuple
 end
-function DMapReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Real = 0.9,
+function DMapsReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Real = 0.9,
         n_neighbors::Union{Nothing, Int} = nothing,
         kernel::Union{Nothing, DiffusionKernel} = nothing,
         min_components::Int = 2, kwargs::NamedTuple = NamedTuple())
@@ -219,7 +219,7 @@ function DMapReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Real
     for (n, v) in ((:n_neighbors, n_neighbors), (:kernel, kernel))
     if v !== nothing)
     _check_no_kwargs_overlap(kwargs, explicit...)
-    DMapReducer(n_components, Float64(pratio), n_neighbors,
+    DMapsReducer(n_components, Float64(pratio), n_neighbors,
         something(kernel, VariableBandwidth()), min_components, kwargs)
 end
 
@@ -231,7 +231,7 @@ Consensus-PaCMAP reduction (`fit(ConsensusPaCMAP, …)`).
 
 - `n_components`, `pratio`, `min_components`: as in [`PCAReducer`](@ref) — if
   `n_components` is `nothing`, it's estimated from a preliminary PCA at variance ratio
-  `pratio`, same as [`UMAPReducer`](@ref)/[`DMapReducer`](@ref) (`PaCMAPs.fit`'s own
+  `pratio`, same as [`UMAPReducer`](@ref)/[`DMapsReducer`](@ref) (`PaCMAPs.fit`'s own
   `n_components=2` default is not used here).
 - `n_neighbors`: k-NN pair count. `nothing` (default) defers to `PaCMAPs.fit`'s own default
   (`10`, unconditionally — *not* the size-adaptive rule `PaCMAPs.fit(...; n_neighbors=
@@ -291,7 +291,7 @@ function _pca_kw(spec::Reducer)
 end
 
 # Floor a selected component count to `spec.min_components`, `@warn`ing when it kicks
-# in. Shared by `_reducer_nc` (UMAP/DMap) and `_fit_one_reducer(::PCAReducer)`.
+# in. Shared by `_reducer_nc` (UMAP/DMaps) and `_fit_one_reducer(::PCAReducer)`.
 function _floor_nc(spec::Reducer, nc::Int, available::Int)
     nc ≥ spec.min_components && return nc
     cap = min(spec.min_components, available)
@@ -304,7 +304,7 @@ function _floor_nc(spec::Reducer, nc::Int, available::Int)
     return cap
 end
 
-# Output dimension for UMAP/DMap: explicit n_components, else a preliminary PCA estimate,
+# Output dimension for UMAP/DMaps: explicit n_components, else a preliminary PCA estimate,
 # floored to spec.min_components.
 #
 # Do not replace `fit(PCA, ...)` below with a hand-rolled eigvals-only cutoff — tried and
@@ -345,7 +345,7 @@ function _fit_one_reducer(spec::UMAPReducer, B)
         _nn_kw(spec)..., n_embeddings = spec.n_embeddings, n_transforms = spec.n_transforms,
         spec.kwargs...)
 end
-function _fit_one_reducer(spec::DMapReducer, B)
+function _fit_one_reducer(spec::DMapsReducer, B)
     MultivariateStats.fit(DiffusionMap, B, _reducer_nc(spec, B); kernel = spec.kernel,
         _nn_kw(spec)..., spec.kwargs...)
 end
@@ -643,7 +643,7 @@ The pipeline:
 ## Reducer specs and pairing
 
 `reducer_delay`/`reducer_phase` take the same spec types
-([`PCAReducer`](@ref)/[`UMAPReducer`](@ref)/[`DMapReducer`](@ref)/[`PaCMAPReducer`](@ref)), or
+([`PCAReducer`](@ref)/[`UMAPReducer`](@ref)/[`DMapsReducer`](@ref)/[`PaCMAPReducer`](@ref)), or
 `nothing` to skip that stage. A scalar spec broadcasts across every target
 (each `vars_delay` variable, or each `vars_phase` group); a `Vector` must
 match the target count and pairs positionally. A `vars_*` selector given

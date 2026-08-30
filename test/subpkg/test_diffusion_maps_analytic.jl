@@ -48,8 +48,8 @@ end
         target = [cos.(θ) sin.(θ)]              # N×2
 
         for KernelMap in (FixedBwDiffusionMap, VariableBwDiffusionMap)
-            m = fit(KernelMap, X, 2; n_neighbors = 30)
-            Ψ = permutedims(predict(m))
+            model = fit(KernelMap, X, 2; n_neighbors = 30)
+            Ψ = permutedims(predict(model))
             @test _subspace_r2(target, Ψ) > 0.95
         end
 
@@ -66,8 +66,8 @@ end
         # Measured 1.011 and 3.976; the tolerances below are ~4× the observed finite-N
         # discretization error, so this is a regression guard on the operator, not a
         # convergence test.
-        m_fx = fit(FixedBwDiffusionMap, X, 4; n_neighbors = 30, α = 1.0)
-        gaps = 1 .- m_fx.λ
+        model_fx = fit(FixedBwDiffusionMap, X, 4; n_neighbors = 30, α = 1.0)
+        gaps = 1 .- model_fx.λ
         @test isapprox(gaps[2] / gaps[1], 1.0; atol = 0.08)    # degenerate pair (cos θ, sin θ)
         @test isapprox(gaps[3] / gaps[1], 4.0; atol = 0.4)     # k=2 mode: (1-λ) scales as k²
     end
@@ -83,8 +83,8 @@ end
         target = permutedims(X)                    # N×3
 
         for KernelMap in (FixedBwDiffusionMap, VariableBwDiffusionMap)
-            m = fit(KernelMap, X, 3; n_neighbors = 40)
-            Ψ = permutedims(predict(m))
+            model = fit(KernelMap, X, 3; n_neighbors = 40)
+            Ψ = permutedims(predict(model))
             @test _subspace_r2(target, Ψ) > 0.95
         end
     end
@@ -111,16 +111,16 @@ end
         best_corr = Dict{Type, Float64}()
         models = Dict{Type, Any}()
         for KernelMap in (FixedBwDiffusionMap, VariableBwDiffusionMap)
-            m = fit(KernelMap, X, 3; n_neighbors = 50)
-            models[KernelMap] = m
-            Ψ = permutedims(predict(m))
+            model = fit(KernelMap, X, 3; n_neighbors = 50)
+            models[KernelMap] = model
+            Ψ = permutedims(predict(model))
             cors = [cor(Ψ[:, j], H3) for j in 1:3]
             best_corr[KernelMap] = maximum(abs, cors)
         end
         # H₃ is the 3rd nontrivial eigenfunction — recovered in the right slot by the
         # variable-bandwidth kernel only.
-        m_vb = models[VariableBwDiffusionMap]
-        Ψ_vb = permutedims(predict(m_vb))
+        model_vb = models[VariableBwDiffusionMap]
+        Ψ_vb = permutedims(predict(model_vb))
         @test argmax(abs.([cor(Ψ_vb[:, j], H3) for j in 1:3])) == 3
         @test best_corr[VariableBwDiffusionMap] > 0.8
         @test best_corr[VariableBwDiffusionMap] > best_corr[FixedBwDiffusionMap]

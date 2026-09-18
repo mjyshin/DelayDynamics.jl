@@ -711,9 +711,8 @@ function (prop::AbstractDataPropagator{T, P, D, K})(Z::_Input) where {T, P, D, K
     return FiniteDataPropagator(prop, Z_mat)
 end
 
-# Not widened to Missing: `z` is an already-encoded phase point, not raw ingestion — a
-# missing-data gap already arrives here as `NaN`, which is a valid `Real` and needs no
-# conversion.
+# `z` is an already-encoded point: a missing-data gap already arrives as `NaN`, a valid
+# `Real` — no Missing widening needed here.
 function (prop::AbstractDataPropagator{T, P, D, K})(z::AbstractVector{<:Real}) where {
         T, P, D, K}
     length(z) == P || throw(
@@ -733,8 +732,8 @@ function (prop::AbstractPhasePropagator{T, P, K})(Z::_Input) where {T, P, K}
     return FinitePhasePropagator(prop, Z_mat)
 end
 
-# Not widened to Missing: same reasoning as the data-propagator's z::AbstractVector
-# method above — an already-encoded point, NaN already flows through as Real.
+# Same as the data-propagator's z::AbstractVector method above: already-encoded, no
+# Missing widening needed.
 function (prop::AbstractPhasePropagator{T, P, K})(z::AbstractVector{<:Real}) where {T, P, K}
     length(z) == P || throw(
         DimensionMismatch("z has length $(length(z)) but phase propagator expects P = $P")

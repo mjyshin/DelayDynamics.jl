@@ -361,19 +361,12 @@ end
 
 ## NaN-aware reducer fitting ##
 
-# Restrict `block` (dims × n) to its NaN-free columns before fitting a reducer on it.
-# `label` names the block in the @warn/error so a reader can find which variable/group
-# needs attention.
+# Restrict `block` (dims × n) to its NaN-free columns before fitting a reducer on it,
+# via `_finite_pair_mask` (utils.jl) self-paired. `label` names the block in the
+# @warn/error so a reader can find which variable/group needs attention.
 function _finite_columns(block::AbstractMatrix, label::AbstractString)
-    keep = _finite_cols(block)
-    n = length(keep)
-    count(keep) == n && return block
-    count(keep) == 0 && throw(ArgumentError(
-        "every delay point for $label has a NaN entry; nothing left to fit a reducer on"
-    ))
-    @warn "$(n - count(keep)) / $n delay points for $label contain NaN; excluding them " *
-          "from the reducer fit — see `Embedding`'s docstring." maxlog=10
-    return block[:, keep]
+    keep = _finite_pair_mask(block, block, label)
+    return all(keep) ? block : block[:, keep]
 end
 
 """
@@ -412,7 +405,8 @@ function _fit_delay_reducer(
     end
     isempty(kept_vars) && return _NO, copy(X)
     reducers = [_fit_one_reducer(kept_specs[i],
-                    _finite_columns(kept_blocks[i], "variable $(kept_vars[i])"))
+                    _finite_columns(kept_blocks[i],
+                        "variable $(kept_vars[i]) (see `Embedding`'s docstring)"))
                 for i in eachindex(kept_blocks)]
     dr = DelayReducer(T, delay, kept_vars, reducers)
     Z_out = _apply_delay_reducer_alloc(dr, X, d, dim_data)
@@ -460,7 +454,8 @@ function _fit_phase_reducer(
                    _gather_ranges!(Matrix{T}(undef, nsel, n), Z_in, sr)
     end
     reducers = [_fit_one_reducer(kept_specs[i],
-                    _finite_columns(Zsels[i], "reducer_phase group $i"))
+                    _finite_columns(Zsels[i],
+                        "reducer_phase group $i (see `Embedding`'s docstring)"))
                 for i in eachindex(kept_sel_ranges)]
     pr = PhaseReducer(T, kept_sel_ranges, reducers, rest_ranges)
 

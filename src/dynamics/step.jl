@@ -285,6 +285,9 @@ function phase_step!(du, u, p, t)
 
         _shift_write_z!(du, u, cache.z_step)
     else
+        # No yt overlay here: this branch never touches ambient data (unlike
+        # _shift_write_y!'s callers), so there's nothing to rescue a NaN z_prop with.
+        _check_informative(z_prop, t, prop.Δt)
         @views du.Z_buf[:, 1:(end - 1)] .= u.Z_buf[:, 2:end]
         du.Z_buf[:, end] .= z_prop
         du.y_last .= y_sv
@@ -308,12 +311,24 @@ function _overlay_yt!(Y_buf::AbstractMatrix, yt::AbstractMatrix, t::Integer)
     return nothing
 end
 
+# Thrown when a step has no usable lag left to forecast from — checked after any `yt`
+# overlay has had its chance to supply real data, so a supervised rollout over a gap
+# isn't aborted by a temporarily-uninformative propagator draw. Imputation across such a
+# gap is out of scope for this feature; the caller's remedy is a shorter horizon or `yt`.
+function _check_informative(x, t, Δt)
+    all(isnan, x) && throw(ArgumentError(
+        "no usable lag remains at step $t (Δt=$Δt) — every lag's history is missing, " *
+        "and no `yt` override supplied real data for this step either"
+    ))
+end
+
 """
     _shift_write_y!(du, u, p, t, vars, y_sv)
 
 Shift `Y_buf` left by one column. Carry the previous last column forward as the
 default for the new one. Write `y_sv` into rows `vars` of that new column. Then
-apply any `yt` overlay.
+apply any `yt` overlay, and throw if rows `vars` are still entirely NaN (see
+[`_check_informative`](@ref)).
 
 Shared tail of every step function that produces a new ambient-data sample each
 tick.
@@ -323,6 +338,7 @@ function _shift_write_y!(du, u, p, t, vars, y_sv)
     @views du.Y_buf[:, end] .= u.Y_buf[:, end]
     @views du.Y_buf[vars, end] .= y_sv
     _overlay_yt!(du.Y_buf, p.yt, t)
+    _check_informative(view(du.Y_buf, vars, lastindex(du.Y_buf, 2)), t, p.dynamics.propagator.Δt)
     return du
 end
 

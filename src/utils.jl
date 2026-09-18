@@ -132,9 +132,10 @@ _finite_cols(X::AbstractMatrix) = vec(.!any(isnan, X; dims = 1))
     _finite_pair_mask(X, Y, label) -> BitVector
 
 Column mask (`true` = keep) where neither `X` nor `Y` (both `dims × n`, same `n`) has a
-NaN entry in that column. Shared by [`_drop_nan_pairs`](@ref) and `Decoder`'s fit
-(decoding/fit.jl), which derives its mask from a row subset of `Y` but applies it
-elsewhere. `label` names the pairs in the thrown error/warning.
+NaN entry in that column. Shared by [`_drop_nan_pairs`](@ref), `_finite_columns`
+(encoding/fit.jl, self-paired), and `Decoder`'s fit (decoding/fit.jl), which derives its
+mask from a row subset of `Y` but applies it elsewhere. `label` names the pairs in the
+thrown error/warning.
 """
 function _finite_pair_mask(X::AbstractMatrix, Y::AbstractMatrix, label::AbstractString)
     n = size(X, 2)
@@ -243,25 +244,23 @@ from fitting again.
     only, not the whole row — one `NaN` does not poison the other rows' statistics.
 """
 function _fit_std(Y::AbstractMatrix{T}) where {T <: AbstractFloat}
-    any(isnan, Y) || return _fit_std_clean(Y)
-    d = size(Y, 1)
-    μ = Vector{T}(undef, d)
-    σ = Vector{T}(undef, d)
-    for i in 1:d
-        row = filter(!isnan, view(Y, i, :))
-        length(row) >= 2 || throw(ArgumentError(
-            "row $i of $d has fewer than 2 finite entries; cannot fit a z-score on it"
-        ))
-        μ[i] = mean(row)
-        σ[i] = std(row)
+    if any(isnan, Y)
+        d = size(Y, 1)
+        μ = Vector{T}(undef, d)
+        σ = Vector{T}(undef, d)
+        for i in 1:d
+            row = filter(!isnan, view(Y, i, :))
+            length(row) >= 2 || throw(ArgumentError(
+                "row $i of $d has fewer than 2 finite entries; cannot fit a z-score on it"
+            ))
+            μ[i] = mean(row)
+            σ[i] = std(row)
+        end
+        std_t = ZScoreTransform(d, 2, μ, σ)
+        return std_t, StatsBase.transform(std_t, Y)
     end
-    std_t = ZScoreTransform(d, 2, μ, σ)
+    std_t = StatsBase.fit(ZScoreTransform, Y; dims = 2)
     return std_t, StatsBase.transform(std_t, Y)
-end
-
-function _fit_std_clean(Y::AbstractMatrix)
-    std = StatsBase.fit(ZScoreTransform, Y; dims = 2)
-    return std, StatsBase.transform(std, Y)
 end
 
 """

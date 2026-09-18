@@ -107,7 +107,8 @@ using AbstractGPs: ColVecs, RowVecs
         @test DelayDynamics._aggregate_variance(Wasserstein(), 𝒩) == 4.0
 
         # every lag non-finite -> _finite_normals falls back to the first one, not empty
-        all_bad = [Normal(NaN, NaN; check_args = false), Normal(Inf, 1.0; check_args = false)]
+        all_bad = [
+            Normal(NaN, NaN; check_args = false), Normal(Inf, 1.0; check_args = false)]
         @test only(DelayDynamics._finite_normals(all_bad)) === all_bad[1]
     end
 
@@ -215,18 +216,11 @@ using AbstractGPs: ColVecs, RowVecs
         y_empty = y[:, 1:0]
         @test_throws "no columns to fit on" DelayDynamics._drop_nan_pairs(
             z_empty, y_empty, "test")
-    end
 
-    @testset "Decoder also throws clearly on zero surviving pairs" begin
-        # Decoder computes its own NaN mask inline (rather than calling _drop_nan_pairs
-        # directly, since it must derive the mask from a row subset of Yt but apply it to
-        # the full Yt) via the same shared _finite_pair_mask — confirm it gets the same
-        # zero-survivors guard.
-        P, n = 2, 20
-        z_allnan = fill(NaN, P, n)
-        y = randn(P, n)
-        @test_throws ArgumentError Decoder(StateSpaceSet(permutedims(z_allnan)),
-            StateSpaceSet(permutedims(y)))
+        # Decoder derives its NaN mask from a row subset of Yt but applies it to the full
+        # Yt, so it can't call _drop_nan_pairs directly — confirm it still gets the same
+        # zero-survivors guard via the shared _finite_pair_mask.
+        @test_throws ArgumentError Decoder(StateSpaceSet(permutedims(z_allnan)), ysss)
     end
 
     @testset "nothing is not a sentinel" begin
@@ -257,5 +251,50 @@ using AbstractGPs: ColVecs, RowVecs
         y0_gap[end, 1] = missing
         sys_gap = @test_logs (:warn,) match_mode=:any DynamicalSystem(dyn, RowVecs(y0_gap))
         @test sys_gap isa DelayDynamics.DelayDynamicalSystem
+    end
+
+    @testset "rollout throws once a step has no usable lag, not silently forever" begin
+        # Δt=1: a single lag, so the gap above (test above) leaves step 1 with zero
+        # usable information — a NaN written into Z_buf there would otherwise persist
+        # (it re-enters its own future input via the encoder), so this must throw rather
+        # than silently propagate NaN indefinitely.
+        Random.seed!(8)
+        n_vars, N = 2, 60
+        y = randn(N, n_vars)
+        dyn = Dynamics(
+            StateSpaceSet(y), 3, 1; reducer_phase = PCAReducer(pratio = 0.95), Δt = 1)
+
+        y0_gap = Matrix{Union{Missing, Float64}}(y[(end - 5):end, :])
+        y0_gap[end, 1] = missing
+
+        sys_gap = DynamicalSystem(dyn, RowVecs(y0_gap))
+        @test_throws "no usable lag remains at step 1" step!(sys_gap)
+
+        # A yt override supplying real data at the affected step rescues it — the check
+        # runs after the overlay, not before, so a supervised rollout over the same gap
+        # must not throw.
+        yt = fill(NaN, n_vars, 1)
+        yt[:, 1] = randn(n_vars)
+        sys_rescued = DynamicalSystem(dyn, RowVecs(y0_gap); yt = ColVecs(yt))
+        @test current_time(sys_rescued) == 0
+        step!(sys_rescued)
+        @test current_time(sys_rescued) == 1
+        @test all(isfinite, only(current_state(sys_rescued).y))
+
+        # The throw is a per-step check, not an IC-time-only one: with multiple lags
+        # (Δt_max - Δt_min < delay_window, so the gap is still fully absorbing
+        # eventually), the first 2 steps stay informative from the surviving lags and
+        # only the 3rd — once every lag's history covers the gap — has none left. A
+        # regression that only checked at IC construction would pass the single-lag case
+        # above but miss this one.
+        dyn_multi = Dynamics(
+            StateSpaceSet(y), 3, 1; reducer_phase = PCAReducer(pratio = 0.95), Δt = [
+                1, 2, 3])
+        sys_multi = DynamicalSystem(dyn_multi, RowVecs(y0_gap))
+        step!(sys_multi)
+        @test current_time(sys_multi) == 1
+        step!(sys_multi)
+        @test current_time(sys_multi) == 2
+        @test_throws "no usable lag remains at step 3" step!(sys_multi)
     end
 end

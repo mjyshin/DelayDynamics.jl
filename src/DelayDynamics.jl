@@ -10,7 +10,6 @@ import DynamicalSystemsBase: StateSpaceSet    # import before @reexport to allow
 # `import` (not `using`) lets us add methods to these without shadowing.
 import DynamicalSystemsBase: trajectory, step!, reinit!,
                              current_state, current_time, initial_state, initial_time,
-                             current_parameters, initial_parameters, set_state!,
                              isdiscretetime
 import DynamicalSystemsBase.StateSpaceSets: dimension
 using MultivariateStats                              # NOT @reexport: avoids pulling in MultivariateStats names we don't need

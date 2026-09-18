@@ -127,12 +127,12 @@ using Test
     end
 
     @testset "aggregator default flip: Mixture vs MomentMatching cross-dim correlation" begin
-        # Regression guard for the aggregator default change (Mixture() -> MomentMatching()):
+        # Regression guard for the aggregator default change (MomentMatching() -> Mixture()):
         # Mixture samples jointly per lag, preserving the fitted cross-dimension correlation
         # (dims 1,2 correlate at ρ≈0.9 in y-space, inherited through the DualPCA noise
         # basis); MomentMatching collapses to independent per-dimension marginals, discarding
         # it. A test that would actually fail if the default were silently reverted to
-        # Mixture(), not just a type/length check.
+        # MomentMatching(), not just a type/length check.
         prop = DataValuePropagator(
             z_sss, y_sss; Δt = 1, corr = true, noise = Homoscedastic())
         fp = prop(z_raw[:, end])
@@ -165,10 +165,10 @@ using Test
         @test abs(corr12(cov_mix)) > 0.3      # Mixture preserves substantial correlation
         @test abs(corr12(cov_mm)) < 0.15      # MomentMatching discards it
 
-        # The default (no aggregator kwarg) must behave like MomentMatching, not Mixture —
-        # confirms the flip is actually wired in, not just that MomentMatching itself works.
-        @test cov_default ≈ cov_mm
-        @test !isapprox(cov_default, cov_mix; rtol = 0.2)
+        # The default (no aggregator kwarg) must behave like Mixture, not MomentMatching —
+        # confirms the flip is actually wired in, not just that Mixture itself works.
+        @test cov_default ≈ cov_mix
+        @test !isapprox(cov_default, cov_mm; rtol = 0.2)
     end
 
     @testset "PhaseValuePropagator corr=true" begin

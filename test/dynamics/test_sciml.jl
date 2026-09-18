@@ -227,7 +227,8 @@ end
 @testset "PhaseDynamics: filtered vs. unfiltered" begin
     # Both sampling strategies now live on the same PhaseDynamics object — filter_phase is
     # resolved at DiscreteProblem/DynamicalSystem construction time (it determines the
-    # required IC and state shape), not at solve time like aggregator. This also exercises
+    # required IC and state shape); aggregator can still be supplied later, at solve
+    # time. This also exercises
     # the decode/re-encode round trip (filtered) and the plain decoupled decode (unfiltered)
     # end-to-end, and would surface a dimension mismatch or non-finite output if either
     # wiring were wrong.

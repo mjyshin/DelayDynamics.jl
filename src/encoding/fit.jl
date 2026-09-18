@@ -17,6 +17,11 @@ A fitted encoder paired with its phase-space representation
 # Fields
 - `encoder::Encoder{T}` — the fitted encoder pipeline
 - `z::StateSpaceSet{P, T}` — phase-space embedding (`n′` time samples in `P` dims)
+
+!!! warning
+    A `NaN`-containing delay point (from `missing`/`NaN` in the input) is excluded from
+    `reducer_delay`/`reducer_phase` fitting, and comes out as a `NaN` phase coordinate in
+    `z` — no out-of-sample extension is attempted on incomplete input.
 """
 struct Embedding{T <: AbstractFloat, Di, P}
     encoder::Encoder{T}
@@ -354,6 +359,23 @@ function _fit_one_reducer(spec::PaCMAPReducer, B)
         _nn_kw(spec)..., n_embeddings = spec.n_embeddings, spec.kwargs...)
 end
 
+## NaN-aware reducer fitting ##
+
+# Restrict `block` (dims × n) to its NaN-free columns before fitting a reducer on it —
+# a reducer never sees a NaN delay/phase point during fit. `label` names the block in
+# the @warn/error so a reader can find which variable/group needs attention.
+function _finite_columns(block::AbstractMatrix, label::AbstractString)
+    keep = _finite_cols(block)
+    n = length(keep)
+    count(keep) == n && return block
+    count(keep) == 0 && throw(ArgumentError(
+        "every delay point for $label has a NaN entry; nothing left to fit a reducer on"
+    ))
+    @warn "$(n - count(keep)) / $n delay points for $label contain NaN; excluding them " *
+          "from the reducer fit — see `Embedding`'s docstring."
+    return block[:, keep]
+end
+
 """
     _fit_delay_reducer(X, delay, vars, dim_data, d, specs) -> (DelayReducer or NoStage, Z)
 
@@ -389,7 +411,8 @@ function _fit_delay_reducer(
         end
     end
     isempty(kept_vars) && return _NO, copy(X)
-    reducers = [_fit_one_reducer(kept_specs[i], kept_blocks[i])
+    reducers = [_fit_one_reducer(kept_specs[i],
+                    _finite_columns(kept_blocks[i], "variable $(kept_vars[i])"))
                 for i in eachindex(kept_blocks)]
     dr = DelayReducer(T, delay, kept_vars, reducers)
     Z_out = _apply_delay_reducer_alloc(dr, X, d, dim_data)
@@ -436,7 +459,8 @@ function _fit_phase_reducer(
         Zsels[i] = length(sr) == 1 ? view(Z_in, only(sr), :) :
                    _gather_ranges!(Matrix{T}(undef, nsel, n), Z_in, sr)
     end
-    reducers = [_fit_one_reducer(kept_specs[i], Zsels[i])
+    reducers = [_fit_one_reducer(kept_specs[i],
+                    _finite_columns(Zsels[i], "reducer_phase group $i"))
                 for i in eachindex(kept_sel_ranges)]
     pr = PhaseReducer(T, kept_sel_ranges, reducers, rest_ranges)
 
@@ -444,7 +468,7 @@ function _fit_phase_reducer(
     row = 1
     for (i, Zsel) in enumerate(Zsels)
         od = pr.outdims[i]
-        copyto!(view(Z, row:(row + od - 1), :), MultivariateStats.predict(pr.reducers[i], Zsel))
+        copyto!(view(Z, row:(row + od - 1), :), _predict_masked(pr.reducers[i], Zsel))
         row += od
     end
     _gather_ranges!(view(Z, row:pr.outdim, :), Z_in, rest_ranges)

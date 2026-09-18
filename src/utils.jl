@@ -14,39 +14,59 @@ RowVecs(s::StateSpaceSet) = RowVecs(Matrix(s))
 StateSpaceSet(rv::RowVecs) = StateSpaceSet(rv.X)
 StateSpaceSet(cv::ColVecs) = StateSpaceSet(Matrix(cv.X'))
 
+## Missing-data ingestion ##
+
+# `missing`/`NaN` standardization: every numeric routine downstream expects `AbstractFloat`,
+# so a `missing`-eltype array is coalesced to `NaN` here, once, at the ingestion boundary
+# (the `_to_colmajor`/`_targets_to_colmajor`/`_normalize_yt` methods below). No-op for an
+# already-concrete array — this never changes behavior for callers without `missing`s.
+_coalesce_nan(X::AbstractArray) = X
+function _coalesce_nan(X::AbstractArray{>:Missing})
+    T = nonmissingtype(eltype(X))
+    T <: AbstractFloat || throw(ArgumentError(
+        "cannot represent a `missing` entry as `NaN` for element type $T (only " *
+        "AbstractFloat types support NaN); convert to a float type first, e.g. " *
+        "`Float64.(X)`, before ingestion."
+    ))
+    return coalesce.(X, T(NaN))
+end
+
 ## Shared input type aliases ##
 
 # Accepted multi-point input types. Preferred forms skip the ambiguity warning below.
+# `Missing`-union eltypes are accepted here (e.g. `Matrix(df)` from a `DataFrame` with
+# gaps) and coalesced to `NaN` by `_coalesce_nan` inside the coercion helpers below.
 const _Input = Union{
-    AbstractMatrix{<:Real},
+    AbstractMatrix{<:Union{Missing, Real}},
     AbstractVector{<:AbstractVector},
     ColVecs,
     RowVecs,
     StateSpaceSet
 }
 
-const _Target = Union{_Input, AbstractVector{<:Real}}  # `_Input`, or a plain target vector
+# `_Input`, or a plain target vector
+const _Target = Union{_Input, AbstractVector{<:Union{Missing, Real}}}
 
 ## Input coercion helpers ##
 
 # Converts any accepted input type to a (dims × samples) column-major AbstractMatrix.
-function _to_colmajor(X::AbstractMatrix{<:Real})
+function _to_colmajor(X::AbstractMatrix{<:Union{Missing, Real}})
     @warn "Passing a raw `AbstractMatrix` is ambiguous. " *
           "Use `ColVecs(X)` for column-major (dims × samples) or " *
           "`RowVecs(X)` / `StateSpaceSet(X)` for row-major (samples × dims) " *
           "to suppress this warning."
-    return X
+    return _coalesce_nan(X)
 end
-_to_colmajor(v::ColVecs) = v.X
-_to_colmajor(v::RowVecs) = Matrix(ColVecs(v))
-_to_colmajor(v::AbstractVector{<:AbstractVector}) = reduce(hcat, v)
+_to_colmajor(v::ColVecs) = _coalesce_nan(v.X)
+_to_colmajor(v::RowVecs) = _coalesce_nan(Matrix(ColVecs(v)))
+_to_colmajor(v::AbstractVector{<:AbstractVector}) = _coalesce_nan(reduce(hcat, v))
 _to_colmajor(v::StateSpaceSet) = Matrix(ColVecs(v))
 
 # Type piracy: extends `dimension` (from StateSpaceSets) to the rest of `_Input`.
 dimension(v::ColVecs) = size(v.X, 1)
 dimension(v::RowVecs) = size(v.X, 2)
 dimension(v::AbstractVector{<:AbstractVector}) = length(first(v))
-function dimension(X::AbstractMatrix{<:Real})
+function dimension(X::AbstractMatrix{<:Union{Missing, Real}})
     @warn "Passing a raw `AbstractMatrix` is ambiguous. " *
           "Use `ColVecs(X)` for column-major (dims × samples) or " *
           "`RowVecs(X)` / `StateSpaceSet(X)` for row-major (samples × dims) " *
@@ -55,27 +75,31 @@ function dimension(X::AbstractMatrix{<:Real})
 end
 
 # Like _to_colmajor but also accepts a plain vector of scalars (reshapes to 1×N).
-_targets_to_colmajor(y::AbstractVector{<:Real}) = reshape(y, 1, length(y))
-function _targets_to_colmajor(y::AbstractMatrix{<:Real})
+function _targets_to_colmajor(y::AbstractVector{<:Union{Missing, Real}})
+    _coalesce_nan(reshape(y, 1, length(y)))
+end
+function _targets_to_colmajor(y::AbstractMatrix{<:Union{Missing, Real}})
     @warn "Passing a raw `AbstractMatrix` for y is ambiguous. " *
           "Use `ColVecs(y)` for column-major (dims × samples) or " *
           "`RowVecs(y)` / `StateSpaceSet(y)` for row-major (samples × dims) " *
           "to suppress this warning."
-    return y
+    return _coalesce_nan(y)
 end
 _targets_to_colmajor(y::_Input) = _to_colmajor(y)
 
 # Normalise user-supplied time-overlay data to a (dims × times) column-major Matrix.
 _normalize_yt(::Nothing, ::Type) = nothing
-_normalize_yt(yt::ColVecs, F::Type) = Matrix{F}(yt.X)
+_normalize_yt(yt::ColVecs, F::Type) = Matrix{F}(_coalesce_nan(yt.X))
 _normalize_yt(yt::StateSpaceSet, F::Type) = Matrix{F}(ColVecs(yt).X)
-_normalize_yt(yt::RowVecs, F::Type) = Matrix{F}(ColVecs(yt).X)
-_normalize_yt(yt::AbstractVector{<:AbstractVector}, F::Type) = Matrix{F}(reduce(hcat, yt))
+_normalize_yt(yt::RowVecs, F::Type) = Matrix{F}(_coalesce_nan(ColVecs(yt).X))
+function _normalize_yt(yt::AbstractVector{<:AbstractVector}, F::Type)
+    Matrix{F}(_coalesce_nan(reduce(hcat, yt)))
+end
 function _normalize_yt(yt::AbstractMatrix, F::Type)
     @warn "Passing a raw `AbstractMatrix` for yt is ambiguous. " *
           "Use `StateSpaceSet(yt)` (times × dims) or `ColVecs(yt)` (dims × times) " *
           "to suppress this warning."
-    return Matrix{F}(yt)
+    return Matrix{F}(_coalesce_nan(yt))
 end
 
 """
@@ -98,6 +122,23 @@ function _align_yz(Z::AbstractMatrix, Y::AbstractMatrix)
     )
     @warn "y has $N samples but z has $n; using the last $n y samples."
     return Y[:, (end - n + 1):end]
+end
+
+## NaN masking helpers ##
+
+# `true` for each column of `X` (dims × samples) with no `NaN` entry.
+_finite_cols(X::AbstractMatrix) = vec(.!any(isnan, X; dims = 1))
+
+"""
+    _drop_nan_pairs(X, Y) -> (X′, Y′, n_dropped)
+
+Drop columns where `X` or `Y` (both `dims × n`, same `n`) has any `NaN` entry. Used to
+exclude incomplete training pairs before fitting a `GaussianProcess`.
+"""
+function _drop_nan_pairs(X::AbstractMatrix, Y::AbstractMatrix)
+    keep = _finite_cols(X) .& _finite_cols(Y)
+    n_dropped = length(keep) - count(keep)
+    return X[:, keep], Y[:, keep], n_dropped
 end
 
 ## StateSpaceSet arithmetic and broadcasting ##
@@ -178,8 +219,29 @@ end
 Fit a `ZScoreTransform` on `Y` (`dims × samples`). The only place this package ever fits
 one — a narrower view comes from slicing an existing fit ([`_slice_std`](@ref)), never
 from fitting again.
+
+!!! warning
+    A row with `NaN` entries has its mean/scale estimated from that row's finite entries
+    only, not the whole row — one `NaN` does not poison the other rows' statistics.
 """
 function _fit_std(Y::AbstractMatrix{T}) where {T <: AbstractFloat}
+    any(isnan, Y) || return _fit_std_clean(Y)
+    d = size(Y, 1)
+    μ = Vector{T}(undef, d)
+    σ = Vector{T}(undef, d)
+    for i in 1:d
+        row = filter(!isnan, view(Y, i, :))
+        length(row) >= 2 || throw(ArgumentError(
+            "row $i of $d has fewer than 2 finite entries; cannot fit a z-score on it"
+        ))
+        μ[i] = mean(row)
+        σ[i] = std(row)
+    end
+    std_t = ZScoreTransform(d, 2, μ, σ)
+    return std_t, StatsBase.transform(std_t, Y)
+end
+
+function _fit_std_clean(Y::AbstractMatrix)
     std = StatsBase.fit(ZScoreTransform, Y; dims = 2)
     return std, StatsBase.transform(std, Y)
 end

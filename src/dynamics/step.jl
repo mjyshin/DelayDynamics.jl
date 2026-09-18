@@ -311,14 +311,28 @@ function _overlay_yt!(Y_buf::AbstractMatrix, yt::AbstractMatrix, t::Integer)
     return nothing
 end
 
-# Thrown when a step has no usable lag left to forecast from — checked after any `yt`
-# overlay has had its chance to supply real data, so a supervised rollout over a gap
-# isn't aborted by a temporarily-uninformative propagator draw. Imputation across such a
-# gap is out of scope for this feature; the caller's remedy is a shorter horizon or `yt`.
-function _check_informative(x, t, Δt)
-    all(isnan, x) && throw(ArgumentError(
-        "no usable lag remains at step $t (Δt=$Δt) — every lag's history is missing, " *
-        "and no `yt` override supplied real data for this step either"
+"""
+    _check_informative(x, t, Δt, labels = eachindex(x))
+
+Throw `ArgumentError` if any entry of `x` (a step's proposed output row) is `NaN` —
+checked after any `yt` overlay has had its chance to supply real data, so a supervised
+rollout over a gap isn't aborted by a temporarily-uninformative propagator draw. A
+per-entry (not whole-vector) check matters because a non-`Mixture` aggregator degrades
+each output dimension independently: one permanently-unrecoverable variable must not be
+allowed to ride along as silent `NaN` for the rest of the rollout while others recover.
+`labels` names each entry of `x` in the thrown message — pass the caller's own ambient
+dimension indices when `x` is a subset (e.g. `vars`), so the message doesn't report a
+position local to that subset as if it were the ambient row number. Imputation across
+such a gap is out of scope for this feature; the caller's remedy is a shorter horizon or
+`yt`.
+"""
+function _check_informative(x, t, Δt, labels = eachindex(x))
+    bad = findall(isnan, x)
+    isempty(bad) && return nothing
+    throw(ArgumentError(
+        "no usable lag remains at step $t (Δt=$Δt) for output row(s) $(collect(labels)[bad]) " *
+        "— history is missing there, and no `yt` override supplied real data for this " *
+        "step either"
     ))
 end
 
@@ -338,7 +352,8 @@ function _shift_write_y!(du, u, p, t, vars, y_sv)
     @views du.Y_buf[:, end] .= u.Y_buf[:, end]
     @views du.Y_buf[vars, end] .= y_sv
     _overlay_yt!(du.Y_buf, p.yt, t)
-    _check_informative(view(du.Y_buf, vars, lastindex(du.Y_buf, 2)), t, p.dynamics.propagator.Δt)
+    _check_informative(
+        view(du.Y_buf, vars, lastindex(du.Y_buf, 2)), t, p.dynamics.propagator.Δt, vars)
     return du
 end
 

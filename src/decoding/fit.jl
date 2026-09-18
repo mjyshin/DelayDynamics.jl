@@ -23,7 +23,9 @@ Train a [`Decoder`](@ref) from phase coordinates `z` to data `y` (auto-aligned).
 
 !!! warning
     A `NaN`-contaminated `(z, y)` training pair (from `missing`/`NaN` in the input) is
-    dropped before fitting, with a `@warn` naming the count.
+    dropped before fitting, with a `@warn` naming the count. Masking is per output
+    group (independent vs. correlated) — a NaN confined to one group's outputs doesn't
+    cost the other group any training data, mirroring [`Propagator`](@ref)'s masking.
 """
 function Decoder(
         z::_Input,
@@ -49,24 +51,27 @@ function Decoder(
     Yt, std = _asinh_target(Y, asinh)
     tr = isnothing(std) ? nothing : _slice_std(std, resolved_vars)
 
-    # One mask over both GPs' shared inputs, so gp_indep/gp_corr train on identical
-    # columns; derived from resolved_vars's rows but applied to the full Yt.
-    keep = _finite_pair_mask(Z, view(Yt, resolved_vars, :), "the (z, y) training pairs")
-    if !all(keep)
-        Z = Z[:, keep]
-        Yt = Yt[:, keep]
-    end
-
     vars_indep, vars_corr_v, coupling = _resolve_corr(resolved_vars, corr, vars_corr)
     fit_kw = (; θ_init, kernel, δ, δ_max, iterations, g_tol, show_trace)
     isnothing(optimizer) || (fit_kw = merge(fit_kw, (; optimizer)))
     isnothing(backend) || (fit_kw = merge(fit_kw, (; backend)))
-    gp_indep = isempty(vars_indep) ? nothing :
-               fit(GaussianProcess, ColVecs(Z), ColVecs(Yt[vars_indep, :]);
-        noise, corr = Independent(), fit_kw...)
-    gp_corr = isempty(vars_corr_v) ? nothing :
-              fit(GaussianProcess, ColVecs(Z), ColVecs(Yt[vars_corr_v, :]);
-        noise, corr = coupling, fit_kw...)
+    # Masked per group (not jointly): gp_indep and gp_corr are fit and queried
+    # independently, so there's no correctness reason to force them onto identical
+    # training columns — doing so would only discard usable data.
+    gp_indep = if isempty(vars_indep)
+        nothing
+    else
+        Zi, Yi = _drop_nan_pairs(
+            Z, view(Yt, vars_indep, :), "the (z, y) training pairs (independent outputs)")
+        fit(GaussianProcess, ColVecs(Zi), ColVecs(Yi); noise, corr = Independent(), fit_kw...)
+    end
+    gp_corr = if isempty(vars_corr_v)
+        nothing
+    else
+        Zc, Yc = _drop_nan_pairs(
+            Z, view(Yt, vars_corr_v, :), "the (z, y) training pairs (correlated outputs)")
+        fit(GaussianProcess, ColVecs(Zc), ColVecs(Yc); noise, corr = coupling, fit_kw...)
+    end
     dec = Decoder(gp_indep, gp_corr, vars_indep, vars_corr_v)
     return isnothing(tr) ? dec : TransformedDecoder(dec, tr)
 end

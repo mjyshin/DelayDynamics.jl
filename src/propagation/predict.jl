@@ -16,6 +16,14 @@ function _finite_normals(𝒩)
     return isempty(𝒩f) ? [first(𝒩)] : 𝒩f
 end
 
+# Shift each Normal in `𝒩` by the matching entry of `offset` (the DeltaMode base value).
+# `Distributions.jl`'s own `Normal + Real` reconstructs via the *default*, throwing
+# constructor — fatal the moment `𝒩` legitimately contains a `Normal(NaN,NaN)` (a
+# NaN-contaminated lag). Reconstructing explicitly with `check_args=false` instead keeps a
+# NaN lag an honest `Normal(NaN,NaN)` after the shift, exactly like before it, rather than
+# crashing.
+_shift_normals(𝒩, offset) = Normal.(mean.(𝒩) .+ offset, std.(𝒩); check_args = false)
+
 # Lags `Mixture`'s native/joint sampling may draw from: NaN-free only (an isolated Inf
 # draw is honest, not a cancellation risk, so unlike `_finite_normals` this keeps it).
 _valid_lag_cols(zs::AbstractMatrix) = findall(_finite_cols(zs))
@@ -221,7 +229,7 @@ function _rand_single(rng, prop, zs, M, y, D, agg::AbstractGaussianAggregator)
     𝒩 = _collect_normals(prop, zs)
     if M === DeltaMode
         Y = _to_colmajor(y)
-        𝒩 = 𝒩 .+ Y[prop.vars, :]
+        𝒩 = _shift_normals(𝒩, Y[prop.vars, :])
     end
     return [rand(rng, _aggregate_normal(agg, view(𝒩, i, :))) for i in 1:D]
 end
@@ -267,7 +275,7 @@ function Statistics.mean(
         isnothing(y) && throw(
             ArgumentError("DeltaMode mean requires y (the current data history)")
         )
-        𝒩 = _collect_normals(fp.prop, fp.zs) .+ _to_colmajor(y)[prop.vars, :]
+        𝒩 = _shift_normals(_collect_normals(fp.prop, fp.zs), _to_colmajor(y)[prop.vars, :])
     else
         𝒩 = _collect_normals(fp.prop, fp.zs)
     end
@@ -315,7 +323,7 @@ function StatsBase.mean_and_var(
            fp.prop.prop : fp.prop
     if M === DeltaMode
         isnothing(y) && throw(ArgumentError("DeltaMode mean_and_var requires y"))
-        𝒩 = _collect_normals(fp.prop, fp.zs) .+ _to_colmajor(y)[prop.vars, :]
+        𝒩 = _shift_normals(_collect_normals(fp.prop, fp.zs), _to_colmajor(y)[prop.vars, :])
     else
         𝒩 = _collect_normals(fp.prop, fp.zs)
     end
@@ -371,7 +379,8 @@ function _rand_joint(rng, prop, zs, Δt_delta, Δt_value, Ym, sel, T, ::Mixture)
 end
 function _rand_joint(
         rng, prop, zs, Δt_delta, Δt_value, Ym, sel, T, agg::AbstractGaussianAggregator)
-    𝒩_delta = _collect_normals(prop.delta, zs[:, Δt_delta]) .+ Ym[prop.delta.vars, Δt_delta]
+    𝒩_delta = _shift_normals(
+        _collect_normals(prop.delta, zs[:, Δt_delta]), Ym[prop.delta.vars, Δt_delta])
     𝒩_value = _collect_normals(prop.value, zs[:, Δt_value])
     out = Vector{T}(undef, length(sel))
     @inbounds for (k, v) in enumerate(sel)
@@ -421,8 +430,8 @@ function Statistics.mean(
     Ym = _to_colmajor(Y)
     Δt_delta = prop.Δt .∈ Ref(prop.delta.Δt)
     Δt_value = prop.Δt .∈ Ref(prop.value.Δt)
-    𝒩_delta = _collect_normals(prop.delta, fp.zs[:, Δt_delta]) .+
-              Ym[prop.delta.vars, Δt_delta]
+    𝒩_delta = _shift_normals(
+        _collect_normals(prop.delta, fp.zs[:, Δt_delta]), Ym[prop.delta.vars, Δt_delta])
     𝒩_value = _collect_normals(prop.value, fp.zs[:, Δt_value])
     out = Vector{T}(undef, length(sel))
     @inbounds for (k, v) in enumerate(sel)
@@ -503,8 +512,8 @@ function Statistics.mean(
     Ym = _to_colmajor(Y)
     Δt_delta = prop.Δt .∈ Ref(prop.delta.Δt)
     Δt_value = prop.Δt .∈ Ref(prop.value.Δt)
-    𝒩_delta = _collect_normals(prop.delta, fp.zs[:, Δt_delta]) .+
-              Ym[prop.delta.vars, Δt_delta]
+    𝒩_delta = _shift_normals(
+        _collect_normals(prop.delta, fp.zs[:, Δt_delta]), Ym[prop.delta.vars, Δt_delta])
     𝒩_value = _collect_normals(prop.value, fp.zs[:, Δt_value])
     out = Vector{T}(undef, length(sel))
     @inbounds for (k, v) in enumerate(sel)
@@ -562,7 +571,7 @@ end
 function _rand_phase_single(rng, prop, zs, all_vars, M, agg::AbstractGaussianAggregator)
     𝒩 = _collect_normals(prop, zs)
     if M === DeltaMode
-        𝒩 = 𝒩 .+ zs[all_vars, :]
+        𝒩 = _shift_normals(𝒩, zs[all_vars, :])
     end
     P = length(all_vars)
     return [rand(rng, _aggregate_normal(agg, view(𝒩, i, :))) for i in 1:P]
@@ -600,7 +609,7 @@ function Statistics.mean(
     all_vars = sort(union(fp.prop.vars_indep, fp.prop.vars_corr))
     𝒩 = _collect_normals(fp.prop, fp.zs)
     if M === DeltaMode
-        𝒩 = 𝒩 .+ fp.zs[all_vars, :]
+        𝒩 = _shift_normals(𝒩, fp.zs[all_vars, :])
     end
     sel = vars isa Int ? (vars:vars) : vars
     sel_idx = [findfirst(==(v), all_vars) for v in sel]
@@ -641,7 +650,7 @@ function StatsBase.mean_and_var(
     all_vars = sort(union(fp.prop.vars_indep, fp.prop.vars_corr))
     𝒩 = _collect_normals(fp.prop, fp.zs)
     if M === DeltaMode
-        𝒩 = 𝒩 .+ fp.zs[all_vars, :]
+        𝒩 = _shift_normals(𝒩, fp.zs[all_vars, :])
     end
     sel = vars isa Int ? (vars:vars) : vars
     sel_idx = [findfirst(==(v), all_vars) for v in sel]
@@ -686,7 +695,8 @@ function _rand_joint_phase(
 end
 function _rand_joint_phase(rng, prop, zs, Δt_delta, Δt_value, all_vars_d,
         all_vars_v, T, P, agg::AbstractGaussianAggregator)
-    𝒩_delta = _collect_normals(prop.delta, zs[:, Δt_delta]) .+ zs[all_vars_d, Δt_delta]
+    𝒩_delta = _shift_normals(
+        _collect_normals(prop.delta, zs[:, Δt_delta]), zs[all_vars_d, Δt_delta])
     𝒩_value = _collect_normals(prop.value, zs[:, Δt_value])
     out = Vector{T}(undef, P)
     @inbounds for (k, v) in enumerate(1:P)
@@ -736,8 +746,8 @@ function Statistics.mean(
     all_vars_v = sort(union(prop.value.vars_indep, prop.value.vars_corr))
     Δt_delta = prop.Δt .∈ Ref(prop.delta.Δt)
     Δt_value = prop.Δt .∈ Ref(prop.value.Δt)
-    𝒩_delta = _collect_normals(prop.delta, fp.zs[:, Δt_delta]) .+
-              fp.zs[all_vars_d, Δt_delta]
+    𝒩_delta = _shift_normals(
+        _collect_normals(prop.delta, fp.zs[:, Δt_delta]), fp.zs[all_vars_d, Δt_delta])
     𝒩_value = _collect_normals(prop.value, fp.zs[:, Δt_value])
     sel = vars isa Int ? (vars:vars) : vars
     out = Vector{T}(undef, length(sel))

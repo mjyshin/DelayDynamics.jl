@@ -19,18 +19,22 @@ data only. `nothing` is not a supported sentinel — use `missing` or `NaN`.
 
 `NaN`-containing delay points are excluded from `reducer_delay`/`reducer_phase` fitting
 (and come out as `NaN` phase coordinates); `NaN`-containing training pairs are excluded
-from `Propagator`/`Decoder` GP fitting. For a multi-output fit, this exclusion is joint
-across every fitted output variable (a `NaN` in one output's column drops that column from
-every output's training set, even an independent, uncorrelated one) — complete-case by
-design, not per-output; a per-output refinement is a possible future improvement
-([#12](https://github.com/mjyshin/DelayDynamics.jl/issues/12)).
+from `Propagator`/`Decoder` GP fitting. For a multi-output fit, this exclusion is
+complete-case *per output group* (independent vs. correlated) — a `NaN` confined to one
+group's outputs doesn't cost the other group any training data, since the two groups fit
+and are queried as separate GPs with no correctness reason to share training rows. Within
+a group, exclusion is still joint across its outputs; a per-output refinement there is a
+possible future improvement ([#12](https://github.com/mjyshin/DelayDynamics.jl/issues/12)).
 
 At forecast time, a `NaN` lag in the initial condition degrades gracefully — the
 propagator combines whichever lags remain informative, with one `@warn`, not an error. But
-once a rollout step has *no* usable lag left at all, `trajectory`/`step!` throws — a `NaN`
-written into the rolling buffer does not clear on its own and can force every later step
-NaN too, so this is reported immediately rather than silently propagated. A `yt` override
-supplying real data for that step avoids the throw.
+once a rollout step has no usable lag left for a given output variable, `trajectory`/
+`step!` throws, naming that variable — a `NaN` written into the rolling buffer does not
+clear on its own and can force every later step NaN too, so this is reported immediately
+rather than silently propagated. This is checked per output, not only when every output is
+simultaneously stuck, since a non-default aggregator (`MomentMatching`/`Wasserstein`) can
+degrade one output independently of the others. A `yt` override supplying real data for
+that step avoids the throw.
 
 This complete-case handling assumes gaps are ignorable (not systematically tied to the
 state itself). A sensor that drops out specifically during extreme excursions violates

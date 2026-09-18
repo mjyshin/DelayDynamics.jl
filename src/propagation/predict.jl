@@ -6,25 +6,43 @@
 # `_aggregate_normal`: it samples natively/jointly from each GP instead (see
 # `_sample_at_lag`/`_phase_sample_at_lag` below), to keep cross-dimension correlation.
 
-_aggregate_mean(𝒩::AbstractVector{<:Normal{<:Real}}) = mean(mean.(𝒩))
+# A lag whose `zs` column had a NaN entry produces a Normal(NaN, NaN) (see
+# `_gp_marginals`/`_safe_marginals`); drop it before combining, rather than letting one bad
+# lag poison every lag's contribution. An empty result (every lag NaN) propagates as NaN —
+# no fabricated value — via `first(𝒩)`, itself already Normal(NaN, NaN).
+_finite_normals(𝒩) = filter(n -> isfinite(mean(n)), 𝒩)
+
+# Column indices of `zs` (or a `view` restricted to some lags) with no NaN entry — the
+# lags `Mixture`'s native/joint sampling may legitimately draw from.
+_valid_lag_cols(zs::AbstractMatrix) = findall(k -> !any(isnan, view(zs, :, k)), axes(zs, 2))
+
+function _aggregate_mean(𝒩::AbstractVector{<:Normal{<:Real}})
+    𝒩f = _finite_normals(𝒩)
+    isempty(𝒩f) ? mean(first(𝒩)) : mean(mean.(𝒩f))
+end
 
 # Mixture's true mean/variance are mathematically identical to MomentMatching's
 # (law-of-total-variance identity for a uniform-weight Gaussian mixture). Hence the
 # shared method below.
 function _aggregate_variance(::Union{Mixture, MomentMatching}, 𝒩::AbstractVector{<:Normal{<:Real}})
-    μs = mean.(𝒩)
+    𝒩f = _finite_normals(𝒩)
+    isempty(𝒩f) && return var(first(𝒩))
+    μs = mean.(𝒩f)
     μ̄ = mean(μs)
-    mean(var.(𝒩)) + mean((μs .- μ̄) .^ 2)
+    mean(var.(𝒩f)) + mean((μs .- μ̄) .^ 2)
 end
 # Wasserstein-2 barycenter of Gaussians (Agueh & Carlier 2011, closed form):
 # μ = mean of component means, σ = mean of component STDs (not variances).
-_aggregate_variance(::Wasserstein, 𝒩::AbstractVector{<:Normal{<:Real}}) = mean(std.(𝒩))^2
+function _aggregate_variance(::Wasserstein, 𝒩::AbstractVector{<:Normal{<:Real}})
+    𝒩f = _finite_normals(𝒩)
+    isempty(𝒩f) ? var(first(𝒩)) : mean(std.(𝒩f))^2
+end
 
 function _moment_matched_gaussian(𝒩::AbstractVector{<:Normal{<:Real}})
-    Normal(_aggregate_mean(𝒩), sqrt(_aggregate_variance(MomentMatching(), 𝒩)))
+    Normal(_aggregate_mean(𝒩), sqrt(_aggregate_variance(MomentMatching(), 𝒩)); check_args = false)
 end
 function _wasserstein_barycenter_gaussian(𝒩::AbstractVector{<:Normal{<:Real}})
-    Normal(_aggregate_mean(𝒩), sqrt(_aggregate_variance(Wasserstein(), 𝒩)))
+    Normal(_aggregate_mean(𝒩), sqrt(_aggregate_variance(Wasserstein(), 𝒩)); check_args = false)
 end
 
 _aggregate_normal(::MomentMatching, 𝒩row) = _moment_matched_gaussian(𝒩row)
@@ -178,11 +196,19 @@ const _DataProp{T, P, D, K} = Union{
 }
 
 function _rand_single(rng, prop, zs, M, y, D, ::Mixture)
-    K = size(zs, 2)
-    k = rand(rng, 1:K)
+    valid = _valid_lag_cols(zs)
+    Y = M === DeltaMode ? _to_colmajor(y) : nothing
+    if M === DeltaMode
+        valid = filter(valid) do k
+            y_k = size(Y, 2) == 1 ? 1 : k
+            !any(isnan, view(Y, prop.vars, y_k))
+        end
+    end
+    T = eltype(zs)
+    isempty(valid) && return fill(T(NaN), D)
+    k = rand(rng, valid)
     samp = _sample_at_lag(rng, prop, zs, k)
     if M === DeltaMode
-        Y = _to_colmajor(y)
         y_k = size(Y, 2) == 1 ? 1 : k
         samp .+= Y[prop.vars, y_k]
     end
@@ -314,14 +340,22 @@ end
 # Shared by JointDataPropagator and JointExtendedDataPropagator rand (identical
 # logic on both: prop.delta/prop.value/prop.vars have the same field names).
 function _rand_joint(rng, prop, zs, Δt_delta, Δt_value, Ym, sel, T, ::Mixture)
-    Kd = sum(Δt_delta)
+    zs_value = view(zs, :, Δt_value)
+    zs_delta = view(zs, :, Δt_delta)
     Kv = sum(Δt_value)
-    idx = rand(rng, 1:(Kd + Kv))
+    valid_v = _valid_lag_cols(zs_value)
+    valid_d = filter(_valid_lag_cols(zs_delta)) do k
+        y_k = size(Ym, 2) == 1 ? 1 : k
+        !any(isnan, view(Ym, prop.delta.vars, y_k))
+    end
+    candidates = vcat(valid_v, Kv .+ valid_d)
+    isempty(candidates) && return fill(T(NaN), length(sel))
+    idx = rand(rng, candidates)
     if idx ≤ Kv
-        samp = _sample_at_lag(rng, prop.value, zs[:, Δt_value], idx)
+        samp = _sample_at_lag(rng, prop.value, zs_value, idx)
     else
         k = idx - Kv
-        samp = _sample_at_lag(rng, prop.delta, zs[:, Δt_delta], k)
+        samp = _sample_at_lag(rng, prop.delta, zs_delta, k)
         y_k = size(Ym, 2) == 1 ? 1 : k
         samp .+= Ym[prop.delta.vars, y_k]
     end
@@ -511,8 +545,10 @@ const _PhaseProp{T, P, K} = Union{
     PhaseDeltaPropagator{T, P, K}, PhaseValuePropagator{T, P, K}}
 
 function _rand_phase_single(rng, prop, zs, all_vars, M, ::Mixture)
-    K = size(zs, 2)
-    k = rand(rng, 1:K)
+    valid = _valid_lag_cols(zs)
+    T = eltype(zs)
+    isempty(valid) && return fill(T(NaN), length(all_vars))
+    k = rand(rng, valid)
     samp = _phase_sample_at_lag(rng, prop, zs, k)
     if M === DeltaMode
         samp .+= zs[all_vars, k]
@@ -629,14 +665,17 @@ end
 
 function _rand_joint_phase(
         rng, prop, zs, Δt_delta, Δt_value, all_vars_d, all_vars_v, T, P, ::Mixture)
-    Kd = sum(Δt_delta)
+    zs_value = view(zs, :, Δt_value)
+    zs_delta = view(zs, :, Δt_delta)
     Kv = sum(Δt_value)
-    idx = rand(rng, 1:(Kd + Kv))
+    candidates = vcat(_valid_lag_cols(zs_value), Kv .+ _valid_lag_cols(zs_delta))
+    isempty(candidates) && return fill(T(NaN), P)
+    idx = rand(rng, candidates)
     if idx ≤ Kv
-        return _phase_sample_at_lag(rng, prop.value, zs[:, Δt_value], idx)
+        return _phase_sample_at_lag(rng, prop.value, zs_value, idx)
     else
         k = idx - Kv
-        samp = _phase_sample_at_lag(rng, prop.delta, zs[:, Δt_delta], k)
+        samp = _phase_sample_at_lag(rng, prop.delta, zs_delta, k)
         samp .+= zs[all_vars_d, Δt_delta][:, k]
         return samp
     end

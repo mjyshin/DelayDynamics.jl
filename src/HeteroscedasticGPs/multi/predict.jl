@@ -143,9 +143,11 @@ end
 
 # MO single-point marginals: mirror of `(gp::SOGaussianProcess)(x) → Normal`.
 # Assumes the FiniteMOGP was created with a single query point (N=1).
+# `check_args=false`: see `_safe_marginals` (single/predict.jl) — a NaN-contaminated query
+# point must produce `Normal(NaN, NaN)`, not a `DomainError` from the default σ>=0 check.
 function AbstractGPs.marginals(fgp::FiniteMOGP{T, P, D}) where {T, P, D}
     let (μ, σ) = mean_and_std(fgp)
-        [Normal(μ[d, 1], σ[d, 1]) for d in 1:D]
+        [Normal(μ[d, 1], σ[d, 1]; check_args = false) for d in 1:D]
     end
 end
 

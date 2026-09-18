@@ -179,6 +179,17 @@ function _dynamics_initial_state(
         z0_mat = _normalize_z0(dyn, z0)
         _apply_z0!(dyn, u0, z0_mat)
 
+        # A NaN surviving in Z_buf after the z0 override is genuine missing-data
+        # contamination, not the z0 "not overridden" sentinel (already resolved above) —
+        # bidirectional distributional imputation could fill this gap instead of just
+        # warning. https://github.com/mjyshin/DelayDynamics.jl/issues/11
+        any(isnan, u0.Z_buf) &&
+            @warn "The initial phase history has a NaN lag — part of " *
+                  "y0's required window could not be fully encoded (a data gap). The " *
+                  "propagator still combines whichever lags are complete; forecasts may " *
+                  "come out as NaN for the first few steps, until the rollout advances past " *
+                  "the gap. See `DynamicalSystem`'s docstring."
+
         ic = if any(isnan, z0_mat)
             enc = dyn.embedding.encoder
             n_hist = delay_window(enc.d, enc.τ) - 1 + maximum(dyn.propagator.Δt)
@@ -208,6 +219,12 @@ Non-`NaN` entries in `z0` override the encoder output. `NaN` entries (the defaul
 a fresh encoder call per trajectory, so each trajectory gets an independent IC draw.
 This matters when the encoder is stochastic — for example, ConsensusUMAP's
 `UMAP.transform` uses SGD and adds noise.
+
+!!! warning
+    A gap in `y0` (from `missing`/`NaN` in the underlying data) that leaves the initial
+    phase history with a NaN lag emits one `@warn`, not an error. The propagator still
+    combines whichever lags are complete; forecasts may come out as NaN for the first
+    few steps, until the rollout advances past the gap.
 """
 function DynamicalSystemsBase.DynamicalSystem(
         dyn::Dynamics,

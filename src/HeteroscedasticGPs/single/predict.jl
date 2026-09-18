@@ -15,10 +15,13 @@
 # not floor this before `sqrt`, which risks a `DomainError`. The root cause is the same one
 # `_indep_rand` guards against for joint/Cholesky sampling: heteroscedastic noise clamped
 # to exactly 0 out-of-distribution (see `moment_to_noise_var`).
+# `check_args=false` for the same reason: `Normal`'s default constructor throws
+# `DomainError` for a NaN σ (NaN fails `σ >= 0`), but a NaN-contaminated query point
+# (missing data) must come out as `Normal(NaN, NaN)`, not an exception.
 function _safe_marginals(fx)
     μ, σ² = AbstractGPs.mean_and_var(fx)
     T = eltype(σ²)
-    return Normal.(μ, sqrt.(max.(zero(T), σ²)))
+    return Normal.(μ, sqrt.(max.(zero(T), σ²)); check_args = false)
 end
 
 """

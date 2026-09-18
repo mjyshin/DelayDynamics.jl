@@ -192,11 +192,11 @@ function predict(
     return StateSpaceSet(Matrix{T}(transpose(Z)))
 end
 
-function predict(enc::Encoder{T}, y::AbstractVector{<:Real}) where {T}
+function predict(enc::Encoder{T}, y::AbstractVector{<:Union{Missing, Real}}) where {T}
     N = length(y)
     n = N - (delay_window(enc.d, enc.τ) - 1)
     Z = Matrix{T}(undef, enc.dim_phase, n)
-    predict!(Z, enc, reshape(y, 1, :))
+    predict!(Z, enc, _targets_to_colmajor(y))
     return StateSpaceSet(Matrix{T}(transpose(Z)))
 end
 

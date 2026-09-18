@@ -179,6 +179,14 @@ function _dynamics_initial_state(
         z0_mat = _normalize_z0(dyn, z0)
         _apply_z0!(dyn, u0, z0_mat)
 
+        # NaN surviving in Z_buf here is a genuine data gap, not the z0 "not overridden"
+        # sentinel (already resolved above). https://github.com/mjyshin/DelayDynamics.jl/issues/11
+        any(isnan, u0.Z_buf) &&
+            @warn "The initial phase history has a NaN lag — part of " *
+                  "y0's required window could not be fully encoded (a data gap). The " *
+                  "propagator still combines whichever lags are complete; the rollout " *
+                  "throws once an output has no usable lag left. See `DynamicalSystem`'s docstring."
+
         ic = if any(isnan, z0_mat)
             enc = dyn.embedding.encoder
             n_hist = delay_window(enc.d, enc.τ) - 1 + maximum(dyn.propagator.Δt)
@@ -208,6 +216,17 @@ Non-`NaN` entries in `z0` override the encoder output. `NaN` entries (the defaul
 a fresh encoder call per trajectory, so each trajectory gets an independent IC draw.
 This matters when the encoder is stochastic — for example, ConsensusUMAP's
 `UMAP.transform` uses SGD and adds noise.
+
+!!! warning
+    A gap in `y0` (from `missing`/`NaN` in the underlying data) that leaves the initial
+    phase history with a NaN lag emits one `@warn`, not an error — the propagator still
+    combines whichever lags are complete. But `trajectory`/`step!` throws
+    `ArgumentError` the first time *any* output has no usable lag left for a step (its
+    history missing, with no `yt` override to rescue it), naming that output — checked
+    per output rather than only when every output is simultaneously stuck, since a
+    non-default `aggregator` can leave one output's rolling buffer permanently NaN while
+    others recover. A `NaN` written into the buffer does not clear on its own, so this is
+    reported as soon as it happens rather than silently propagated.
 """
 function DynamicalSystemsBase.DynamicalSystem(
         dyn::Dynamics,
@@ -223,16 +242,22 @@ function DynamicalSystemsBase.DynamicalSystem(
     return _build_system(dyn, u0, ic, trajectories, aggregator, yt, rng, filter_phase)
 end
 
-function DynamicalSystemsBase.DynamicalSystem(dyn::Dynamics, y0::AbstractVector{<:Real}; kwargs...)
-    DynamicalSystemsBase.DynamicalSystem(dyn, reshape(y0, :, 1); kwargs...)
+# A flat `y0` is a single observed data point (possibly gappy), unlike `z0`, which is a
+# user-constructed phase-space override with no observational-gap semantics — so this one
+# accepts `Missing` and coalesces it to `NaN` like every other ingestion boundary.
+function DynamicalSystemsBase.DynamicalSystem(
+        dyn::Dynamics, y0::AbstractVector{<:Union{Missing, Real}}; kwargs...
+)
+    DynamicalSystemsBase.DynamicalSystem(dyn, reshape(_coalesce_nan(y0), :, 1); kwargs...)
 end
 
 # Normalize a `y0` input (for unfiltered `PhaseDynamics`) to a `D`-length vector.
 # The function reduces multi-point inputs (StateSpaceSet, matrix, …) to their last
-# observation — the most recent data point.
+# observation — the most recent data point. A `NaN` entry means "not overridden, resample
+# from the decoder" (`_resolve_phase_y0`) — the same convention `missing` coalesces into.
 function _normalize_phase_y0(y0, ::Type{F}) where {F}
     y0 isa Real && return F[y0]
-    y0 isa AbstractVector{<:Real} && return Vector{F}(y0)
+    y0 isa AbstractVector{<:Union{Missing, Real}} && return Vector{F}(_coalesce_nan(y0))
     return vec(Matrix{F}(_to_colmajor(y0))[:, end])
 end
 

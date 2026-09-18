@@ -289,7 +289,8 @@ end
             n_neighbors = 8, kwargs = (; n_neighbors = 99))
         @test_throws ArgumentError UMAPReducer(
             n_embeddings = 3, kwargs = (; n_embeddings = 99))
-        @test_throws ArgumentError UMAPReducer(n_transforms = 3, kwargs = (; n_transforms = 99))
+        @test_throws ArgumentError UMAPReducer(n_transforms = 3, kwargs = (;
+            n_transforms = 99))
         @test UMAPReducer(kwargs = (; n_embeddings = 5)).n_embeddings == 1  # field untouched
         @test UMAPReducer(n_embeddings = 5).n_embeddings == 5
     end

@@ -30,9 +30,10 @@ function _fit_data_gps(
     isnothing(optimizer) || (fit_kw = merge(fit_kw, (; optimizer)))
     isnothing(backend) || (fit_kw = merge(fit_kw, (; backend)))
     return [begin
-                X_l = ColVecs(Z[:, 1:(n - l)])
-                Y_l = ColVecs(_lag_target(mode, Y, vars, l, n))
-                fit(GaussianProcess, X_l, Y_l; noise, corr, fit_kw...)
+                X_raw = Z[:, 1:(n - l)]
+                Y_raw = _lag_target(mode, Y, vars, l, n)
+                X_l, Y_l = _drop_nan_pairs(X_raw, Y_raw, "lag $l")
+                fit(GaussianProcess, ColVecs(X_l), ColVecs(Y_l); noise, corr, fit_kw...)
             end
             for l in Δt]
 end
@@ -60,9 +61,10 @@ function _fit_phase_gps(
     isnothing(optimizer) || (fit_kw = merge(fit_kw, (; optimizer)))
     isnothing(backend) || (fit_kw = merge(fit_kw, (; backend)))
     return [begin
-                X_l = ColVecs(Z[:, 1:(n - l)])
-                Z_l = ColVecs(_lag_target(mode, Z, vars, l, n))
-                fit(GaussianProcess, X_l, Z_l; noise, corr, fit_kw...)
+                X_raw = Z[:, 1:(n - l)]
+                Z_raw = _lag_target(mode, Z, vars, l, n)
+                X_l, Z_l = _drop_nan_pairs(X_raw, Z_raw, "lag $l")
+                fit(GaussianProcess, ColVecs(X_l), ColVecs(Z_l); noise, corr, fit_kw...)
             end
             for l in Δt]
 end
@@ -391,11 +393,16 @@ Fit a propagator.
   fit `z`'s `Embedding` (see `Propagator(emb, y; ...)`, which uses that
   choice for the *input* side only). Returns a
   [`TransformedDataPropagator`](@ref) whose predictions are reported in
-  native `y` units automatically.
+  native `y` units automatically. The z-scoring step is NaN-tolerant per
+  row — see [`_fit_std`](@ref).
 
 GP training: `noise::`[`NoiseModel`](@ref) (default
 [`Heteroscedastic`](@ref)`()`), `θ_init`, `kernel`, `δ`, `δ_max`,
 `optimizer`, `backend`, `iterations`, `g_tol`, `show_trace`.
+
+!!! warning
+    A `NaN`-contaminated training pair at a given lag (from `missing`/`NaN` in the input)
+    is dropped before fitting that lag's GP, with a `@warn` naming the count.
 """
 function Propagator(
         z::_Input,

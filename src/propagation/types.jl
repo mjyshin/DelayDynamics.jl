@@ -632,6 +632,16 @@ Base.size(p::Propagator, i::Int) = size(p)[i]
 
 An [`AbstractDataPropagator`](@ref) pinned at a specific phase history `zs`
 (`P × K`). Created by calling a propagator: `prop(Z)`.
+
+!!! warning
+    A NaN lag in `zs` (from missing data) is dropped from `mean`/`var`/`rand`'s
+    combination of the `K` per-lag predictions, not treated as an error; the result
+    itself comes out NaN once every lag is NaN (or, in the rare case every lag is
+    non-finite but not all NaN, e.g. a mix with an unrelated `Inf` overflow, the
+    fallback may return `Inf` instead — see [`_finite_mean`](@ref)). `var` (unlike `mean`/`rand`) takes no
+    `y`, so under `DeltaMode` it can retain a lag that a separately-called `mean(fp, y)`
+    drops, when the gap is in `y` rather than `zs` — use [`mean_and_var`](@ref) for a
+    mutually consistent pair.
 """
 struct FiniteDataPropagator{
     T <: AbstractFloat, P, D, K,
@@ -656,6 +666,10 @@ end
 
 A [`AbstractPhasePropagator`](@ref) pinned at a specific phase history `zs`
 (`P × K`). Created by calling a phase propagator: `prop(Z)`.
+
+!!! warning
+    Same NaN-lag handling as [`FiniteDataPropagator`](@ref): a NaN lag is dropped from
+    the `K`-lag combination, not treated as an error.
 """
 struct FinitePhasePropagator{
     T <: AbstractFloat, P, K,
@@ -699,6 +713,8 @@ function (prop::AbstractDataPropagator{T, P, D, K})(Z::_Input) where {T, P, D, K
     return FiniteDataPropagator(prop, Z_mat)
 end
 
+# `z` is an already-encoded point: a missing-data gap already arrives as `NaN`, a valid
+# `Real` — no Missing widening needed here.
 function (prop::AbstractDataPropagator{T, P, D, K})(z::AbstractVector{<:Real}) where {
         T, P, D, K}
     length(z) == P || throw(
@@ -718,6 +734,8 @@ function (prop::AbstractPhasePropagator{T, P, K})(Z::_Input) where {T, P, K}
     return FinitePhasePropagator(prop, Z_mat)
 end
 
+# Same as the data-propagator's z::AbstractVector method above: already-encoded, no
+# Missing widening needed.
 function (prop::AbstractPhasePropagator{T, P, K})(z::AbstractVector{<:Real}) where {T, P, K}
     length(z) == P || throw(
         DimensionMismatch("z has length $(length(z)) but phase propagator expects P = $P")

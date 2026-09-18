@@ -8,6 +8,39 @@ is one time sample. Wrap it in a `StateSpaceSet` from
 y = StateSpaceSet(Y')    # transpose: each row of Y becomes one sample
 ```
 
+## Missing data
+
+A gap in `Y` is standardized to `NaN` at ingestion — pass it either as `NaN` directly, or
+as `missing` (e.g. `Y = Matrix(df[:, vars])` from a `DataFrame`, which correctly uses
+`missing` for gaps). Every entry point (`Embedding`, `Propagator`, `Decoder`, `Dynamics`)
+accepts a `missing`-eltype matrix/`ColVecs`/`RowVecs`/vector-of-vectors and converts it
+internally; `StateSpaceSet` itself has no such conversion, so build it from already-clean
+data only. `nothing` is not a supported sentinel — use `missing` or `NaN`.
+
+`NaN`-containing delay points are excluded from `reducer_delay`/`reducer_phase` fitting
+(and come out as `NaN` phase coordinates); `NaN`-containing training pairs are excluded
+from `Propagator`/`Decoder` GP fitting. For a multi-output fit, this exclusion is
+complete-case *per output group* (independent vs. correlated) — a `NaN` confined to one
+group's outputs doesn't cost the other group any training data, since the two groups fit
+and are queried as separate GPs with no correctness reason to share training rows. Within
+a group, exclusion is still joint across its outputs; a per-output refinement there is a
+possible future improvement ([#12](https://github.com/mjyshin/DelayDynamics.jl/issues/12)).
+
+At forecast time, a `NaN` lag in the initial condition degrades gracefully — the
+propagator combines whichever lags remain informative, with one `@warn`, not an error. But
+once a rollout step has no usable lag left for a given output variable, `trajectory`/
+`step!` throws, naming that variable — a `NaN` written into the rolling buffer does not
+clear on its own and can force every later step NaN too, so this is reported immediately
+rather than silently propagated. This is checked per output, not only when every output is
+simultaneously stuck, since a non-default aggregator (`MomentMatching`/`Wasserstein`) can
+degrade one output independently of the others. A `yt` override supplying real data for
+that step avoids the throw.
+
+This complete-case handling assumes gaps are ignorable (not systematically tied to the
+state itself). A sensor that drops out specifically during extreme excursions violates
+that assumption — the reducer and GP fits then never see that region of phase space, and
+the heteroscedastic noise model can under-report predictive uncertainty there.
+
 ## Training the encoder
 
 ```julia

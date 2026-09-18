@@ -5,7 +5,7 @@ module DelayDynamics
 using Reexport    # must come before any @reexport
 using ComponentArrays
 using Distributions
-import DynamicalSystemsBase: StateSpaceSet    # import before @reexport to allow constructor extension in utils.jl
+import DynamicalSystemsBase: StateSpaceSet    # import before @reexport to allow constructor extension in preproc/types.jl
 @reexport using DynamicalSystemsBase  # StateSpaceSet, trajectory, step!, dimension, ...
 # `import` (not `using`) lets us add methods to these without shadowing.
 import DynamicalSystemsBase: trajectory, step!, reinit!,
@@ -19,7 +19,7 @@ using OrdinaryDiffEq                      # provides FunctionMap solver for Disc
 using ProgressMeter
 using Random
 using Logging
-import AbstractGPs: ColVecs, RowVecs    # import before @reexport to allow constructor extension in utils.jl
+import AbstractGPs: ColVecs, RowVecs    # import before @reexport to allow constructor extension in preproc/types.jl
 @reexport using AbstractGPs             # to expose kernel types and `Kernel`
 using SciMLBase
 # Re-export SciML problem types under DelayDynamics.
@@ -30,6 +30,19 @@ export DiscreteProblem, EnsembleProblem, EnsembleSolution, EnsembleSummary, solv
 @reexport using Statistics
 @reexport using StatsBase
 using UMAP
+
+## Input preprocessing ##
+# None of these depend on any submodule below, so they load first — this makes it
+# structurally impossible for ingestion/masking code to ever reach into a submodule type,
+# reinforcing the contract that every submodule is Real-only and free to error on its own
+# terms if that contract is ever violated. `standardize.jl` (z-scoring/target-warp fitting)
+# is grouped here on the same "no submodule dependency, needed before encoding/fit.jl"
+# basis, not because all of it is missing-data code — only `_fit_std` actually gained
+# NaN-awareness (preproc/missing.jl has the rest of that boundary).
+
+include("preproc/missing.jl")
+include("preproc/types.jl")
+include("preproc/standardize.jl")
 
 ## Internal submodules ##
 

@@ -3,6 +3,28 @@
 # samples along columns). `apply_step!` is the single-column analogue, used by
 # `predict_step!`'s hot path to avoid materializing single-column matrix views.
 
+## NaN-safe reducer predict ##
+
+# Like `MultivariateStats.predict(reducer, X)`, but a NaN column gets an all-NaN output
+# column instead — out-of-sample extension (e.g. a `KDTree` query) is undefined for NaN
+# input. Uses `_reducer_outdim`, not `outdim`: the latter has no method for `UMAPResult`.
+function _predict_masked(reducer, X::AbstractMatrix{T}) where {T}
+    keep = _finite_cols(X)
+    all(keep) && return MultivariateStats.predict(reducer, X)
+    n = size(X, 2)
+    any(keep) || return fill(T(NaN), _reducer_outdim(reducer), n)
+    clean = MultivariateStats.predict(reducer, view(X, :, keep))
+    out = fill(T(NaN), size(clean, 1), n)
+    copyto!(view(out, :, keep), clean)
+    return out
+end
+
+# Single-column analogue for `apply_*_step!`'s hot path.
+function _predict_masked(reducer, x::AbstractVector{T}) where {T}
+    any(isnan, x) && return fill(T(NaN), _reducer_outdim(reducer))
+    return MultivariateStats.predict(reducer, x)
+end
+
 ## Standardize (ZScoreTransform) ##
 
 """
@@ -194,7 +216,7 @@ function apply_delay_reducer!(
             d_block = view(Z_in, in_row:(in_row + di - 1), :)
             if ri ≤ length(dr.vars) && dr.vars[ri] == i
                 outdim_k = dr.outdims[ri]
-                reduced = MultivariateStats.predict(dr.reducers[ri], d_block)
+                reduced = _predict_masked(dr.reducers[ri], d_block)
                 copyto!(view(Z_out, out_row:(out_row + outdim_k - 1), :), reduced)
                 out_row += outdim_k
                 ri += 1
@@ -240,7 +262,7 @@ function apply_delay_reducer_step!(
             block = view(z_in, in_row:(in_row + di - 1))     # length d[vi]
             if ri ≤ length(dr.vars) && dr.vars[ri] == i
                 outdim_k = dr.outdims[ri]
-                reduced = MultivariateStats.predict(dr.reducers[ri], block)
+                reduced = _predict_masked(dr.reducers[ri], block)
                 copyto!(view(z_out, out_row:(out_row + outdim_k - 1)), reduced)
                 out_row += outdim_k
                 ri += 1
@@ -328,7 +350,7 @@ function apply_phase_reducer!(
         # size(reduced, 1), so the view bounds below stay concretely typed.
         od = pr.outdims[k]
         copyto!(view(Z_out, out_row:(out_row + od - 1), :),
-            MultivariateStats.predict(pr.reducers[k], Zsel))
+            _predict_masked(pr.reducers[k], Zsel))
         out_row += od
     end
     _gather_ranges!(view(Z_out, out_row:size(Z_out, 1), :), Z_in, pr.rest_ranges)
@@ -355,7 +377,7 @@ function apply_phase_reducer_step!(
         gather_row += gw
         od = pr.outdims[k]
         copyto!(view(z_out, out_row:(out_row + od - 1)),
-            MultivariateStats.predict(pr.reducers[k], zsel))
+            _predict_masked(pr.reducers[k], zsel))
         out_row += od
     end
     _gather_ranges!(view(z_out, out_row:length(z_out)), z_in, pr.rest_ranges)

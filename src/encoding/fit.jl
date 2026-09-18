@@ -17,6 +17,11 @@ A fitted encoder paired with its phase-space representation
 # Fields
 - `encoder::Encoder{T}` — the fitted encoder pipeline
 - `z::StateSpaceSet{P, T}` — phase-space embedding (`n′` time samples in `P` dims)
+
+!!! warning
+    A `NaN`-containing delay point (from `missing`/`NaN` in the input) is excluded from
+    `reducer_delay`/`reducer_phase` fitting, and comes out as a `NaN` phase coordinate in
+    `z` — no out-of-sample extension is attempted on incomplete input.
 """
 struct Embedding{T <: AbstractFloat, Di, P}
     encoder::Encoder{T}
@@ -64,15 +69,15 @@ function Embedding(
 end
 
 function Embedding(
-        y::AbstractVector{<:Real}, d::Union{Int, AbstractVector{Int}},
+        y::AbstractVector{<:Union{Missing, Real}}, d::Union{Int, AbstractVector{Int}},
         τ::Union{Int, AbstractVector{Int}} = 1; kwargs...)
-    _fit_embedding(reshape(y, 1, :), d, τ; kwargs...)
+    _fit_embedding(_targets_to_colmajor(y), d, τ; kwargs...)
 end
 
 ## Fitting helpers ##
 # Each returns `(stage, out)`: a fitted stage or `NoStage()`, and the data after applying
-# it. `_fit_std` itself lives in utils.jl, shared with the propagator's `extend_phase`
-# fitting.
+# it. `_fit_std` itself lives in preproc/standardize.jl, shared with the propagator's
+# `extend_phase` fitting.
 
 ## Reducer specs ##
 # SciML/MLJ-style spec objects selecting the dimensionality-reduction stage. Pass as
@@ -354,6 +359,17 @@ function _fit_one_reducer(spec::PaCMAPReducer, B)
         _nn_kw(spec)..., n_embeddings = spec.n_embeddings, spec.kwargs...)
 end
 
+## NaN-aware reducer fitting ##
+
+# Restrict `block` (dims × n) to its NaN-free columns before fitting a reducer on it, via
+# `_validate_mask` (preproc/missing.jl). `label` names the block in the @warn/error so a
+# reader can find which variable/group needs attention. Keeps a no-copy fast path since
+# this runs on every reducer fit, including the common all-clean case.
+function _finite_columns(block::AbstractMatrix, label::AbstractString)
+    keep = _validate_mask(_finite_cols(block), size(block, 2), label)
+    return all(keep) ? block : block[:, keep]
+end
+
 """
     _fit_delay_reducer(X, delay, vars, dim_data, d, specs) -> (DelayReducer or NoStage, Z)
 
@@ -389,7 +405,9 @@ function _fit_delay_reducer(
         end
     end
     isempty(kept_vars) && return _NO, copy(X)
-    reducers = [_fit_one_reducer(kept_specs[i], kept_blocks[i])
+    reducers = [_fit_one_reducer(kept_specs[i],
+                    _finite_columns(kept_blocks[i],
+                        "variable $(kept_vars[i]) (see `Embedding`'s docstring)"))
                 for i in eachindex(kept_blocks)]
     dr = DelayReducer(T, delay, kept_vars, reducers)
     Z_out = _apply_delay_reducer_alloc(dr, X, d, dim_data)
@@ -436,7 +454,9 @@ function _fit_phase_reducer(
         Zsels[i] = length(sr) == 1 ? view(Z_in, only(sr), :) :
                    _gather_ranges!(Matrix{T}(undef, nsel, n), Z_in, sr)
     end
-    reducers = [_fit_one_reducer(kept_specs[i], Zsels[i])
+    reducers = [_fit_one_reducer(kept_specs[i],
+                    _finite_columns(Zsels[i],
+                        "reducer_phase group $i (see `Embedding`'s docstring)"))
                 for i in eachindex(kept_sel_ranges)]
     pr = PhaseReducer(T, kept_sel_ranges, reducers, rest_ranges)
 
@@ -444,7 +464,7 @@ function _fit_phase_reducer(
     row = 1
     for (i, Zsel) in enumerate(Zsels)
         od = pr.outdims[i]
-        copyto!(view(Z, row:(row + od - 1), :), MultivariateStats.predict(pr.reducers[i], Zsel))
+        copyto!(view(Z, row:(row + od - 1), :), _predict_masked(pr.reducers[i], Zsel))
         row += od
     end
     _gather_ranges!(view(Z, row:pr.outdim, :), Z_in, rest_ranges)
@@ -763,4 +783,6 @@ function _fit_embedding(
 end
 
 predict(emb::Embedding, y::_Input) = predict(emb.encoder, y)
-predict(emb::Embedding, y::AbstractVector{<:Real}) = predict(emb.encoder, y)
+function predict(emb::Embedding, y::AbstractVector{<:Union{Missing, Real}})
+    predict(emb.encoder, y)
+end

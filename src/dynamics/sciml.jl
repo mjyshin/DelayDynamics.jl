@@ -1,20 +1,22 @@
 ## SciML interop ##
 #
-# Standard SciML convention: aggregator is chosen at solve-time, as an optional
-# second positional argument (mirroring `solve(prob, Tsit5())`):
+# Standard SciML convention: the aggregator is an optional second positional
+# argument at solve time (mirroring `solve(prob, Tsit5())`). It binds into the
+# stepper's `DelayStepParams` when the stepper is built — by `solve` on the
+# caller's behalf, or by `DynamicalSystem(prob; aggregator=...)` directly:
 #
 #     prob_disc = DiscreteProblem(dyn, y0, (0, 30))                     # → SciMLBase.DiscreteProblem
 #     prob_ens  = EnsembleProblem(prob_disc)                            # → SciMLBase.EnsembleProblem
-#     sol       = solve(prob_ens, MomentMatching(); trajectories=100)  # → SciMLBase.EnsembleSolution
+#     sol       = solve(prob_ens, Mixture(); trajectories=100)  # → SciMLBase.EnsembleSolution
 #
-#     sys       = DynamicalSystem(prob_disc; aggregator=MomentMatching())  # → DelayDynamicalSystem
+#     sys       = DynamicalSystem(prob_disc; aggregator=Mixture())  # → DelayDynamicalSystem
 #     sol       = trajectory(sys, 50; trajectories=200)
 #
 # `prob_disc.p` carries a `DelayStepParams` with the model, runtime options, and
-# per-trajectory scratch buffers. Its `aggregator` at `DiscreteProblem`
-# construction time is just a structural placeholder — a `DelayStepParams` must
-# have some concrete aggregator to exist. `solve`/`DynamicalSystem(prob)` always
-# rebuild it fresh with the caller's real choice before any `step!` runs.
+# per-trajectory scratch buffers. Its `aggregator` is a `Mixture()` placeholder —
+# the struct needs a concrete one. A generic `solve(prob, alg)` that dispatches
+# past this file's methods (e.g. `solve(prob_disc, FunctionMap())`) steps with
+# that placeholder and its shared cache.
 # `EnsembleProblem(...)` injects a `prob_func` that regenerates the cache per
 # trajectory, for thread safety.
 
@@ -43,9 +45,8 @@ around so a later trajectory can be spawned (`make_step_params_like`) consistent
 the ones already built.
 
 `filter_phase` only affects [`PhaseDynamics`](@ref)'s step function. It is fixed at
-`DiscreteProblem`/`DynamicalSystem` construction time. Unlike `aggregator`, it
-changes the required state shape, so it cannot be a solve-time override — see
-[`PhaseDynamics`](@ref)'s docstring.
+`DiscreteProblem`/`DynamicalSystem` construction time, unlike `aggregator` — see
+[`PhaseDynamics`](@ref)'s docstring for how late each can still be supplied.
 """
 struct DelayStepParams{
     D <: Dynamics, F, M <: Union{Nothing, AbstractMatrix}, C <: DelayCache,
@@ -60,7 +61,7 @@ struct DelayStepParams{
 end
 
 """
-    make_step_params(dyn; aggregator=MomentMatching(), yt=nothing, filter_phase=true,
+    make_step_params(dyn; aggregator=Mixture(), yt=nothing, filter_phase=true,
                       root_seed, index=1) -> DelayStepParams
 
 `root_seed`/`index` are required (no default) — every caller must consciously supply a
@@ -68,7 +69,7 @@ seed, rather than silently sharing one RNG across trajectories. `index` picks th
 trajectory's RNG out of the `root_seed`-derived family via [`_spawn_rng`](@ref).
 """
 function make_step_params(
-        dyn::Dynamics; aggregator::AbstractAggregator = MomentMatching(), yt = nothing,
+        dyn::Dynamics; aggregator::AbstractAggregator = Mixture(), yt = nothing,
         filter_phase::Bool = true, root_seed::UInt64, index::Integer = 1
 )
     return DelayStepParams(
@@ -118,8 +119,8 @@ contract. If `z0` is the one required, pass `y0=nothing` explicitly, e.g.
 `DiscreteProblem(dyn, nothing, (0, 5); z0=z0_window)`.
 
 `filter_phase` is fixed here, at construction time, since it changes the
-required state shape — unlike `aggregator`, which is a solve-time choice
-made via `solve(prob, aggregator)` or `DynamicalSystem(prob; aggregator=...)`
+required state shape. `aggregator` isn't fixed here: it's chosen later, at
+`solve(prob, aggregator)` or `DynamicalSystem(prob; aggregator=...)`
 (see [`PhaseDynamics`](@ref)'s docstring).
 
 `rng` seeds this trajectory's stochastic draws (both the IC's, if any, and the
@@ -143,8 +144,8 @@ function SciMLBase.DiscreteProblem(
         rng::Random.AbstractRNG = Random.default_rng()
 )
     u0, _ = _dynamics_initial_state(dyn, y0, z0, filter_phase, rng)
-    # aggregator here is a structural placeholder — solve()/DynamicalSystem(prob)
-    # always rebuild `p` fresh with the caller's real choice before stepping.
+    # aggregator here is a structural placeholder; see file header for when the
+    # real one binds.
     root_seed = rand(rng, UInt64)
     p = make_step_params(dyn; yt = yt, filter_phase = filter_phase, root_seed = root_seed)
     step_fn = dyn isa ExtendedDataDynamics ? extended_data_step! :
@@ -165,6 +166,18 @@ const _DelayDiscreteProblem = SciMLBase.DiscreteProblem{
     <:Any, <:Any, <:Any, <:DelayStepParams
 }
 
+"""
+    EnsembleProblem(prob::DiscreteProblem; prob_func=nothing, ...)
+
+Wrap a delay-dynamics `DiscreteProblem` (one whose `p` is a [`DelayStepParams`](@ref))
+for ensemble solves. The default `prob_func` gives trajectory `i` its own `cache` and
+`rng` via [`make_step_params_like`](@ref), so `EnsembleThreads()` does not race.
+
+!!! warning
+    A caller-supplied `prob_func` replaces that regeneration. It must build its own
+    per-trajectory `p` (e.g. with [`make_step_params_like`](@ref)), or every trajectory
+    shares one `cache` and one `rng`, and an `EnsembleThreads()` solve corrupts both.
+"""
 function SciMLBase.EnsembleProblem(
         prob::_DelayDiscreteProblem;
         prob_func = nothing,
@@ -195,7 +208,7 @@ end
 ## DynamicalSystem(prob) ##
 
 """
-    DynamicalSystem(prob::DiscreteProblem; aggregator=MomentMatching(), rng=Random.default_rng()) -> DelayDynamicalSystem
+    DynamicalSystem(prob::DiscreteProblem; aggregator=Mixture(), rng=Random.default_rng()) -> DelayDynamicalSystem
 
 Promote a delay-dynamics `DiscreteProblem` (one whose `p` is a
 [`DelayStepParams`](@ref)) into a [`DelayDynamicalSystem`](@ref) for the
@@ -205,7 +218,7 @@ the DynamicalSystems.jl convention.
 """
 function DynamicalSystemsBase.DynamicalSystem(
         prob::_DelayDiscreteProblem;
-        aggregator::AbstractAggregator = MomentMatching(),
+        aggregator::AbstractAggregator = Mixture(),
         rng::Random.AbstractRNG = Random.default_rng()
 )
     dyn = prob.p.dynamics
@@ -227,14 +240,14 @@ end
 ## solve overrides ##
 
 """
-    solve(prob::DiscreteProblem, aggregator=MomentMatching(), ...; saveat=nothing) -> DiscreteDelaySolution
+    solve(prob::DiscreteProblem, aggregator=Mixture(), ...; saveat=nothing) -> DiscreteDelaySolution
 
 Single-trajectory solve. `aggregator` is an optional second positional
 argument (mirroring `solve(prob, Tsit5())`), choosing the lag-combination
 strategy. Returns a [`DiscreteDelaySolution`](@ref).
 """
 function SciMLBase.solve(
-        prob::_DelayDiscreteProblem, aggregator::AbstractAggregator = MomentMatching(), args...;
+        prob::_DelayDiscreteProblem, aggregator::AbstractAggregator = Mixture(), args...;
         saveat = nothing, kwargs...
 )
     sys = DynamicalSystem(prob; aggregator = aggregator)
@@ -248,7 +261,7 @@ function SciMLBase.solve(
 end
 
 """
-    solve(prob::EnsembleProblem, aggregator=MomentMatching(), ...; trajectories=1, saveat=nothing) -> EnsembleDelaySolution
+    solve(prob::EnsembleProblem, aggregator=Mixture(), ...; trajectories=1, saveat=nothing) -> EnsembleDelaySolution
 
 Ensemble solve returning an [`EnsembleDelaySolution`](@ref). Delegates to
 `DynamicalSystem` + `trajectory` internally. This bypasses the SciML ODE loop,
@@ -261,7 +274,7 @@ zero-copy [`DelaySolution`](@ref) view of trajectory `k`. `sol.elapsedTime`
 reports total wall-clock seconds.
 """
 function SciMLBase.solve(
-        prob::EnsembleProblem{<:_DelayDiscreteProblem}, aggregator::AbstractAggregator = MomentMatching(), args...;
+        prob::EnsembleProblem{<:_DelayDiscreteProblem}, aggregator::AbstractAggregator = Mixture(), args...;
         trajectories::Int = 1,
         saveat = nothing,
         kwargs...

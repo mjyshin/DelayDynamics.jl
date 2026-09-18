@@ -157,8 +157,11 @@ Choose between filtered and the plain decoupled recursion (`z'(t+1)`
 committed directly, decoding only a side-computation to report `y`) per-
 [`DynamicalSystem`](@ref)/[`DiscreteProblem`](@ref) with `filter_phase` —
 see their docstrings. The choice is fixed when per-trajectory state is
-built (it needs a different shape: a `Y_buf` window vs. a `y_last` vector),
-not deferred to solve time the way `aggregator` is.
+built (it needs a different shape: a `Y_buf` window vs. a `y_last` vector).
+`filter_phase` can only be supplied that early, at `DiscreteProblem`/
+`DynamicalSystem` construction; `aggregator` doesn't touch that shape, so it
+can still be supplied later, at `solve(prob, aggregator)` or
+`DynamicalSystem(prob; aggregator=...)`.
 """
 struct PhaseDynamics{F <: AbstractFloat, Di, P, D, K} <: Dynamics{F, P, K}
     embedding::Embedding{F, Di, P}

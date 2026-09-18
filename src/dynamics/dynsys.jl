@@ -193,16 +193,16 @@ end
 
 """
     DynamicalSystem(dyn::Dynamics, y0=nothing; z0=nothing, filter_phase=true,
-                    trajectories=1, aggregator=MomentMatching(), yt=nothing, rng=Random.default_rng())
+                    trajectories=1, aggregator=Mixture(), yt=nothing, rng=Random.default_rng())
 
 Build a stateful [`DelayDynamicalSystem`](@ref) from an immutable model spec
 plus IC data. Exactly one of `y0`/`z0` is required — which one depends on
 the model and `filter_phase`; see [`_dynamics_initial_state`](@ref) for the
 full contract.
 
-`filter_phase` is fixed at construction time (it determines the
-per-trajectory state shape). `aggregator`, by contrast, is a genuine
-solve-time choice — see [`PhaseDynamics`](@ref)'s docstring.
+Both are fixed at construction time here. `filter_phase` determines the
+per-trajectory state shape; `aggregator` does not, so it can differ between
+two systems built from one `Dynamics` — see [`PhaseDynamics`](@ref)'s docstring.
 
 Non-`NaN` entries in `z0` override the encoder output. `NaN` entries (the default) use
 a fresh encoder call per trajectory, so each trajectory gets an independent IC draw.
@@ -215,7 +215,7 @@ function DynamicalSystemsBase.DynamicalSystem(
         z0 = nothing,
         filter_phase::Bool = true,
         trajectories::Int = 1,
-        aggregator::AbstractAggregator = MomentMatching(),
+        aggregator::AbstractAggregator = Mixture(),
         yt = nothing,
         rng::Random.AbstractRNG = Random.default_rng()
 )

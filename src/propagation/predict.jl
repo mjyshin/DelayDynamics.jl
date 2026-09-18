@@ -202,7 +202,7 @@ function Base.rand(
         fp::FiniteDataPropagator{T, P, D, K, <:_DataProp{T, P, D, K}},
         y::Union{Nothing, _Input} = nothing;
         vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
-        aggregator::AbstractAggregator = MomentMatching()
+        aggregator::AbstractAggregator = Mixture()
 ) where {T, P, D, K}
     M = _propmode(fp.prop)
     M === DeltaMode && isnothing(y) &&
@@ -229,7 +229,7 @@ function Statistics.mean(
         fp::FiniteDataPropagator{T, P, D, K, <:_DataProp{T, P, D, K}},
         y::Union{Nothing, _Input} = nothing;
         vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
-        aggregator::AbstractAggregator = MomentMatching()
+        aggregator::AbstractAggregator = Mixture()
 ) where {T, P, D, K}
     M = _propmode(fp.prop)
     prop = fp.prop isa Union{ExtendedDataDeltaPropagator, ExtendedDataValuePropagator} ?
@@ -251,7 +251,7 @@ end
 function Statistics.var(
         fp::FiniteDataPropagator{T, P, D, K, <:_DataProp{T, P, D, K}};
         vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
-        aggregator::AbstractAggregator = MomentMatching()
+        aggregator::AbstractAggregator = Mixture()
 ) where {T, P, D, K}
     prop = fp.prop isa Union{ExtendedDataDeltaPropagator, ExtendedDataValuePropagator} ?
            fp.prop.prop : fp.prop
@@ -267,7 +267,7 @@ end
 function Statistics.std(
         fp::FiniteDataPropagator{T, P, D, K, <:_DataProp{T, P, D, K}};
         vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
-        aggregator::AbstractAggregator = MomentMatching()
+        aggregator::AbstractAggregator = Mixture()
 ) where {T, P, D, K}
     StateSpaceSet(sqrt.(Matrix(var(fp; vars, aggregator))); warn = false)
 end
@@ -276,7 +276,7 @@ function StatsBase.mean_and_var(
         fp::FiniteDataPropagator{T, P, D, K, <:_DataProp{T, P, D, K}},
         y::Union{Nothing, _Input} = nothing;
         vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
-        aggregator::AbstractAggregator = MomentMatching()
+        aggregator::AbstractAggregator = Mixture()
 ) where {T, P, D, K}
     M = _propmode(fp.prop)
     prop = fp.prop isa Union{ExtendedDataDeltaPropagator, ExtendedDataValuePropagator} ?
@@ -303,7 +303,7 @@ function StatsBase.mean_and_std(
         fp::FiniteDataPropagator{T, P, D, K, <:_DataProp{T, P, D, K}},
         y::Union{Nothing, _Input} = nothing;
         vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
-        aggregator::AbstractAggregator = MomentMatching()
+        aggregator::AbstractAggregator = Mixture()
 ) where {T, P, D, K}
     μ, σ² = mean_and_var(fp, y; vars, aggregator)
     return μ, StateSpaceSet(sqrt.(Matrix(σ²)); warn = false)
@@ -354,7 +354,7 @@ function Base.rand(
         fp::FiniteDataPropagator{T, P, D, K, <:JointDataPropagator{T, P, D, K}},
         Y::Union{Nothing, _Input} = nothing;
         vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
-        aggregator::AbstractAggregator = MomentMatching()
+        aggregator::AbstractAggregator = Mixture()
 ) where {T, P, D, K}
     isnothing(Y) && throw(ArgumentError("JointDataPropagator rand requires Y"))
     prop = fp.prop
@@ -377,7 +377,7 @@ function Statistics.mean(
         fp::FiniteDataPropagator{T, P, D, K, <:JointDataPropagator{T, P, D, K}},
         Y::_Input;
         vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
-        aggregator::AbstractAggregator = MomentMatching()
+        aggregator::AbstractAggregator = Mixture()
 ) where {T, P, D, K}
     prop = fp.prop
     sel = intersect(prop.vars, vars isa Int ? [vars] : vars)
@@ -403,7 +403,7 @@ end
 function Statistics.var(
         fp::FiniteDataPropagator{T, P, D, K, <:JointDataPropagator{T, P, D, K}};
         vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
-        aggregator::AbstractAggregator = MomentMatching()
+        aggregator::AbstractAggregator = Mixture()
 ) where {T, P, D, K}
     prop = fp.prop
     sel = intersect(prop.vars, vars isa Int ? [vars] : vars)
@@ -435,7 +435,7 @@ function Base.rand(
         fp::FiniteDataPropagator{T, P, D, K, <:JointExtendedDataPropagator{T, P, D, K}},
         Y::Union{Nothing, _Input} = nothing;
         vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
-        aggregator::AbstractAggregator = MomentMatching()
+        aggregator::AbstractAggregator = Mixture()
 ) where {T, P, D, K}
     isnothing(Y) && throw(ArgumentError("JointExtendedDataPropagator rand requires Y"))
     prop = fp.prop
@@ -458,7 +458,7 @@ function Statistics.mean(
         fp::FiniteDataPropagator{T, P, D, K, <:JointExtendedDataPropagator{T, P, D, K}},
         Y::_Input;
         vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
-        aggregator::AbstractAggregator = MomentMatching()
+        aggregator::AbstractAggregator = Mixture()
 ) where {T, P, D, K}
     prop = fp.prop
     sel = intersect(prop.vars, vars isa Int ? [vars] : vars)
@@ -484,7 +484,7 @@ end
 function Statistics.var(
         fp::FiniteDataPropagator{T, P, D, K, <:JointExtendedDataPropagator{T, P, D, K}};
         vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
-        aggregator::AbstractAggregator = MomentMatching()
+        aggregator::AbstractAggregator = Mixture()
 ) where {T, P, D, K}
     prop = fp.prop
     sel = intersect(prop.vars, vars isa Int ? [vars] : vars)
@@ -532,7 +532,7 @@ function Base.rand(
         rng::Random.AbstractRNG,
         fp::FinitePhasePropagator{T, P, K, <:_PhaseProp{T, P, K}};
         vars::Union{Int, AbstractVector{Int}} = 1:P,
-        aggregator::AbstractAggregator = MomentMatching()
+        aggregator::AbstractAggregator = Mixture()
 ) where {T, P, K}
     M = _propmode(fp.prop)
     all_vars = sort(union(fp.prop.vars_indep, fp.prop.vars_corr))
@@ -554,7 +554,7 @@ end
 function Statistics.mean(
         fp::FinitePhasePropagator{T, P, K, <:_PhaseProp{T, P, K}};
         vars::Union{Int, AbstractVector{Int}} = 1:P,
-        aggregator::AbstractAggregator = MomentMatching()
+        aggregator::AbstractAggregator = Mixture()
 ) where {T, P, K}
     M = _propmode(fp.prop)
     all_vars = sort(union(fp.prop.vars_indep, fp.prop.vars_corr))
@@ -571,7 +571,7 @@ end
 function Statistics.var(
         fp::FinitePhasePropagator{T, P, K, <:_PhaseProp{T, P, K}};
         vars::Union{Int, AbstractVector{Int}} = 1:P,
-        aggregator::AbstractAggregator = MomentMatching()
+        aggregator::AbstractAggregator = Mixture()
 ) where {T, P, K}
     all_vars = sort(union(fp.prop.vars_indep, fp.prop.vars_corr))
     𝒩 = _collect_normals(fp.prop, fp.zs)
@@ -587,7 +587,7 @@ end
 function Statistics.std(
         fp::FinitePhasePropagator{T, P, K, <:_PhaseProp{T, P, K}};
         vars::Union{Int, AbstractVector{Int}} = 1:P,
-        aggregator::AbstractAggregator = MomentMatching()
+        aggregator::AbstractAggregator = Mixture()
 ) where {T, P, K}
     StateSpaceSet(sqrt.(Matrix(var(fp; vars, aggregator))); warn = false)
 end
@@ -595,7 +595,7 @@ end
 function StatsBase.mean_and_var(
         fp::FinitePhasePropagator{T, P, K, <:_PhaseProp{T, P, K}};
         vars::Union{Int, AbstractVector{Int}} = 1:P,
-        aggregator::AbstractAggregator = MomentMatching()
+        aggregator::AbstractAggregator = Mixture()
 ) where {T, P, K}
     M = _propmode(fp.prop)
     all_vars = sort(union(fp.prop.vars_indep, fp.prop.vars_corr))
@@ -619,7 +619,7 @@ end
 function StatsBase.mean_and_std(
         fp::FinitePhasePropagator{T, P, K, <:_PhaseProp{T, P, K}};
         vars::Union{Int, AbstractVector{Int}} = 1:P,
-        aggregator::AbstractAggregator = MomentMatching()
+        aggregator::AbstractAggregator = Mixture()
 ) where {T, P, K}
     μ, σ² = mean_and_var(fp; vars, aggregator)
     return μ, StateSpaceSet(sqrt.(Matrix(σ²)); warn = false)
@@ -662,7 +662,7 @@ function Base.rand(
         rng::Random.AbstractRNG,
         fp::FinitePhasePropagator{T, P, K, <:JointPhasePropagator{T, P, K}};
         vars::Union{Int, AbstractVector{Int}} = 1:P,
-        aggregator::AbstractAggregator = MomentMatching()
+        aggregator::AbstractAggregator = Mixture()
 ) where {T, P, K}
     prop = fp.prop
     all_vars_d = sort(union(prop.delta.vars_indep, prop.delta.vars_corr))
@@ -686,7 +686,7 @@ end
 function Statistics.mean(
         fp::FinitePhasePropagator{T, P, K, <:JointPhasePropagator{T, P, K}};
         vars::Union{Int, AbstractVector{Int}} = 1:P,
-        aggregator::AbstractAggregator = MomentMatching()
+        aggregator::AbstractAggregator = Mixture()
 ) where {T, P, K}
     prop = fp.prop
     all_vars_d = sort(union(prop.delta.vars_indep, prop.delta.vars_corr))
@@ -713,7 +713,7 @@ end
 function Statistics.var(
         fp::FinitePhasePropagator{T, P, K, <:JointPhasePropagator{T, P, K}};
         vars::Union{Int, AbstractVector{Int}} = 1:P,
-        aggregator::AbstractAggregator = MomentMatching()
+        aggregator::AbstractAggregator = Mixture()
 ) where {T, P, K}
     prop = fp.prop
     all_vars_d = sort(union(prop.delta.vars_indep, prop.delta.vars_corr))
@@ -741,7 +741,7 @@ end
 function Statistics.std(
         fp::FiniteDataPropagator{T, P, D, K, <:JointDataPropagator{T, P, D, K}};
         vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
-        aggregator::AbstractAggregator = MomentMatching()
+        aggregator::AbstractAggregator = Mixture()
 ) where {T, P, D, K}
     StateSpaceSet(sqrt.(Matrix(var(fp; vars, aggregator))); warn = false)
 end
@@ -750,7 +750,7 @@ function StatsBase.mean_and_var(
         fp::FiniteDataPropagator{T, P, D, K, <:JointDataPropagator{T, P, D, K}},
         Y::_Input;
         vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
-        aggregator::AbstractAggregator = MomentMatching()
+        aggregator::AbstractAggregator = Mixture()
 ) where {T, P, D, K}
     return mean(fp, Y; vars, aggregator), var(fp; vars, aggregator)
 end
@@ -759,7 +759,7 @@ function StatsBase.mean_and_std(
         fp::FiniteDataPropagator{T, P, D, K, <:JointDataPropagator{T, P, D, K}},
         Y::_Input;
         vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
-        aggregator::AbstractAggregator = MomentMatching()
+        aggregator::AbstractAggregator = Mixture()
 ) where {T, P, D, K}
     μ, σ² = mean_and_var(fp, Y; vars, aggregator)
     return μ, StateSpaceSet(sqrt.(Matrix(σ²)); warn = false)
@@ -768,7 +768,7 @@ end
 function Statistics.std(
         fp::FiniteDataPropagator{T, P, D, K, <:JointExtendedDataPropagator{T, P, D, K}};
         vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
-        aggregator::AbstractAggregator = MomentMatching()
+        aggregator::AbstractAggregator = Mixture()
 ) where {T, P, D, K}
     StateSpaceSet(sqrt.(Matrix(var(fp; vars, aggregator))); warn = false)
 end
@@ -777,7 +777,7 @@ function StatsBase.mean_and_var(
         fp::FiniteDataPropagator{T, P, D, K, <:JointExtendedDataPropagator{T, P, D, K}},
         Y::_Input;
         vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
-        aggregator::AbstractAggregator = MomentMatching()
+        aggregator::AbstractAggregator = Mixture()
 ) where {T, P, D, K}
     return mean(fp, Y; vars, aggregator), var(fp; vars, aggregator)
 end
@@ -786,7 +786,7 @@ function StatsBase.mean_and_std(
         fp::FiniteDataPropagator{T, P, D, K, <:JointExtendedDataPropagator{T, P, D, K}},
         Y::_Input;
         vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
-        aggregator::AbstractAggregator = MomentMatching()
+        aggregator::AbstractAggregator = Mixture()
 ) where {T, P, D, K}
     μ, σ² = mean_and_var(fp, Y; vars, aggregator)
     return μ, StateSpaceSet(sqrt.(Matrix(σ²)); warn = false)
@@ -795,7 +795,7 @@ end
 function Statistics.std(
         fp::FinitePhasePropagator{T, P, K, <:JointPhasePropagator{T, P, K}};
         vars::Union{Int, AbstractVector{Int}} = 1:P,
-        aggregator::AbstractAggregator = MomentMatching()
+        aggregator::AbstractAggregator = Mixture()
 ) where {T, P, K}
     StateSpaceSet(sqrt.(Matrix(var(fp; vars, aggregator))); warn = false)
 end
@@ -803,7 +803,7 @@ end
 function StatsBase.mean_and_var(
         fp::FinitePhasePropagator{T, P, K, <:JointPhasePropagator{T, P, K}};
         vars::Union{Int, AbstractVector{Int}} = 1:P,
-        aggregator::AbstractAggregator = MomentMatching()
+        aggregator::AbstractAggregator = Mixture()
 ) where {T, P, K}
     return mean(fp; vars, aggregator), var(fp; vars, aggregator)
 end
@@ -811,7 +811,7 @@ end
 function StatsBase.mean_and_std(
         fp::FinitePhasePropagator{T, P, K, <:JointPhasePropagator{T, P, K}};
         vars::Union{Int, AbstractVector{Int}} = 1:P,
-        aggregator::AbstractAggregator = MomentMatching()
+        aggregator::AbstractAggregator = Mixture()
 ) where {T, P, K}
     μ, σ² = mean_and_var(fp; vars, aggregator)
     return μ, StateSpaceSet(sqrt.(Matrix(σ²)); warn = false)
@@ -869,7 +869,7 @@ end
 
 """
     rand([rng,] fp::FiniteDataPropagator{...,<:TransformedDataPropagator}, y=nothing;
-         vars=fp.prop.vars, aggregator=MomentMatching()) -> StateSpaceSet
+         vars=fp.prop.vars, aggregator=Mixture()) -> StateSpaceSet
 
 Sample from the posterior predictive distribution, in native `y` units. `y` (the current
 data history) is required for `DeltaMode`/`JointMode` propagators, exactly as for the
@@ -879,7 +879,7 @@ function Base.rand(
         rng::Random.AbstractRNG, fp::_TransformedFDP,
         y::Union{Nothing, _Input} = nothing;
         vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
-        aggregator::AbstractAggregator = MomentMatching()
+        aggregator::AbstractAggregator = Mixture()
 )
     out = _prop_rand_vec(rng, fp, _forward_y(fp, y), vars, aggregator)
     return StateSpaceSet(reshape(out, 1, length(out)); warn = false)
@@ -910,7 +910,7 @@ end
 
 """
     mean_and_var(fp::FiniteDataPropagator{...,<:TransformedDataPropagator}, y=nothing;
-                 vars=fp.prop.vars, aggregator=MomentMatching(), n_samples=1_000,
+                 vars=fp.prop.vars, aggregator=Mixture(), n_samples=1_000,
                  rng=Random.default_rng())
 
 Monte Carlo mean/variance in native `y` units (see the module notes above for why this
@@ -920,7 +920,7 @@ Pass `rng` for a reproducible draw.
 function StatsBase.mean_and_var(
         fp::_TransformedFDP, y::Union{Nothing, _Input} = nothing;
         vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
-        aggregator::AbstractAggregator = MomentMatching(),
+        aggregator::AbstractAggregator = Mixture(),
         n_samples::Int = _TRANSFORMED_PROP_MC_SAMPLES,
         rng::Random.AbstractRNG = Random.default_rng()
 )

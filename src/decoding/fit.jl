@@ -49,11 +49,10 @@ function Decoder(
     Yt, std = _asinh_target(Y, asinh)
     tr = isnothing(std) ? nothing : _slice_std(std, resolved_vars)
 
-    # One mask over both GPs' shared inputs, so gp_indep/gp_corr train on identical columns.
-    keep = _finite_cols(Z) .& _finite_cols(view(Yt, resolved_vars, :))
-    n_dropped = length(keep) - count(keep)
-    if n_dropped > 0
-        @warn "dropped $n_dropped / $(length(keep)) NaN-contaminated training pairs."
+    # One mask over both GPs' shared inputs, so gp_indep/gp_corr train on identical
+    # columns; derived from resolved_vars's rows but applied to the full Yt.
+    keep = _finite_pair_mask(Z, view(Yt, resolved_vars, :), "the (z, y) training pairs")
+    if !all(keep)
         Z = Z[:, keep]
         Yt = Yt[:, keep]
     end

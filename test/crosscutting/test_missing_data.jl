@@ -90,14 +90,25 @@ using AbstractGPs: ColVecs, RowVecs
         @test all(isnan, mean(pred_mo))
     end
 
-    @testset "_finite_normals is scoped to NaN, not Inf" begin
-        # A finite-but-extreme (not NaN) lag is a pre-existing numerical-overflow concern,
-        # orthogonal to missing data — _finite_normals must not drop it.
-        𝒩 = [Normal(1.0, 2.0), Normal(NaN, NaN; check_args = false), Normal(Inf, 3.0)]
+    @testset "_finite_normals drops Inf too, not just NaN" begin
+        # Both NaN and Inf lags are dropped before combining: an Inf lag surviving into
+        # arithmetic (mean(μs), (μs .- μ̄)) can silently cancel to a false NaN result,
+        # which would misread as "every lag is missing" — a regression check for exactly
+        # that failure mode.
+        𝒩 = [Normal(1.0, 2.0), Normal(NaN, NaN; check_args = false),
+            Normal(Inf, 3.0; check_args = false)]
         kept = DelayDynamics._finite_normals(𝒩)
-        @test length(kept) == 2
-        @test Inf in mean.(kept)
-        @test !any(isnan, mean.(kept))
+        @test length(kept) == 1
+        @test only(mean.(kept)) == 1.0
+
+        @test DelayDynamics._aggregate_mean(𝒩) == 1.0
+        @test DelayDynamics._aggregate_variance(Mixture(), 𝒩) == 4.0
+        @test DelayDynamics._aggregate_variance(MomentMatching(), 𝒩) == 4.0
+        @test DelayDynamics._aggregate_variance(Wasserstein(), 𝒩) == 4.0
+
+        # every lag non-finite -> _finite_normals falls back to the first one, not empty
+        all_bad = [Normal(NaN, NaN; check_args = false), Normal(Inf, 1.0; check_args = false)]
+        @test only(DelayDynamics._finite_normals(all_bad)) === all_bad[1]
     end
 
     @testset "reducer fit/predict excludes NaN delay points" begin
@@ -196,6 +207,26 @@ using AbstractGPs: ColVecs, RowVecs
         # every column contaminated -> a clear error, not an opaque empty-data failure
         z_allnan = fill(NaN, P, n)
         @test_throws ArgumentError DelayDynamics._drop_nan_pairs(z_allnan, y, "test")
+
+        # no columns at all (e.g. a lag >= the sample count) gets a distinct, clearer
+        # message than "has a NaN entry" -- there's no data to be contaminated in the
+        # first place.
+        z_empty = z[:, 1:0]
+        y_empty = y[:, 1:0]
+        @test_throws "no columns to fit on" DelayDynamics._drop_nan_pairs(
+            z_empty, y_empty, "test")
+    end
+
+    @testset "Decoder also throws clearly on zero surviving pairs" begin
+        # Decoder computes its own NaN mask inline (rather than calling _drop_nan_pairs
+        # directly, since it must derive the mask from a row subset of Yt but apply it to
+        # the full Yt) via the same shared _finite_pair_mask — confirm it gets the same
+        # zero-survivors guard.
+        P, n = 2, 20
+        z_allnan = fill(NaN, P, n)
+        y = randn(P, n)
+        @test_throws ArgumentError Decoder(StateSpaceSet(permutedims(z_allnan)),
+            StateSpaceSet(permutedims(y)))
     end
 
     @testset "nothing is not a sentinel" begin

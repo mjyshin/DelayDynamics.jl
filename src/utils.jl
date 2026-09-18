@@ -128,16 +128,35 @@ end
 # `true` for each column of `X` (dims × samples) with no `NaN` entry.
 _finite_cols(X::AbstractMatrix) = vec(.!any(isnan, X; dims = 1))
 
-# Drop columns where X or Y (both dims × n, same n) has any NaN entry — excludes
-# incomplete training pairs before fitting a GaussianProcess. `label` names the pairs in
-# the thrown error when every column is dropped.
-function _drop_nan_pairs(X::AbstractMatrix, Y::AbstractMatrix, label::AbstractString = "training pairs")
+"""
+    _finite_pair_mask(X, Y, label) -> BitVector
+
+Column mask (`true` = keep) where neither `X` nor `Y` (both `dims × n`, same `n`) has a
+NaN entry in that column. Shared by [`_drop_nan_pairs`](@ref) and `Decoder`'s fit
+(decoding/fit.jl), which derives its mask from a row subset of `Y` but applies it
+elsewhere. `label` names the pairs in the thrown error/warning.
+"""
+function _finite_pair_mask(X::AbstractMatrix, Y::AbstractMatrix, label::AbstractString)
+    n = size(X, 2)
+    n == 0 && throw(ArgumentError("$label has no columns to fit on"))
     keep = _finite_cols(X) .& _finite_cols(Y)
     count(keep) == 0 && throw(ArgumentError(
         "every column of $label has a NaN entry; nothing left to fit on"
     ))
-    n_dropped = length(keep) - count(keep)
-    return X[:, keep], Y[:, keep], n_dropped
+    count(keep) < n && @warn "$(n - count(keep)) / $n columns of $label contain NaN; " *
+          "excluding them from the fit." maxlog=10
+    return keep
+end
+
+"""
+    _drop_nan_pairs(X, Y, label) -> (X′, Y′)
+
+Drop columns where `X` or `Y` has any NaN entry, via [`_finite_pair_mask`](@ref) — excludes
+incomplete training pairs before fitting a `GaussianProcess`.
+"""
+function _drop_nan_pairs(X::AbstractMatrix, Y::AbstractMatrix, label::AbstractString)
+    keep = _finite_pair_mask(X, Y, label)
+    return X[:, keep], Y[:, keep]
 end
 
 ## StateSpaceSet arithmetic and broadcasting ##

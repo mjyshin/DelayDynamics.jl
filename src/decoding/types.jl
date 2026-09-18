@@ -106,7 +106,8 @@ outdim(::FiniteDecoder{T, P, D}) where {T, P, D} = D
 """
     (dec::Decoder)(z::AbstractVector{<:Real}) -> FiniteDecoder
 
-Pin `dec` at a single phase vector `z` (length `P`).
+Pin `dec` at a single phase vector `z` (length `P`). `z` is an already-encoded point, not
+raw ingestion — a missing-data gap already arrives here as `NaN`, a valid `Real`.
 """
 function (dec::Decoder{T, P, D})(z::AbstractVector{<:Real}) where {T, P, D}
     length(z) == P || throw(

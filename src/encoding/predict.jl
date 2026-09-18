@@ -196,7 +196,7 @@ function predict(enc::Encoder{T}, y::AbstractVector{<:Union{Missing, Real}}) whe
     N = length(y)
     n = N - (delay_window(enc.d, enc.τ) - 1)
     Z = Matrix{T}(undef, enc.dim_phase, n)
-    predict!(Z, enc, reshape(_coalesce_nan(y), 1, :))
+    predict!(Z, enc, _targets_to_colmajor(y))
     return StateSpaceSet(Matrix{T}(transpose(Z)))
 end
 

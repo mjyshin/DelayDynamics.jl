@@ -6,26 +6,27 @@
 # `_aggregate_normal`: it samples natively/jointly from each GP instead (see
 # `_sample_at_lag`/`_phase_sample_at_lag` below), to keep cross-dimension correlation.
 
-# Drop a NaN lag (Normal(NaN,NaN), see `_gp_marginals`/`_safe_marginals`) before combining.
-# Scoped to NaN, not Inf/isfinite, to match `_finite_cols`/`_valid_lag_cols` — this is
-# about missing-data lags, not unrelated numerical overflow elsewhere in the noise model.
-_finite_normals(𝒩) = filter(n -> !isnan(mean(n)), 𝒩)
-
-# Column indices of `zs` (or a `view` restricted to some lags) with no NaN entry — the
-# lags `Mixture`'s native/joint sampling may legitimately draw from.
-_valid_lag_cols(zs::AbstractMatrix) = findall(k -> !any(isnan, view(zs, :, k)), axes(zs, 2))
-
-function _aggregate_mean(𝒩::AbstractVector{<:Normal{<:Real}})
-    𝒩f = _finite_normals(𝒩)
-    isempty(𝒩f) ? mean(first(𝒩)) : mean(mean.(𝒩f))
+# Drop a non-finite-mean lag before combining: NaN (missing data) or Inf (unrelated
+# overflow) alike, since summing/averaging them together here — unlike a lag sampled
+# alone, `_valid_lag_cols` below — risks a silent Inf-Inf cancellation to a false NaN.
+# Never returns empty: a lone Normal(NaN,NaN) aggregates to itself under every formula
+# below, so callers don't need an empty-set branch.
+function _finite_normals(𝒩)
+    𝒩f = filter(n -> isfinite(mean(n)), 𝒩)
+    return isempty(𝒩f) ? [first(𝒩)] : 𝒩f
 end
+
+# Lags `Mixture`'s native/joint sampling may draw from: NaN-free only (an isolated Inf
+# draw is honest, not a cancellation risk, so unlike `_finite_normals` this keeps it).
+_valid_lag_cols(zs::AbstractMatrix) = findall(_finite_cols(zs))
+
+_aggregate_mean(𝒩::AbstractVector{<:Normal{<:Real}}) = mean(mean.(_finite_normals(𝒩)))
 
 # Mixture's true mean/variance are mathematically identical to MomentMatching's
 # (law-of-total-variance identity for a uniform-weight Gaussian mixture). Hence the
 # shared method below.
 function _aggregate_variance(::Union{Mixture, MomentMatching}, 𝒩::AbstractVector{<:Normal{<:Real}})
     𝒩f = _finite_normals(𝒩)
-    isempty(𝒩f) && return var(first(𝒩))
     μs = mean.(𝒩f)
     μ̄ = mean(μs)
     mean(var.(𝒩f)) + mean((μs .- μ̄) .^ 2)
@@ -33,8 +34,7 @@ end
 # Wasserstein-2 barycenter of Gaussians (Agueh & Carlier 2011, closed form):
 # μ = mean of component means, σ = mean of component STDs (not variances).
 function _aggregate_variance(::Wasserstein, 𝒩::AbstractVector{<:Normal{<:Real}})
-    𝒩f = _finite_normals(𝒩)
-    isempty(𝒩f) ? var(first(𝒩)) : mean(std.(𝒩f))^2
+    mean(std.(_finite_normals(𝒩)))^2
 end
 
 function _moment_matched_gaussian(𝒩::AbstractVector{<:Normal{<:Real}})
@@ -135,6 +135,15 @@ end
 _gp_sample(rng, gp::SOGaussianProcess, z) = [only(rand(rng, gp(ColVecs(reshape(z, :, 1)))))]
 _gp_sample(rng, gp::MOGaussianProcess, z) = vec(rand(rng, gp(z)))
 
+# Restrict `lags` to those with a finite DeltaMode `y`-offset — `Mixture`'s native
+# sampling must not draw a lag whose additive offset is itself NaN.
+function _finite_y_lags(lags, Y::AbstractMatrix, vars::Vector{Int})
+    filter(lags) do k
+        y_k = size(Y, 2) == 1 ? 1 : k
+        !any(isnan, view(Y, vars, y_k))
+    end
+end
+
 function _sample_at_lag(rng, prop, zs::AbstractMatrix, k::Int)
     D = length(prop.vars)
     z = view(zs, :, k)
@@ -197,12 +206,7 @@ const _DataProp{T, P, D, K} = Union{
 function _rand_single(rng, prop, zs, M, y, D, ::Mixture)
     valid = _valid_lag_cols(zs)
     Y = M === DeltaMode ? _to_colmajor(y) : nothing
-    if M === DeltaMode
-        valid = filter(valid) do k
-            y_k = size(Y, 2) == 1 ? 1 : k
-            !any(isnan, view(Y, prop.vars, y_k))
-        end
-    end
+    M === DeltaMode && (valid = _finite_y_lags(valid, Y, prop.vars))
     T = eltype(zs)
     isempty(valid) && return fill(T(NaN), D)
     k = rand(rng, valid)
@@ -273,18 +277,9 @@ function Statistics.mean(
     return StateSpaceSet(reshape(T.(out), 1, length(sel)); warn = false)
 end
 
-"""
-    var(fp::FiniteDataPropagator; vars=fp.prop.vars, aggregator=Mixture())
-
-Predictive variance. Takes no `y`: `DeltaMode`'s `y`-offset is a deterministic shift, and
-variance is translation-invariant, so it never affects the spread.
-
-!!! warning
-    Because `y` isn't consulted, `var` can retain a lag that a *separately* called
-    `mean(fp, y)` drops (when `y`, not `zs`, is where a `DeltaMode` NaN gap is). For a
-    mutually consistent mean/variance pair under missing data, use [`mean_and_var`](@ref)
-    instead of two separate calls.
-"""
+# Takes no `y`: DeltaMode's `y`-offset is a deterministic shift, and variance is
+# translation-invariant, so it doesn't affect the spread. See `FiniteDataPropagator`'s
+# admonition for the resulting interaction with a NaN in `y`.
 function Statistics.var(
         fp::FiniteDataPropagator{T, P, D, K, <:_DataProp{T, P, D, K}};
         vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
@@ -355,10 +350,7 @@ function _rand_joint(rng, prop, zs, Δt_delta, Δt_value, Ym, sel, T, ::Mixture)
     zs_delta = view(zs, :, Δt_delta)
     Kv = sum(Δt_value)
     valid_v = _valid_lag_cols(zs_value)
-    valid_d = filter(_valid_lag_cols(zs_delta)) do k
-        y_k = size(Ym, 2) == 1 ? 1 : k
-        !any(isnan, view(Ym, prop.delta.vars, y_k))
-    end
+    valid_d = _finite_y_lags(_valid_lag_cols(zs_delta), Ym, prop.delta.vars)
     candidates = vcat(valid_v, Kv .+ valid_d)
     isempty(candidates) && return fill(T(NaN), length(sel))
     idx = rand(rng, candidates)
@@ -445,7 +437,7 @@ function Statistics.mean(
     return StateSpaceSet(reshape(out, 1, length(sel)); warn = false)
 end
 
-# Takes no `y`, same reasoning as the single-mode `var` above — see its docstring.
+# Takes no `y`, same reasoning as the single-mode `var` above.
 function Statistics.var(
         fp::FiniteDataPropagator{T, P, D, K, <:JointDataPropagator{T, P, D, K}};
         vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,

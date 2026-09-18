@@ -636,7 +636,10 @@ An [`AbstractDataPropagator`](@ref) pinned at a specific phase history `zs`
 !!! warning
     A NaN lag in `zs` (from missing data) is dropped from `mean`/`var`/`rand`'s
     combination of the `K` per-lag predictions, not treated as an error; the result
-    itself comes out NaN only if every lag is NaN.
+    itself comes out NaN only if every lag is NaN. `var` (unlike `mean`/`rand`) takes no
+    `y`, so under `DeltaMode` it can retain a lag that a separately-called `mean(fp, y)`
+    drops, when the gap is in `y` rather than `zs` — use [`mean_and_var`](@ref) for a
+    mutually consistent pair.
 """
 struct FiniteDataPropagator{
     T <: AbstractFloat, P, D, K,
@@ -663,9 +666,8 @@ A [`AbstractPhasePropagator`](@ref) pinned at a specific phase history `zs`
 (`P × K`). Created by calling a phase propagator: `prop(Z)`.
 
 !!! warning
-    A NaN lag in `zs` (from missing data) is dropped from `mean`/`var`/`rand`'s
-    combination of the `K` per-lag predictions, not treated as an error; the result
-    itself comes out NaN only if every lag is NaN.
+    Same NaN-lag handling as [`FiniteDataPropagator`](@ref): a NaN lag is dropped from
+    the `K`-lag combination, not treated as an error.
 """
 struct FinitePhasePropagator{
     T <: AbstractFloat, P, K,
@@ -709,6 +711,9 @@ function (prop::AbstractDataPropagator{T, P, D, K})(Z::_Input) where {T, P, D, K
     return FiniteDataPropagator(prop, Z_mat)
 end
 
+# Not widened to Missing: `z` is an already-encoded phase point, not raw ingestion — a
+# missing-data gap already arrives here as `NaN`, which is a valid `Real` and needs no
+# conversion.
 function (prop::AbstractDataPropagator{T, P, D, K})(z::AbstractVector{<:Real}) where {
         T, P, D, K}
     length(z) == P || throw(
@@ -728,6 +733,8 @@ function (prop::AbstractPhasePropagator{T, P, K})(Z::_Input) where {T, P, K}
     return FinitePhasePropagator(prop, Z_mat)
 end
 
+# Not widened to Missing: same reasoning as the data-propagator's z::AbstractVector
+# method above — an already-encoded point, NaN already flows through as Real.
 function (prop::AbstractPhasePropagator{T, P, K})(z::AbstractVector{<:Real}) where {T, P, K}
     length(z) == P || throw(
         DimensionMismatch("z has length $(length(z)) but phase propagator expects P = $P")

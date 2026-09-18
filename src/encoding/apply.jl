@@ -5,10 +5,9 @@
 
 ## NaN-safe reducer predict ##
 
-# Like MultivariateStats.predict(reducer, X), but a NaN column of X gets an all-NaN output
-# column instead of being fed to predict — out-of-sample extension (e.g. a KDTree query)
-# is undefined for NaN input. Uses _reducer_outdim, not MultivariateStats.outdim: the
-# latter has no method for a raw UMAP.UMAPResult (see encoding/types.jl:104-107,364-365).
+# Like `MultivariateStats.predict(reducer, X)`, but a NaN column gets an all-NaN output
+# column instead — out-of-sample extension (e.g. a `KDTree` query) is undefined for NaN
+# input. Uses `_reducer_outdim`, not `outdim`: the latter has no method for `UMAPResult`.
 function _predict_masked(reducer, X::AbstractMatrix{T}) where {T}
     keep = _finite_cols(X)
     all(keep) && return MultivariateStats.predict(reducer, X)

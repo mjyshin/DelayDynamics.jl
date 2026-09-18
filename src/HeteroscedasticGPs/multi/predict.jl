@@ -114,7 +114,9 @@ end
 # with the per-type mean_and_var overrides below, even though one is clearly meant to be
 # more specific. Each concrete type gets its own explicit method instead, matching the
 # style already used for mean/var/cov throughout this file.
-Statistics.std(fgp::FiniteMOGP) = sqrt.(Statistics.var(fgp))
+# Floored like mean_and_std below and _safe_marginals (single/predict.jl), even though
+# every current var/mean_and_var implementation already floors internally.
+Statistics.std(fgp::FiniteMOGP) = sqrt.(max.(zero(eltype(fgp)), Statistics.var(fgp)))
 
 """
     mean_and_std(fgp::FiniteMOGP) -> (μ, σ)
@@ -125,9 +127,7 @@ each `D×N`. Computed via [`mean_and_var`](@ref), so it benefits from any per-ty
 """
 function StatsBase.mean_and_std(fgp::FiniteMOGP)
     μ, σ² = mean_and_var(fgp)
-    # Floor here too (not just in each mean_and_var override) so the invariant holds at
-    # this one shared chokepoint regardless of what a future noise-model type does —
-    # mirrors _safe_marginals's floor for the SO case (single/predict.jl).
+    # Floors like std above and _safe_marginals (single/predict.jl).
     return μ, sqrt.(max.(zero(eltype(σ²)), σ²))
 end
 
@@ -145,9 +145,8 @@ function StatsBase.mean_and_var(fgp::FiniteMOGP{
 end
 
 # MO single-point marginals: mirror of `(gp::SOGaussianProcess)(x) → Normal`.
-# Assumes the FiniteMOGP was created with a single query point (N=1).
-# `check_args=false`: see `_safe_marginals` (single/predict.jl) — a NaN-contaminated query
-# point must produce `Normal(NaN, NaN)`, not a `DomainError` from the default σ>=0 check.
+# Assumes the FiniteMOGP was created with a single query point (N=1). check_args=false
+# for a NaN query point, same reason as `_safe_marginals` (single/predict.jl).
 function AbstractGPs.marginals(fgp::FiniteMOGP{T, P, D}) where {T, P, D}
     let (μ, σ) = mean_and_std(fgp)
         [Normal(μ[d, 1], σ[d, 1]; check_args = false) for d in 1:D]

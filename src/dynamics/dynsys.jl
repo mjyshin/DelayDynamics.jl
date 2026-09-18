@@ -238,6 +238,9 @@ function DynamicalSystemsBase.DynamicalSystem(
     return _build_system(dyn, u0, ic, trajectories, aggregator, yt, rng, filter_phase)
 end
 
+# Not widened to Missing: this single point can resolve to either the y0-primary or the
+# z0-primary/override branch (decided later, in _dynamics_initial_state), and NaN already
+# means "not overridden" on the override branch — see _normalize_z0.
 function DynamicalSystemsBase.DynamicalSystem(dyn::Dynamics, y0::AbstractVector{<:Real}; kwargs...)
     DynamicalSystemsBase.DynamicalSystem(dyn, reshape(y0, :, 1); kwargs...)
 end
@@ -245,6 +248,8 @@ end
 # Normalize a `y0` input (for unfiltered `PhaseDynamics`) to a `D`-length vector.
 # The function reduces multi-point inputs (StateSpaceSet, matrix, …) to their last
 # observation — the most recent data point.
+# Not widened to Missing: this is always the override channel, where NaN already means
+# "not overridden, resample from the decoder" (see _resolve_phase_y0).
 function _normalize_phase_y0(y0, ::Type{F}) where {F}
     y0 isa Real && return F[y0]
     y0 isa AbstractVector{<:Real} && return Vector{F}(y0)

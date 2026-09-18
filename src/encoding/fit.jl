@@ -71,7 +71,7 @@ end
 function Embedding(
         y::AbstractVector{<:Union{Missing, Real}}, d::Union{Int, AbstractVector{Int}},
         τ::Union{Int, AbstractVector{Int}} = 1; kwargs...)
-    _fit_embedding(reshape(_coalesce_nan(y), 1, :), d, τ; kwargs...)
+    _fit_embedding(_targets_to_colmajor(y), d, τ; kwargs...)
 end
 
 ## Fitting helpers ##
@@ -372,7 +372,7 @@ function _finite_columns(block::AbstractMatrix, label::AbstractString)
         "every delay point for $label has a NaN entry; nothing left to fit a reducer on"
     ))
     @warn "$(n - count(keep)) / $n delay points for $label contain NaN; excluding them " *
-          "from the reducer fit — see `Embedding`'s docstring."
+          "from the reducer fit — see `Embedding`'s docstring." maxlog=10
     return block[:, keep]
 end
 

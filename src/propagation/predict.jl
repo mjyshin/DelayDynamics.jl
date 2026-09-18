@@ -5,55 +5,56 @@
 # distribution rand() draws from, in terms of those same two helpers. Mixture has no
 # `_aggregate_normal`: it samples natively/jointly from each GP instead (see
 # `_sample_at_lag`/`_phase_sample_at_lag` below), to keep cross-dimension correlation.
+#
+# A lag's phase point is never NaN here — a GP is never queried with one (see
+# `_collect_valid_normals` below). But DeltaMode's offset is added *after* the GP call, one
+# dimension at a time, and that offset can itself be NaN (this dimension's own ambient
+# history missing at that lag) independently of every other dimension — so a lag can still
+# reach here with a NaN *mean* (never a NaN variance: `Normal + Real` only ever shifts μ).
+# `_finite_mean` drops those before combining.
+_finite_mean(𝒩::AbstractVector{Normal{T}}) where {T <: Real} = filter(n -> !isnan(mean(n)), 𝒩)
 
-# Drop a non-finite-mean lag before combining: NaN (missing data) or Inf (unrelated
-# overflow) alike, since summing/averaging them together here — unlike a lag sampled
-# alone, `_valid_lag_cols` below — risks a silent Inf-Inf cancellation to a false NaN.
-# Never returns empty: a lone Normal(NaN,NaN) aggregates to itself under every formula
-# below, so callers don't need an empty-set branch.
-function _finite_normals(𝒩)
-    𝒩f = filter(n -> isfinite(mean(n)), 𝒩)
-    return isempty(𝒩f) ? [first(𝒩)] : 𝒩f
+function _aggregate_mean(𝒩::AbstractVector{Normal{T}}) where {T <: Real}
+    𝒩f = _finite_mean(𝒩)
+    isempty(𝒩f) ? T(NaN) : mean(mean.(𝒩f))
 end
-
-# Shift each Normal in `𝒩` by the matching entry of `offset` (the DeltaMode base value).
-# `Distributions.jl`'s own `Normal + Real` reconstructs via the *default*, throwing
-# constructor — fatal the moment `𝒩` legitimately contains a `Normal(NaN,NaN)` (a
-# NaN-contaminated lag). Reconstructing explicitly with `check_args=false` instead keeps a
-# NaN lag an honest `Normal(NaN,NaN)` after the shift, exactly like before it, rather than
-# crashing.
-_shift_normals(𝒩, offset) = Normal.(mean.(𝒩) .+ offset, std.(𝒩); check_args = false)
-
-# Lags `Mixture`'s native/joint sampling may draw from: NaN-free only (an isolated Inf
-# draw is honest, not a cancellation risk, so unlike `_finite_normals` this keeps it).
-_valid_lag_cols(zs::AbstractMatrix) = findall(_finite_cols(zs))
-
-_aggregate_mean(𝒩::AbstractVector{<:Normal{<:Real}}) = mean(mean.(_finite_normals(𝒩)))
 
 # Mixture's true mean/variance are mathematically identical to MomentMatching's
 # (law-of-total-variance identity for a uniform-weight Gaussian mixture). Hence the
 # shared method below.
-function _aggregate_variance(::Union{Mixture, MomentMatching}, 𝒩::AbstractVector{<:Normal{<:Real}})
-    𝒩f = _finite_normals(𝒩)
+function _aggregate_variance(
+        ::Union{Mixture, MomentMatching}, 𝒩::AbstractVector{Normal{T}}) where {T <: Real}
+    𝒩f = _finite_mean(𝒩)
+    isempty(𝒩f) && return T(NaN)
     μs = mean.(𝒩f)
     μ̄ = mean(μs)
     mean(var.(𝒩f)) + mean((μs .- μ̄) .^ 2)
 end
 # Wasserstein-2 barycenter of Gaussians (Agueh & Carlier 2011, closed form):
 # μ = mean of component means, σ = mean of component STDs (not variances).
-function _aggregate_variance(::Wasserstein, 𝒩::AbstractVector{<:Normal{<:Real}})
-    mean(std.(_finite_normals(𝒩)))^2
+function _aggregate_variance(::Wasserstein, 𝒩::AbstractVector{Normal{T}}) where {T <: Real}
+    𝒩f = _finite_mean(𝒩)
+    isempty(𝒩f) ? T(NaN) : mean(std.(𝒩f))^2
 end
 
-function _moment_matched_gaussian(𝒩::AbstractVector{<:Normal{<:Real}})
-    Normal(_aggregate_mean(𝒩), sqrt(_aggregate_variance(MomentMatching(), 𝒩)); check_args = false)
+function _moment_matched_gaussian(𝒩::AbstractVector{Normal{T}}) where {T <: Real}
+    μ = _aggregate_mean(𝒩)   # NaN iff _finite_mean(𝒩) is empty — one scan, not two
+    isnan(μ) && return Normal(T(NaN), T(NaN); check_args = false)
+    Normal(μ, sqrt(_aggregate_variance(MomentMatching(), 𝒩)))
 end
-function _wasserstein_barycenter_gaussian(𝒩::AbstractVector{<:Normal{<:Real}})
-    Normal(_aggregate_mean(𝒩), sqrt(_aggregate_variance(Wasserstein(), 𝒩)); check_args = false)
+function _wasserstein_barycenter_gaussian(𝒩::AbstractVector{Normal{T}}) where {T <: Real}
+    μ = _aggregate_mean(𝒩)
+    isnan(μ) && return Normal(T(NaN), T(NaN); check_args = false)
+    Normal(μ, sqrt(_aggregate_variance(Wasserstein(), 𝒩)))
 end
 
 _aggregate_normal(::MomentMatching, 𝒩row) = _moment_matched_gaussian(𝒩row)
 _aggregate_normal(::Wasserstein, 𝒩row) = _wasserstein_barycenter_gaussian(𝒩row)
+
+# Lags with a NaN-free phase point — the only lags a GP is ever queried at. `Mixture`'s
+# native/joint sampling and `_collect_valid_normals` below both filter through this
+# before touching a GP, so missing data never reaches one.
+_valid_lag_cols(zs::AbstractMatrix) = findall(_finite_cols(zs))
 
 ## PropMode helpers ##
 
@@ -70,8 +71,11 @@ _propmode(::PhaseValuePropagator) = ValueMode
 #   SO: gp(z) → Normal; wrap in [Normal] for uniform downstream handling.
 #   MO: gp(z) → FiniteMOGP (P×1); marginals(…) → Vector{Normal}.
 #
-# _fill_normals!: places D_gp Normals into the right rows of a D×K out matrix.
-# _collect_normals: builds the full D×K Normal matrix from a propagator.
+# _fill_normals!: places D_gp Normals into the right rows of a D×j out matrix.
+# _collect_normals: builds the D×length(lags) Normal matrix from a propagator, querying
+# a GP only at `lags` (indices into `zs`/`prop.Δt`) — `lags` defaults to all of them, but
+# every caller that can see a NaN lag passes the pre-filtered subset from
+# `_collect_valid_normals` below instead, so a GP is never queried with missing data.
 
 function _gp_marginals(gp::SOGaussianProcess, z::AbstractVector)
     [only(HeteroscedasticGPs._safe_marginals(gp(ColVecs(reshape(z, :, 1)))))]
@@ -79,31 +83,30 @@ end
 _gp_marginals(gp::MOGaussianProcess, z::AbstractVector) = marginals(gp(z))
 
 function _fill_normals!(
-        out::Matrix, k::Int, gp, z::AbstractVector,
+        out::Matrix, j::Int, gp, z::AbstractVector,
         gp_vars::AbstractVector{Int}, all_vars::AbstractVector{Int}
 )
     normals = _gp_marginals(gp, z)
-    @inbounds for (j, v) in enumerate(gp_vars)
+    @inbounds for (i, v) in enumerate(gp_vars)
         ii = searchsortedfirst(all_vars, v)
-        out[ii, k] = normals[j]
+        out[ii, j] = normals[i]
     end
     return nothing
 end
 
 function _collect_normals(
         prop::Union{DataDeltaPropagator, DataValuePropagator},
-        zs::AbstractMatrix{T}
+        zs::AbstractMatrix{T}, lags::AbstractVector{<:Integer} = axes(zs, 2)
 ) where {T}
-    K = length(prop.Δt)
     D = length(prop.vars)
-    out = Matrix{Normal{T}}(undef, D, K)
-    @inbounds for k in 1:K
+    out = Matrix{Normal{T}}(undef, D, length(lags))
+    @inbounds for (j, k) in enumerate(lags)
         z = view(zs, :, k)
         if !isnothing(prop.gps_indep)
-            _fill_normals!(out, k, prop.gps_indep[k], z, prop.vars_indep, prop.vars)
+            _fill_normals!(out, j, prop.gps_indep[k], z, prop.vars_indep, prop.vars)
         end
         if !isnothing(prop.gps_corr)
-            _fill_normals!(out, k, prop.gps_corr[k], z, prop.vars_corr, prop.vars)
+            _fill_normals!(out, j, prop.gps_corr[k], z, prop.vars_corr, prop.vars)
         end
     end
     return out
@@ -111,28 +114,47 @@ end
 
 function _collect_normals(
         prop::Union{PhaseDeltaPropagator, PhaseValuePropagator},
-        zs::AbstractMatrix{T}
+        zs::AbstractMatrix{T}, lags::AbstractVector{<:Integer} = axes(zs, 2)
 ) where {T}
     all_vars = sort(union(prop.vars_indep, prop.vars_corr))
-    K = length(prop.Δt)
     D = length(all_vars)
-    out = Matrix{Normal{T}}(undef, D, K)
-    @inbounds for k in 1:K
+    out = Matrix{Normal{T}}(undef, D, length(lags))
+    @inbounds for (j, k) in enumerate(lags)
         z = view(zs, :, k)
         if !isnothing(prop.gps_indep)
-            _fill_normals!(out, k, prop.gps_indep[k], z, prop.vars_indep, all_vars)
+            _fill_normals!(out, j, prop.gps_indep[k], z, prop.vars_indep, all_vars)
         end
         if !isnothing(prop.gps_corr)
-            _fill_normals!(out, k, prop.gps_corr[k], z, prop.vars_corr, all_vars)
+            _fill_normals!(out, j, prop.gps_corr[k], z, prop.vars_corr, all_vars)
         end
     end
     return out
 end
 
 function _collect_normals(
-        prop::Union{
-            ExtendedDataDeltaPropagator, ExtendedDataValuePropagator}, zs)
-    _collect_normals(prop.prop, zs)
+        prop::Union{ExtendedDataDeltaPropagator, ExtendedDataValuePropagator},
+        zs, lags::AbstractVector{<:Integer} = axes(zs, 2)
+)
+    _collect_normals(prop.prop, zs, lags)
+end
+
+"""
+    _collect_valid_normals(prop, zs, offset = nothing) -> Matrix{Normal}
+
+Builds the per-lag `Normal` matrix like [`_collect_normals`](@ref), but only for lags
+whose phase point `zs[:, k]` is NaN-free — a GP is never queried at a NaN lag. When
+`offset` (DeltaMode's `y`-history) is given, the surviving lags are shifted by it
+directly; `offset`'s own NaN entries are handled later, per-dimension, by
+[`_finite_mean`](@ref) — see the comment above that function for why.
+"""
+function _collect_valid_normals(
+        prop, zs::AbstractMatrix, offset::Union{Nothing, AbstractMatrix} = nothing
+)
+    valid = _valid_lag_cols(zs)
+    𝒩 = _collect_normals(prop, zs, valid)
+    isnothing(offset) && return 𝒩
+    off = size(offset, 2) == 1 ? offset : view(offset, :, valid)
+    return 𝒩 .+ off
 end
 
 ## Joint GP sampler (for rand with Mixture aggregator) ##
@@ -213,8 +235,11 @@ const _DataProp{T, P, D, K} = Union{
 
 function _rand_single(rng, prop, zs, M, y, D, ::Mixture)
     valid = _valid_lag_cols(zs)
-    Y = M === DeltaMode ? _to_colmajor(y) : nothing
-    M === DeltaMode && (valid = _finite_y_lags(valid, Y, prop.vars))
+    Y = nothing
+    if M === DeltaMode
+        Y = _to_colmajor(y)
+        valid = _finite_y_lags(valid, Y, prop.vars)
+    end
     T = eltype(zs)
     isempty(valid) && return fill(T(NaN), D)
     k = rand(rng, valid)
@@ -226,11 +251,8 @@ function _rand_single(rng, prop, zs, M, y, D, ::Mixture)
     return samp
 end
 function _rand_single(rng, prop, zs, M, y, D, agg::AbstractGaussianAggregator)
-    𝒩 = _collect_normals(prop, zs)
-    if M === DeltaMode
-        Y = _to_colmajor(y)
-        𝒩 = _shift_normals(𝒩, Y[prop.vars, :])
-    end
+    offset = M === DeltaMode ? _to_colmajor(y)[prop.vars, :] : nothing
+    𝒩 = _collect_valid_normals(prop, zs, offset)
     return [rand(rng, _aggregate_normal(agg, view(𝒩, i, :))) for i in 1:D]
 end
 
@@ -271,14 +293,13 @@ function Statistics.mean(
     M = _propmode(fp.prop)
     prop = fp.prop isa Union{ExtendedDataDeltaPropagator, ExtendedDataValuePropagator} ?
            fp.prop.prop : fp.prop
-    if M === DeltaMode
+    offset = if M === DeltaMode
         isnothing(y) && throw(
             ArgumentError("DeltaMode mean requires y (the current data history)")
         )
-        𝒩 = _shift_normals(_collect_normals(fp.prop, fp.zs), _to_colmajor(y)[prop.vars, :])
-    else
-        𝒩 = _collect_normals(fp.prop, fp.zs)
+        _to_colmajor(y)[prop.vars, :]
     end
+    𝒩 = _collect_valid_normals(fp.prop, fp.zs, offset)
     sel, sel_idx = _resolve_sel(prop.vars, vars)
     # mean formula is aggregator-invariant. kwarg kept for API symmetry with var/rand
     out = [_aggregate_mean(view(𝒩, ii, :)) for ii in sel_idx]
@@ -295,7 +316,7 @@ function Statistics.var(
 ) where {T, P, D, K}
     prop = fp.prop isa Union{ExtendedDataDeltaPropagator, ExtendedDataValuePropagator} ?
            fp.prop.prop : fp.prop
-    𝒩 = _collect_normals(fp.prop, fp.zs)
+    𝒩 = _collect_valid_normals(fp.prop, fp.zs)
     sel, sel_idx = _resolve_sel(prop.vars, vars)
     out = Vector{T}(undef, length(sel))
     @inbounds for (i, ii) in enumerate(sel_idx)
@@ -321,12 +342,11 @@ function StatsBase.mean_and_var(
     M = _propmode(fp.prop)
     prop = fp.prop isa Union{ExtendedDataDeltaPropagator, ExtendedDataValuePropagator} ?
            fp.prop.prop : fp.prop
-    if M === DeltaMode
+    offset = if M === DeltaMode
         isnothing(y) && throw(ArgumentError("DeltaMode mean_and_var requires y"))
-        𝒩 = _shift_normals(_collect_normals(fp.prop, fp.zs), _to_colmajor(y)[prop.vars, :])
-    else
-        𝒩 = _collect_normals(fp.prop, fp.zs)
+        _to_colmajor(y)[prop.vars, :]
     end
+    𝒩 = _collect_valid_normals(fp.prop, fp.zs, offset)
     sel, sel_idx = _resolve_sel(prop.vars, vars)
     μv = Vector{T}(undef, length(sel))
     σ²v = Vector{T}(undef, length(sel))
@@ -351,8 +371,51 @@ end
 
 ## FiniteDataPropagator — JointDataPropagator ##
 
-# Shared by JointDataPropagator and JointExtendedDataPropagator rand (identical
-# logic on both: prop.delta/prop.value/prop.vars have the same field names).
+# Shared by JointDataPropagator and JointExtendedDataPropagator's rand/mean/var (identical
+# logic on all of them: prop.delta/prop.value/prop.vars have the same field names, whether
+# `prop` is a plain JointDataPropagator or an ExtendedData* one).
+
+# mean, one selected variable at a time: combine that variable's delta- and value-mode
+# Normals (whichever of the two propagate it) via the aggregator-invariant mean formula.
+function _joint_mean_vec(prop, zs::AbstractMatrix, Ym::AbstractMatrix, sel, T::Type)
+    Δt_delta = prop.Δt .∈ Ref(prop.delta.Δt)
+    Δt_value = prop.Δt .∈ Ref(prop.value.Δt)
+    𝒩_delta = _collect_valid_normals(
+        prop.delta, zs[:, Δt_delta], Ym[prop.delta.vars, Δt_delta])
+    𝒩_value = _collect_valid_normals(prop.value, zs[:, Δt_value])
+    out = Vector{T}(undef, length(sel))
+    @inbounds for (k, v) in enumerate(sel)
+        d_idx = findfirst(==(v), prop.delta.vars)
+        v_idx = findfirst(==(v), prop.value.vars)
+        𝒩 = vcat(
+            isnothing(d_idx) ? Normal{T}[] : vec(𝒩_delta[d_idx, :]),
+            isnothing(v_idx) ? Normal{T}[] : vec(𝒩_value[v_idx, :])
+        )
+        out[k] = _aggregate_mean(𝒩)
+    end
+    return out
+end
+
+# var, same combining shape as `_joint_mean_vec` but no `y`/offset (variance is
+# translation-invariant, so DeltaMode's offset doesn't affect it).
+function _joint_var_vec(prop, zs::AbstractMatrix, sel, T::Type, aggregator)
+    Δt_delta = prop.Δt .∈ Ref(prop.delta.Δt)
+    Δt_value = prop.Δt .∈ Ref(prop.value.Δt)
+    𝒩_delta = _collect_valid_normals(prop.delta, zs[:, Δt_delta])
+    𝒩_value = _collect_valid_normals(prop.value, zs[:, Δt_value])
+    out = Vector{T}(undef, length(sel))
+    @inbounds for (k, v) in enumerate(sel)
+        d_idx = findfirst(==(v), prop.delta.vars)
+        v_idx = findfirst(==(v), prop.value.vars)
+        𝒩 = vcat(
+            isnothing(d_idx) ? Normal{T}[] : vec(𝒩_delta[d_idx, :]),
+            isnothing(v_idx) ? Normal{T}[] : vec(𝒩_value[v_idx, :])
+        )
+        out[k] = _aggregate_variance(aggregator, 𝒩)
+    end
+    return out
+end
+
 function _rand_joint(rng, prop, zs, Δt_delta, Δt_value, Ym, sel, T, ::Mixture)
     zs_value = view(zs, :, Δt_value)
     zs_delta = view(zs, :, Δt_delta)
@@ -379,9 +442,9 @@ function _rand_joint(rng, prop, zs, Δt_delta, Δt_value, Ym, sel, T, ::Mixture)
 end
 function _rand_joint(
         rng, prop, zs, Δt_delta, Δt_value, Ym, sel, T, agg::AbstractGaussianAggregator)
-    𝒩_delta = _shift_normals(
-        _collect_normals(prop.delta, zs[:, Δt_delta]), Ym[prop.delta.vars, Δt_delta])
-    𝒩_value = _collect_normals(prop.value, zs[:, Δt_value])
+    𝒩_delta = _collect_valid_normals(
+        prop.delta, zs[:, Δt_delta], Ym[prop.delta.vars, Δt_delta])
+    𝒩_value = _collect_valid_normals(prop.value, zs[:, Δt_value])
     out = Vector{T}(undef, length(sel))
     @inbounds for (k, v) in enumerate(sel)
         d_idx = findfirst(==(v), prop.delta.vars)
@@ -427,22 +490,7 @@ function Statistics.mean(
 ) where {T, P, D, K}
     prop = fp.prop
     sel = intersect(prop.vars, vars isa Int ? [vars] : vars)
-    Ym = _to_colmajor(Y)
-    Δt_delta = prop.Δt .∈ Ref(prop.delta.Δt)
-    Δt_value = prop.Δt .∈ Ref(prop.value.Δt)
-    𝒩_delta = _shift_normals(
-        _collect_normals(prop.delta, fp.zs[:, Δt_delta]), Ym[prop.delta.vars, Δt_delta])
-    𝒩_value = _collect_normals(prop.value, fp.zs[:, Δt_value])
-    out = Vector{T}(undef, length(sel))
-    @inbounds for (k, v) in enumerate(sel)
-        d_idx = findfirst(==(v), prop.delta.vars)
-        v_idx = findfirst(==(v), prop.value.vars)
-        𝒩 = vcat(
-            isnothing(d_idx) ? Normal{T}[] : vec(𝒩_delta[d_idx, :]),
-            isnothing(v_idx) ? Normal{T}[] : vec(𝒩_value[v_idx, :])
-        )
-        out[k] = _aggregate_mean(𝒩)
-    end
+    out = _joint_mean_vec(prop, fp.zs, _to_colmajor(Y), sel, T)
     return StateSpaceSet(reshape(out, 1, length(sel)); warn = false)
 end
 
@@ -454,20 +502,7 @@ function Statistics.var(
 ) where {T, P, D, K}
     prop = fp.prop
     sel = intersect(prop.vars, vars isa Int ? [vars] : vars)
-    Δt_delta = prop.Δt .∈ Ref(prop.delta.Δt)
-    Δt_value = prop.Δt .∈ Ref(prop.value.Δt)
-    𝒩_delta = _collect_normals(prop.delta, fp.zs[:, Δt_delta])
-    𝒩_value = _collect_normals(prop.value, fp.zs[:, Δt_value])
-    out = Vector{T}(undef, length(sel))
-    @inbounds for (k, v) in enumerate(sel)
-        d_idx = findfirst(==(v), prop.delta.vars)
-        v_idx = findfirst(==(v), prop.value.vars)
-        𝒩 = vcat(
-            isnothing(d_idx) ? Normal{T}[] : vec(𝒩_delta[d_idx, :]),
-            isnothing(v_idx) ? Normal{T}[] : vec(𝒩_value[v_idx, :])
-        )
-        out[k] = _aggregate_variance(aggregator, 𝒩)
-    end
+    out = _joint_var_vec(prop, fp.zs, sel, T, aggregator)
     return StateSpaceSet(reshape(out, 1, length(sel)); warn = false)
 end
 
@@ -509,22 +544,7 @@ function Statistics.mean(
 ) where {T, P, D, K}
     prop = fp.prop
     sel = intersect(prop.vars, vars isa Int ? [vars] : vars)
-    Ym = _to_colmajor(Y)
-    Δt_delta = prop.Δt .∈ Ref(prop.delta.Δt)
-    Δt_value = prop.Δt .∈ Ref(prop.value.Δt)
-    𝒩_delta = _shift_normals(
-        _collect_normals(prop.delta, fp.zs[:, Δt_delta]), Ym[prop.delta.vars, Δt_delta])
-    𝒩_value = _collect_normals(prop.value, fp.zs[:, Δt_value])
-    out = Vector{T}(undef, length(sel))
-    @inbounds for (k, v) in enumerate(sel)
-        d_idx = findfirst(==(v), prop.delta.vars)
-        v_idx = findfirst(==(v), prop.value.vars)
-        𝒩 = vcat(
-            isnothing(d_idx) ? Normal{T}[] : vec(𝒩_delta[d_idx, :]),
-            isnothing(v_idx) ? Normal{T}[] : vec(𝒩_value[v_idx, :])
-        )
-        out[k] = _aggregate_mean(𝒩)
-    end
+    out = _joint_mean_vec(prop, fp.zs, _to_colmajor(Y), sel, T)
     return StateSpaceSet(reshape(out, 1, length(sel)); warn = false)
 end
 
@@ -535,20 +555,7 @@ function Statistics.var(
 ) where {T, P, D, K}
     prop = fp.prop
     sel = intersect(prop.vars, vars isa Int ? [vars] : vars)
-    Δt_delta = prop.Δt .∈ Ref(prop.delta.Δt)
-    Δt_value = prop.Δt .∈ Ref(prop.value.Δt)
-    𝒩_delta = _collect_normals(prop.delta, fp.zs[:, Δt_delta])
-    𝒩_value = _collect_normals(prop.value, fp.zs[:, Δt_value])
-    out = Vector{T}(undef, length(sel))
-    @inbounds for (k, v) in enumerate(sel)
-        d_idx = findfirst(==(v), prop.delta.vars)
-        v_idx = findfirst(==(v), prop.value.vars)
-        𝒩 = vcat(
-            isnothing(d_idx) ? Normal{T}[] : vec(𝒩_delta[d_idx, :]),
-            isnothing(v_idx) ? Normal{T}[] : vec(𝒩_value[v_idx, :])
-        )
-        out[k] = _aggregate_variance(aggregator, 𝒩)
-    end
+    out = _joint_var_vec(prop, fp.zs, sel, T, aggregator)
     return StateSpaceSet(reshape(out, 1, length(sel)); warn = false)
 end
 
@@ -569,10 +576,8 @@ function _rand_phase_single(rng, prop, zs, all_vars, M, ::Mixture)
     return samp
 end
 function _rand_phase_single(rng, prop, zs, all_vars, M, agg::AbstractGaussianAggregator)
-    𝒩 = _collect_normals(prop, zs)
-    if M === DeltaMode
-        𝒩 = _shift_normals(𝒩, zs[all_vars, :])
-    end
+    offset = M === DeltaMode ? zs[all_vars, :] : nothing
+    𝒩 = _collect_valid_normals(prop, zs, offset)
     P = length(all_vars)
     return [rand(rng, _aggregate_normal(agg, view(𝒩, i, :))) for i in 1:P]
 end
@@ -607,10 +612,8 @@ function Statistics.mean(
 ) where {T, P, K}
     M = _propmode(fp.prop)
     all_vars = sort(union(fp.prop.vars_indep, fp.prop.vars_corr))
-    𝒩 = _collect_normals(fp.prop, fp.zs)
-    if M === DeltaMode
-        𝒩 = _shift_normals(𝒩, fp.zs[all_vars, :])
-    end
+    offset = M === DeltaMode ? fp.zs[all_vars, :] : nothing
+    𝒩 = _collect_valid_normals(fp.prop, fp.zs, offset)
     sel = vars isa Int ? (vars:vars) : vars
     sel_idx = [findfirst(==(v), all_vars) for v in sel]
     out = [_aggregate_mean(view(𝒩, ii, :)) for ii in sel_idx]
@@ -623,7 +626,7 @@ function Statistics.var(
         aggregator::AbstractAggregator = Mixture()
 ) where {T, P, K}
     all_vars = sort(union(fp.prop.vars_indep, fp.prop.vars_corr))
-    𝒩 = _collect_normals(fp.prop, fp.zs)
+    𝒩 = _collect_valid_normals(fp.prop, fp.zs)
     sel = vars isa Int ? (vars:vars) : vars
     sel_idx = [findfirst(==(v), all_vars) for v in sel]
     out = Vector{T}(undef, length(sel))
@@ -648,10 +651,8 @@ function StatsBase.mean_and_var(
 ) where {T, P, K}
     M = _propmode(fp.prop)
     all_vars = sort(union(fp.prop.vars_indep, fp.prop.vars_corr))
-    𝒩 = _collect_normals(fp.prop, fp.zs)
-    if M === DeltaMode
-        𝒩 = _shift_normals(𝒩, fp.zs[all_vars, :])
-    end
+    offset = M === DeltaMode ? fp.zs[all_vars, :] : nothing
+    𝒩 = _collect_valid_normals(fp.prop, fp.zs, offset)
     sel = vars isa Int ? (vars:vars) : vars
     sel_idx = [findfirst(==(v), all_vars) for v in sel]
     μv = Vector{T}(undef, length(sel))
@@ -689,15 +690,15 @@ function _rand_joint_phase(
     else
         k = idx - Kv
         samp = _phase_sample_at_lag(rng, prop.delta, zs_delta, k)
-        samp .+= zs[all_vars_d, Δt_delta][:, k]
+        samp .+= zs_delta[all_vars_d, k]
         return samp
     end
 end
 function _rand_joint_phase(rng, prop, zs, Δt_delta, Δt_value, all_vars_d,
         all_vars_v, T, P, agg::AbstractGaussianAggregator)
-    𝒩_delta = _shift_normals(
-        _collect_normals(prop.delta, zs[:, Δt_delta]), zs[all_vars_d, Δt_delta])
-    𝒩_value = _collect_normals(prop.value, zs[:, Δt_value])
+    𝒩_delta = _collect_valid_normals(
+        prop.delta, zs[:, Δt_delta], zs[all_vars_d, Δt_delta])
+    𝒩_value = _collect_valid_normals(prop.value, zs[:, Δt_value])
     out = Vector{T}(undef, P)
     @inbounds for (k, v) in enumerate(1:P)
         d_idx = findfirst(==(v), all_vars_d)
@@ -746,9 +747,9 @@ function Statistics.mean(
     all_vars_v = sort(union(prop.value.vars_indep, prop.value.vars_corr))
     Δt_delta = prop.Δt .∈ Ref(prop.delta.Δt)
     Δt_value = prop.Δt .∈ Ref(prop.value.Δt)
-    𝒩_delta = _shift_normals(
-        _collect_normals(prop.delta, fp.zs[:, Δt_delta]), fp.zs[all_vars_d, Δt_delta])
-    𝒩_value = _collect_normals(prop.value, fp.zs[:, Δt_value])
+    𝒩_delta = _collect_valid_normals(
+        prop.delta, fp.zs[:, Δt_delta], fp.zs[all_vars_d, Δt_delta])
+    𝒩_value = _collect_valid_normals(prop.value, fp.zs[:, Δt_value])
     sel = vars isa Int ? (vars:vars) : vars
     out = Vector{T}(undef, length(sel))
     @inbounds for (k, v) in enumerate(sel)
@@ -773,8 +774,8 @@ function Statistics.var(
     all_vars_v = sort(union(prop.value.vars_indep, prop.value.vars_corr))
     Δt_delta = prop.Δt .∈ Ref(prop.delta.Δt)
     Δt_value = prop.Δt .∈ Ref(prop.value.Δt)
-    𝒩_delta = _collect_normals(prop.delta, fp.zs[:, Δt_delta])
-    𝒩_value = _collect_normals(prop.value, fp.zs[:, Δt_value])
+    𝒩_delta = _collect_valid_normals(prop.delta, fp.zs[:, Δt_delta])
+    𝒩_value = _collect_valid_normals(prop.value, fp.zs[:, Δt_value])
     sel = vars isa Int ? (vars:vars) : vars
     out = Vector{T}(undef, length(sel))
     @inbounds for (k, v) in enumerate(sel)

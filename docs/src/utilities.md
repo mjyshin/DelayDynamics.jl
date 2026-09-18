@@ -4,5 +4,5 @@ Shared helpers: input coercion, standardization, target transforms, and logging.
 
 ```@autodocs
 Modules = [DelayDynamics]
-Pages = ["utils.jl", "logging.jl"]
+Pages = ["preproc/types.jl", "preproc/missing.jl", "preproc/standardize.jl", "utils.jl", "logging.jl"]
 ```

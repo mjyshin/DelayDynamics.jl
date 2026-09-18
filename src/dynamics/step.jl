@@ -314,17 +314,9 @@ end
 """
     _check_informative(x, t, Δt, labels = eachindex(x))
 
-Throw `ArgumentError` if any entry of `x` (a step's proposed output row) is `NaN` —
-checked after any `yt` overlay has had its chance to supply real data, so a supervised
-rollout over a gap isn't aborted by a temporarily-uninformative propagator draw. A
-per-entry (not whole-vector) check matters because a non-`Mixture` aggregator degrades
-each output dimension independently: one permanently-unrecoverable variable must not be
-allowed to ride along as silent `NaN` for the rest of the rollout while others recover.
-`labels` names each entry of `x` in the thrown message — pass the caller's own ambient
-dimension indices when `x` is a subset (e.g. `vars`), so the message doesn't report a
-position local to that subset as if it were the ambient row number. Imputation across
-such a gap is out of scope for this feature; the caller's remedy is a shorter horizon or
-`yt`.
+Throw `ArgumentError` if any entry of `x` (a step's proposed data or phase-space vector)
+is `NaN`, naming the offending `labels` entries. Checked per-entry, after any `yt`
+overlay — see `test_missing_data.jl`'s "y0 gap" testset for why both matter.
 """
 function _check_informative(x, t, Δt, labels = eachindex(x))
     bad = findall(isnan, x)
@@ -341,7 +333,7 @@ end
 
 Shift `Y_buf` left by one column. Carry the previous last column forward as the
 default for the new one. Write `y_sv` into rows `vars` of that new column. Then
-apply any `yt` overlay, and throw if rows `vars` are still entirely NaN (see
+apply any `yt` overlay, and throw if any row `vars` is still NaN (see
 [`_check_informative`](@ref)).
 
 Shared tail of every step function that produces a new ambient-data sample each

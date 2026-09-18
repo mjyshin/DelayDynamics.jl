@@ -73,43 +73,43 @@ using AbstractGPs: ColVecs, RowVecs
         @test_throws ArgumentError DelayDynamics._fit_std(Yall_nan)
     end
 
-    @testset "GP call propagates NaN without throwing" begin
+    @testset "a NaN query point is never given to a GP — HeteroscedasticGPs is untouched" begin
+        # Confirms HeteroscedasticGPs was never patched to tolerate NaN — it's Real-only
+        # by contract (preproc/missing.jl) and throws its own natural DomainError.
         Random.seed!(3)
         P, n = 2, 25
         X = randn(P, n)
         y = [sin(X[1, i]) + 0.05randn() for i in 1:n]
         gp = fit(AbstractHomoscedasticGP, ColVecs(X), y)
         z_nan = [NaN, 1.0]
-        pred = gp(z_nan)
-        @test isnan(mean(pred))
-        @test isnan(var(pred))
+        @test_throws DomainError gp(z_nan)
 
         Y = randn(2, n)
         gp_mo = fit(GaussianProcess, ColVecs(X), ColVecs(Y))
-        pred_mo = gp_mo(z_nan)
-        @test all(isnan, mean(pred_mo))
+        # mean() alone never builds a `Normal` (it's a raw posterior-mean computation);
+        # marginals() is the path `_gp_marginals` actually calls in the propagator code.
+        @test_throws DomainError marginals(gp_mo(z_nan))
     end
 
-    @testset "_finite_normals drops Inf too, not just NaN" begin
-        # Both NaN and Inf lags are dropped before combining: an Inf lag surviving into
-        # arithmetic (mean(μs), (μs .- μ̄)) can silently cancel to a false NaN result,
-        # which would misread as "every lag is missing" — a regression check for exactly
-        # that failure mode.
-        𝒩 = [Normal(1.0, 2.0), Normal(NaN, NaN; check_args = false),
-            Normal(Inf, 3.0; check_args = false)]
-        kept = DelayDynamics._finite_normals(𝒩)
-        @test length(kept) == 1
-        @test only(mean.(kept)) == 1.0
+    @testset "_finite_mean drops a NaN-mean entry, combines the rest" begin
+        # Only place a NaN can still reach the aggregators — see the comment above
+        # `_finite_mean` (propagation/predict.jl).
+        𝒩 = [Normal(1.0, 2.0), Normal(NaN, 3.0; check_args = false), Normal(3.0, 4.0)]
+        kept = DelayDynamics._finite_mean(𝒩)
+        @test length(kept) == 2
+        @test mean.(kept) == [1.0, 3.0]
 
-        @test DelayDynamics._aggregate_mean(𝒩) == 1.0
-        @test DelayDynamics._aggregate_variance(Mixture(), 𝒩) == 4.0
-        @test DelayDynamics._aggregate_variance(MomentMatching(), 𝒩) == 4.0
-        @test DelayDynamics._aggregate_variance(Wasserstein(), 𝒩) == 4.0
+        @test DelayDynamics._aggregate_mean(𝒩) == 2.0
+        @test DelayDynamics._aggregate_variance(Mixture(), 𝒩) ≈ 10.0 + 1.0
+        @test DelayDynamics._aggregate_variance(MomentMatching(), 𝒩) ≈ 10.0 + 1.0
+        @test DelayDynamics._aggregate_variance(Wasserstein(), 𝒩) == 9.0
 
-        # every lag non-finite -> _finite_normals falls back to the first one, not empty
-        all_bad = [
-            Normal(NaN, NaN; check_args = false), Normal(Inf, 1.0; check_args = false)]
-        @test only(DelayDynamics._finite_normals(all_bad)) === all_bad[1]
+        # every entry NaN-mean -> an honest NaN result, not an error
+        all_bad = [Normal(NaN, 1.0; check_args = false), Normal(NaN, 2.0; check_args = false)]
+        @test isempty(DelayDynamics._finite_mean(all_bad))
+        @test isnan(DelayDynamics._aggregate_mean(all_bad))
+        @test isnan(DelayDynamics._aggregate_variance(Mixture(), all_bad))
+        @test isnan(mean(DelayDynamics._moment_matched_gaussian(all_bad)))
     end
 
     @testset "reducer fit/predict excludes NaN delay points" begin
@@ -182,12 +182,10 @@ using AbstractGPs: ColVecs, RowVecs
     end
 
     @testset "DeltaMode/JointMode (default prop_mode) doesn't crash on a NaN lag" begin
-        # Regression test: a NaN z-lag poisons a per-lag Normal's *variance*, not just its
-        # mean (see "GP call propagates NaN..." above). DeltaMode/JointMode's `y`-offset
-        # step used to reconstruct the shifted Normal via Distributions.jl's own default,
-        # throwing `+` operator -- crashing with DomainError the moment that variance was
-        # NaN, for *any* aggregator, including the default Mixture. JointMode is
-        # Propagator's own default prop_mode, so this was reachable with no special setup.
+        # DeltaMode/JointMode add a y-offset after the GP call (unlike ValueMode);
+        # confirms that extra step doesn't crash, across all 3 aggregators, when an
+        # entire lag is NaN. JointMode is Propagator's own default prop_mode, so this is
+        # reachable with no special setup.
         Random.seed!(13)
         P, D, n = 2, 2, 40
         z = randn(P, n)
@@ -212,13 +210,11 @@ using AbstractGPs: ColVecs, RowVecs
     end
 
     @testset "non-default aggregator can leave one output permanently NaN — _check_informative catches it" begin
-        # A structurally-permanent per-variable gap (no yt rescue, ever) is the scenario
-        # `_check_informative`'s per-output (not whole-vector) check exists for: under
-        # Mixture, _finite_y_lags excludes a whole lag if *any* of its vars' offset is
-        # NaN, so a permanently-dead dimension poisons every lag -> a fully-NaN sample.
-        # MomentMatching/Wasserstein instead combine each output dimension independently,
-        # so one permanently-dead dimension can produce a genuinely partial-NaN sample —
-        # exactly the case an `all(isnan, ·)` check (the pre-fix behavior) would miss.
+        # Mixture excludes a whole lag on any dead dimension (_finite_y_lags);
+        # MomentMatching/Wasserstein combine dimensions independently, so only the dead
+        # one goes NaN — see the comment above `_finite_mean` (propagation/predict.jl).
+        # Exercised at the aggregation layer directly; the "y0 gap" testset below covers
+        # the same invariant through the public rollout API.
         Random.seed!(14)
         P, D, n = 2, 2, 40
         z = randn(P, n)
@@ -296,12 +292,9 @@ using AbstractGPs: ColVecs, RowVecs
 
     @testset "Decoder masks NaN pairs per output group, not jointly" begin
         # A NaN confined to one group's outputs must not cost the other, independently-fit
-        # group any training data — the two are separately-fit, separately-queried GPs
-        # with no correctness reason to share training rows. This mirrors Propagator's own
-        # per-group masking (`_build_gp_vectors`/`_fit_data_gps`). Verified behaviorally
-        # (not via internal fields): the corr group's fit — and hence its predictions —
-        # must be identical whether or not the indep group has a gap, since a joint mask
-        # (the pre-fix behavior) would have dropped 2 more columns from it too.
+        # group any training data (mirrors Propagator's own per-group masking in
+        # `_fit_data_gps`). Verified behaviorally: the corr group's predictions must match
+        # exactly whether or not the indep group has a gap.
         Random.seed!(15)
         P, D, n = 2, 4, 50
         z = randn(P, n)
@@ -326,26 +319,6 @@ using AbstractGPs: ColVecs, RowVecs
         X[1, 1] = nothing
         @test_throws Exception Embedding(
             RowVecs(permutedims(X)), 3, 1; reducer_phase = PCAReducer(pratio = 0.95))
-    end
-
-    @testset "IC setup warns, not throws, on a gappy primary y0" begin
-        Random.seed!(8)
-        n_vars, N = 2, 60
-        y = randn(N, n_vars)
-        dyn = Dynamics(
-            StateSpaceSet(y), 3, 1; reducer_phase = PCAReducer(pratio = 0.95), Δt = 1)
-
-        y0_clean = y[(end - 5):end, :]
-        sys_clean = DynamicalSystem(dyn, StateSpaceSet(y0_clean))
-        @test sys_clean isa DelayDynamics.DelayDynamicalSystem
-
-        # Δt=1 means Z_buf keeps only the *last* delay-embedded point, so the gap must
-        # fall inside the final delay window (the last d*τ raw samples) to contaminate it
-        # — an earlier gap ages out before reaching the required window.
-        y0_gap = Matrix{Union{Missing, Float64}}(y[(end - 5):end, :])
-        y0_gap[end, 1] = missing
-        sys_gap = @test_logs (:warn,) match_mode=:any DynamicalSystem(dyn, RowVecs(y0_gap))
-        @test sys_gap isa DelayDynamics.DelayDynamicalSystem
     end
 
     @testset "missing y0 (z0-primary / filter_phase=false path) resamples, doesn't crash" begin
@@ -375,59 +348,88 @@ using AbstractGPs: ColVecs, RowVecs
         y_gap = only(current_state(sys_gap).y)
         @test all(isfinite, y_gap)   # NaN entry resampled from the decoder
         @test y_gap[2] == y0_clean[2]   # non-NaN entry passed through untouched
+
+        # filter_phase=false's rollout (phase_step!'s unfiltered branch) recurses purely
+        # in phase space, so there's no `yt`-style overlay to rescue a NaN z0 lag — it
+        # must throw at the first step, same as the ambient-data rollout does.
+        z0_gap = Matrix{Union{Missing, Float64}}(Matrix(z0_window))
+        z0_gap[end, 1] = missing
+        sys_z0_gap = DynamicalSystem(dyn, nothing; z0 = RowVecs(z0_gap), filter_phase = false)
+        @test_throws "no usable lag remains at step 1" step!(sys_z0_gap)
     end
 
-    @testset "rollout throws once a step has no usable lag, not silently forever" begin
-        # Δt=1: a single lag, so the gap above (test above) leaves step 1 with zero
-        # usable information — a NaN written into Z_buf there would otherwise persist
-        # (it re-enters its own future input via the encoder), so this must throw rather
-        # than silently propagate NaN indefinitely.
+    @testset "y0 gap: IC warns, rollout throws once exhausted" begin
         Random.seed!(8)
         n_vars, N = 2, 60
         y = randn(N, n_vars)
         dyn = Dynamics(
             StateSpaceSet(y), 3, 1; reducer_phase = PCAReducer(pratio = 0.95), Δt = 1)
 
+        # Δt=1 means Z_buf keeps only the *last* delay-embedded point, so the gap must
+        # fall inside the final delay window (the last d*τ raw samples) to contaminate it
+        # — an earlier gap ages out before reaching the required window.
         y0_gap = Matrix{Union{Missing, Float64}}(y[(end - 5):end, :])
         y0_gap[end, 1] = missing
 
-        sys_gap = DynamicalSystem(dyn, RowVecs(y0_gap))
-        @test_throws "no usable lag remains at step 1" step!(sys_gap)
+        @testset "IC construction warns, not throws" begin
+            y0_clean = y[(end - 5):end, :]
+            sys_clean = DynamicalSystem(dyn, StateSpaceSet(y0_clean))
+            @test sys_clean isa DelayDynamics.DelayDynamicalSystem
 
-        # A yt override supplying real data at the affected step rescues it — the check
-        # runs after the overlay, not before, so a supervised rollout over the same gap
-        # must not throw.
-        yt = fill(NaN, n_vars, 1)
-        yt[:, 1] = randn(n_vars)
-        sys_rescued = DynamicalSystem(dyn, RowVecs(y0_gap); yt = ColVecs(yt))
-        @test current_time(sys_rescued) == 0
-        step!(sys_rescued)
-        @test current_time(sys_rescued) == 1
-        @test all(isfinite, only(current_state(sys_rescued).y))
+            sys_gap = @test_logs (:warn,) match_mode=:any DynamicalSystem(
+                dyn, RowVecs(y0_gap))
+            @test sys_gap isa DelayDynamics.DelayDynamicalSystem
+        end
 
-        # A *partial* yt rescue (only some output rows supplied) must still throw for the
-        # rows it left unrescued, naming them — an `all(isnan, ·)` check (the pre-fix
-        # behavior) would have missed this, since the rescued row alone makes the whole
-        # vector not-all-NaN.
-        yt_partial = fill(NaN, n_vars, 1)
-        yt_partial[1, 1] = randn()   # only variable 1 rescued; variable 2 still missing
-        sys_partial = DynamicalSystem(dyn, RowVecs(y0_gap); yt = ColVecs(yt_partial))
-        @test_throws "output row(s) [2]" step!(sys_partial)
+        @testset "single-lag gap ages into the window -> throws at the right step" begin
+            Random.seed!(8)
+            # A NaN written into Z_buf here would otherwise persist (it re-enters its own
+            # future input via the encoder), so this must throw rather than silently
+            # propagate NaN indefinitely.
+            sys_gap = DynamicalSystem(dyn, RowVecs(y0_gap))
+            @test_throws "no usable lag remains at step 1" step!(sys_gap)
 
-        # The throw is a per-step check, not an IC-time-only one: with multiple lags
-        # (Δt_max - Δt_min < delay_window, so the gap is still fully absorbing
-        # eventually), the first 2 steps stay informative from the surviving lags and
-        # only the 3rd — once every lag's history covers the gap — has none left. A
-        # regression that only checked at IC construction would pass the single-lag case
-        # above but miss this one.
-        dyn_multi = Dynamics(
-            StateSpaceSet(y), 3, 1; reducer_phase = PCAReducer(pratio = 0.95), Δt = [
-                1, 2, 3])
-        sys_multi = DynamicalSystem(dyn_multi, RowVecs(y0_gap))
-        step!(sys_multi)
-        @test current_time(sys_multi) == 1
-        step!(sys_multi)
-        @test current_time(sys_multi) == 2
-        @test_throws "no usable lag remains at step 3" step!(sys_multi)
+            # A yt override supplying real data at the affected step rescues it — the
+            # check runs after the overlay, not before, so a supervised rollout over the
+            # same gap must not throw.
+            yt = fill(NaN, n_vars, 1)
+            yt[:, 1] = randn(n_vars)
+            sys_rescued = DynamicalSystem(dyn, RowVecs(y0_gap); yt = ColVecs(yt))
+            @test current_time(sys_rescued) == 0
+            step!(sys_rescued)
+            @test current_time(sys_rescued) == 1
+            @test all(isfinite, only(current_state(sys_rescued).y))
+
+            # A partial yt rescue (only some output rows supplied) still throws for the
+            # rows left unrescued, naming them — a per-row, not whole-vector, check.
+            yt_partial = fill(NaN, n_vars, 1)
+            yt_partial[1, 1] = randn()   # only variable 1 rescued; variable 2 still missing
+            sys_partial = DynamicalSystem(dyn, RowVecs(y0_gap); yt = ColVecs(yt_partial))
+            @test_throws "output row(s) [2]" step!(sys_partial)
+
+            # A non-default aggregator threads through the full rollout the same way,
+            # without crashing (see "DeltaMode/JointMode..." above), and still throws on
+            # the same gap.
+            for agg in (MomentMatching(), Wasserstein())
+                sys_agg = DynamicalSystem(dyn, RowVecs(y0_gap); aggregator = agg)
+                @test_throws "no usable lag remains at step 1" step!(sys_agg)
+            end
+        end
+
+        @testset "multi-lag gap -> throws only once every lag is stuck" begin
+            # With multiple lags (Δt_max - Δt_min < delay_window, so the gap is still
+            # fully absorbing eventually), the first 2 steps stay informative from the
+            # surviving lags and only the 3rd — once every lag's history covers the gap
+            # — has none left. A check that only ran at IC construction would miss this.
+            dyn_multi = Dynamics(
+                StateSpaceSet(y), 3, 1; reducer_phase = PCAReducer(pratio = 0.95),
+                Δt = [1, 2, 3])
+            sys_multi = DynamicalSystem(dyn_multi, RowVecs(y0_gap))
+            step!(sys_multi)
+            @test current_time(sys_multi) == 1
+            step!(sys_multi)
+            @test current_time(sys_multi) == 2
+            @test_throws "no usable lag remains at step 3" step!(sys_multi)
+        end
     end
 end

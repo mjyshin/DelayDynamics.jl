@@ -76,8 +76,8 @@ end
 
 ## Fitting helpers ##
 # Each returns `(stage, out)`: a fitted stage or `NoStage()`, and the data after applying
-# it. `_fit_std` itself lives in utils.jl, shared with the propagator's `extend_phase`
-# fitting.
+# it. `_fit_std` itself lives in preproc/standardize.jl, shared with the propagator's
+# `extend_phase` fitting.
 
 ## Reducer specs ##
 # SciML/MLJ-style spec objects selecting the dimensionality-reduction stage. Pass as
@@ -361,11 +361,12 @@ end
 
 ## NaN-aware reducer fitting ##
 
-# Restrict `block` (dims × n) to its NaN-free columns before fitting a reducer on it,
-# via `_finite_pair_mask` (utils.jl) self-paired. `label` names the block in the
-# @warn/error so a reader can find which variable/group needs attention.
+# Restrict `block` (dims × n) to its NaN-free columns before fitting a reducer on it, via
+# `_validate_mask` (preproc/missing.jl). `label` names the block in the @warn/error so a
+# reader can find which variable/group needs attention. Keeps a no-copy fast path since
+# this runs on every reducer fit, including the common all-clean case.
 function _finite_columns(block::AbstractMatrix, label::AbstractString)
-    keep = _finite_pair_mask(block, block, label)
+    keep = _validate_mask(_finite_cols(block), size(block, 2), label)
     return all(keep) ? block : block[:, keep]
 end
 

@@ -114,9 +114,7 @@ end
 # with the per-type mean_and_var overrides below, even though one is clearly meant to be
 # more specific. Each concrete type gets its own explicit method instead, matching the
 # style already used for mean/var/cov throughout this file.
-# Floored like mean_and_std below and _safe_marginals (single/predict.jl), even though
-# every current var/mean_and_var implementation already floors internally.
-Statistics.std(fgp::FiniteMOGP) = sqrt.(max.(zero(eltype(fgp)), Statistics.var(fgp)))
+Statistics.std(fgp::FiniteMOGP) = sqrt.(Statistics.var(fgp))
 
 """
     mean_and_std(fgp::FiniteMOGP) -> (μ, σ)
@@ -127,8 +125,7 @@ each `D×N`. Computed via [`mean_and_var`](@ref), so it benefits from any per-ty
 """
 function StatsBase.mean_and_std(fgp::FiniteMOGP)
     μ, σ² = mean_and_var(fgp)
-    # Floors like std above and _safe_marginals (single/predict.jl).
-    return μ, sqrt.(max.(zero(eltype(σ²)), σ²))
+    return μ, sqrt.(σ²)
 end
 
 function StatsBase.mean_and_var(fgp::FiniteMOGP{
@@ -145,11 +142,10 @@ function StatsBase.mean_and_var(fgp::FiniteMOGP{
 end
 
 # MO single-point marginals: mirror of `(gp::SOGaussianProcess)(x) → Normal`.
-# Assumes the FiniteMOGP was created with a single query point (N=1). check_args=false
-# for a NaN query point, same reason as `_safe_marginals` (single/predict.jl).
+# Assumes the FiniteMOGP was created with a single query point (N=1).
 function AbstractGPs.marginals(fgp::FiniteMOGP{T, P, D}) where {T, P, D}
     let (μ, σ) = mean_and_std(fgp)
-        [Normal(μ[d, 1], σ[d, 1]; check_args = false) for d in 1:D]
+        [Normal(μ[d, 1], σ[d, 1]) for d in 1:D]
     end
 end
 

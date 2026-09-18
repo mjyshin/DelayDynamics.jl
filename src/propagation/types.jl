@@ -636,7 +636,9 @@ An [`AbstractDataPropagator`](@ref) pinned at a specific phase history `zs`
 !!! warning
     A NaN lag in `zs` (from missing data) is dropped from `mean`/`var`/`rand`'s
     combination of the `K` per-lag predictions, not treated as an error; the result
-    itself comes out NaN only if every lag is NaN. `var` (unlike `mean`/`rand`) takes no
+    itself comes out NaN once every lag is NaN (or, in the rare case every lag is
+    non-finite but not all NaN, e.g. a mix with an unrelated `Inf` overflow, the
+    fallback may return `Inf` instead — see [`_finite_mean`](@ref)). `var` (unlike `mean`/`rand`) takes no
     `y`, so under `DeltaMode` it can retain a lag that a separately-called `mean(fp, y)`
     drops, when the gap is in `y` rather than `zs` — use [`mean_and_var`](@ref) for a
     mutually consistent pair.

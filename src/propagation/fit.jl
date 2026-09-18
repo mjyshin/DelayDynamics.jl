@@ -393,7 +393,8 @@ Fit a propagator.
   fit `z`'s `Embedding` (see `Propagator(emb, y; ...)`, which uses that
   choice for the *input* side only). Returns a
   [`TransformedDataPropagator`](@ref) whose predictions are reported in
-  native `y` units automatically.
+  native `y` units automatically. The z-scoring step is NaN-tolerant per
+  row — see [`_fit_std`](@ref).
 
 GP training: `noise::`[`NoiseModel`](@ref) (default
 [`Heteroscedastic`](@ref)`()`), `θ_init`, `kernel`, `δ`, `δ_max`,

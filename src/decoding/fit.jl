@@ -20,6 +20,7 @@ Train a [`Decoder`](@ref) from phase coordinates `z` to data `y` (auto-aligned).
   Self-contained and independent of any `asinh` used to fit `z`'s
   `Embedding`. Returns a [`TransformedDecoder`](@ref) instead of a
   `Decoder`, whose predictions are reported in native `y` units automatically.
+  The z-scoring step is NaN-tolerant per row — see [`_fit_std`](@ref).
 
 !!! warning
     A `NaN`-contaminated `(z, y)` training pair (from `missing`/`NaN` in the input) is

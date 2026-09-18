@@ -11,8 +11,14 @@
 # dimension at a time, and that offset can itself be NaN (this dimension's own ambient
 # history missing at that lag) independently of every other dimension — so a lag can still
 # reach here with a NaN *mean* (never a NaN variance: `Normal + Real` only ever shifts μ).
-# `_finite_mean` drops those before combining.
-_finite_mean(𝒩::AbstractVector{Normal{T}}) where {T <: Real} = filter(n -> !isnan(mean(n)), 𝒩)
+"""
+    _finite_mean(𝒩) -> Vector{Normal}
+
+Drop entries of `𝒩` whose mean is `NaN`.
+"""
+function _finite_mean(𝒩::AbstractVector{Normal{T}}) where {T <: Real}
+    filter(n -> !isnan(mean(n)), 𝒩)
+end
 
 function _aggregate_mean(𝒩::AbstractVector{Normal{T}}) where {T <: Real}
     𝒩f = _finite_mean(𝒩)
@@ -94,6 +100,12 @@ function _fill_normals!(
     return nothing
 end
 
+"""
+    _collect_normals(prop, zs, lags = axes(zs, 2)) -> Matrix{Normal}
+
+Build the `D × length(lags)` `Normal` matrix from `prop`, querying a GP at each of
+`lags` (indices into `zs`/`prop.Δt`).
+"""
 function _collect_normals(
         prop::Union{DataDeltaPropagator, DataValuePropagator},
         zs::AbstractMatrix{T}, lags::AbstractVector{<:Integer} = axes(zs, 2)

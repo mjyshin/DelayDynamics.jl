@@ -35,10 +35,12 @@ const _Target = Union{_Input, AbstractVector{<:Union{Missing, Real}}}
 
 # Shared by every `AbstractMatrix{<:Union{Missing,Real}}` method below whose row/column
 # convention is ambiguous (dims × samples vs. samples × dims).
-_warn_ambiguous_matrix(for_what::AbstractString = "") = @warn "Passing a raw `AbstractMatrix`$(for_what) is ambiguous. " *
-      "Use `ColVecs(X)` for column-major (dims × samples) or " *
-      "`RowVecs(X)` / `StateSpaceSet(X)` for row-major (samples × dims) " *
-      "to suppress this warning."
+function _warn_ambiguous_matrix(for_what::AbstractString = "")
+    @warn "Passing a raw `AbstractMatrix`$(for_what) is ambiguous. " *
+          "Use `ColVecs(X)` for column-major (dims × samples) or " *
+          "`RowVecs(X)` / `StateSpaceSet(X)` for row-major (samples × dims) " *
+          "to suppress this warning."
+end
 
 # Converts any accepted input type to a (dims × samples) column-major AbstractMatrix.
 function _to_colmajor(X::AbstractMatrix{<:Union{Missing, Real}})

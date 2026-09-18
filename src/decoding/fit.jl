@@ -64,7 +64,8 @@ function Decoder(
     else
         Zi, Yi = _drop_nan_pairs(
             Z, view(Yt, vars_indep, :), "the (z, y) training pairs (independent outputs)")
-        fit(GaussianProcess, ColVecs(Zi), ColVecs(Yi); noise, corr = Independent(), fit_kw...)
+        fit(GaussianProcess, ColVecs(Zi), ColVecs(Yi);
+            noise, corr = Independent(), fit_kw...)
     end
     gp_corr = if isempty(vars_corr_v)
         nothing

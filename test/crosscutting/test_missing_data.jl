@@ -105,7 +105,8 @@ using AbstractGPs: ColVecs, RowVecs
         @test DelayDynamics._aggregate_variance(Wasserstein(), 𝒩) == 9.0
 
         # every entry NaN-mean -> an honest NaN result, not an error
-        all_bad = [Normal(NaN, 1.0; check_args = false), Normal(NaN, 2.0; check_args = false)]
+        all_bad = [
+            Normal(NaN, 1.0; check_args = false), Normal(NaN, 2.0; check_args = false)]
         @test isempty(DelayDynamics._finite_mean(all_bad))
         @test isnan(DelayDynamics._aggregate_mean(all_bad))
         @test isnan(DelayDynamics._aggregate_variance(Mixture(), all_bad))
@@ -331,7 +332,8 @@ using AbstractGPs: ColVecs, RowVecs
         y = randn(N, n_vars)
         emb = Embedding(StateSpaceSet(y), 3, 1;
             reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.95))
-        prop = Propagator(emb; prop_mode = ValueMode(), Δt = 1, noise = Homoscedastic(), iterations = 5)
+        prop = Propagator(
+            emb; prop_mode = ValueMode(), Δt = 1, noise = Homoscedastic(), iterations = 5)
         dec = Decoder(emb, RowVecs(y); noise = Homoscedastic(), iterations = 5)
         dyn = Dynamics(emb, prop, dec)
         @test dyn isa PhaseDynamics

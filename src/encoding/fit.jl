@@ -69,9 +69,9 @@ function Embedding(
 end
 
 function Embedding(
-        y::AbstractVector{<:Real}, d::Union{Int, AbstractVector{Int}},
+        y::AbstractVector{<:Union{Missing, Real}}, d::Union{Int, AbstractVector{Int}},
         τ::Union{Int, AbstractVector{Int}} = 1; kwargs...)
-    _fit_embedding(reshape(y, 1, :), d, τ; kwargs...)
+    _fit_embedding(reshape(_coalesce_nan(y), 1, :), d, τ; kwargs...)
 end
 
 ## Fitting helpers ##
@@ -361,9 +361,9 @@ end
 
 ## NaN-aware reducer fitting ##
 
-# Restrict `block` (dims × n) to its NaN-free columns before fitting a reducer on it —
-# a reducer never sees a NaN delay/phase point during fit. `label` names the block in
-# the @warn/error so a reader can find which variable/group needs attention.
+# Restrict `block` (dims × n) to its NaN-free columns before fitting a reducer on it.
+# `label` names the block in the @warn/error so a reader can find which variable/group
+# needs attention.
 function _finite_columns(block::AbstractMatrix, label::AbstractString)
     keep = _finite_cols(block)
     n = length(keep)
@@ -787,4 +787,6 @@ function _fit_embedding(
 end
 
 predict(emb::Embedding, y::_Input) = predict(emb.encoder, y)
-predict(emb::Embedding, y::AbstractVector{<:Real}) = predict(emb.encoder, y)
+function predict(emb::Embedding, y::AbstractVector{<:Union{Missing, Real}})
+    predict(emb.encoder, y)
+end

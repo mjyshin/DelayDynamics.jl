@@ -17,9 +17,8 @@ StateSpaceSet(cv::ColVecs) = StateSpaceSet(Matrix(cv.X'))
 ## Missing-data ingestion ##
 
 # `missing`/`NaN` standardization: every numeric routine downstream expects `AbstractFloat`,
-# so a `missing`-eltype array is coalesced to `NaN` here, once, at the ingestion boundary
-# (the `_to_colmajor`/`_targets_to_colmajor`/`_normalize_yt` methods below). No-op for an
-# already-concrete array — this never changes behavior for callers without `missing`s.
+# so a `missing`-eltype array is coalesced to `NaN` here, at the ingestion boundary (the
+# `_to_colmajor`/`_targets_to_colmajor`/`_normalize_yt` methods below). Identity otherwise.
 _coalesce_nan(X::AbstractArray) = X
 function _coalesce_nan(X::AbstractArray{>:Missing})
     T = nonmissingtype(eltype(X))
@@ -129,14 +128,14 @@ end
 # `true` for each column of `X` (dims × samples) with no `NaN` entry.
 _finite_cols(X::AbstractMatrix) = vec(.!any(isnan, X; dims = 1))
 
-"""
-    _drop_nan_pairs(X, Y) -> (X′, Y′, n_dropped)
-
-Drop columns where `X` or `Y` (both `dims × n`, same `n`) has any `NaN` entry. Used to
-exclude incomplete training pairs before fitting a `GaussianProcess`.
-"""
-function _drop_nan_pairs(X::AbstractMatrix, Y::AbstractMatrix)
+# Drop columns where X or Y (both dims × n, same n) has any NaN entry — excludes
+# incomplete training pairs before fitting a GaussianProcess. `label` names the pairs in
+# the thrown error when every column is dropped.
+function _drop_nan_pairs(X::AbstractMatrix, Y::AbstractMatrix, label::AbstractString = "training pairs")
     keep = _finite_cols(X) .& _finite_cols(Y)
+    count(keep) == 0 && throw(ArgumentError(
+        "every column of $label has a NaN entry; nothing left to fit on"
+    ))
     n_dropped = length(keep) - count(keep)
     return X[:, keep], Y[:, keep], n_dropped
 end

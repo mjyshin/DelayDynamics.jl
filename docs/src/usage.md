@@ -23,6 +23,11 @@ from `Propagator`/`Decoder` GP fitting. At forecast time, a `NaN` lag in the ini
 condition degrades gracefully — the propagator combines whichever lags are complete — with
 one `@warn`, not an error.
 
+This complete-case handling assumes gaps are ignorable (not systematically tied to the
+state itself). A sensor that drops out specifically during extreme excursions violates
+that assumption — the reducer and GP fits then never see that region of phase space, and
+the heteroscedastic noise model can under-report predictive uncertainty there.
+
 ## Training the encoder
 
 ```julia

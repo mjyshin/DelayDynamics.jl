@@ -32,9 +32,9 @@ function _fit_data_gps(
     return [begin
                 X_raw = Z[:, 1:(n - l)]
                 Y_raw = _lag_target(mode, Y, vars, l, n)
-                X_l, Y_l, n_dropped = _drop_nan_pairs(X_raw, Y_raw)
+                X_l, Y_l, n_dropped = _drop_nan_pairs(X_raw, Y_raw, "lag $l")
                 n_dropped > 0 && @warn "dropped $n_dropped / $(size(X_raw, 2)) NaN-" *
-                      "contaminated training pairs at lag $l."
+                      "contaminated training pairs at lag $l." maxlog=10
                 fit(GaussianProcess, ColVecs(X_l), ColVecs(Y_l); noise, corr, fit_kw...)
             end
             for l in Δt]
@@ -65,9 +65,9 @@ function _fit_phase_gps(
     return [begin
                 X_raw = Z[:, 1:(n - l)]
                 Z_raw = _lag_target(mode, Z, vars, l, n)
-                X_l, Z_l, n_dropped = _drop_nan_pairs(X_raw, Z_raw)
+                X_l, Z_l, n_dropped = _drop_nan_pairs(X_raw, Z_raw, "lag $l")
                 n_dropped > 0 && @warn "dropped $n_dropped / $(size(X_raw, 2)) NaN-" *
-                      "contaminated training pairs at lag $l."
+                      "contaminated training pairs at lag $l." maxlog=10
                 fit(GaussianProcess, ColVecs(X_l), ColVecs(Z_l); noise, corr, fit_kw...)
             end
             for l in Δt]

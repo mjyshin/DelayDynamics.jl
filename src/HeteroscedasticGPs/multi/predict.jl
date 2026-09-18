@@ -125,7 +125,10 @@ each `D×N`. Computed via [`mean_and_var`](@ref), so it benefits from any per-ty
 """
 function StatsBase.mean_and_std(fgp::FiniteMOGP)
     μ, σ² = mean_and_var(fgp)
-    return μ, sqrt.(σ²)
+    # Floor here too (not just in each mean_and_var override) so the invariant holds at
+    # this one shared chokepoint regardless of what a future noise-model type does —
+    # mirrors _safe_marginals's floor for the SO case (single/predict.jl).
+    return μ, sqrt.(max.(zero(eltype(σ²)), σ²))
 end
 
 function StatsBase.mean_and_var(fgp::FiniteMOGP{

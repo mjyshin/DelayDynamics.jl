@@ -632,6 +632,11 @@ Base.size(p::Propagator, i::Int) = size(p)[i]
 
 An [`AbstractDataPropagator`](@ref) pinned at a specific phase history `zs`
 (`P × K`). Created by calling a propagator: `prop(Z)`.
+
+!!! warning
+    A NaN lag in `zs` (from missing data) is dropped from `mean`/`var`/`rand`'s
+    combination of the `K` per-lag predictions, not treated as an error; the result
+    itself comes out NaN only if every lag is NaN.
 """
 struct FiniteDataPropagator{
     T <: AbstractFloat, P, D, K,
@@ -656,6 +661,11 @@ end
 
 A [`AbstractPhasePropagator`](@ref) pinned at a specific phase history `zs`
 (`P × K`). Created by calling a phase propagator: `prop(Z)`.
+
+!!! warning
+    A NaN lag in `zs` (from missing data) is dropped from `mean`/`var`/`rand`'s
+    combination of the `K` per-lag predictions, not treated as an error; the result
+    itself comes out NaN only if every lag is NaN.
 """
 struct FinitePhasePropagator{
     T <: AbstractFloat, P, K,

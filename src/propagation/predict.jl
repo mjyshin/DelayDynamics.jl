@@ -6,11 +6,10 @@
 # `_aggregate_normal`: it samples natively/jointly from each GP instead (see
 # `_sample_at_lag`/`_phase_sample_at_lag` below), to keep cross-dimension correlation.
 
-# A lag whose `zs` column had a NaN entry produces a Normal(NaN, NaN) (see
-# `_gp_marginals`/`_safe_marginals`); drop it before combining, rather than letting one bad
-# lag poison every lag's contribution. An empty result (every lag NaN) propagates as NaN —
-# no fabricated value — via `first(𝒩)`, itself already Normal(NaN, NaN).
-_finite_normals(𝒩) = filter(n -> isfinite(mean(n)), 𝒩)
+# Drop a NaN lag (Normal(NaN,NaN), see `_gp_marginals`/`_safe_marginals`) before combining.
+# Scoped to NaN, not Inf/isfinite, to match `_finite_cols`/`_valid_lag_cols` — this is
+# about missing-data lags, not unrelated numerical overflow elsewhere in the noise model.
+_finite_normals(𝒩) = filter(n -> !isnan(mean(n)), 𝒩)
 
 # Column indices of `zs` (or a `view` restricted to some lags) with no NaN entry — the
 # lags `Mixture`'s native/joint sampling may legitimately draw from.
@@ -274,6 +273,18 @@ function Statistics.mean(
     return StateSpaceSet(reshape(T.(out), 1, length(sel)); warn = false)
 end
 
+"""
+    var(fp::FiniteDataPropagator; vars=fp.prop.vars, aggregator=Mixture())
+
+Predictive variance. Takes no `y`: `DeltaMode`'s `y`-offset is a deterministic shift, and
+variance is translation-invariant, so it never affects the spread.
+
+!!! warning
+    Because `y` isn't consulted, `var` can retain a lag that a *separately* called
+    `mean(fp, y)` drops (when `y`, not `zs`, is where a `DeltaMode` NaN gap is). For a
+    mutually consistent mean/variance pair under missing data, use [`mean_and_var`](@ref)
+    instead of two separate calls.
+"""
 function Statistics.var(
         fp::FiniteDataPropagator{T, P, D, K, <:_DataProp{T, P, D, K}};
         vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,
@@ -434,6 +445,7 @@ function Statistics.mean(
     return StateSpaceSet(reshape(out, 1, length(sel)); warn = false)
 end
 
+# Takes no `y`, same reasoning as the single-mode `var` above — see its docstring.
 function Statistics.var(
         fp::FiniteDataPropagator{T, P, D, K, <:JointDataPropagator{T, P, D, K}};
         vars::Union{Int, AbstractVector{Int}} = fp.prop.vars,

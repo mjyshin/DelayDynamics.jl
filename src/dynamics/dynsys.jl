@@ -179,10 +179,8 @@ function _dynamics_initial_state(
         z0_mat = _normalize_z0(dyn, z0)
         _apply_z0!(dyn, u0, z0_mat)
 
-        # A NaN surviving in Z_buf after the z0 override is genuine missing-data
-        # contamination, not the z0 "not overridden" sentinel (already resolved above) —
-        # bidirectional distributional imputation could fill this gap instead of just
-        # warning. https://github.com/mjyshin/DelayDynamics.jl/issues/11
+        # NaN surviving in Z_buf here is a genuine data gap, not the z0 "not overridden"
+        # sentinel (already resolved above). https://github.com/mjyshin/DelayDynamics.jl/issues/11
         any(isnan, u0.Z_buf) &&
             @warn "The initial phase history has a NaN lag — part of " *
                   "y0's required window could not be fully encoded (a data gap). The " *

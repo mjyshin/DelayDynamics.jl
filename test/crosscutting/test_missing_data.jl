@@ -1,4 +1,5 @@
 using DelayDynamics
+using Distributions
 using Random
 using Statistics
 using Test
@@ -34,6 +35,21 @@ using AbstractGPs: ColVecs, RowVecs
         Xi = Matrix{Union{Missing, Int}}(rand(1:10, 3, 5))
         Xi[1, 1] = missing
         @test_throws ArgumentError DelayDynamics._to_colmajor(ColVecs(Xi))
+    end
+
+    @testset "univariate (bare vector) missing → NaN ingestion" begin
+        Random.seed!(9)
+        y = Vector{Union{Missing, Float64}}(randn(60))
+        y[30] = missing
+
+        emb = Embedding(y, 3, 1; reducer_delay = nothing, reducer_phase = nothing)
+        @test any(isnan, Matrix(emb.z))
+        @test !all(isnan, Matrix(emb.z))
+
+        z1 = predict(emb.encoder, y)
+        z2 = predict(emb, y)
+        @test isequal(Matrix(z1), Matrix(z2))
+        @test any(isnan, Matrix(z1))
     end
 
     @testset "_fit_std ignores NaN" begin
@@ -72,6 +88,16 @@ using AbstractGPs: ColVecs, RowVecs
         gp_mo = fit(GaussianProcess, ColVecs(X), ColVecs(Y))
         pred_mo = gp_mo(z_nan)
         @test all(isnan, mean(pred_mo))
+    end
+
+    @testset "_finite_normals is scoped to NaN, not Inf" begin
+        # A finite-but-extreme (not NaN) lag is a pre-existing numerical-overflow concern,
+        # orthogonal to missing data — _finite_normals must not drop it.
+        𝒩 = [Normal(1.0, 2.0), Normal(NaN, NaN; check_args = false), Normal(Inf, 3.0)]
+        kept = DelayDynamics._finite_normals(𝒩)
+        @test length(kept) == 2
+        @test Inf in mean.(kept)
+        @test !any(isnan, mean.(kept))
     end
 
     @testset "reducer fit/predict excludes NaN delay points" begin
@@ -166,6 +192,10 @@ using AbstractGPs: ColVecs, RowVecs
 
         zq = z[:, 1]
         @test mean(prop_clean(zq)) ≈ mean(prop_padded(zq)) atol=1.0e-8
+
+        # every column contaminated -> a clear error, not an opaque empty-data failure
+        z_allnan = fill(NaN, P, n)
+        @test_throws ArgumentError DelayDynamics._drop_nan_pairs(z_allnan, y, "test")
     end
 
     @testset "nothing is not a sentinel" begin

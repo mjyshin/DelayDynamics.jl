@@ -5,18 +5,15 @@
 
 ## NaN-safe reducer predict ##
 
-"""
-    _predict_masked(reducer, X) -> Matrix
-
-Like `MultivariateStats.predict(reducer, X)`, but a NaN-containing column of `X` gets an
-all-NaN output column instead of being fed to `predict` — out-of-sample extension (e.g. a
-`KDTree` query) is undefined for NaN input.
-"""
+# Like MultivariateStats.predict(reducer, X), but a NaN column of X gets an all-NaN output
+# column instead of being fed to predict — out-of-sample extension (e.g. a KDTree query)
+# is undefined for NaN input. Uses _reducer_outdim, not MultivariateStats.outdim: the
+# latter has no method for a raw UMAP.UMAPResult (see encoding/types.jl:104-107,364-365).
 function _predict_masked(reducer, X::AbstractMatrix{T}) where {T}
     keep = _finite_cols(X)
     all(keep) && return MultivariateStats.predict(reducer, X)
     n = size(X, 2)
-    any(keep) || return fill(T(NaN), MultivariateStats.outdim(reducer), n)
+    any(keep) || return fill(T(NaN), _reducer_outdim(reducer), n)
     clean = MultivariateStats.predict(reducer, view(X, :, keep))
     out = fill(T(NaN), size(clean, 1), n)
     copyto!(view(out, :, keep), clean)
@@ -25,7 +22,7 @@ end
 
 # Single-column analogue for `apply_*_step!`'s hot path.
 function _predict_masked(reducer, x::AbstractVector{T}) where {T}
-    any(isnan, x) && return fill(T(NaN), MultivariateStats.outdim(reducer))
+    any(isnan, x) && return fill(T(NaN), _reducer_outdim(reducer))
     return MultivariateStats.predict(reducer, x)
 end
 

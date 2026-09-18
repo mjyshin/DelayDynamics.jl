@@ -30,9 +30,12 @@ function _fit_data_gps(
     isnothing(optimizer) || (fit_kw = merge(fit_kw, (; optimizer)))
     isnothing(backend) || (fit_kw = merge(fit_kw, (; backend)))
     return [begin
-                X_l = ColVecs(Z[:, 1:(n - l)])
-                Y_l = ColVecs(_lag_target(mode, Y, vars, l, n))
-                fit(GaussianProcess, X_l, Y_l; noise, corr, fit_kw...)
+                X_raw = Z[:, 1:(n - l)]
+                Y_raw = _lag_target(mode, Y, vars, l, n)
+                X_l, Y_l, n_dropped = _drop_nan_pairs(X_raw, Y_raw)
+                n_dropped > 0 && @warn "dropped $n_dropped / $(size(X_raw, 2)) NaN-" *
+                      "contaminated training pairs at lag $l."
+                fit(GaussianProcess, ColVecs(X_l), ColVecs(Y_l); noise, corr, fit_kw...)
             end
             for l in Δt]
 end
@@ -60,9 +63,12 @@ function _fit_phase_gps(
     isnothing(optimizer) || (fit_kw = merge(fit_kw, (; optimizer)))
     isnothing(backend) || (fit_kw = merge(fit_kw, (; backend)))
     return [begin
-                X_l = ColVecs(Z[:, 1:(n - l)])
-                Z_l = ColVecs(_lag_target(mode, Z, vars, l, n))
-                fit(GaussianProcess, X_l, Z_l; noise, corr, fit_kw...)
+                X_raw = Z[:, 1:(n - l)]
+                Z_raw = _lag_target(mode, Z, vars, l, n)
+                X_l, Z_l, n_dropped = _drop_nan_pairs(X_raw, Z_raw)
+                n_dropped > 0 && @warn "dropped $n_dropped / $(size(X_raw, 2)) NaN-" *
+                      "contaminated training pairs at lag $l."
+                fit(GaussianProcess, ColVecs(X_l), ColVecs(Z_l); noise, corr, fit_kw...)
             end
             for l in Δt]
 end
@@ -396,6 +402,10 @@ Fit a propagator.
 GP training: `noise::`[`NoiseModel`](@ref) (default
 [`Heteroscedastic`](@ref)`()`), `θ_init`, `kernel`, `δ`, `δ_max`,
 `optimizer`, `backend`, `iterations`, `g_tol`, `show_trace`.
+
+!!! warning
+    A `NaN`-contaminated training pair at a given lag (from `missing`/`NaN` in the input)
+    is dropped before fitting that lag's GP, with a `@warn` naming the count.
 """
 function Propagator(
         z::_Input,

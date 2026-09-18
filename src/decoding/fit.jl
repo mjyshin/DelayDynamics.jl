@@ -20,6 +20,10 @@ Train a [`Decoder`](@ref) from phase coordinates `z` to data `y` (auto-aligned).
   Self-contained and independent of any `asinh` used to fit `z`'s
   `Embedding`. Returns a [`TransformedDecoder`](@ref) instead of a
   `Decoder`, whose predictions are reported in native `y` units automatically.
+
+!!! warning
+    A `NaN`-contaminated `(z, y)` training pair (from `missing`/`NaN` in the input) is
+    dropped before fitting, with a `@warn` naming the count.
 """
 function Decoder(
         z::_Input,
@@ -44,6 +48,16 @@ function Decoder(
     resolved_vars = isnothing(vars) ? collect(1:size(Y, 1)) : collect(vars)
     Yt, std = _asinh_target(Y, asinh)
     tr = isnothing(std) ? nothing : _slice_std(std, resolved_vars)
+
+    # One mask over both GPs' shared inputs, so gp_indep/gp_corr train on identical columns.
+    keep = _finite_cols(Z) .& _finite_cols(view(Yt, resolved_vars, :))
+    n_dropped = length(keep) - count(keep)
+    if n_dropped > 0
+        @warn "dropped $n_dropped / $(length(keep)) NaN-contaminated training pairs."
+        Z = Z[:, keep]
+        Yt = Yt[:, keep]
+    end
+
     vars_indep, vars_corr_v, coupling = _resolve_corr(resolved_vars, corr, vars_corr)
     fit_kw = (; θ_init, kernel, δ, δ_max, iterations, g_tol, show_trace)
     isnothing(optimizer) || (fit_kw = merge(fit_kw, (; optimizer)))

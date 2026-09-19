@@ -101,7 +101,7 @@ end
 ## Reducer outdim ##
 
 # Shared by DelayReducer and PhaseReducer layout math.
-_reducer_outdim(model::PCA) = MultivariateStats.outdim(model)
+_reducer_outdim(model::PCA) = size(model, 2)
 _reducer_outdim(model::DiffusionMap) = MultivariateStats.outdim(model)
 _reducer_outdim(model::UMAP.UMAPResult) = size(model.embedding, 1)
 _reducer_outdim(model::PaCMAP) = outdim(model)

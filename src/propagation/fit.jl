@@ -476,7 +476,7 @@ function Propagator(
 end
 
 """
-    Propagator(emb::Embedding, y; prop_mode=JointMode(), extend_phase=false, corr=false,
+    Propagator(emb::Embedding, y; prop_mode=JointMode(), extend_phase=nothing, corr=false,
                asinh=nothing, …)
 
 Convenience wrapper. Fits a data propagator using the phase coordinates from
@@ -484,11 +484,12 @@ Convenience wrapper. Fits a data propagator using the phase coordinates from
 the returned propagator standardizes or transforms `y`. See
 [`Propagator`](@ref)'s `z, y` method for what `extend_phase`/`asinh` do.
 
-`extend_phase=true` here only prepends the variables `emb.encoder` reduced
+`extend_phase` here only prepends the variables `emb.encoder` reduced
 (never the full `y`, unlike the bare `(z, y)` method) — an already-raw
-variable in `emb.z` is never duplicated. If `emb`'s encoder reduced
-nothing, this downgrades to `extend_phase=false` (`@warn`) and returns a
-plain propagator, so the return type isn't guaranteed to be `Extended*`.
+variable in `emb.z` is never duplicated. `nothing` (default) and `true` extend;
+`false` does not. If `emb`'s encoder reduced nothing, this returns a plain
+propagator (with a `@warn` only for an explicit `true`), so the return type isn't
+guaranteed to be `Extended*`.
 
 `asinh::Union{Nothing,Bool}=nothing`, left unset, mirrors
 `has_asinh(emb.encoder)` — the one default `emb` sets. Pass `true`/`false`
@@ -501,7 +502,7 @@ function Propagator(
         emb::Embedding,
         y::_Target;
         prop_mode::PropMode = JointMode(),
-        extend_phase::Bool = false,
+        extend_phase::Union{Nothing, Bool} = nothing,
         vars::Union{Int, AbstractVector{Int}, Nothing} = nothing,
         corr::Union{Nothing, Bool, MultiOutput} = nothing,
         vars_corr::Union{Nothing, AbstractVector{Int}} = nothing,
@@ -526,13 +527,15 @@ function Propagator(
         prop_mode, extend_phase = false, vars, corr, vars_corr,
         asinh = asinh_target, Δt, noise, gp_kw...)
 
-    extend_phase || return plain()
+    extend_phase === false && return plain()
 
     vars_extend = _reduced_vars(emb.encoder)
     if isempty(vars_extend)
-        @warn "extend_phase=true has no effect for this Embedding: every input " *
-              "variable already appears unreduced in the phase representation `emb.z` " *
-              "— returning a plain (non-extended) propagator instead."
+        if extend_phase === true
+            @warn "extend_phase=true has no effect for this Embedding: every input " *
+                  "variable already appears unreduced in the phase representation `emb.z` " *
+                  "— returning a plain (non-extended) propagator instead."
+        end
         return plain()
     end
     return _extended_data_propagator(emb.z, y;

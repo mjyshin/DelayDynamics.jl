@@ -663,7 +663,7 @@ end
     yv = randn(60)
     dyn = DataDynamics(yv, 3, 1;
         reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.5), iterations = 2)
-    @test dyn isa DelayDynamics.DataDynamics
+    @test dyn isa DelayDynamics.AbstractDataDynamics
     @test DelayDynamics.indim(dyn.embedding.encoder) == 1
 end
 

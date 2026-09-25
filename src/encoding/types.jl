@@ -126,7 +126,7 @@ absent, so `predict!` specializes to the exact pipeline at compile time.
 - `R1`: phase reducer (`PhaseReducer{T,R}` or `NoStage`)
 
 # Fields
-- `d`, `τ`: delay dimension and lag, one entry per element of `delay`
+- `d`, `τ`: delay dimension (always `> 1`) and lag, one entry per element of `delay`
 - `dim_data`: ambient input dimension (rows of `Y`)
 - `delay`: which rows get delay-embedded; the rest pass through as 1×n′
 - `dim_phase`: cached output dimension of `predict`

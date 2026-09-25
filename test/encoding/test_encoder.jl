@@ -469,15 +469,11 @@ end
     end
 
     @testset "degenerate width-1 reducer guards" begin
-        # d=1: every delayed variable's block is 1 row — nothing for reducer_delay to
-        # reduce. Degeneracy is decided per variable (one @warn per delayed variable,
-        # each still individually filtered/dropped), so all 3 selected variables (delay
-        # = 1:3) each get their own warning; the stage still falls back to NoStage only
-        # because *every* one of them degenerates.
-        emb = @test_logs (:warn, r"reducer_delay") (:warn, r"reducer_delay") (
-            :warn, r"reducer_delay") Embedding(StateSpaceSet(y2), 1, 1;
+        # d=1 is one row: nothing to delay or reduce, and no warning.
+        emb = @test_logs min_level = Logging.Warn Embedding(StateSpaceSet(y2), 1, 1;
             delay = 1:3, reducer_delay = PCAReducer(), reducer_phase = nothing)
         @test emb.encoder.reducer_delay isa DelayDynamics.NoStage
+        @test emb.encoder.delay == Int[]
 
         # vars_phase isolating a single undelayed variable pools only 1 row — nothing to
         # reduce.
@@ -485,6 +481,44 @@ end
             delay = 1:2, reducer_delay = nothing,
             reducer_phase = PCAReducer(pratio = 0.5), vars_phase = [3])
         @test emb2.encoder.reducer_phase isa DelayDynamics.NoStage
+    end
+
+    @testset "d[i]=1 is the same Encoder as leaving variable i out of delay" begin
+        ys = StateSpaceSet(y2[:, 1:3])
+        quiet(f) = @test_logs min_level = Logging.Warn f()
+        function same(a, b)
+            ea, eb = a.encoder, b.encoder
+            @test (ea.d, ea.τ, ea.delay, ea.dim_phase) ==
+                  (eb.d, eb.τ, eb.delay, eb.dim_phase)
+            @test ea.reducer_delay isa typeof(eb.reducer_delay)
+            @test Matrix(a.z) ≈ Matrix(b.z)
+            @test Matrix(predict(a, ys[1:40])) ≈ Matrix(predict(b, ys[1:40]))
+        end
+        pca = PCAReducer(pratio = 0.9)
+
+        a = Embedding(ys, 3, 1; delay = [1, 3])
+        b = quiet(() -> Embedding(ys, [3, 1, 3], 1))
+        @test a.encoder.delay == [1, 3] && a.encoder.d == [3, 3]
+        same(a, b)
+
+        same(Embedding(ys, 3, 1; delay = [2, 3]), quiet(() -> Embedding(ys, [1, 3, 3], 1)))
+        same(Embedding(ys, [3, 4], [2, 1]; delay = [1, 3]),
+            quiet(() -> Embedding(ys, [3, 1, 4], [2, 7, 1])))
+        same(Embedding(ys, 3, 1; delay = [1, 3], reducer_phase = pca),
+            quiet(() -> Embedding(ys, [3, 1, 3], 1; reducer_phase = pca)))
+        same(Embedding(ys, 3, 1; delay = [1, 3], reducer_delay = [pca, PCAReducer()]),
+            quiet(() -> Embedding(ys, [3, 1, 3], 1; reducer_delay = [
+                pca, pca, PCAReducer()])))
+        same(Embedding(ys, 3, 1; delay = [1, 3], vars_delay = 3),
+            quiet(() -> Embedding(ys, [3, 1, 3], 1; vars_delay = [2, 3])))
+        @test_throws ArgumentError Embedding(ys, 3, 1; delay = [1, 3], vars_delay = 2)
+
+        # All d=1 is no delay stage, the same as delay=nothing.
+        c = quiet(() -> Embedding(ys, [1, 1, 1], 1))
+        same(c, Embedding(ys, 1, 1; delay = nothing))
+        @test c.encoder.delay == Int[] && c.encoder.reducer_delay isa DelayDynamics.NoStage
+        prop = Propagator(c, ys; noise = Homoscedastic(), iterations = 2)
+        @test Dynamics(c, prop) isa DelayDynamics.AbstractDataDynamics
     end
 
     @testset "explicit empty vars_phase skips silently (no warning)" begin
@@ -731,18 +765,13 @@ end
     end
 
     @testset "per-variable degeneracy: only the degenerate variable drops" begin
-        # Per-variable d (Feature B) = [1,d6,d6,d6,d6]: variable 1's window is 1 row
-        # (nothing to reduce); variables 2/3 (in vars_delay) have real windows and must
-        # still be reduced, not cascade-skipped. match_mode=:any: variables 2/3 actually
-        # get fitted here (unlike the all-degenerate case above), which can incidentally
-        # trigger MultivariateStats' unrelated `outdim` @depwarn (maxlog=1, so whether it
-        # fires here is an accident of what else ran earlier in the same process) — check
-        # our own @warn is present, not that it's the only log (same reasoning as the
-        # "min_components floor" testset above).
-        emb = @test_logs (:warn, r"reducer_delay") match_mode=:any Embedding(
+        # Per-variable d = [1,d6,d6,d6,d6]: variable 1's window is 1 row, so the Encoder
+        # drops it from `delay` silently; variables 2/3 (in vars_delay) are still reduced.
+        emb = Embedding(
             StateSpaceSet(y6), [1, d6, d6, d6, d6], 1;
             delay = 1:5, vars_delay = [1, 2, 3], reducer_delay = PCAReducer(pratio = 0.9),
             reducer_phase = nothing)
+        @test emb.encoder.delay == [2, 3, 4, 5]
         dr = emb.encoder.reducer_delay
         @test dr isa DelayDynamics.DelayReducer
         @test dr.vars == [2, 3]    # variable 1 dropped, 2 and 3 kept

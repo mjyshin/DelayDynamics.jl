@@ -59,7 +59,10 @@ Preferred inputs: `StateSpaceSet`, `ColVecs`, `RowVecs`, or
 
 `d`/`τ` are each a scalar `Int` (uniform for every delayed variable — the
 default) or an `AbstractVector{Int}`, one entry per element of the
-normalized `delay` selection. See [`_fit_embedding`](@ref) for the full
+normalized `delay` selection. An entry `d[i] = 1` is one row, the same as leaving
+that variable out of `delay`: the fitted [`Encoder`](@ref) stores only variables
+with `d > 1`, so `Embedding(y, [3, 1, 3])` and `Embedding(y, 3; delay=[1, 3])` are
+identical, and `reducer_delay`/`vars_delay` silently skip a `d = 1` variable. See [`_fit_embedding`](@ref) for the full
 keyword reference.
 """
 function Embedding(
@@ -373,10 +376,9 @@ end
 """
     _fit_delay_reducer(X, delay, vars, dim_data, d, specs) -> (DelayReducer or NoStage, Z)
 
-Fit `specs[i]` independently on the `d[vi]`-row delay block of `vars[i]`. A
-variable whose delay window is ≤1 row is dropped with a `@warn` and passed
-through raw. Returns `NoStage`/`X` unchanged if every requested variable
-degenerates.
+Fit `specs[i]` independently on the `d[vi]`-row delay block of `vars[i]`. Every
+variable in `delay` has `d > 1` (see [`_drop_unit_windows`](@ref)). Returns
+`NoStage`/`X` unchanged if `vars` is empty.
 """
 function _fit_delay_reducer(
         X::AbstractMatrix{T},
@@ -390,26 +392,11 @@ function _fit_delay_reducer(
         return _NO, copy(X)
     end
     blocks = _extract_delay_blocks(X, delay, vars, dim_data, d)
-    kept_vars = Int[]
-    kept_specs = Reducer[]
-    kept_blocks = Matrix{T}[]
-    for i in eachindex(vars)
-        if size(blocks[i], 1) > 1
-            push!(kept_vars, vars[i])
-            push!(kept_specs, specs[i])
-            push!(kept_blocks, blocks[i])
-        else
-            @warn "reducer_delay needs a delay window d > 1 to reduce variable " *
-                  "$(vars[i]) (got d=$(size(blocks[i], 1))); skipping — kept at raw " *
-                  "(unreduced) value."
-        end
-    end
-    isempty(kept_vars) && return _NO, copy(X)
-    reducers = [_fit_one_reducer(kept_specs[i],
-                    _finite_columns(kept_blocks[i],
-                        "variable $(kept_vars[i]) (see `Embedding`'s docstring)"))
-                for i in eachindex(kept_blocks)]
-    dr = DelayReducer(T, delay, kept_vars, reducers)
+    reducers = [_fit_one_reducer(specs[i],
+                    _finite_columns(blocks[i],
+                        "variable $(vars[i]) (see `Embedding`'s docstring)"))
+                for i in eachindex(vars)]
+    dr = DelayReducer(T, delay, vars, reducers)
     Z_out = _apply_delay_reducer_alloc(dr, X, d, dim_data)
     return dr, Z_out
 end
@@ -502,6 +489,21 @@ function _apply_delay_reducer_alloc(
     Z_out = Matrix{T}(undef, rrows, size(Z_in, 2))
     apply_delay_reducer!(Z_out, dr, Z_in, d, dim_data)
     return Z_out
+end
+
+"""
+    _drop_unit_windows(delay, d, τ, vars_delay, specs) -> (delay, d, τ, vars_delay, specs)
+
+Remove every variable with `d == 1` from `delay`, `d`, `τ`, and `vars_delay` (with its
+paired entry of `specs`, unless `specs` is `nothing`). A one-row window is the same row as a
+variable outside `delay`, so `d=[3, 1, 3]` and `d=3, delay=[1, 3]` fit the same `Encoder`.
+"""
+function _drop_unit_windows(delay, d, τ, vars_delay, specs)
+    keep = d .> 1
+    kept_delay = delay[keep]
+    keep_vars = in(kept_delay).(vars_delay)
+    return (kept_delay, d[keep], τ[keep], vars_delay[keep_vars],
+        isnothing(specs) ? nothing : specs[keep_vars])
 end
 
 function _normalise_delay(delay, dim_data::Int)
@@ -677,7 +679,8 @@ while its `reducer_*` is `nothing` is ignored, with a `@warn`.
 
 ## Keywords
 
-- `delay`: which rows to delay-embed. `nothing`/`[]` skips it entirely.
+- `delay`: which rows to delay-embed. `nothing`/`[]` skips it entirely. A variable
+  with `d = 1` is dropped from the stored `delay`, `d`, and `τ`.
 - `asinh::Bool=false`: apply `asinh` to the z-scored data before delay
   embedding, to stabilize variance ahead of the reduction stages.
   Independent of any `asinh` on [`Decoder`](@ref)/[`Propagator`](@ref) targets.
@@ -734,6 +737,10 @@ function _fit_embedding(
         _check_sorted_unique_for_pairing(raw, nm)
     end
     vars_delay_vec = _normalise_vars(vars_delay, delay_vec, "vars_delay", "delay")
+    specs_delay = isnothing(reducer_delay) ? nothing :
+                  _normalise_delay_reducers(reducer_delay, length(vars_delay_vec))
+    delay_vec, d_vec, τ_vec, vars_delay_vec, specs_delay = _drop_unit_windows(
+        delay_vec, d_vec, τ_vec, vars_delay_vec, specs_delay)
 
     s0, Y_std = _fit_std(Y)
     a0 = asinh ? _ASINH : _NO
@@ -746,7 +753,6 @@ function _fit_embedding(
     r0, Z_delay = if isnothing(reducer_delay)
         (_NO, copy(X))
     else
-        specs_delay = _normalise_delay_reducers(reducer_delay, length(vars_delay_vec))
         _fit_delay_reducer(X, delay_vec, vars_delay_vec, dim_data, d_vec, specs_delay)
     end
 

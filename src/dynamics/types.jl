@@ -9,21 +9,24 @@ builds in: [`DataSpace`](@ref) (default) or [`PhaseSpace`](@ref).
 abstract type PropSpace end
 
 """
-    DataSpace(; extend_phase=false)
+    DataSpace(; extend_phase=nothing)
 
 Selects `DataDynamics`/`ExtendedDataDynamics` construction from the unified
 [`Dynamics`](@ref) from-data constructor.
 
-`extend_phase=true` requests [`ExtendedDataDynamics`](@ref): trains the
-propagator on `vcat(standardized y, z)` instead of just `z`. This has no
-meaning under [`PhaseSpace`](@ref) (a phase propagator has no `y` target to
-extend with), so it lives here as a field rather than a top-level
-`Dynamics(...)` keyword that would be silently ignored for the other space.
+`extend_phase` requests [`ExtendedDataDynamics`](@ref): trains the
+propagator on `vcat(standardized y, z)` instead of just `z`. `nothing` (default)
+extends whenever the encoder reduced at least one variable, and builds a plain
+[`DataDynamics`](@ref) otherwise. `true` also extends, but warns if there is nothing
+to extend. `false` never extends. This has no meaning under [`PhaseSpace`](@ref)
+(a phase propagator has no `y` target to extend with), so it lives here as a field
+rather than a top-level `Dynamics(...)` keyword that would be silently ignored for
+the other space.
 """
 struct DataSpace <: PropSpace
-    extend_phase::Bool
+    extend_phase::Union{Nothing, Bool}
 end
-DataSpace(; extend_phase::Bool = false) = DataSpace(extend_phase)
+DataSpace(; extend_phase::Union{Nothing, Bool} = nothing) = DataSpace(extend_phase)
 
 """
     PhaseSpace(; corr=nothing, vars_corr=nothing)
@@ -249,14 +252,15 @@ DataDynamics(emb::Embedding, p::ExtendedDataValuePropagator) = ExtendedDataDynam
 """
     DataDynamics(y, d, τ=1; delay=1:dimension(y), reducer_delay=PCAReducer(), vars_delay=nothing,
                  reducer_phase=nothing, vars_phase=nothing, prop_mode=JointMode(),
-                 extend_phase=false, vars=nothing, corr=nothing, vars_corr=nothing,
+                 extend_phase=nothing, vars=nothing, corr=nothing, vars_corr=nothing,
                  asinh=false, Δt=1, noise=ImprovedMLHGP(), θ_init=NamedTuple(),
                  kernel=Matern52Kernel(), δ=1e-9, δ_max=1e-3, optimizer=nothing, backend=nothing,
                  iterations=1_000, g_tol=1e-6, show_trace=false)
 
 One-shot constructor: fits an [`Embedding`](@ref), trains a data [`Propagator`](@ref),
-and composes them into a [`DataDynamics`](@ref) (or [`ExtendedDataDynamics`](@ref)
-if `extend_phase=true`).
+and composes them into an [`ExtendedDataDynamics`](@ref), or a [`DataDynamics`](@ref) if
+`extend_phase=false` or the encoder reduced nothing. See [`DataSpace`](@ref) for the
+`extend_phase` values.
 
 Every keyword passes through directly to the call it feeds:
 - `delay`, `reducer_delay`, `vars_delay`, `reducer_phase`, `vars_phase` →
@@ -281,7 +285,7 @@ function DataDynamics(
         reducer_phase::Union{Nothing, Reducer, AbstractVector} = nothing,
         vars_phase::Union{Nothing, Int, AbstractVector} = nothing,
         prop_mode::PropMode = JointMode(),
-        extend_phase::Bool = false,
+        extend_phase::Union{Nothing, Bool} = nothing,
         vars::Union{Int, AbstractVector{Int}, Nothing} = nothing,
         corr::Union{Nothing, Bool, MultiOutput} = nothing,
         vars_corr::Union{Nothing, AbstractVector{Int}} = nothing,
@@ -392,7 +396,7 @@ Flattening both branches into one signature has three caveats:
 
 - `extend_phase` and the phase propagator's own correlation structure have
   no top-level keyword here (request via
-  `prop_space=DataSpace(; extend_phase=true)` or
+  `prop_space=DataSpace(; extend_phase=false)` or
   `prop_space=PhaseSpace(; corr=..., vars_corr=...)`) — neither has meaning
   under the other space, so they live on [`DataSpace`](@ref)/[`PhaseSpace`](@ref)
   instead of a keyword that would be silently ignored half the time.

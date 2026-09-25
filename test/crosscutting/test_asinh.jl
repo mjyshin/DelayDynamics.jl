@@ -179,7 +179,7 @@ using Test
         y = randn(N, n_vars) .* 2 .+ 1
 
         dyn_data = Dynamics(
-            StateSpaceSet(y), 2, 1; asinh = true,
+            StateSpaceSet(y), 2, 1; asinh = true, prop_space = DataSpace(extend_phase = false),
             reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99), noise = Homoscedastic()
         )
         @test dyn_data isa DataDynamics

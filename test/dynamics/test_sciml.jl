@@ -191,8 +191,32 @@ end
     y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N)))
 
     emb = Embedding(y, 3; reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99))
-    plain_prop = Propagator(emb, y; prop_mode = DeltaMode(), noise = Homoscedastic())
+    plain_prop = Propagator(
+        emb, y; prop_mode = DeltaMode(), extend_phase = false, noise = Homoscedastic())
     @test_throws ArgumentError ExtendedDataDynamics(emb, plain_prop)
+end
+
+@testset "extend_phase default — extend when the encoder reduced something" begin
+    Random.seed!(20260525)
+    t = range(0, 4π, length = 80)
+    y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(80), cos.(t) .+ 0.05randn(80)))
+    kw = (; noise = Homoscedastic(), iterations = 2)
+
+    dyn = Dynamics(y, 3, 1; reducer_delay = nothing,
+        reducer_phase = PCAReducer(pratio = 0.99), kw...)
+    @test dyn isa ExtendedDataDynamics
+
+    dyn_off = Dynamics(y, 3, 1; prop_space = DataSpace(; extend_phase = false),
+        reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99), kw...)
+    @test dyn_off isa DataDynamics
+
+    # Nothing reduced: the default falls back to a plain propagator without a warning.
+    logger = Test.TestLogger()
+    dyn_raw = Base.CoreLogging.with_logger(logger) do
+        Dynamics(y, 3, 1; reducer_delay = nothing, reducer_phase = nothing, kw...)
+    end
+    @test dyn_raw isa DataDynamics
+    @test !any(l -> occursin("extend_phase", string(l.message)), logger.logs)
 end
 
 @testset "_lag_columns — per-lag rollout window indexing" begin
@@ -277,7 +301,8 @@ end
 
     @testset "filter_phase is a no-op (not an error) for non-PhaseDynamics" begin
         prop_data = Propagator(
-            emb, y; prop_mode = DeltaMode(), vars = 1:2, Δt = 1, noise = Homoscedastic())
+            emb, y; prop_mode = DeltaMode(), extend_phase = false, vars = 1:2, Δt = 1,
+            noise = Homoscedastic())
         dyn_data = Dynamics(emb, prop_data)
         @test dyn_data isa DataDynamics
         @test DiscreteProblem(dyn_data, y, (0, 5); filter_phase = true) isa DiscreteProblem

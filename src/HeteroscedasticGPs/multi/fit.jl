@@ -540,6 +540,39 @@ function _fit_dual_pca_hom_mo(
     return DualPCAHomoscedasticGP{T, P, D}(std_t, V, W, λ_f, λ_ϵ, λ_res, signal_refit)
 end
 
+## MO fitting — ResidualCopula ##
+
+# Exact LOO standardized residuals `z` and hat diagonal `H` of an SO GP at its training
+# points (Rasmussen & Williams §5.4.2); `H` uses the same identity as `_hat_diag`.
+function _loo_z_and_hat(m)
+    ρ = _signal_post(m)
+    c = diag(inv(ρ.data.C))
+    return ρ.data.α ./ sqrt.(c), 1 .- _train_noise_var(m) .* c
+end
+
+# Correlation of the normal scores Φ⁻¹(U), U ~ C: exact for the Gaussian copula, Monte Carlo otherwise
+_normal_scores_cor(C::GaussianCopula) = Matrix(C.Σ)
+function _normal_scores_cor(C::Copulas.Copula; n::Int = 100_000)
+    cor(quantile.(Normal(), rand(Random.Xoshiro(0), C, n)); dims = 2)
+end
+
+function _fit_residual_copula_mo(
+        c::ResidualCopula, n::NoiseModel, X_col::ColVecs, Y_mat::AbstractMatrix{<:Real};
+        kwargs...
+)
+    base = _fit_independent_mo(n, X_col, Y_mat; kwargs...)
+    zh = [_loo_z_and_hat(m) for m in base.models]
+    Z = stack(first.(zh); dims = 1)                          # D×N
+    H = stack(last.(zh); dims = 1)                           # D×N
+    keep = vec(all(H .<= default_loo_hat_max; dims = 1))
+    D = size(Z, 1)
+    count(keep) > D || throw(ArgumentError(
+        "only $(count(keep)) training points have every hat value ≤ $default_loo_hat_max; " *
+        "the signal GPs interpolate the data and the noise copula cannot be fit"))
+    copula = fit(c.family, Copulas.pseudos(Z[:, keep]))
+    return ResidualCopulaGP(base, copula, _normal_scores_cor(copula), mean(1 .- H))
+end
+
 ## MO dispatch — routes (coupling × noise) spec pairs to the family-specific fit ##
 #
 # The spec's bundled hyperparameters (pratios / v / max_iter / tol) are unpacked here and
@@ -570,6 +603,10 @@ function _fit_coupled(c::ResidualPCA, s::MLHGP, X_col::ColVecs, Y_mat; kwargs...
 end
 function _fit_coupled(c::ResidualPCA, s::ImprovedMLHGP, X_col::ColVecs, Y_mat; kwargs...)
     _fit_residual_pca_mo(X_col, Y_mat; pratio = c.pratio, v = s.v, kwargs...)
+end
+
+function _fit_coupled(c::ResidualCopula, n::NoiseModel, X_col::ColVecs, Y_mat; kwargs...)
+    _fit_residual_copula_mo(c, n, X_col, Y_mat; kwargs...)
 end
 
 function _fit_mo_dispatch(

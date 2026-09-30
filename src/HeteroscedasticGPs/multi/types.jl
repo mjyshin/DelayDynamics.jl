@@ -728,9 +728,87 @@ function (gp::DualPCAHomoscedasticGP{T, 1})(X::AbstractVector{<:Real}) where {T}
     FiniteMOGP(gp, reshape(float.(X), 1, :))
 end
 
+## ResidualCopula ##
+
+const _IndependentMOGP{T, P, D} = Union{
+    IndependentHomoscedasticGP{T, P, D}, IndependentMLHGP{T, P, D},
+    IndependentImprovedMLHGP{T, P, D}}
+
+"""
+    ResidualCopulaGP{T, P, D, G, C}
+
+MO GP whose `D` outputs are independent GPs (`base`, any `Independent*` type) with their
+observation noise coupled through a copula `copula` [1]. At a query point `x`:
+
+```
+y = f(x) + ϵ(x) ⊙ Φ⁻¹(U),   U ~ copula
+```
+
+where `f_d` is output `d`'s signal posterior and `ϵ_d²(x)` its noise variance. Marginals
+equal those of `base`; only the noise is correlated, so the coupling fades where epistemic
+uncertainty dominates. The copula is fit by rank-based pseudo-likelihood [2] to the
+leave-one-out standardized residuals of `base` [3].
+
+# Fields
+- `base`   : the `Independent*` GP giving each output's marginal
+- `copula` : fitted Copulas.jl copula over the `D` noise shocks
+- `R_ns`   : `D×D` correlation of the normal scores `Φ⁻¹(U)` (equals the copula matrix for
+  `GaussianCopula`), used by `cov`
+- `mean_a` : mean of `1 - H_ii` over the training points (hat-matrix diagonal); near 0 means
+  the signal GPs interpolate and the noise dependence is weakly identified
+
+# Fit via
+```julia
+fit(GaussianProcess, X, Y; corr=ResidualCopula())                  # Gaussian copula
+fit(GaussianProcess, X, Y; corr=ResidualCopula(family=TCopula))    # tail dependence
+```
+
+[1] - A. Sklar. "Fonctions de répartition à n dimensions et leurs marges". Publications de
+l'Institut de Statistique de l'Université de Paris 8. 1959.
+
+[2] - C. Genest, K. Ghoudi, and L.-P. Rivest. "A semiparametric estimation procedure of
+dependence parameters in multivariate families of distributions". Biometrika 82(3). 1995.
+
+[3] - C. E. Rasmussen and C. K. I. Williams. "Gaussian Processes for Machine Learning",
+§5.4.2. MIT Press. 2006.
+"""
+struct ResidualCopulaGP{T <: AbstractFloat, P, D, G <: _IndependentMOGP{T, P, D},
+    C <: Copulas.Copula} <: GaussianProcess{T}
+    base::G
+    copula::C
+    R_ns::Matrix{T}
+    mean_a::T
+
+    function ResidualCopulaGP(base::G, copula::C, R_ns::AbstractMatrix,
+            mean_a::Real) where {
+            T, P, D, G <: _IndependentMOGP{T, P, D}, C <: Copulas.Copula}
+        length(copula) == D ||
+            throw(DimensionMismatch("copula has dimension $(length(copula)), expected $D"))
+        size(R_ns) == (D, D) || throw(DimensionMismatch("R_ns must be $(D)×$(D)"))
+        return new{T, P, D, G, C}(base, copula, Matrix{T}(R_ns), T(mean_a))
+    end
+end
+
+indim(::ResidualCopulaGP{T, P}) where {T, P} = P
+outdim(::ResidualCopulaGP{T, P, D}) where {T, P, D} = D
+
+function FiniteMOGP(gp::G, X::AbstractMatrix) where {
+        T, P, D, G <: ResidualCopulaGP{T, P, D}}
+    FiniteMOGP{T, P, D, G}(gp, Matrix{T}(X))
+end
+
+(gp::ResidualCopulaGP)(X::AbstractMatrix{<:Real}) = FiniteMOGP(gp, X)
+(gp::ResidualCopulaGP)(x::AbstractVector{<:Real}) = FiniteMOGP(gp, reshape(x, :, 1))
+function (gp::ResidualCopulaGP{T, 1})(x::Real) where {T}
+    FiniteMOGP(gp, reshape([float(x)], 1, 1))
+end
+function (gp::ResidualCopulaGP{T, 1})(X::AbstractVector{<:Real}) where {T}
+    FiniteMOGP(gp, reshape(float.(X), 1, :))
+end
+
 ## MO union alias ##
 #
-# Defined here, after all ResidualPCA*/DualPCA* types. This lets it include them alongside
+# Defined here, after all concrete correlated types. This lets it include them alongside
 # the three abstract family types.
 
 """
@@ -740,7 +818,8 @@ Union of all multi-output (MO) GP types. It includes the abstract family types
 ([`AbstractMOHomoscedasticGP`](@ref), [`AbstractMOMLHGP`](@ref), [`AbstractMOImprovedMLHGP`](@ref)).
 It also includes the concrete correlated types ([`ResidualPCAImprovedMLHGP`](@ref),
 [`ResidualPCAMLHGP`](@ref), [`DualPCAImprovedMLHGP`](@ref), [`DualPCAMLHGP`](@ref),
-[`ResidualPCAHomoscedasticGP`](@ref), [`DualPCAHomoscedasticGP`](@ref)).
+[`ResidualPCAHomoscedasticGP`](@ref), [`DualPCAHomoscedasticGP`](@ref),
+[`ResidualCopulaGP`](@ref)).
 
 Useful for dispatch and `isa` checks across all MO GPs:
 
@@ -751,5 +830,6 @@ gp isa MOGaussianProcess   # true for any MO GP
 const MOGaussianProcess = Union{
     AbstractMOHomoscedasticGP, AbstractMOMLHGP, AbstractMOImprovedMLHGP,
     ResidualPCAImprovedMLHGP, ResidualPCAMLHGP, DualPCAImprovedMLHGP,
-    DualPCAMLHGP, ResidualPCAHomoscedasticGP, DualPCAHomoscedasticGP
+    DualPCAMLHGP, ResidualPCAHomoscedasticGP, DualPCAHomoscedasticGP,
+    ResidualCopulaGP
 }

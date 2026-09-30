@@ -1,6 +1,7 @@
 module HeteroscedasticGPs
 
 using AbstractGPs
+using Copulas: Copulas, GaussianCopula, TCopula
 using DifferentiationInterface
 using Distributions
 using JLD2
@@ -58,10 +59,13 @@ export FiniteMOGP
 export IndependentHomoscedasticGP, IndependentMLHGP, IndependentImprovedMLHGP
 export ResidualPCAImprovedMLHGP, ResidualPCAMLHGP, DualPCAImprovedMLHGP
 export DualPCAMLHGP, ResidualPCAHomoscedasticGP, DualPCAHomoscedasticGP
+export ResidualCopulaGP
 
 ## Algorithm specs (noise + output coupling) ##
 export NoiseModel, Homoscedastic, MLHGP, ImprovedMLHGP, Heteroscedastic
-export MultiOutput, Independent, DualPCA, ResidualPCA
+export MultiOutput, Independent, DualPCA, ResidualPCA, ResidualCopula
+# Copula families accepted by `ResidualCopula(; family)`
+export GaussianCopula, TCopula
 export _as_multioutput
 
 ## I/O ##

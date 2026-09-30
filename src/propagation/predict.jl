@@ -84,9 +84,13 @@ _propmode(::PhaseValuePropagator) = ValueMode
 # `_collect_valid_normals` below instead, so a GP is never queried with missing data.
 
 function _gp_marginals(gp::SOGaussianProcess, z::AbstractVector)
-    [only(HeteroscedasticGPs._safe_marginals(gp(ColVecs(reshape(z, :, 1)))))]
+    _point_cached(gp, z, :marginals) do
+        [only(HeteroscedasticGPs._safe_marginals(gp(ColVecs(reshape(z, :, 1)))))]
+    end
 end
-_gp_marginals(gp::MOGaussianProcess, z::AbstractVector) = marginals(gp(z))
+function _gp_marginals(gp::MOGaussianProcess, z::AbstractVector)
+    _point_cached(() -> marginals(gp(z)), gp, z, :marginals)
+end
 
 function _fill_normals!(
         out::Matrix, j::Int, gp, z::AbstractVector,
@@ -174,8 +178,15 @@ end
 # Sampling via marginal Normals loses cross-dimension correlation for PCA GPs.
 # For Mixture, sample jointly from each GP using its native rand.
 
-_gp_sample(rng, gp::SOGaussianProcess, z) = [only(rand(rng, gp(ColVecs(reshape(z, :, 1)))))]
-_gp_sample(rng, gp::MOGaussianProcess, z) = vec(rand(rng, gp(z)))
+# Inside `_with_point_cache`, draw from the cached single-point distribution instead.
+function _gp_sample(rng, gp::SOGaussianProcess, z)
+    _in_point_cache() || return [only(rand(rng, gp(ColVecs(reshape(z, :, 1)))))]
+    return [rand(rng, _point_cached(() -> HeteroscedasticGPs._point_dist(gp, z), gp, z, :dist))]
+end
+function _gp_sample(rng, gp::MOGaussianProcess, z)
+    _in_point_cache() || return vec(rand(rng, gp(z)))
+    return rand(rng, _point_cached(() -> HeteroscedasticGPs._point_dist(gp, z), gp, z, :dist))
+end
 
 # Restrict `lags` to those with a finite DeltaMode `y`-offset — `Mixture`'s native
 # sampling must not draw a lag whose additive offset is itself NaN.
@@ -962,16 +973,18 @@ function _prop_mc_mean_var(
         aggregator::AbstractAggregator, n_samples::Int
 )
     yζ = _forward_y(fp, y)   # once — not per draw, else this warns/reallocates n_samples times
-    v1 = _prop_rand_vec(rng, fp, yζ, vars, aggregator)
-    s1 = copy(v1)
-    s2 = v1 .^ 2
-    for _ in 2:n_samples
-        v = _prop_rand_vec(rng, fp, yζ, vars, aggregator)
-        s1 .+= v
-        s2 .+= v .^ 2
+    return _with_point_cache() do
+        v1 = _prop_rand_vec(rng, fp, yζ, vars, aggregator)
+        s1 = copy(v1)
+        s2 = v1 .^ 2
+        for _ in 2:n_samples
+            v = _prop_rand_vec(rng, fp, yζ, vars, aggregator)
+            s1 .+= v
+            s2 .+= v .^ 2
+        end
+        μ = s1 ./ n_samples
+        (μ, s2 ./ n_samples .- μ .^ 2)
     end
-    μ = s1 ./ n_samples
-    return μ, s2 ./ n_samples .- μ .^ 2
 end
 
 """

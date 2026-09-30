@@ -34,11 +34,23 @@ _dec_fgp_rand(rng, fgp) = reshape(rand(rng, fgp), 1, :)
 _dec_gp_mean(gp, X) = _dec_fgp_mean(_dec_finite_gp(gp, X))
 _dec_gp_var(gp, X) = _dec_fgp_var(_dec_finite_gp(gp, X))
 _dec_gp_std(gp, X) = _dec_fgp_std(_dec_finite_gp(gp, X))
-_dec_gp_rand(rng, gp::MOGaussianProcess, X) = _dec_fgp_rand(rng, _dec_finite_gp(gp, X))
+# Inside `_with_point_cache` (Monte Carlo mean/var, which use only per-point moments),
+# each column is drawn from its cached single-point distribution, independently across columns.
+function _dec_point_rand(rng, gp, X)
+    stack(eachcol(X)) do x
+        rand(rng, _point_cached(() -> HeteroscedasticGPs._point_dist(gp, x), gp, x, :dist))
+    end
+end
+
+function _dec_gp_rand(rng, gp::MOGaussianProcess, X)
+    _in_point_cache() && return _dec_point_rand(rng, gp, X)
+    return _dec_fgp_rand(rng, _dec_finite_gp(gp, X))
+end
 # SO jitter must be injected before `FiniteGP` construction (an already-built `fgp`'s
 # noise diagonal can't be patched after the fact), so this retries here rather than in
 # `_dec_fgp_rand` — same reasoning as `_indep_rand` (multi/predict.jl).
 function _dec_gp_rand(rng, gp::SOGaussianProcess, X)
+    _in_point_cache() && return reshape(_dec_point_rand(rng, gp, X), 1, :)
     T = eltype(gp)
     δ_max = T(HeteroscedasticGPs.default_sample_δmax)
     samp, δ_used = HeteroscedasticGPs._fit_with_jitter(zero(T), δ_max) do δ_curr
@@ -199,10 +211,12 @@ function _dec_mc_mean_var(rng::Random.AbstractRNG, tfd::TransformedFiniteDecoder
     T = eltype(tfd)
     s1 = zeros(T, length(idx), size(tfd.X, 2))
     s2 = zeros(T, length(idx), size(tfd.X, 2))
-    for _ in 1:n_samples
-        M = _dec_rand_mat(rng, tfd, idx)
-        s1 .+= M
-        s2 .+= M .^ 2
+    _with_point_cache() do
+        for _ in 1:n_samples
+            M = _dec_rand_mat(rng, tfd, idx)
+            s1 .+= M
+            s2 .+= M .^ 2
+        end
     end
     μ = s1 ./ n_samples
     return μ, s2 ./ n_samples .- μ .^ 2

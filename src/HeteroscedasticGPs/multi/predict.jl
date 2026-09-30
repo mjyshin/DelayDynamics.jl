@@ -141,6 +141,28 @@ function StatsBase.mean_and_var(fgp::FiniteMOGP{
     (Statistics.mean(fgp), Statistics.var(fgp))
 end
 
+function StatsBase.mean_and_cov(fgp::FiniteMOGP{
+        T, P, D, <:IndependentHomoscedasticGP}) where {T, P, D}
+    (Statistics.mean(fgp), Statistics.cov(fgp))
+end
+function StatsBase.mean_and_cov(fgp::FiniteMOGP{
+        T, P, D, <:IndependentMLHGP}) where {T, P, D}
+    (Statistics.mean(fgp), Statistics.cov(fgp))
+end
+function StatsBase.mean_and_cov(fgp::FiniteMOGP{
+        T, P, D, <:IndependentImprovedMLHGP}) where {T, P, D}
+    (Statistics.mean(fgp), Statistics.cov(fgp))
+end
+
+# At a single point every MO type's `rand` is Gaussian with its own `mean_and_cov`.
+function _point_dist(gp::MOGaussianProcess, z::AbstractVector)
+    μ, Σ = mean_and_cov(gp(z))
+    T = eltype(μ)
+    return first(_fit_with_jitter(zero(T), T(default_sample_δmax)) do δ_curr
+        MvNormal(vec(μ), Symmetric(Σ[:, :, 1] + δ_curr * I))
+    end)
+end
+
 # MO single-point marginals: mirror of `(gp::SOGaussianProcess)(x) → Normal`.
 # Assumes the FiniteMOGP was created with a single query point (N=1).
 function AbstractGPs.marginals(fgp::FiniteMOGP{T, P, D}) where {T, P, D}
@@ -830,4 +852,81 @@ function Random.rand(
 
     Ỹ_samp = f̃ .+ gp.W * z .+ δ
     return Ỹ_samp .* scale .+ gp.std.mean
+end
+
+## ResidualCopula ##
+#
+# Marginals (mean/var) come from `base`. cov and rand add the copula-coupled noise
+# ϵ(x) ⊙ Φ⁻¹(U) to independent signal posteriors.
+
+const _FiniteCopulaGP{T, P, D} = FiniteMOGP{T, P, D, <:ResidualCopulaGP}
+
+_base_fgp(fgp::_FiniteCopulaGP) = FiniteMOGP(fgp.gp.base, fgp.X)
+
+Statistics.mean(fgp::_FiniteCopulaGP) = mean(_base_fgp(fgp))
+Statistics.var(fgp::_FiniteCopulaGP) = var(_base_fgp(fgp))
+StatsBase.mean_and_var(fgp::_FiniteCopulaGP) = mean_and_var(_base_fgp(fgp))
+
+# Signal posterior mean, signal (epistemic) variance, and noise variance ϵ², each D×N
+function _copula_parts(fgp::_FiniteCopulaGP{T}) where {T}
+    X = ColVecs(fgp.X)
+    ms = fgp.gp.base.models
+    fs = [mean_and_var(_signal_post(m)(X, zero(T))) for m in ms]
+    μ = stack(first.(fs); dims = 1)
+    σ²_f = max.(zero(T), stack(last.(fs); dims = 1))
+    ϵ² = stack(_noise_var(m, X) for m in ms; dims = 1)
+    return μ, σ²_f, ϵ²
+end
+
+"""
+    cov(fgp::FiniteMOGP{<:ResidualCopulaGP}) -> D×D×N
+
+Per-query predictive covariance `diag(σ_f²) + diag(ϵ) R_ns diag(ϵ)`. Signal (epistemic)
+variance is uncorrelated across outputs; noise is correlated through the copula.
+"""
+function Statistics.cov(fgp::_FiniteCopulaGP)
+    return last(mean_and_cov(fgp))
+end
+
+function StatsBase.mean_and_cov(fgp::_FiniteCopulaGP)
+    μ, σ²_f, ϵ² = _copula_parts(fgp)
+    ϵ = sqrt.(ϵ²)
+    R = fgp.gp.R_ns
+    Σ = stack(ϵ[:, n] .* R .* ϵ[:, n]' + Diagonal(σ²_f[:, n]) for n in axes(ϵ, 2))
+    return μ, Σ
+end
+
+function Random.rand(rng::Random.AbstractRNG, fgp::_FiniteCopulaGP{T}) where {T}
+    X = ColVecs(fgp.X)
+    ms = fgp.gp.base.models
+    # Same jitter-escalation mechanism as `_indep_rand`, on the noiseless signal posterior.
+    F = stack(
+        first(_fit_with_jitter(T(1e-10), T(default_epistemic_δmax)) do δ_curr
+            rand(rng, _signal_post(m)(X, δ_curr))
+        end) for m in ms; dims = 1)
+    ϵ = sqrt.(stack(_noise_var(m, X) for m in ms; dims = 1))
+    ξ = quantile.(Normal(), rand(rng, fgp.gp.copula, length(X)))
+    return F .+ ϵ .* T.(ξ)
+end
+
+# y = μ + σ_f ⊙ randn + ϵ ⊙ Φ⁻¹(U), U ~ copula: the N = 1 case of `rand` above.
+struct _CopulaPointDist{T, C} <: Sampleable{Multivariate, Continuous}
+    μ::Vector{T}
+    σ_f::Vector{T}
+    ϵ::Vector{T}
+    copula::C
+end
+
+Base.length(d::_CopulaPointDist) = length(d.μ)
+Base.eltype(::Type{<:_CopulaPointDist{T}}) where {T} = T
+
+function Distributions._rand!(
+        rng::Random.AbstractRNG, d::_CopulaPointDist, x::AbstractVector{<:Real})
+    ξ = quantile.(Normal(), rand(rng, d.copula))
+    x .= d.μ .+ d.σ_f .* randn(rng, eltype(d.μ), length(d.μ)) .+ d.ϵ .* ξ
+end
+
+function _point_dist(gp::ResidualCopulaGP, z::AbstractVector)
+    μ, σ²_f, ϵ² = _copula_parts(gp(z))
+    return _CopulaPointDist(vec(μ), sqrt.(vec(σ²_f)), sqrt.(vec(ϵ²)), gp.copula)
 end

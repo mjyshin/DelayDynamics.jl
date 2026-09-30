@@ -73,6 +73,7 @@ Supertype for the output-coupling spec passed as `corr=…`. Concrete specs:
 - [`Independent`](@ref) — no coupling; one GP per output (default).
 - [`DualPCA`](@ref) — couples both the signal and noise subspaces via PCA.
 - [`ResidualPCA`](@ref) — couples only the noise/residual subspace via PCA.
+- [`ResidualCopula`](@ref) — couples only the noise through a copula.
 
 The `corr` keyword also accepts `Bool` as a shorthand: `false`→`Independent()`,
 `true`→`DualPCA()` (the default correlated model). See [`_as_multioutput`](@ref).
@@ -107,6 +108,18 @@ struct ResidualPCA <: MultiOutput
     pratio::Float64
 end
 ResidualPCA(; pratio::Real = 1.0) = ResidualPCA(Float64(pratio))
+
+"""
+    ResidualCopula(; family=GaussianCopula)
+
+Couple the outputs' noise through a copula of type `family` (a Copulas.jl copula type,
+e.g. `GaussianCopula` or `TCopula`), fit to the leave-one-out residuals of independent
+per-output GPs. See [`ResidualCopulaGP`](@ref).
+"""
+struct ResidualCopula{F} <: MultiOutput
+    family::F
+end
+ResidualCopula(; family = GaussianCopula) = ResidualCopula(family)
 
 """
     _as_multioutput(corr) -> MultiOutput

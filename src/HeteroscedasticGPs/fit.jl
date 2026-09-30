@@ -7,6 +7,7 @@
 #                               false / Independent()  → Independent* (default)
 #                               true  / DualPCA()       → DualPCA* (new default correlated model)
 #                               ResidualPCA()           → ResidualPCA* (old corr=true behavior)
+#                               ResidualCopula()        → ResidualCopulaGP (copula over the noise)
 #   The PCA variance thresholds live on the coupling spec itself:
 #   DualPCA(pratio_signal, pratio_noise), ResidualPCA(pratio).
 #
@@ -42,10 +43,12 @@ noise model; `corr::`[`MultiOutput`](@ref) selects the output coupling.
 | `false` / `Independent()`     | `Independent*GP` (default)             |
 | `true` / `DualPCA()`          | `DualPCA{ImprovedMLHGP,MLHGP,Hom}`     |
 | `ResidualPCA()`               | `ResidualPCA{ImprovedMLHGP,MLHGP,Hom}` |
+| `ResidualCopula(; family)`    | [`ResidualCopulaGP`](@ref)             |
 
 The PCA variance thresholds live on the coupling spec: `DualPCA(pratio_signal,
-pratio_noise)`, `ResidualPCA(pratio)`. The noise-family hyperparameters live on
-the noise spec: `ImprovedMLHGP(v)`, `MLHGP(max_iter, tol)`.
+pratio_noise)`, `ResidualPCA(pratio)`, and the copula family on `ResidualCopula(family)`.
+The noise-family hyperparameters live on the noise spec: `ImprovedMLHGP(v)`,
+`MLHGP(max_iter, tol)`.
 """
 function fit(
         ::Type{GaussianProcess},

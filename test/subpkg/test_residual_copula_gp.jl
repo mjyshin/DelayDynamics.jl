@@ -94,6 +94,27 @@ using Statistics
         @test pt > 2pg
     end
 
+    @testset "ResidualCopula spec accepts only copula types" begin
+        @test ResidualCopula().family === GaussianCopula
+        @test ResidualCopula(family = TCopula).family === TCopula
+        @test_throws MethodError ResidualCopula(family = :gauss)
+    end
+
+    @testset "_point_dist matches rand for every MO type" begin
+        S = 5_000
+        for (corr, noise) in ((false, ImprovedMLHGP()), (ResidualPCA(), ImprovedMLHGP()),
+            (ResidualPCA(), MLHGP()), (ResidualPCA(), Homoscedastic()),
+            (DualPCA(), ImprovedMLHGP()), (DualPCA(), MLHGP()), (
+            DualPCA(), Homoscedastic()))
+            g = fit(GaussianProcess, X, ColVecs(Y); corr = corr, noise = noise)
+            A = reduce(hcat, [vec(rand(rng, g([0.3]))) for _ in 1:S])
+            d = _point_dist(g, [0.3])
+            B = reduce(hcat, [rand(rng, d) for _ in 1:S])
+            @test vec(mean(A; dims = 2)) ≈ vec(mean(B; dims = 2)) atol = 0.02
+            @test cov(A; dims = 2) ≈ cov(B; dims = 2) rtol = 0.15
+        end
+    end
+
     @testset "save_gp / load_gp round trip" begin
         for g in (gp, gpt)
             path = tempname() * ".jld2"

@@ -142,15 +142,7 @@ function StatsBase.mean_and_var(fgp::FiniteMOGP{
 end
 
 function StatsBase.mean_and_cov(fgp::FiniteMOGP{
-        T, P, D, <:IndependentHomoscedasticGP}) where {T, P, D}
-    (Statistics.mean(fgp), Statistics.cov(fgp))
-end
-function StatsBase.mean_and_cov(fgp::FiniteMOGP{
-        T, P, D, <:IndependentMLHGP}) where {T, P, D}
-    (Statistics.mean(fgp), Statistics.cov(fgp))
-end
-function StatsBase.mean_and_cov(fgp::FiniteMOGP{
-        T, P, D, <:IndependentImprovedMLHGP}) where {T, P, D}
+        T, P, D, <:_IndependentMOGP}) where {T, P, D}
     (Statistics.mean(fgp), Statistics.cov(fgp))
 end
 

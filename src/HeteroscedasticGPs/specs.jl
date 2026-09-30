@@ -115,9 +115,15 @@ ResidualPCA(; pratio::Real = 1.0) = ResidualPCA(Float64(pratio))
 Couple the outputs' noise through a copula of type `family` (a Copulas.jl copula type,
 e.g. `GaussianCopula` or `TCopula`), fit to the leave-one-out residuals of independent
 per-output GPs. See [`ResidualCopulaGP`](@ref).
+
+!!! note
+    Under Copulas 0.1.33 (the newest release compatible with this package's Optim 1
+    dependency, which UMAP.jl pins), fitting a `TCopula` takes tens of seconds for three
+    or more outputs, and each fitted `ν` is a new type that recompiles prediction once.
+    The default `GaussianCopula` has neither cost.
 """
-struct ResidualCopula{F} <: MultiOutput
-    family::F
+struct ResidualCopula{F <: Copulas.Copula} <: MultiOutput
+    family::Type{F}
 end
 ResidualCopula(; family = GaussianCopula) = ResidualCopula(family)
 

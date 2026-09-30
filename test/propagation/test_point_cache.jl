@@ -43,5 +43,24 @@ const DD = DelayDynamics
                       0.1 .* vec(std(V; dims = 2)))
             @test vec(Matrix(v)) ≈ vec(var(V; dims = 2)) rtol = 0.25
         end
+
+        fp = Propagator(z, Yt; prop_mode = DeltaMode(), asinh = true,
+            corr = ResidualCopula())(zs)
+        yζ = DD._forward_y(fp, y_hist)
+        V = reduce(hcat,
+            [DD._prop_rand_vec(rng, fp, yζ, fp.prop.vars, MomentMatching()) for _ in 1:4000])
+        m, v = mean_and_var(fp, y_hist; aggregator = MomentMatching(), n_samples = 4000,
+            rng = rng)
+        @test all(abs.(vec(Matrix(m)) .- vec(mean(V; dims = 2))) .<
+                  0.1 .* vec(std(V; dims = 2)))
+        @test vec(Matrix(v)) ≈ vec(var(V; dims = 2)) rtol = 0.25
+
+        dec = Decoder(z, Yt; asinh = true, corr = ResidualCopula())
+        fd = dec(ColVecs(Matrix(Matrix(z)[(end - 2):end, :]')))
+        idx = DD._dec_idx(fd.fd, fd.vars)
+        M = [DD._dec_rand_mat(rng, fd, idx) for _ in 1:4000]
+        m, v = mean_and_var(fd; n_samples = 4000, rng = rng)
+        @test all(abs.(Matrix(m)' .- mean(M)) .< 0.1 .* sqrt.(var(M)))
+        @test Matrix(v)' ≈ var(M) rtol = 0.25
     end
 end

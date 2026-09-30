@@ -68,6 +68,10 @@ const _POINT_CACHE_KEY = :DelayDynamics_point_dist_cache
 
 Run `f()` with a fresh per-task cache, so each `(gp, z)` predictive distribution inside it
 is computed once by [`_point_cached`](@ref) instead of once per draw.
+
+!!! warning
+    Inside this scope, decoder sampling draws each query point independently instead of
+    jointly across points. Use it only around loops that consume per-point moments.
 """
 function _with_point_cache(f)
     task_local_storage(f, _POINT_CACHE_KEY, IdDict{

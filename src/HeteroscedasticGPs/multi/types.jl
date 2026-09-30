@@ -176,6 +176,10 @@ function IndependentImprovedMLHGP(models::Vector{SOImprovedMLHGP{T, P}}) where {
     IndependentImprovedMLHGP{T, P, length(models)}(models)
 end
 
+const _IndependentMOGP{T, P, D} = Union{
+    IndependentHomoscedasticGP{T, P, D}, IndependentMLHGP{T, P, D},
+    IndependentImprovedMLHGP{T, P, D}}
+
 ## ResidualPCA ##
 #
 # Direct multivariate generalization of IMLHGP (Zhang & Ni 2020).
@@ -729,10 +733,6 @@ function (gp::DualPCAHomoscedasticGP{T, 1})(X::AbstractVector{<:Real}) where {T}
 end
 
 ## ResidualCopula ##
-
-const _IndependentMOGP{T, P, D} = Union{
-    IndependentHomoscedasticGP{T, P, D}, IndependentMLHGP{T, P, D},
-    IndependentImprovedMLHGP{T, P, D}}
 
 """
     ResidualCopulaGP{T, P, D, G, C}

@@ -17,6 +17,12 @@ function _indep_var(fgp::FiniteMOGP)
               max.(zero(eltype(v)), v)
           end for m in fgp.gp.models; dims = 1)
 end
+# One prediction per model for both moments (mean and var share the cross-kernel rows)
+function _indep_mean_and_var(fgp::FiniteMOGP)
+    mvs = [mean_and_var(m(ColVecs(fgp.X))) for m in fgp.gp.models]
+    σ² = stack(last.(mvs); dims = 1)
+    return stack(first.(mvs); dims = 1), max.(zero(eltype(σ²)), σ²)
+end
 function _indep_rand(rng::Random.AbstractRNG, fgp::FiniteMOGP)
     T = eltype(fgp.X)
     δ_max = T(default_sample_δmax)
@@ -58,9 +64,9 @@ function Statistics.var(fgp::FiniteMOGP{
 end
 
 # cov for Independent types: diagonal D×D×N tensor (outputs are uncorrelated).
-function _indep_cov(fgp::FiniteMOGP{T, P, D}) where {T, P, D}
-    σ² = Statistics.var(fgp)   # D×N
-    N = size(σ², 2)
+_indep_cov(fgp::FiniteMOGP) = _diag_cov(Statistics.var(fgp))
+function _diag_cov(σ²::AbstractMatrix{T}) where {T}
+    D, N = size(σ²)
     Σ = zeros(T, D, D, N)
     @inbounds for n in 1:N, d in 1:D
 
@@ -120,20 +126,21 @@ end
 
 function StatsBase.mean_and_var(fgp::FiniteMOGP{
         T, P, D, <:IndependentHomoscedasticGP}) where {T, P, D}
-    (Statistics.mean(fgp), Statistics.var(fgp))
+    _indep_mean_and_var(fgp)
 end
 function StatsBase.mean_and_var(fgp::FiniteMOGP{
         T, P, D, <:IndependentMLHGP}) where {T, P, D}
-    (Statistics.mean(fgp), Statistics.var(fgp))
+    _indep_mean_and_var(fgp)
 end
 function StatsBase.mean_and_var(fgp::FiniteMOGP{
         T, P, D, <:IndependentImprovedMLHGP}) where {T, P, D}
-    (Statistics.mean(fgp), Statistics.var(fgp))
+    _indep_mean_and_var(fgp)
 end
 
 function StatsBase.mean_and_cov(fgp::FiniteMOGP{
         T, P, D, <:_IndependentMOGP}) where {T, P, D}
-    (Statistics.mean(fgp), Statistics.cov(fgp))
+    μ, σ² = _indep_mean_and_var(fgp)
+    return μ, _diag_cov(σ²)
 end
 
 # At a single point every MO type's `rand` is Gaussian with its own `mean_and_cov`.
@@ -264,7 +271,7 @@ end
 function _pc_model_var(gp::ResidualPCAGP{T, P, D, <:IndependentImprovedMLHGP}, m,
         X) where {T, P, D}
     v = first(gp.base.models).v
-    T.(moment_to_noise_var(mean(m.ρ(X)), v, T(correction_factor(v))))
+    _as_eltype(T, moment_to_noise_var(mean(m.ρ(X)), v, T(correction_factor(v))))
 end
 function _pc_model_var(::ResidualPCAGP{T, P, D, <:IndependentMLHGP}, m, X) where {T, P, D}
     _noise_var(m, X)

@@ -72,8 +72,9 @@ end
 
 const _POINT_CACHE_KEY = :DelayDynamics_point_dist_cache
 
-# Columns per batched prediction: bounds the K×N cross-kernel block in memory
-const _POINT_BATCH = 2048
+# Columns per batched prediction. Fixed, so the batches (and their rounding) do not depend
+# on the thread count; it also bounds the K×N cross-kernel block in memory.
+const _POINT_BATCH = 256
 
 mutable struct _PointTable
     dists::IdDict{Any, Dict{Vector{Float64}, Any}}       # gp => z => point distribution
@@ -81,10 +82,12 @@ mutable struct _PointTable
     recording::Bool
     missed::Bool      # a miss happened in the current trajectory's recording pass
     skipped::Bool     # a dependent request was skipped (its input may be a placeholder)
+    frozen::Bool      # `dists` is shared with other tasks: compute misses, never store
 end
-function _PointTable()
-    _PointTable(IdDict{Any, Dict{Vector{Float64}, Any}}(),
-        IdDict{Any, Vector{Vector{Float64}}}(), false, false, false)
+function _PointTable(dists = IdDict{Any, Dict{Vector{Float64}, Any}}();
+        recording = false, frozen = false)
+    _PointTable(
+        dists, IdDict{Any, Vector{Vector{Float64}}}(), recording, false, false, frozen)
 end
 
 """
@@ -114,9 +117,9 @@ after a miss, since its input may itself be a placeholder.
 function _point_dist_cached(gp, z::AbstractVector; dependent::Bool = false)
     t = _point_table()
     t === nothing && return HeteroscedasticGPs._point_dist(gp, z)
-    per_gp = get!(() -> Dict{Vector{Float64}, Any}(), t.dists, gp)
     key = Vector{Float64}(z)
-    d = get(per_gp, key, nothing)
+    per_gp = get(t.dists, gp, nothing)                   # lookup only: `dists` may be shared
+    d = per_gp === nothing ? nothing : get(per_gp, key, nothing)
     d === nothing || return d
     if t.recording
         if dependent && t.missed
@@ -127,25 +130,37 @@ function _point_dist_cached(gp, z::AbstractVector; dependent::Bool = false)
         t.missed = true
         return nothing
     end
-    return per_gp[key] = HeteroscedasticGPs._point_dist(gp, z)
+    d = HeteroscedasticGPs._point_dist(gp, z)
+    t.frozen || (get!(() -> Dict{Vector{Float64}, Any}(), t.dists, gp)[key] = d)
+    return d
 end
 
 """
-    _fill_point_table!(t::_PointTable)
+    _fill_point_table!(t::_PointTable; threaded=false)
 
 Predict every pending `(gp, z)` with one [`_point_dists`](@ref) call per GP and chunk of
-`_POINT_BATCH` inputs, and store the results.
+`_POINT_BATCH` inputs, and store the results. `threaded` spreads the chunks over Julia
+threads; each chunk is a pure function of its inputs, so the results are the same.
 """
-function _fill_point_table!(t::_PointTable)
-    for (gp, zs) in t.pending
-        per_gp = t.dists[gp]
-        zs = unique(zs)
-        T = eltype(gp)
-        for chunk in Iterators.partition(zs, _POINT_BATCH)
-            ds = HeteroscedasticGPs._point_dists(gp, reduce(hcat, [T.(z) for z in chunk]))
-            for (z, d) in zip(chunk, ds)
-                per_gp[z] = d
-            end
+function _fill_point_table!(t::_PointTable; threaded::Bool = false)
+    jobs = [(gp, chunk) for (gp, zs) in t.pending
+            for chunk in Iterators.partition(unique(zs), _POINT_BATCH)]
+    results = Vector{Vector}(undef, length(jobs))
+    predict(i) = (gp = jobs[i][1]; T = eltype(gp);
+        HeteroscedasticGPs._point_dists(gp, reduce(hcat, [T.(z) for z in jobs[i][2]])))
+    if threaded
+        Threads.@threads :dynamic for i in eachindex(jobs)
+            results[i] = predict(i)
+        end
+    else
+        for i in eachindex(jobs)
+            results[i] = predict(i)
+        end
+    end
+    for ((gp, chunk), ds) in zip(jobs, results)
+        per_gp = get!(() -> Dict{Vector{Float64}, Any}(), t.dists, gp)
+        for (z, d) in zip(chunk, ds)
+            per_gp[z] = d
         end
     end
     empty!(t.pending)

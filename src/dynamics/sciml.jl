@@ -219,7 +219,8 @@ the DynamicalSystems.jl convention.
 function DynamicalSystemsBase.DynamicalSystem(
         prob::_DelayDiscreteProblem;
         aggregator::AbstractAggregator = Mixture(),
-        rng::Random.AbstractRNG = Random.default_rng()
+        rng::Random.AbstractRNG = Random.default_rng(),
+        ensemblealg::SciMLBase.EnsembleAlgorithm = EnsembleSerial()
 )
     dyn = prob.p.dynamics
     # filter_phase is fixed at DiscreteProblem-construction time (it determines
@@ -233,7 +234,7 @@ function DynamicalSystemsBase.DynamicalSystem(
     return DelayDynamicalSystem(
         dyn, prob.u0, [copy(prob.u0)], [copy(prob.u0)],
         [p],
-        rng, 0, NoICSpec()
+        rng, 0, NoICSpec(), _check_ensemblealg(ensemblealg)
     )
 end
 
@@ -261,26 +262,31 @@ function SciMLBase.solve(
 end
 
 """
-    solve(prob::EnsembleProblem, aggregator=Mixture(), ...; trajectories=1, saveat=nothing) -> EnsembleDelaySolution
+    solve(prob::EnsembleProblem, aggregator=Mixture(), ensemblealg=EnsembleSerial();
+          trajectories=1, saveat=nothing) -> EnsembleDelaySolution
 
 Ensemble solve returning an [`EnsembleDelaySolution`](@ref). Delegates to
 `DynamicalSystem` + `trajectory` internally. This bypasses the SciML ODE loop,
 for zero solver overhead. `aggregator` is an optional second positional
 argument (mirroring `solve(prob, Tsit5())`), choosing the lag-combination
-strategy.
+strategy. `ensemblealg` is the SciML ensemble algorithm: `EnsembleThreads()` spreads each
+step's batched GP predictions over Julia threads; results do not depend on it. Start Julia
+with threads (`julia -t N`) for it to have an effect, and consider
+`BLAS.set_num_threads(1)` so BLAS threads do not compete with them.
 
 `sol.y`, `sol.z`, `sol.t` give clean access to the rollout. `sol[k]` is a
 zero-copy [`DelaySolution`](@ref) view of trajectory `k`. `sol.elapsedTime`
 reports total wall-clock seconds.
 """
 function SciMLBase.solve(
-        prob::EnsembleProblem{<:_DelayDiscreteProblem}, aggregator::AbstractAggregator = Mixture(), args...;
+        prob::EnsembleProblem{<:_DelayDiscreteProblem}, aggregator::AbstractAggregator = Mixture(),
+        ensemblealg::SciMLBase.EnsembleAlgorithm = EnsembleSerial();
         trajectories::Int = 1,
         saveat = nothing,
         kwargs...
 )
     t0 = time()
-    sys = DynamicalSystem(prob.prob; aggregator = aggregator)
+    sys = DynamicalSystem(prob.prob; aggregator, ensemblealg)
     horizon = prob.prob.tspan[2] - prob.prob.tspan[1]
     ens = trajectory(
         sys, horizon;

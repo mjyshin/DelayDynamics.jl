@@ -34,8 +34,9 @@ function fit(
     X = ColVecs(X_mat)   # wrap once; passed to all internal GP calls — never re-wrapped
     P = size(X_mat, 1)
     # Working precision is driven by the DATA, not by the (possibly Float64) literal
-    # defaults on θ_init/δ/δ_max below — every one of those gets narrowed to T here so a
-    # Float32 X/y fits and predicts entirely in Float32 (no silent Float64 promotion).
+    # defaults on θ_init/δ/δ_max below — every one of those gets narrowed to T here. With
+    # a Matern kernel, a Float32 fit still computes its kernel matrices in Float64 (see
+    # `_as_eltype`).
     T = promote_type(eltype(X_mat), eltype(y))
     δ = T(δ)
     δ_max = T(δ_max)
@@ -161,16 +162,12 @@ function fit(
         # so the formula is correct regardless of θ_f.ϵ being scalar or vector.
         # Use an explicit T-typed jitter. AbstractGPs' bare `gp_1.ρ(X)` defaults to a
         # hardcoded `Float64` `1e-18`, which would silently promote σ²_f (and everything
-        # downstream) to Float64, even when fitting in Float32. That guards against
-        # AbstractGPs' own default. But re-evaluating the KERNEL itself at these query
-        # points can independently leak Float64 too (e.g. Matern32Kernel's bare `sqrt(3)`
-        # does not preserve input eltype). So μ_y/σ²_f are force-cast back to T as well.
-        # Otherwise `z` below would silently go Float64, and the gp_2 fit two lines down
-        # would break the `SOMLHGP(::SOHomoscedasticGP{T,P}, ::SOHomoscedasticGP{T,P})`
-        # same-T requirement.
+        # downstream) to Float64, even when fitting in Float32. The kernel itself can leak
+        # Float64 too (see `_as_eltype`), so μ_y/σ²_f are cast back to T; otherwise the
+        # gp_2 fit below would break `SOMLHGP`'s same-T requirement.
         μ_y, σ²_f = AbstractGPs.mean_and_var(gp_1.ρ(X, T(1.0e-18)))
-        μ_y = T.(μ_y)
-        σ²_f = T.(σ²_f)
+        μ_y = _as_eltype(T, μ_y)
+        σ²_f = _as_eltype(T, σ²_f)
         σ²_y = σ²_f .+ ϵ²
 
         # LOO-correct the residual before squaring it into g² (see this function's
@@ -189,7 +186,7 @@ function fit(
             kernel = kernel, δ = δ, δ_max = δ_max, kwargs...)
 
         # Step 4: most likely noise at training points
-        g̃² = T.(max.(0, exp.(mean(gp_2.ρ(X)))))
+        g̃² = _as_eltype(T, max.(0, exp.(mean(gp_2.ρ(X)))))
 
         # Step 5: refit signal with diagonal het noise. θ.ϵ is a STD everywhere else in
         # this module (single/types.jl:7, build_het_post's θ.ϵ.^2) — g̃² is a variance,
@@ -276,13 +273,10 @@ function fit(
         kernel = kernel, δ = δ, δ_max = δ_max, kwargs...)
 
     # Step 2: pseudo-targets zᵢ ≔ |rᵢ|ᵛ
-    # `T.(...)`: gp_1's kernel may not preserve T when re-evaluated at these query points
-    # (e.g. Matern32Kernel's bare `sqrt(3)` always evaluates in Float64). Without this
-    # cast, z could silently become Float64, and gp_2 below would be fit at the wrong
-    # precision. That would break the
-    # `SOImprovedMLHGP(::SOHomoscedasticGP{T,P}, ::SOHomoscedasticGP{T,P})` same-T
+    # gp_1's kernel may return Float64 at these points (see `_as_eltype`); without the
+    # cast, gp_2 would be fit at the wrong precision, breaking `SOImprovedMLHGP`'s same-T
     # requirement.
-    μ_y = T.(mean(gp_1.ρ(X)))
+    μ_y = _as_eltype(T, mean(gp_1.ρ(X)))
     r = T.(y .- μ_y)
     if loo_correct
         hat = T.(_hat_diag(gp_1.ρ, T.(gp_1.θ.ϵ) .^ 2))
@@ -295,7 +289,7 @@ function fit(
         kernel = kernel, δ = δ, δ_max = δ_max, kwargs...)
 
     # Step 4: heteroscedastic noise at training points
-    μ_z = T.(mean(gp_2.ρ(X)))
+    μ_z = _as_eltype(T, mean(gp_2.ρ(X)))
     ϵ = sqrt.(moment_to_noise_var(μ_z, v, s_v))
 
     # Step 5: refit signal with diagonal het noise

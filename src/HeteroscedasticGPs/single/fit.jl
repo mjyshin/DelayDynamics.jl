@@ -15,6 +15,12 @@ Returns a [`SOHomoscedasticGP`](@ref).
 factorization fails, the jitter increases by 10× each retry, until it succeeds or
 `δ > δ_max`.
 
+`kwargs` go to the LBFGS hyperparameter optimizer (`iterations`, `g_tol`, `show_trace`,
+`backend`, …). `backend` is the reverse-mode AD backend, `AutoZygote()` by default; any
+other DifferentiationInterface reverse-mode backend works once its package is loaded.
+`g_tol` defaults to [`default_g_tol`](@ref)`(n)`, a gradient tolerance that grows like `√n`
+with the number of training points `n`; pass a number to fix it.
+
 Note: this low-level entry point defaults to `SEKernel()`. The higher-level
 `Propagator`/`Decoder`/`Dynamics` constructors default to `Matern52Kernel()` instead.
 This better reflects that real dynamics are only finitely differentiable. Pass
@@ -52,6 +58,10 @@ function fit(
     # s_eff = 1 when std(y) = 0 exactly (constant targets) to avoid 0/0;
     # for any std(y) > 0, σ/ϵ ratio is preserved after de-standardization so
     # covariance condition number is unaffected by how small s_y is.
+    # `g_tol = nothing` (the default everywhere upstream) means `default_g_tol(n)`
+    g_tol = something(get(kwargs, :g_tol, nothing), default_g_tol(length(y)))
+    kwargs = Base.structdiff(values(kwargs), NamedTuple{(:g_tol,)})
+
     m_y = mean(y)
     s_y = std(y)
     s_eff = iszero(s_y) ? one(T) : s_y
@@ -60,7 +70,7 @@ function fit(
     θ_opt = first(
         _fit_with_jitter(δ, δ_max) do δ_curr
         J = θ -> loss(kernel, θ, X, ỹ, δ_curr)
-        θ, result = optimize_loss(J, θ_init; kwargs...)
+        θ, result = optimize_loss(J, θ_init; kwargs..., g_tol)
         # `optimize_loss`'s inner `fg!` now absorbs transient Cholesky failures at
         # line-search trial points (returns Inf instead of throwing — see core.jl), so
         # `Optim.optimize` can return normally even when it never found a usable point:

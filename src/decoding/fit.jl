@@ -43,7 +43,7 @@ function Decoder(
         optimizer = nothing,
         backend = nothing,
         iterations::Int = 1_000,
-        g_tol::Real = 1.0e-6,
+        g_tol::Union{Nothing, Real} = nothing,
         show_trace::Bool = false
 )
     Z = _to_colmajor(z)
@@ -109,7 +109,7 @@ function Decoder(
         optimizer = nothing,
         backend = nothing,
         iterations::Int = 1_000,
-        g_tol::Real = 1.0e-6,
+        g_tol::Union{Nothing, Real} = nothing,
         show_trace::Bool = false
 )
     asinh_target = isnothing(asinh) ? has_asinh(emb.encoder) : asinh

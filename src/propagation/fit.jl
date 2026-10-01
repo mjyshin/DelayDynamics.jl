@@ -22,7 +22,7 @@ function _fit_data_gps(
         optimizer,
         backend,
         iterations::Int,
-        g_tol::Real,
+        g_tol::Union{Nothing, Real},
         show_trace::Bool
 )
     n = size(Y, 2)
@@ -53,7 +53,7 @@ function _fit_phase_gps(
         optimizer,
         backend,
         iterations::Int,
-        g_tol::Real,
+        g_tol::Union{Nothing, Real},
         show_trace::Bool
 )
     n = size(Z, 2)
@@ -122,7 +122,7 @@ function _build_data_propagator(
         optimizer,
         backend,
         iterations::Int,
-        g_tol::Real,
+        g_tol::Union{Nothing, Real},
         show_trace::Bool
 ) where {PropType}
     Δt_vec = Δt isa Int ? [Δt] : sort(unique(collect(Int, Δt)))
@@ -155,7 +155,7 @@ function _data_propagator(
         optimizer = nothing,
         backend = nothing,
         iterations::Int = 1_000,
-        g_tol::Real = 1.0e-6,
+        g_tol::Union{Nothing, Real} = nothing,
         show_trace::Bool = false
 ) where {PropType}
     Z = _to_colmajor(z)
@@ -195,7 +195,7 @@ function JointDataPropagator(
         optimizer = nothing,
         backend = nothing,
         iterations::Int = 1_000,
-        g_tol::Real = 1.0e-6,
+        g_tol::Union{Nothing, Real} = nothing,
         show_trace::Bool = false
 )
     Z = _to_colmajor(z)
@@ -237,7 +237,7 @@ function _extended_data_propagator(
         optimizer = nothing,
         backend = nothing,
         iterations::Int = 1_000,
-        g_tol::Real = 1.0e-6,
+        g_tol::Union{Nothing, Real} = nothing,
         show_trace::Bool = false
 )
     Z = _to_colmajor(z)
@@ -315,7 +315,7 @@ function _phase_propagator(
         optimizer = nothing,
         backend = nothing,
         iterations::Int = 1_000,
-        g_tol::Real = 1.0e-6,
+        g_tol::Union{Nothing, Real} = nothing,
         show_trace::Bool = false
 ) where {PropType}
     Z = _to_colmajor(z)
@@ -421,7 +421,7 @@ function Propagator(
         optimizer = nothing,
         backend = nothing,
         iterations::Int = 1_000,
-        g_tol::Real = 1.0e-6,
+        g_tol::Union{Nothing, Real} = nothing,
         show_trace::Bool = false
 )
     kw = (; vars,
@@ -456,7 +456,7 @@ function Propagator(
         optimizer = nothing,
         backend = nothing,
         iterations::Int = 1_000,
-        g_tol::Real = 1.0e-6,
+        g_tol::Union{Nothing, Real} = nothing,
         show_trace::Bool = false
 )
     kw = (; corr,
@@ -515,7 +515,7 @@ function Propagator(
         optimizer = nothing,
         backend = nothing,
         iterations::Int = 1_000,
-        g_tol::Real = 1.0e-6,
+        g_tol::Union{Nothing, Real} = nothing,
         show_trace::Bool = false
 )
     asinh_target = isnothing(asinh) ? has_asinh(emb.encoder) : asinh

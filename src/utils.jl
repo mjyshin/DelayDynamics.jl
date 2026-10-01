@@ -150,7 +150,7 @@ end
 """
     _fill_point_table!(t::_PointTable; threaded=false)
 
-Predict every pending `(gp, z)` with one [`_point_dists`](@ref) call per GP and chunk of
+Predict every pending `(gp, z)` with one `HeteroscedasticGPs._point_dists` call per GP and chunk of
 `_POINT_BATCH` inputs, and store the results. `threaded` spreads the chunks over Julia
 threads; each chunk is a pure function of its inputs, so the results are the same.
 """

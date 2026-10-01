@@ -48,7 +48,9 @@ using Test
 
         σ2 = var(fd)
         @test dimension(σ2) == n_vars
-        @test all(Matrix(σ2) .> 0)
+        # ≥, not >: these query points are training points of a near-interpolating fit
+        # (z almost contains y), where the variance is ~0 and roundoff is floored at 0
+        @test all(Matrix(σ2) .≥ 0)
 
         σ = std(fd)
         @test Matrix(σ) ≈ sqrt.(Matrix(σ2))

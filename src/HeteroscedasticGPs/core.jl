@@ -89,7 +89,8 @@ const default_optimizer = LBFGS(;
 )
 const default_options = (iterations = 1_000, g_tol = 1.0e-6, show_trace = false)
 
-# This must stay reverse-mode (Zygote). Do not use forward-mode (ForwardDiff).
+# This must stay reverse-mode (Mooncake; Zygote before). Do not use forward-mode
+# (ForwardDiff).
 # `loss` goes through `logpdf`, then `cholesky`, on the n×n covariance matrix.
 # LAPACK/BLAS supports only Float64/Float32/Complex, not `ForwardDiff.Dual`.
 # Under `AutoForwardDiff()`, `cholesky` silently falls back to a generic,
@@ -97,13 +98,15 @@ const default_options = (iterations = 1_000, g_tol = 1.0e-6, show_trace = false)
 # This is catastrophically slower. Measured effect: single Propagator() calls
 # went from seconds to 100+s, using 90+ GiB. Some runs did not converge at all
 # within 1000 LBFGS iterations.
-# Zygote differentiates `cholesky` differently: via a ChainRules adjoint that
+# Reverse-mode backends differentiate `cholesky` differently: via a rule that
 # factorizes the plain Float64 matrix (LAPACK) and computes the gradient
-# analytically. It never hits the Dual-typed fallback. We confirmed this by
+# analytically. They never hit the Dual-typed fallback. We confirmed this by
 # catching a hung fit mid-run: the live backtrace sat inside `_chol!`, reached
 # through ForwardDiff's `vector_mode_gradient!` — see git history around
 # 2026-07-03 for the incident.
-const default_backend = AutoZygote()
+# Mooncake replaced Zygote (2026-10): same gradients to ~1e-15 and the same speed on GP
+# losses, and it is actively developed while Zygote mostly gets maintenance releases.
+const default_backend = AutoMooncake(; config = nothing)
 
 function optimize_loss(
         loss,

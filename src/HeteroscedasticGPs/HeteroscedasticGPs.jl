@@ -12,7 +12,7 @@ using Random
 using SpecialFunctions
 using Statistics
 using StatsBase
-using Zygote
+import Mooncake    # gradient backend; see `default_backend` in core.jl
 
 # `import` (not `using`) for functions we are *extending* with new methods.
 # Bare `import MultivariateStats` is needed for qualified access (MultivariateStats.PCA etc.) in fit.jl.

@@ -24,6 +24,10 @@ const DD = DelayDynamics
     end
 
     @testset "cached Monte Carlo mean_and_var matches per-draw sampling" begin
+        # `atol`: on Julia 1.10 the decoder fit here can collapse to near-zero noise. Both
+        # paths then return only their Cholesky jitter (~1e-12 vs ~1e-10), which says
+        # nothing about the cache.
+        atol = 1.0e-8
         rng = MersenneTwister(5)
         N, n_vars = 300, 2
         y = cumsum(randn(rng, N, n_vars) .* 0.3; dims = 1) .+ randn(rng, N, n_vars) .* 0.1
@@ -41,7 +45,7 @@ const DD = DelayDynamics
             m, v = mean_and_var(fp, y_hist; n_samples = 4000, rng = rng)
             @test all(abs.(vec(Matrix(m)) .- vec(mean(V; dims = 2))) .<
                       0.1 .* vec(std(V; dims = 2)))
-            @test vec(Matrix(v)) ≈ vec(var(V; dims = 2)) rtol = 0.25
+            @test vec(Matrix(v))≈vec(var(V; dims = 2)) rtol=0.25 atol=atol
         end
 
         fp = Propagator(z, Yt; prop_mode = DeltaMode(), asinh = true,
@@ -53,7 +57,7 @@ const DD = DelayDynamics
             rng = rng)
         @test all(abs.(vec(Matrix(m)) .- vec(mean(V; dims = 2))) .<
                   0.1 .* vec(std(V; dims = 2)))
-        @test vec(Matrix(v)) ≈ vec(var(V; dims = 2)) rtol = 0.25
+        @test vec(Matrix(v))≈vec(var(V; dims = 2)) rtol=0.25 atol=atol
 
         dec = Decoder(z, Yt; asinh = true, corr = ResidualCopula())
         fd = dec(ColVecs(Matrix(Matrix(z)[(end - 2):end, :]')))
@@ -61,6 +65,6 @@ const DD = DelayDynamics
         M = [DD._dec_rand_mat(rng, fd, idx) for _ in 1:4000]
         m, v = mean_and_var(fd; n_samples = 4000, rng = rng)
         @test all(abs.(Matrix(m)' .- mean(M)) .< 0.1 .* sqrt.(var(M)))
-        @test Matrix(v)' ≈ var(M) rtol = 0.25
+        @test Matrix(v)'≈var(M) rtol=0.25 atol=atol
     end
 end

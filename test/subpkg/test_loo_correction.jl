@@ -1,7 +1,8 @@
 # Tests for the leave-one-out residual correction shared by the noise fits.
 
 using DelayDynamics
-using DelayDynamics.HeteroscedasticGPs: _hat_diag, _loo_correct_residual   # private; imported for testing
+using DelayDynamics.HeteroscedasticGPs: _hat_diag, _loo_correct_residual,
+                                        _studentize_residual   # private; imported for testing
 using Test
 using LinearAlgebra
 using Random
@@ -17,22 +18,17 @@ function _gen(rng, xs, f, Σfun)
 end
 
 @testset "LOO residual correction" begin
-    @testset "reduces noise-variance attenuation" begin
-        # The raw in-sample residual R=(I-H)e of a signal GP fit to its own training data
-        # systematically underestimates the true noise variance (H's diagonal "leaks" each
-        # point's own target into its own posterior mean). The LOO correction
-        # (_loo_correct_residual, using _hat_diag) should reduce that attenuation on
-        # average. A single draw is too noisy to test directly — the corrected MSE lands
-        # closer to σ²_true than the raw MSE on barely more than half of individual draws
-        # — so this averages over many independent draws, where the systematic bias
-        # reduction is clear.
+    @testset "studentized residual matches the noise variance" begin
+        # docs/src/coupled_noise.md §4: under the model, the raw in-sample residual has
+        # variance ϵ²(1-H_ii) (too small), the LOO residual R/(1-H) has variance
+        # ϵ² + σ²_{f,-i} (too large), and the studentized R/√(1-H) has variance ϵ².
+        # Averaged over many draws, because a single draw is too noisy.
         σ²_true = 0.25
         N = 25
         n_draws = 200
         f = x -> sin(2π * x)
 
-        mse_raw = Vector{Float64}(undef, n_draws)
-        mse_corr = Vector{Float64}(undef, n_draws)
+        mse = zeros(3)   # raw, LOO, studentized
         for i in 1:n_draws
             rng = MersenneTwister(i)
             xs = sort(rand(rng, N))
@@ -40,17 +36,15 @@ end
             X = ColVecs(reshape(xs, 1, :))
 
             gp = fit(AbstractHomoscedasticGP, X, y)
-            μ̂ = mean(gp.ρ(X))
-            R = y .- μ̂
-            hat = _hat_diag(gp.ρ, gp.θ.ϵ^2)
-            R_corr = vec(_loo_correct_residual(reshape(R, 1, :), reshape(hat, 1, :)))
-
-            mse_raw[i] = mean(abs2, R)
-            mse_corr[i] = mean(abs2, R_corr)
+            R = reshape(y .- mean(gp.ρ(X)), 1, :)
+            hat = reshape(_hat_diag(gp.ρ, gp.θ.ϵ^2), 1, :)
+            mse .+= [mean(abs2, R), mean(abs2, _loo_correct_residual(R, hat)),
+                mean(abs2, _studentize_residual(R, hat))] ./ n_draws
         end
 
-        @test mean(mse_raw) < σ²_true   # sanity check: raw residual is attenuated, as expected
-        @test abs(mean(mse_corr) - σ²_true) < abs(mean(mse_raw) - σ²_true)
+        err = abs.(mse .- σ²_true)
+        @test mse[1] < σ²_true < mse[2]
+        @test err[3] < min(err[1], err[2])
     end
 
     @testset "coupled fit stays finite/PSD under near-duplicate points" begin

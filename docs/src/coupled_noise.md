@@ -88,82 +88,64 @@ never engages with how `μ̂` was computed. Their one hedge — training data "e
 the signal GP "well defined" so that the fitting error can be neglected — is an unstated,
 unverified `H_ii → 0` large-`N` assumption.
 
-**The math.** At a training point, `σ²_f(xᵢ) = ϵ²·H_ii` exactly (from `H(K+ϵ²I) = K` ⟹
-`HK = K − ϵ²H`, substituted into the posterior-variance formula). Under `y = f_true + e`,
-`e ~ N(0,σ²I)`, and `H f_true ≈ f_true`: `E[Rᵢ²] = σ²[(1−H_ii)² + Σ_{j≠i}H_ij²]` — the
-raw squared residual is attenuated by both the diagonal leverage term and a cross-leakage
-term from correlated neighbors. MLHGP's `σ²_f + ϵ²` term happens to reduce the diagonal
-part of this bias (to leading order, roughly `4×` smaller than the uncorrected residual's
-bias), purely as an artifact of `σ²_f(xᵢ)`'s algebraic form — not because Kersting et al.
-designed it to. It does not touch the cross-leakage term, and `AbstractImprovedMLHGP` has
-no analogous term at all.
+**The math.** Let `C = K + D` (`D = ϵ²I`, or `Diagonal(ϵ²)` for per-point noise),
+`α = C⁻¹(y − m)` and `H = KC⁻¹`. Then `I − H = DC⁻¹`, so `rᵢ = Dᵢᵢαᵢ` and
+`1 − Hᵢᵢ = Dᵢᵢ[C⁻¹]ᵢᵢ`. Under the fitted model, `Var(αᵢ) = [C⁻¹]ᵢᵢ`. This gives three
+candidate residuals:
 
-**What's implemented, and why they differ.** Both algorithms now have the option to
-LOO-correct the residual before it's used
-(`_hat_diag`/`_loo_correct_residual`, same as §3), but the two were validated
-differently and ship differently:
+| Residual | Variance under the model | As a noise-variance estimate |
+|---|---|---|
+| raw `rᵢ` | `Dᵢᵢ(1 − Hᵢᵢ)` | too small |
+| LOO `rᵢ/(1 − Hᵢᵢ) = αᵢ/[C⁻¹]ᵢᵢ` | `1/[C⁻¹]ᵢᵢ = Dᵢᵢ + σ²_{f,−i}(xᵢ)` | too large by the LOO signal variance |
+| studentized `rᵢ/√(1 − Hᵢᵢ)` | `Dᵢᵢ` | exact |
 
-- `AbstractMLHGP`: correction applied **unconditionally** (no new keyword). Empirically
-  consistent and substantial across both regimes tested — 100–200 draws each,
-  `N∈{30,60}`, `SEKernel()`:
-  - Constant true noise (`σ_true=0.5`, `N=30`): mean recovered noise bias `−17.2%` (raw)
-    → `−2.3%` (corrected); MAE `0.091` → `0.053`.
-  - Linear true noise (`σ(x)=0.2+0.6x`, `N=60`): RMSE against `σ(x)` `0.120` → `0.100`;
-    mean signed bias `−0.090` → `−0.054`.
+The LOO residual answers "how wrong is a prediction without point `i`". That error
+includes signal uncertainty, so it over-corrects a noise estimate. The studentized
+residual is Gaussian, so `correction_factor(v)` applies to it for any `v`.
 
-  Validating this surfaced an unrelated pre-existing bug in `fit(::Type{AbstractMLHGP})`'s
-  EM loop, now fixed: Step 5 assigned the raw noise **variance** `g̃²` directly to `θ.ϵ`,
-  a field documented (`single/types.jl`) and used elsewhere (`build_het_post`'s
-  `θ.ϵ.^2`) as the noise **std**. From the second EM iteration onward, every fit was
-  therefore built against `g̃²²`, not `g̃²` — a bug present since `AbstractMLHGP` was
-  first implemented, independent of the LOO correction, and not caught by existing tests
-  (which check type/shape, not the fitted noise level's accuracy). Both numbers above are
-  for the corrected code; the same configuration without this units fix (LOO correction
-  present or not) produces noise estimates biased 30–80% low, occasionally collapsing
-  toward zero on some draws. This also affects `ResidualPCAGP` with `noise=MLHGP()`, whose
-  per-PC variance models (`multi/fit.jl`) call `fit(AbstractMLHGP, ...)` internally.
-- `AbstractImprovedMLHGP`: correction gated behind `loo_correct=false` (default off) /
-  `ImprovedMLHGP(; loo_correct=false)`. Same two regimes, `v∈{1,2}`:
-  - Constant true noise: bias roughly halves in magnitude and flips sign (e.g. `v=1`:
-    `−9.3%` → `+7.6%`; `v=2`: `−10.9%` → `+5.5%`), MAE flat-to-improved.
-  - Linear true noise (`v=1`, `N=60`, `100` draws): RMSE against `σ(x)` got **worse**,
-    `0.097` → `0.105`, despite the bias improving sharply in the highest-noise region
-    (`x=0.95`: bias `−0.103` → `−0.022`) — it overcorrects the lowest-noise region
-    instead (`x=0.05`: bias `+0.092` → `+0.123`).
+A fixed-`f` (frequentist) view gives `E[rᵢ² | f] = σ²[(I−H)(I−H)ᵀ]ᵢᵢ + bᵢ²`, with smoother
+bias `b = (I−H)f`. Averaged over `f ~ GP(0, K)`, this equals `σ²(1 − Hᵢᵢ)`, so the two
+views agree. If `f` is smoother than the prior (`bᵢ ≈ 0`), the studentized residual is
+slightly low, by `O(Hᵢᵢ)`.
 
-  Why MLHGP and ImprovedMLHGP diverge here isn't fully understood. One plausible factor:
-  MLHGP iterates (its EM loop re-estimates `H` from a `gp_1` that is itself updated each
-  round, so a single iteration's over/under-correction isn't necessarily the fixed
-  point), while ImprovedMLHGP is single-pass. That's a hypothesis, not a demonstrated
-  cause — see the future-work list below.
+With heteroscedastic truth `Σ` and a homoscedastic `gp_1`, `Cov(r) = ϵ⁴C⁻¹(K + Σ)C⁻¹`.
+The studentized estimate is then pulled toward the pooled `ϵ²` by about
+`Hᵢᵢ·|σᵢ² − ϵ²|`. The correction is first-order only: every remaining error is `O(Hᵢᵢ)`.
 
-**What a complete fix needs (future work, not yet implemented).** The correction applied
-here only removes the diagonal leverage term. Two gaps remain, both flagged by the
-analysis above, neither validated yet:
+**`AbstractImprovedMLHGP`.** `loo_correct=true` (the default) studentizes `r` before the
+`v`-th power (`_studentize_residual`). Synthetic check (`y = sin(6x) + σ(x)ξ`,
+`σ(x) = 0.05 + 0.3x`, `Matern52Kernel()`, 8 draws, 2000 held-out points each):
 
-1. **The cross-leakage term** `Σ_{j≠i}H_ij²` — ignored entirely by a diagonal-only
-   `1/(1−H_ii)` correction. For a smooth kernel with many correlated neighbors this term
-   was roughly half the size of the diagonal term in testing, and is the likely reason
-   the "exact" LOO-residual identity (`Rᵢ/(1−H_ii)`, verified to `1e-15` against literal
-   leave-one-out refitting) still *overshoots* rather than landing at zero bias: the
-   exact LOO residual conflates the true noise with the **excluded-point predictive
-   variance** (`Var_{-i}(xᵢ) = 1/[Ky⁻¹]ᵢᵢ`, Rasmussen & Williams Eq. 5.13) — a real
-   quantity that a leave-one-out prediction error legitimately includes, but that a pure
-   noise-variance estimate should not. A theoretically complete fix likely needs to
-   subtract this term explicitly, not just apply `1/(1−H_ii)` (or `1/(1−H_ii)²` for a
-   squared quantity) to the residual.
-2. **Broader empirical validation before changing `AbstractImprovedMLHGP`'s default.**
-   The numbers above come from exactly two ground-truth regimes, one kernel, two sample
-   sizes. Before flipping `loo_correct`'s default (or revisiting `AbstractMLHGP`'s
-   now-unconditional correction), test across: multiple kernels (Matérn as well as SE);
-   a range of `N` and input dimension `P`; noise functions with sharper/non-monotonic
-   spatial variation than the linear ramp used here; sensitivity to design correlation
-   (clustered vs. space-filling `X`); and, for `AbstractMLHGP` specifically, whether
-   re-deriving `H` from the current (possibly heteroscedastic, mid-EM-loop) `gp_1` at
-   every iteration is stable, or whether it should instead be computed once from the
-   initial homoscedastic fit. Compare each candidate against literal leave-one-out
-   refitting (as done for the identity check above), not just against the biased
-   baseline, since "less biased than doing nothing" is not the same claim as "correct."
+| `N` | residual | held-out mean `z²` | 90% coverage |
+|---|---|---|---|
+| 100 | raw | 1.088 | 0.888 |
+| 100 | LOO `1/(1−H)` | 0.920 | 0.913 |
+| 100 | studentized | 1.000 | 0.900 |
+| 600 | raw | 1.00 | 0.902 |
+| 600 | LOO `1/(1−H)` | 0.97 | 0.907 |
 
-New regression tests exercising the current (unconditional-MLHGP / opt-in-ImprovedMLHGP)
-behavior are in `test/subpkg/test_heteroscedastic_gps.jl`.
+**`AbstractMLHGP`.** At a training point, `σ²_{f,i} = [K − KC⁻¹K]ᵢᵢ = Hᵢᵢ·Dᵢᵢ`. So the raw
+`E[rᵢ² + σ²_{f,i}] = Dᵢᵢ` exactly: Kersting et al.'s `g²` already corrects for leverage.
+The LOO correction applied in its EM loop over-corrects, `E[g²] ≈ D(1 + Hᵢᵢ)`. It stays
+for now, because it happens to offset a separate downward bias: the noise GP is fit to
+`log g²`, and `E[log g²] < log E[g²]` (Jensen). With it, the constant-noise test
+(`σ_true = 0.5`, `N = 30`) gives a mean noise bias of `−2.3%` (`−17.2%` without it). The
+correct fix is to remove the LOO correction and correct the log-target bias directly.
+That is future work.
+
+Validating this also found an unrelated bug in `fit(::Type{AbstractMLHGP})`'s EM loop,
+now fixed: Step 5 assigned the noise **variance** `g̃²` to `θ.ϵ`, which is a **std**
+everywhere else (`build_het_post` squares it). Every EM iteration after the first was
+fit against `g̃²²`.
+
+**Known limitation: correlated errors in delay-embedded data.** On noisy Lorenz data
+(iid noise, `σ = 0.15`, 3-step delay embedding, `Matern52Kernel()`), the default
+`ImprovedMLHGP` held-out 90% coverage is 0.883 (temporal split) and 0.861 (random split),
+while exact-LOO coverage is 0.991. The random split is worse than the temporal one, so
+this is not train/test shift, and the synthetic check above is calibrated. The likely
+cause is that consecutive delay windows share noisy observations, so the residuals are
+correlated along the trajectory. This breaks the GP's independent-noise assumption. A
+fix belongs to the embedding or the noise model, not to the residual correction.
+
+Regression tests are in `test/subpkg/test_heteroscedastic_gps.jl` and
+`test/subpkg/test_loo_correction.jl`.

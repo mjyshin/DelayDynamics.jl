@@ -174,10 +174,11 @@ using Distributions: Normal
         end
     end
 
-    @testset "default_g_tol: strict below 300 points, else scales with n" begin
+    @testset "default_g_tol: grows like √n, capped" begin
         HG = DelayDynamics.HeteroscedasticGPs
-        @test HG.default_g_tol(150) == 1.0e-6
-        @test HG.default_g_tol(600) ≈ 1.7e-6 * 600
+        @test HG.default_g_tol(600) ≈ 4.0e-5 * sqrt(600)
+        @test HG.default_g_tol(4 * 600) ≈ 2 * HG.default_g_tol(600)
+        @test HG.default_g_tol(10^6) == 1.0e-2
         # An explicit g_tol overrides the rule: a loose one stops the optimizer sooner
         g_loose = fit(AbstractHomoscedasticGP, ColVecs(X), y; g_tol = 1.0)
         @test g_loose.lml ≤ gp_h.lml + 1e-8

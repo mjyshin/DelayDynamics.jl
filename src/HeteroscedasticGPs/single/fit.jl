@@ -16,8 +16,8 @@ factorization fails, the jitter increases by 10× each retry, until it succeeds 
 `δ > δ_max`.
 
 `kwargs` go to the LBFGS hyperparameter optimizer (`iterations`, `g_tol`, `show_trace`, …).
-`g_tol` defaults to [`default_g_tol`](@ref)`(n)`, a gradient tolerance that grows with the
-number of training points `n`; pass a number to fix it.
+`g_tol` defaults to [`default_g_tol`](@ref)`(n)`, a gradient tolerance that grows like `√n`
+with the number of training points `n`; pass a number to fix it.
 
 Note: this low-level entry point defaults to `SEKernel()`. The higher-level
 `Propagator`/`Decoder`/`Dynamics` constructors default to `Matern52Kernel()` instead.

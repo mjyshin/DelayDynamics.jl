@@ -92,15 +92,19 @@ const default_options = (iterations = 1_000, g_tol = 1.0e-6, show_trace = false)
 """
     default_g_tol(n::Integer) -> Float64
 
-LBFGS gradient tolerance for a GP marginal-likelihood fit on `n` training points: `1e-6`
-below 300 points, else `1.7e-6 · n`. The negative log marginal likelihood and its curvature
-grow with `n`, so a fixed absolute tolerance is needlessly tight for large `n`. On Lorenz and
-Rössler test fits (`n` = 300–1200, every noise model) the scaled tolerance changed held-out
-predictions by under 2e-4 predictive standard deviations and fit 1.4–2.2× faster. Below
-300 points the hyperparameters can be weakly identified, so a looser stop moved some fits
-visibly; those fits take seconds, so they keep the strict tolerance.
+LBFGS gradient tolerance for a GP marginal-likelihood fit on `n` training points:
+`min(4e-5·√n, 1e-2)`.
+
+Optimize only to the precision of the statistical error (Bottou & Bousquet 2008, "The
+tradeoffs of large scale learning"). The error left at the stop is about `H⁻¹g`, and the
+NLL curvature `H` grows like `n` while the hyperparameters' standard errors shrink like
+`1/√n`. A tolerance `∝ √n` therefore keeps the optimization error a fixed small fraction of
+one standard error at every `n`. On Lorenz test fits (`n` = 150–1200) the remaining error
+was at most 0.09 standard errors (median about 0.001), with 1.5–2.5× fewer iterations. The
+cap guards large `n`, where some GP hyperparameter directions do not gain curvature
+(fixed-domain asymptotics; Zhang 2004, JASA 99:250–261).
 """
-default_g_tol(n::Integer) = n < 300 ? 1.0e-6 : 1.7e-6 * n
+default_g_tol(n::Integer) = min(4.0e-5 * sqrt(n), 1.0e-2)
 
 # This must stay reverse-mode (Zygote). Do not use forward-mode (ForwardDiff).
 # `loss` goes through `logpdf`, then `cholesky`, on the n×n covariance matrix.

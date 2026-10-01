@@ -8,7 +8,10 @@ the status log. -->
 
 This document derives and analyzes the soundness of the multi-output heteroscedastic
 Gaussian-process noise model in `HeteroscedasticGPs` — residual PCA and dual PCA (the
-`ResidualPCA*`/`DualPCA*` types in `src/HeteroscedasticGPs/multi/`). Read it adversarially:
+`ResidualPCA*`/`DualPCA*` types in `src/HeteroscedasticGPs/multi/`, reached with
+`ResidualPCA(scale=false)` and `DualPCA()`). The default `ResidualPCA()` fits
+[`ResidualPCAGP`](@ref) instead, which applies the PCA to per-output scaled residuals.
+Read it adversarially:
 every claim states its assumptions and the exact regime where it is exact versus
 approximate.
 

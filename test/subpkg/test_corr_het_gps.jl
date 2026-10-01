@@ -2,13 +2,13 @@
 #
 # Tests:
 #   A. ResidualPCAImprovedMLHGP: W alignment, PSD, diag(cov)==var, rand, save/load.
-#   B. ResidualPCAMLHGP: PSD, diag(cov)==var, save/load, fit via corr=ResidualPCA(), noise=MLHGP().
+#   B. ResidualPCAMLHGP: PSD, diag(cov)==var, save/load, fit via corr=ResidualPCA(scale = false), noise=MLHGP().
 #   C. Rotating noise: ResidualPCA beats Independent (correlated noise recoverable).
 #   D. Axis-aligned noise: both methods comparable (anti-over-claiming).
 #   E. DualPCAImprovedMLHGP: W/V alignment, PSD, diag(cov)==var, rand, save/load.
 #   F. Signal/noise basis separation: DualPCA beats ResidualPCA when W_true ≠ V_true.
 #   G. DualPCAMLHGP (corr=DualPCA(), noise=MLHGP()): W/V alignment, PSD, diag(cov)==var, save/load.
-#   H. ResidualPCAHomoscedasticGP (corr=ResidualPCA(), noise=Homoscedastic()): constant correlated noise.
+#   H. ResidualPCAHomoscedasticGP (corr=ResidualPCA(scale = false), noise=Homoscedastic()): constant correlated noise.
 #   I. DualPCAHomoscedasticGP (corr=DualPCA(), noise=Homoscedastic()): constant noise, W_true ≠ V_true.
 
 using DelayDynamics
@@ -62,7 +62,7 @@ end
         X = ColVecs(reshape(xs, 1, :))
         xt = collect(0.025:0.05:0.975)
 
-        gpR = fit(GaussianProcess, X, Y; corr = ResidualPCA())
+        gpR = fit(GaussianProcess, X, Y; corr = ResidualPCA(scale = false))
         gpI = fit(GaussianProcess, X, Y)   # Independent baseline
 
         @test gpR isa ResidualPCAImprovedMLHGP
@@ -104,7 +104,7 @@ end
         X = ColVecs(reshape(xs, 1, :))
         xt = collect(0.05:0.05:0.95)
 
-        gpM = fit(GaussianProcess, X, Y; corr = ResidualPCA(), noise = MLHGP())
+        gpM = fit(GaussianProcess, X, Y; corr = ResidualPCA(scale = false), noise = MLHGP())
 
         @test gpM isa ResidualPCAMLHGP
         @test _all_psd(gpM, xt)
@@ -137,7 +137,7 @@ end
         xt = collect(0.025:0.05:0.975)
         Yt = _gen(rng, xt, f, Σfun)
 
-        gpR = fit(GaussianProcess, X, Y; corr = ResidualPCA())
+        gpR = fit(GaussianProcess, X, Y; corr = ResidualPCA(scale = false))
         gpI = fit(GaussianProcess, X, Y)
 
         @test _all_psd(gpR, xt)
@@ -158,7 +158,7 @@ end
         xt = collect(0.025:0.05:0.975)
         Yt = _gen(rng, xt, f, Σfun)
 
-        gpR = fit(GaussianProcess, X, Y; corr = ResidualPCA())
+        gpR = fit(GaussianProcess, X, Y; corr = ResidualPCA(scale = false))
         gpI = fit(GaussianProcess, X, Y)
 
         @test _all_psd(gpR, xt)
@@ -235,7 +235,7 @@ end
         Yt = _gen(rng, xt, ftrue, Σfun)
 
         gpD = fit(GaussianProcess, X, Y; corr = DualPCA())
-        gpR = fit(GaussianProcess, X, Y; corr = ResidualPCA())
+        gpR = fit(GaussianProcess, X, Y; corr = ResidualPCA(scale = false))
 
         nllD = _mean_nll(gpD, xt, Yt)
         nllR = _mean_nll(gpR, xt, Yt)
@@ -291,7 +291,8 @@ end
         xt = collect(0.025:0.05:0.975)
         Yt = _gen(rng, xt, ftrue, Σfun)
 
-        gpH = fit(GaussianProcess, X, Y; corr = ResidualPCA(), noise = Homoscedastic())
+        gpH = fit(GaussianProcess, X, Y; corr = ResidualPCA(scale = false),
+            noise = Homoscedastic())
         gpI = fit(GaussianProcess, X, Y)
 
         @test gpH isa ResidualPCAHomoscedasticGP
@@ -445,9 +446,9 @@ end
         xt = collect(0.05:0.1:0.95)
 
         specs = (
-            (corr = ResidualPCA(), noise = ImprovedMLHGP()),
-            (corr = ResidualPCA(), noise = MLHGP()),
-            (corr = ResidualPCA(), noise = Homoscedastic()),
+            (corr = ResidualPCA(scale = false), noise = ImprovedMLHGP()),
+            (corr = ResidualPCA(scale = false), noise = MLHGP()),
+            (corr = ResidualPCA(scale = false), noise = Homoscedastic()),
             (corr = DualPCA(), noise = ImprovedMLHGP()),
             (corr = DualPCA(), noise = MLHGP()),
             (corr = DualPCA(), noise = Homoscedastic())
@@ -480,7 +481,8 @@ end
         X = ColVecs(reshape(xs, 1, :))
         xt = collect(0.05:0.1:0.95)
 
-        gpH = fit(GaussianProcess, X, Y; corr = ResidualPCA(), noise = Homoscedastic())
+        gpH = fit(GaussianProcess, X, Y; corr = ResidualPCA(scale = false),
+            noise = Homoscedastic())
         @test all(isfinite, gpH.W)
         @test all(isfinite, gpH.λ_pc)
         @test _all_psd(gpH, xt)

@@ -363,7 +363,7 @@ Fit a propagator.
   [`ValueMode`](@ref) / [`JointMode`](@ref)).
 - `corr`: output-coupling strategy. `false`/[`Independent`](@ref)`()` trains
   independent GPs; `true`/[`DualPCA`](@ref)`()` couples via
-  `DualPCAImprovedMLHGP`; [`ResidualPCA`](@ref)`()` via `ResidualPCA*`. Left
+  `DualPCAImprovedMLHGP`; [`ResidualPCA`](@ref)`()` via [`ResidualPCAGP`](@ref). Left
   at its default (`nothing`), resolves to `true` if `vars_corr` is given,
   else `false`. PCA variance thresholds are fields of the coupling spec
   (e.g. `DualPCA(pratio_signal=…, pratio_noise=…)`).

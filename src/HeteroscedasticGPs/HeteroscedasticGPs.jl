@@ -59,7 +59,7 @@ export FiniteMOGP
 export IndependentHomoscedasticGP, IndependentMLHGP, IndependentImprovedMLHGP
 export ResidualPCAImprovedMLHGP, ResidualPCAMLHGP, DualPCAImprovedMLHGP
 export DualPCAMLHGP, ResidualPCAHomoscedasticGP, DualPCAHomoscedasticGP
-export ResidualCopulaGP
+export ResidualCopulaGP, ResidualPCAGP
 
 ## Algorithm specs (noise + output coupling) ##
 export NoiseModel, Homoscedastic, MLHGP, ImprovedMLHGP, Heteroscedastic

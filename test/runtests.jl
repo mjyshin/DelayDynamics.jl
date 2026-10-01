@@ -26,6 +26,7 @@ Random.seed!(20260525)
         include("subpkg/test_heteroscedastic_gps.jl")
         include("subpkg/test_corr_het_gps.jl")
         include("subpkg/test_residual_copula_gp.jl")
+        include("subpkg/test_residual_pca_gp.jl")
         include("subpkg/test_gaussian_process.jl")
     end
 

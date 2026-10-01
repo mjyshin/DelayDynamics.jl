@@ -1,3 +1,20 @@
+## Shared PCA truncation ##
+
+# Row-centered PCA of `R` (D×N) truncated at explained-variance ratio `pratio`: retained
+# loadings `W` (D×K) and variances `λ_pc`, and dropped loadings and variances.
+function _truncated_pca(R::AbstractMatrix{T}, pratio::Real) where {T}
+    D = size(R, 1)
+    pca = MultivariateStats.fit(MultivariateStats.PCA, R .- mean(R; dims = 2);
+        mean = 0, maxoutdim = D)
+    λ = MultivariateStats.principalvars(pca)
+    W_full = MultivariateStats.projection(pca)
+    K = something(findfirst(≥(T(pratio)), T.(cumsum(λ) ./ sum(λ))), length(λ))
+    return W_full[:, 1:K], λ[1:K], W_full[:, (K + 1):end], λ[(K + 1):end]
+end
+
+# Per-output variance of the dropped components, for the `scale=false` ResidualPCA types
+_dropped_diag(W_drop, λ_drop) = W_drop .^ 2 * λ_drop # TODO keeps only the diagonal of the dropped covariance; ResidualPCAGP keeps all of it
+
 ## MO fitting — Independent ##
 
 function _fit_independent_mo(n::Homoscedastic, X::_GPInput, Y::AbstractMatrix{<:Real}; kwargs...)
@@ -42,18 +59,9 @@ function _fit_residual_pca_mo(
     hat = T.(stack(_hat_diag(signal_init[d].ρ, signal_init[d].θ.ϵ^2) for d in 1:D; dims = 1))  # D×N
     R = _loo_correct_residual(R, hat)
     R .-= mean(R; dims = 2)                                  # center rows explicitly
-    pca_r = MultivariateStats.fit(MultivariateStats.PCA, R; mean = 0, maxoutdim = D)
-    λ = MultivariateStats.principalvars(pca_r)
-    W_full = MultivariateStats.projection(pca_r)             # D×D
-
-    cum = cumsum(λ) ./ sum(λ)
-    K = something(findfirst(≥(T(pratio)), T.(cum)), length(λ))
-
-    W = W_full[:, 1:K]                                       # D×K noise loadings
-    λ_pc = λ[1:K]
-    λ_trunc = λ[(K + 1):end]
-    W_trunc = W_full[:, (K + 1):end]
-    λ_res = isempty(λ_trunc) ? zeros(T, D) : W_trunc .^ 2 * λ_trunc
+    W, λ_pc, W_drop, λ_drop = _truncated_pca(R, pratio)      # D×K noise loadings
+    λ_res = _dropped_diag(W_drop, λ_drop)
+    K = length(λ_pc)
 
     # Step 3: PC scores of residuals, pseudo-targets (IMLHGP-style).
     Z = W' * R                                               # K×N
@@ -121,18 +129,9 @@ function _fit_residual_pca_mlhgp_mo(
     hat = T.(stack(_hat_diag(signal_init[d].ρ, signal_init[d].θ.ϵ^2) for d in 1:D; dims = 1))
     R = _loo_correct_residual(R, hat)
     R .-= mean(R; dims = 2)
-    pca_r = MultivariateStats.fit(MultivariateStats.PCA, R; mean = 0, maxoutdim = D)
-    λ = MultivariateStats.principalvars(pca_r)
-    W_full = MultivariateStats.projection(pca_r)
-
-    cum = cumsum(λ) ./ sum(λ)
-    K = something(findfirst(≥(T(pratio)), T.(cum)), length(λ))
-
-    W = W_full[:, 1:K]
-    λ_pc = λ[1:K]
-    λ_trunc = λ[(K + 1):end]
-    W_trunc = W_full[:, (K + 1):end]
-    λ_res = isempty(λ_trunc) ? zeros(T, D) : W_trunc .^ 2 * λ_trunc
+    W, λ_pc, W_drop, λ_drop = _truncated_pca(R, pratio)      # D×K noise loadings
+    λ_res = _dropped_diag(W_drop, λ_drop)
+    K = length(λ_pc)
 
     # Step 3: PC scores + AbstractMLHGP EM loop per PC (Kersting 2007, Algorithm 1 in Zhang & Ni 2020)
     # Each fit(AbstractMLHGP, ...) call runs the full iterative EM loop internally.
@@ -197,18 +196,8 @@ function _fit_residual_pca_hom_mo(
     hat = T.(stack(_hat_diag(signal_init[d].ρ, signal_init[d].θ.ϵ^2) for d in 1:D; dims = 1))
     R = _loo_correct_residual(R, hat)
     R .-= mean(R; dims = 2)
-    pca_r = MultivariateStats.fit(MultivariateStats.PCA, R; mean = 0, maxoutdim = D)
-    λ = MultivariateStats.principalvars(pca_r)
-    W_full = MultivariateStats.projection(pca_r)
-
-    cum = cumsum(λ) ./ sum(λ)
-    K = something(findfirst(≥(T(pratio)), T.(cum)), length(λ))
-
-    W = W_full[:, 1:K]
-    λ_pc = λ[1:K]                                # constant per-PC noise variances
-    λ_trunc = λ[(K + 1):end]
-    W_trunc = W_full[:, (K + 1):end]
-    λ_res = isempty(λ_trunc) ? zeros(T, D) : W_trunc .^ 2 * λ_trunc
+    W, λ_pc, W_drop, λ_drop = _truncated_pca(R, pratio)   # λ_pc: constant per-PC noise variances
+    λ_res = _dropped_diag(W_drop, λ_drop)
 
     # Step 3: constant per-output aleatoric noise = [W diag(λ_pc) Vᵀ + diag(λ_res)]_dd
     ϵ²_train = W .^ 2 * λ_pc .+ λ_res           # D-vector
@@ -556,21 +545,51 @@ function _normal_scores_cor(C::Copulas.Copula)
     cor(quantile.(Normal(), rand(Random.Xoshiro(0), C, 100_000)); dims = 2)
 end
 
+# LOO standardized residuals of `base` (D×N), the training points where every output's
+# hat value is ≤ `default_loo_hat_max`, and the mean of 1 - H_ii over all points.
+function _loo_scores(base::_IndependentMOGP{T}) where {T}
+    zh = [_loo_z_and_hat(m) for m in base.models]
+    Z = T.(stack(first.(zh); dims = 1))                     # posterior data can be promoted
+    H = T.(stack(last.(zh); dims = 1))
+    keep = vec(all(H .<= default_loo_hat_max; dims = 1))
+    count(keep) > size(Z, 1) || throw(ArgumentError(
+        "only $(count(keep)) training points have every hat value ≤ $default_loo_hat_max; " *
+        "the signal GPs interpolate the data and the noise dependence cannot be fit"))
+    return Z, keep, mean(1 .- H)
+end
+
 function _fit_residual_copula_mo(
         c::ResidualCopula, n::NoiseModel, X_col::ColVecs, Y_mat::AbstractMatrix{<:Real};
         kwargs...
 )
     base = _fit_independent_mo(n, X_col, Y_mat; kwargs...)
-    zh = [_loo_z_and_hat(m) for m in base.models]
-    Z = stack(first.(zh); dims = 1)                          # D×N
-    H = stack(last.(zh); dims = 1)                           # D×N
-    keep = vec(all(H .<= default_loo_hat_max; dims = 1))
-    D = size(Z, 1)
-    count(keep) > D || throw(ArgumentError(
-        "only $(count(keep)) training points have every hat value ≤ $default_loo_hat_max; " *
-        "the signal GPs interpolate the data and the noise copula cannot be fit"))
+    Z, keep, mean_a = _loo_scores(base)
     copula = fit(c.family, Copulas.pseudos(Z[:, keep]))
-    return ResidualCopulaGP(base, copula, _normal_scores_cor(copula), mean(1 .- H))
+    return ResidualCopulaGP(base, copula, _normal_scores_cor(copula), mean_a)
+end
+
+## MO fitting — ResidualPCA (scaled residuals) ##
+
+# Per-PC variance models σ_k²(x) for the PC scores `S` (K×N), one per noise family
+_fit_pc_var(::Homoscedastic, X, S; kwargs...) = SOHomoscedasticGP{eltype(S), length(X[1])}[]
+function _fit_pc_var(n::ImprovedMLHGP, X, S; kwargs...)
+    [fit(AbstractHomoscedasticGP, X, abs.(S[k, :]) .^ n.v; kwargs...) for k in axes(S, 1)]
+end
+function _fit_pc_var(n::MLHGP, X, S; kwargs...)
+    [fit(AbstractMLHGP, X, S[k, :]; n.max_iter, n.tol, kwargs...) for k in axes(S, 1)]
+end
+
+function _fit_scaled_residual_pca_mo(
+        c::ResidualPCA, n::NoiseModel, X_col::ColVecs, Y_mat::AbstractMatrix{<:Real};
+        kwargs...
+)
+    base = _fit_independent_mo(n, X_col, Y_mat; kwargs...)
+    Z, keep, mean_a = _loo_scores(base)
+    Zk = Z[:, keep]
+    W, λ_pc, W_drop, λ_drop = _truncated_pca(Zk, c.pratio)
+    S = W' * (Zk .- mean(Zk; dims = 2))                      # K×N_kept PC scores
+    pcs = _fit_pc_var(n, ColVecs(X_col.X[:, keep]), S; kwargs...)
+    return ResidualPCAGP(base, W, λ_pc, W_drop .* sqrt.(λ_drop'), pcs, mean_a)
 end
 
 ## MO dispatch — routes (coupling × noise) spec pairs to the family-specific fit ##
@@ -594,15 +613,22 @@ function _fit_coupled(c::DualPCA, s::ImprovedMLHGP, X_col::ColVecs, Y_mat; kwarg
         X_col, Y_mat; c.pratio_signal, c.pratio_noise, v = s.v, kwargs...)
 end
 
-function _fit_coupled(c::ResidualPCA, ::Homoscedastic, X_col::ColVecs, Y_mat; kwargs...)
+function _fit_residual_pca(
+        c::ResidualPCA, ::Homoscedastic, X_col::ColVecs, Y_mat; kwargs...)
     _fit_residual_pca_hom_mo(X_col, Y_mat; pratio = c.pratio, kwargs...)
 end
-function _fit_coupled(c::ResidualPCA, s::MLHGP, X_col::ColVecs, Y_mat; kwargs...)
+function _fit_residual_pca(c::ResidualPCA, s::MLHGP, X_col::ColVecs, Y_mat; kwargs...)
     _fit_residual_pca_mlhgp_mo(
         X_col, Y_mat; pratio = c.pratio, s.max_iter, s.tol, kwargs...)
 end
-function _fit_coupled(c::ResidualPCA, s::ImprovedMLHGP, X_col::ColVecs, Y_mat; kwargs...)
+function _fit_residual_pca(
+        c::ResidualPCA, s::ImprovedMLHGP, X_col::ColVecs, Y_mat; kwargs...)
     _fit_residual_pca_mo(X_col, Y_mat; pratio = c.pratio, v = s.v, kwargs...)
+end
+
+function _fit_coupled(c::ResidualPCA, n::NoiseModel, X_col::ColVecs, Y_mat; kwargs...)
+    c.scale && return _fit_scaled_residual_pca_mo(c, n, X_col, Y_mat; kwargs...)
+    return _fit_residual_pca(c, n, X_col, Y_mat; kwargs...)
 end
 
 function _fit_coupled(c::ResidualCopula, n::NoiseModel, X_col::ColVecs, Y_mat; kwargs...)

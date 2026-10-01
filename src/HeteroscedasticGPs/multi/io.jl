@@ -13,15 +13,18 @@ function _write_mo_header(f, kind, T, P, D)
     f["D"] = D
 end
 
+# Load one SO model saved under `key` by an Independent* GP of kind `kind`
+function _load_so_model(kind, T, P, f, key)
+    kind === :indep_homoscedastic && return _load_so_from_file(T, P, f, key)
+    kind === :indep_improved_mlhgp && return _load_imlhgp_from_file(T, P, f, key)
+    return _load_mlhgp_from_file(T, P, f, key)  # :indep_mlhgp
+end
+
 function _load_independent_mo(kind, T, P, D, f)
-    if kind === :indep_homoscedastic
-        return IndependentHomoscedasticGP([_load_so_from_file(T, P, f, "m$d") for d in 1:D])
-    elseif kind === :indep_improved_mlhgp
-        return IndependentImprovedMLHGP([_load_imlhgp_from_file(T, P, f, "m$d")
-                                         for d in 1:D])
-    else  # :indep_mlhgp
-        return IndependentMLHGP([_load_mlhgp_from_file(T, P, f, "m$d") for d in 1:D])
-    end
+    models = [_load_so_model(kind, T, P, f, "m$d") for d in 1:D]
+    kind === :indep_homoscedastic && return IndependentHomoscedasticGP(models)
+    kind === :indep_improved_mlhgp && return IndependentImprovedMLHGP(models)
+    return IndependentMLHGP(models)  # :indep_mlhgp
 end
 
 _indep_kind(::IndependentHomoscedasticGP) = :indep_homoscedastic
@@ -72,6 +75,38 @@ function save_gp(path::AbstractString, gp::ResidualCopulaGP{T, P, D}) where {T, 
         f["mean_a"] = gp.mean_a
     end
     return path
+end
+
+## ResidualPCA (scaled residuals) ##
+
+# Kind of the per-PC variance models, by the kind of `base`
+const _PC_KIND = Dict(
+    :indep_improved_mlhgp => :indep_homoscedastic, :indep_mlhgp => :indep_mlhgp,
+    :indep_homoscedastic => :indep_homoscedastic)
+
+function save_gp(path::AbstractString, gp::ResidualPCAGP{T, P, D}) where {T, P, D}
+    JLD2.jldopen(path, "w") do f
+        _write_mo_header(f, :residual_pca, T, P, D)
+        f["base_kind"] = _indep_kind(gp.base)
+        _save_indep_models(f, gp.base)
+        f["W"] = gp.W
+        f["λ_pc"] = gp.λ_pc
+        f["W_res"] = gp.W_res
+        f["mean_a"] = gp.mean_a
+        f["n_pcs"] = length(gp.pcs)
+        for (k, m) in enumerate(gp.pcs)
+            _save_so_model(f, m, "pc$k")
+        end
+    end
+    return path
+end
+
+function _load_residual_pca_gp(T, P, f)
+    kind = f["base_kind"]
+    base = _load_independent_mo(kind, T, P, f["D"], f)
+    pcs = [_load_so_model(_PC_KIND[kind], T, P, f, "pc$k") for k in 1:f["n_pcs"]]
+    isempty(pcs) && (pcs = SOHomoscedasticGP{T, P}[])
+    return ResidualPCAGP(base, f["W"], f["λ_pc"], f["W_res"], pcs, f["mean_a"])
 end
 
 function _load_residual_copula_mo(T, P, f)

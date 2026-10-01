@@ -99,15 +99,21 @@ function DualPCA(; pratio_signal::Real = 1.0, pratio_noise::Real = 1.0)
 end
 
 """
-    ResidualPCA(; pratio=1.0)
+    ResidualPCA(; pratio=1.0, scale=true)
 
-Couple outputs through a single (noise/residual) PCA basis. `pratio` is the
-explained-variance ratio setting how many principal components are retained.
+Couple outputs' noise through a principal-component basis of their residuals. `pratio` is
+the explained-variance ratio setting how many principal components are retained.
+`scale=true` uses the same leave-one-out residuals as [`ResidualCopula`](@ref), each
+divided by its output's own noise scale ([`ResidualPCAGP`](@ref)); `scale=false` uses
+unscaled residuals ([`ResidualPCAImprovedMLHGP`](@ref) and its noise-model variants).
 """
 struct ResidualPCA <: MultiOutput
     pratio::Float64
+    scale::Bool
 end
-ResidualPCA(; pratio::Real = 1.0) = ResidualPCA(Float64(pratio))
+function ResidualPCA(; pratio::Real = 1.0, scale::Bool = true)
+    ResidualPCA(Float64(pratio), scale)
+end
 
 """
     ResidualCopula(; family=GaussianCopula)

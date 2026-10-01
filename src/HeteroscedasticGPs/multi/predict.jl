@@ -846,21 +846,24 @@ function Random.rand(
     return Ỹ_samp .* scale .+ gp.std.mean
 end
 
-## ResidualCopula ##
+## ResidualCopula / ResidualPCA (scaled residuals) ##
 #
-# Marginals (mean/var) come from `base`. cov and rand add the copula-coupled noise
-# ϵ(x) ⊙ Φ⁻¹(U) to independent signal posteriors.
+# Both add coupled noise ϵ(x) ⊙ ξ to the independent signal posteriors of `base`:
+# ξ = Φ⁻¹(U), U ~ copula, or ξ = W s(x) + δ. Copula marginals equal `base`'s.
 
+const _FiniteScaledGP{T, P, D} = FiniteMOGP{T, P, D,
+    <:Union{ResidualCopulaGP, ResidualPCAGP}}
 const _FiniteCopulaGP{T, P, D} = FiniteMOGP{T, P, D, <:ResidualCopulaGP}
+const _FiniteResidualPCAGP{T, P, D} = FiniteMOGP{T, P, D, <:ResidualPCAGP}
 
-_base_fgp(fgp::_FiniteCopulaGP) = FiniteMOGP(fgp.gp.base, fgp.X)
+_base_fgp(fgp::_FiniteScaledGP) = FiniteMOGP(fgp.gp.base, fgp.X)
 
 Statistics.mean(fgp::_FiniteCopulaGP) = mean(_base_fgp(fgp))
 Statistics.var(fgp::_FiniteCopulaGP) = var(_base_fgp(fgp))
 StatsBase.mean_and_var(fgp::_FiniteCopulaGP) = mean_and_var(_base_fgp(fgp))
 
 # Signal posterior mean, signal (epistemic) variance, and noise variance ϵ², each D×N
-function _copula_parts(fgp::_FiniteCopulaGP{T}) where {T}
+function _base_parts(fgp::_FiniteScaledGP{T}) where {T}
     X = ColVecs(fgp.X)
     ms = fgp.gp.base.models
     fs = [mean_and_var(_signal_post(m)(X, zero(T))) for m in ms]
@@ -881,14 +884,15 @@ function Statistics.cov(fgp::_FiniteCopulaGP)
 end
 
 function StatsBase.mean_and_cov(fgp::_FiniteCopulaGP)
-    μ, σ²_f, ϵ² = _copula_parts(fgp)
+    μ, σ²_f, ϵ² = _base_parts(fgp)
     ϵ = sqrt.(ϵ²)
     R = fgp.gp.R_ns
     Σ = stack(ϵ[:, n] .* R .* ϵ[:, n]' + Diagonal(σ²_f[:, n]) for n in axes(ϵ, 2))
     return μ, Σ
 end
 
-function Random.rand(rng::Random.AbstractRNG, fgp::_FiniteCopulaGP{T}) where {T}
+# Joint signal draws (D×N) and noise scale ϵ (D×N) of `base` at `fgp.X`
+function _signal_draws_and_scale(rng::Random.AbstractRNG, fgp::_FiniteScaledGP{T}) where {T}
     X = ColVecs(fgp.X)
     ms = fgp.gp.base.models
     # Same jitter-escalation mechanism as `_indep_rand`, on the noiseless signal posterior.
@@ -896,8 +900,12 @@ function Random.rand(rng::Random.AbstractRNG, fgp::_FiniteCopulaGP{T}) where {T}
         first(_fit_with_jitter(T(1e-10), T(default_epistemic_δmax)) do δ_curr
             rand(rng, _signal_post(m)(X, δ_curr))
         end) for m in ms; dims = 1)
-    ϵ = sqrt.(stack(_noise_var(m, X) for m in ms; dims = 1))
-    ξ = quantile.(Normal(), rand(rng, fgp.gp.copula, length(X)))
+    return F, sqrt.(stack(_noise_var(m, X) for m in ms; dims = 1))
+end
+
+function Random.rand(rng::Random.AbstractRNG, fgp::_FiniteCopulaGP{T}) where {T}
+    F, ϵ = _signal_draws_and_scale(rng, fgp)
+    ξ = quantile.(Normal(), rand(rng, fgp.gp.copula, size(F, 2)))
     return F .+ ϵ .* T.(ξ)
 end
 
@@ -919,6 +927,51 @@ function Distributions._rand!(
 end
 
 function _point_dist(gp::ResidualCopulaGP, z::AbstractVector)
-    μ, σ²_f, ϵ² = _copula_parts(gp(z))
+    μ, σ²_f, ϵ² = _base_parts(gp(z))
     return _CopulaPointDist(vec(μ), sqrt.(vec(σ²_f)), sqrt.(vec(ϵ²)), gp.copula)
+end
+
+## ResidualPCA (scaled residuals) ##
+
+# PC-score variances σ_k²(x) at `X` (K×N), following the noise model of `base`
+function _pc_var(gp::ResidualPCAGP{T, P, D, <:IndependentHomoscedasticGP}, X) where {
+        T, P, D}
+    repeat(gp.λ_pc, 1, length(X))
+end
+function _pc_var(gp::ResidualPCAGP{T, P, D, <:IndependentImprovedMLHGP}, X) where {T, P, D}
+    v = first(gp.base.models).v
+    s_v = T(correction_factor(v))
+    return stack(T.(moment_to_noise_var(mean(m.ρ(X)), v, s_v)) for m in gp.pcs; dims = 1)
+end
+function _pc_var(gp::ResidualPCAGP{T, P, D, <:IndependentMLHGP}, X) where {T, P, D}
+    stack(_noise_var(m, X) for m in gp.pcs; dims = 1)
+end
+
+function StatsBase.mean_and_cov(fgp::_FiniteResidualPCAGP)
+    gp = fgp.gp
+    μ, σ²_f, ϵ² = _base_parts(fgp)
+    σ²_z = _pc_var(gp, ColVecs(fgp.X))
+    Σ_res = gp.W_res * gp.W_res'
+    ϵ = sqrt.(ϵ²)
+    Σ = stack(ϵ[:, n] .* (gp.W * Diagonal(σ²_z[:, n]) * gp.W' + Σ_res) .* ϵ[:, n]' +
+              Diagonal(σ²_f[:, n]) for n in axes(ϵ, 2))
+    return μ, Σ
+end
+
+Statistics.mean(fgp::_FiniteResidualPCAGP) = mean(_base_fgp(fgp))
+Statistics.cov(fgp::_FiniteResidualPCAGP) = last(mean_and_cov(fgp))
+Statistics.var(fgp::_FiniteResidualPCAGP) = _diag_stack(cov(fgp))
+function StatsBase.mean_and_var(fgp::_FiniteResidualPCAGP)
+    μ, Σ = mean_and_cov(fgp)
+    return μ, _diag_stack(Σ)
+end
+
+function Random.rand(rng::Random.AbstractRNG, fgp::_FiniteResidualPCAGP{T}) where {T}
+    gp = fgp.gp
+    F, ϵ = _signal_draws_and_scale(rng, fgp)
+    σ_z = sqrt.(_pc_var(gp, ColVecs(fgp.X)))
+    N = size(F, 2)
+    ξ = gp.W * (σ_z .* randn(rng, T, size(σ_z))) .+
+        gp.W_res * randn(rng, T, size(gp.W_res, 2), N)
+    return F .+ ϵ .* ξ
 end

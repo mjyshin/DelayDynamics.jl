@@ -214,8 +214,8 @@ variance. The result is PSD by construction. No eigenvalue flooring is needed.
 
 # Fit via
 ```julia
-fit(GaussianProcess, X, Y; corr=ResidualPCA())                    # default noise=ImprovedMLHGP()
-fit(GaussianProcess, X, Y; corr=ResidualPCA(pratio=0.95))        # retain 95% noise variance
+fit(GaussianProcess, X, Y; corr=ResidualPCA(scale=false))                # default noise=ImprovedMLHGP()
+fit(GaussianProcess, X, Y; corr=ResidualPCA(scale=false, pratio=0.95))   # retain 95% noise variance
 ```
 
 # Limitations
@@ -307,8 +307,8 @@ Here it uses the AbstractMLHGP EM loop applied to each PC residual series.
 
 # Fit via
 ```julia
-fit(GaussianProcess, X, Y; corr=ResidualPCA(), noise=MLHGP())
-fit(GaussianProcess, X, Y; corr=ResidualPCA(), noise=MLHGP(max_iter=30, tol=1e-5))
+fit(GaussianProcess, X, Y; corr=ResidualPCA(scale=false), noise=MLHGP())
+fit(GaussianProcess, X, Y; corr=ResidualPCA(scale=false), noise=MLHGP(max_iter=30, tol=1e-5))
 ```
 """
 struct ResidualPCAMLHGP{T <: AbstractFloat, P, D} <: AbstractHeteroscedasticGP{T}
@@ -385,7 +385,7 @@ The noise part is input-independent. Only `epistemic(x)` varies with x.
 
 # Fit via
 ```julia
-fit(GaussianProcess, X, Y; corr=ResidualPCA(), noise=Homoscedastic())
+fit(GaussianProcess, X, Y; corr=ResidualPCA(scale=false), noise=Homoscedastic())
 ```
 """
 struct ResidualPCAHomoscedasticGP{T <: AbstractFloat, P, D} <: AbstractHomoscedasticGP{T}
@@ -806,6 +806,79 @@ function (gp::ResidualCopulaGP{T, 1})(X::AbstractVector{<:Real}) where {T}
     FiniteMOGP(gp, reshape(float.(X), 1, :))
 end
 
+## ResidualPCA (scaled residuals) ##
+
+"""
+    ResidualPCAGP{T, P, D, G, M}
+
+MO GP whose `D` outputs are independent GPs (`base`, any `Independent*` type), with noise
+shocks that share fixed principal directions `W` of input-dependent size. At a query point `x`:
+
+```
+y = f(x) + ϵ(x) ⊙ (W s(x) + W_res r),   s_k(x) ~ N(0, σ_k²(x)),   r ~ N(0, I)
+```
+
+where `f_d` is output `d`'s signal posterior and `ϵ_d²(x)` its noise variance. `W` is the
+PCA of `base`'s leave-one-out standardized residuals [1], the same residuals
+[`ResidualCopulaGP`](@ref) fits its copula to. `σ_k²(x)` follows the noise model of `base`:
+constant `λ_pc[k]` (`Homoscedastic`), a moment GP on `|s_k|^v` (`ImprovedMLHGP`), or an
+`SOMLHGP` on `s_k` (`MLHGP`). `var` differs from `base`'s, since `σ_k²(x)` also sets the
+per-output noise size.
+
+# Fields
+- `base`   : the `Independent*` GP giving each output's signal and noise scale `ϵ(x)`
+- `W`      : `D×K` retained principal directions (`W'W = I`)
+- `λ_pc`   : `K` retained principal variances
+- `W_res`  : `D×(D-K)` dropped directions scaled by the square root of their variances
+- `pcs`    : per-PC variance models (empty for `Homoscedastic`)
+- `mean_a` : mean of `1 - H_ii` over the training points; see [`ResidualCopulaGP`](@ref)
+
+# Fit via
+```julia
+fit(GaussianProcess, X, Y; corr=ResidualPCA())               # default noise=ImprovedMLHGP()
+fit(GaussianProcess, X, Y; corr=ResidualPCA(pratio=0.95))
+```
+
+[1] - C. E. Rasmussen and C. K. I. Williams. "Gaussian Processes for Machine Learning",
+§5.4.2. MIT Press. 2006.
+"""
+struct ResidualPCAGP{T <: AbstractFloat, P, D, G <: _IndependentMOGP{T, P, D},
+    M <: GaussianProcess{T}} <: GaussianProcess{T}
+    base::G
+    W::Matrix{T}
+    λ_pc::Vector{T}
+    W_res::Matrix{T}
+    pcs::Vector{M}
+    mean_a::T
+
+    function ResidualPCAGP(base::G, W::AbstractMatrix, λ_pc::AbstractVector,
+            W_res::AbstractMatrix, pcs::Vector{M},
+            mean_a::Real) where {
+            T, P, D, G <: _IndependentMOGP{T, P, D}, M <: GaussianProcess{T}}
+        K = length(λ_pc)
+        size(W) == (D, K) || throw(DimensionMismatch("W must be $(D)×$(K), got $(size(W))"))
+        size(W_res, 1) == D || throw(DimensionMismatch("W_res must have $D rows"))
+        length(pcs) in (0, K) || throw(DimensionMismatch("need 0 or $K PC variance models"))
+        return new{T, P, D, G, M}(base, Matrix{T}(W), Vector{T}(λ_pc), Matrix{T}(W_res),
+            pcs, T(mean_a))
+    end
+end
+
+indim(::ResidualPCAGP{T, P}) where {T, P} = P
+outdim(::ResidualPCAGP{T, P, D}) where {T, P, D} = D
+
+function FiniteMOGP(gp::G, X::AbstractMatrix) where {
+        T, P, D, G <: ResidualPCAGP{T, P, D}}
+    FiniteMOGP{T, P, D, G}(gp, Matrix{T}(X))
+end
+
+(gp::ResidualPCAGP)(X::AbstractMatrix{<:Real}) = FiniteMOGP(gp, X)
+(gp::ResidualPCAGP)(x::AbstractVector{<:Real}) = FiniteMOGP(gp, reshape(x, :, 1))
+(gp::ResidualPCAGP{T, 1})(x::Real) where {T} = FiniteMOGP(gp, reshape([float(x)], 1, 1))
+function (gp::ResidualPCAGP{T, 1})(X::AbstractVector{<:Real}) where {T}
+    FiniteMOGP(gp, reshape(float.(X), 1, :))
+end
+
 ## MO union alias ##
 #
 # Defined here, after all concrete correlated types. This lets it include them alongside
@@ -819,7 +892,7 @@ Union of all multi-output (MO) GP types. It includes the abstract family types
 It also includes the concrete correlated types ([`ResidualPCAImprovedMLHGP`](@ref),
 [`ResidualPCAMLHGP`](@ref), [`DualPCAImprovedMLHGP`](@ref), [`DualPCAMLHGP`](@ref),
 [`ResidualPCAHomoscedasticGP`](@ref), [`DualPCAHomoscedasticGP`](@ref),
-[`ResidualCopulaGP`](@ref)).
+[`ResidualCopulaGP`](@ref), [`ResidualPCAGP`](@ref)).
 
 Useful for dispatch and `isa` checks across all MO GPs:
 
@@ -831,5 +904,5 @@ const MOGaussianProcess = Union{
     AbstractMOHomoscedasticGP, AbstractMOMLHGP, AbstractMOImprovedMLHGP,
     ResidualPCAImprovedMLHGP, ResidualPCAMLHGP, DualPCAImprovedMLHGP,
     DualPCAMLHGP, ResidualPCAHomoscedasticGP, DualPCAHomoscedasticGP,
-    ResidualCopulaGP
+    ResidualCopulaGP, ResidualPCAGP
 }

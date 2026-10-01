@@ -10,7 +10,7 @@ Train a [`Decoder`](@ref) from phase coordinates `z` to data `y` (auto-aligned).
 - `corr`: output-coupling strategy, mirroring [`Propagator`](@ref)'s convention.
   `false`/[`Independent`](@ref)`()` trains independent per-output GPs;
   `true`/[`DualPCA`](@ref)`()` trains `DualPCAImprovedMLHGP`;
-  [`ResidualPCA`](@ref)`()` trains `ResidualPCA*`. Left at its default
+  [`ResidualPCA`](@ref)`()` trains [`ResidualPCAGP`](@ref). Left at its default
   (`nothing`), resolves to `true` if `vars_corr` is given, else `false`.
 - `vars_corr`: restricts coupling to a subset (default `nothing` = all); the
   rest use independent GPs. Falls back to all-independent if ≤1 variable

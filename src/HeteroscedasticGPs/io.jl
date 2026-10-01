@@ -91,6 +91,9 @@ function load_gp(path::AbstractString)
         elseif kind === :residual_copula
             return _load_residual_copula_mo(T, P, f)
 
+        elseif kind === :residual_pca
+            return _load_residual_pca_gp(T, P, f)
+
         else
             throw(ArgumentError("Unknown GP kind: $kind"))
         end

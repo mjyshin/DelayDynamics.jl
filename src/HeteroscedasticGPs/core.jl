@@ -247,6 +247,13 @@ end
 # Diagonal of (K + D)⁻¹ at the training points, from the posterior's stored Cholesky factor
 _inv_diag(ρ::AbstractGPs.PosteriorGP) = diag(inv(ρ.data.C))
 
+# Kernel evaluations can return Float64 for a Float32 GP: KernelFunctions' Matern32/52
+# `kappa` uses a bare `sqrt(3)`/`sqrt(5)` (upstream issue reported by the maintainer of this
+# package). The kernel matrices, and with them the fit-time Cholesky and gradients, then run
+# in Float64. Until that is fixed upstream, cast results that feed a dependent fit or a
+# typed container back to the GP's precision. Do not use this to hide Float64 outputs.
+_as_eltype(::Type{T}, x) where {T} = T.(x)
+
 """
     default_loo_hat_max
 

@@ -136,11 +136,9 @@ function (gp::SOMLHGP)(X::AbstractVector{<:AbstractVector}, δ::Real = false)
     gp.signal.ρ(X, Diagonal(_noise_var(gp, X) .+ eltype(gp)(δ)))
 end
 
-# Re-evaluating a kernel at new query points re-runs `kappa`, which for some kernels
-# (e.g. Matern32Kernel's bare `sqrt(3)`) doesn't preserve the input eltype — cast back
-# to the GP's own precision rather than trust whatever the kernel happened to return.
+# The noise GP's kernel may return Float64 at new query points (see `_as_eltype`)
 function _noise_var(gp::SOMLHGP, X::AbstractVector)
-    eltype(gp).(max.(0, exp.(mean(gp.noise.ρ(X)))))
+    _as_eltype(eltype(gp), max.(0, exp.(mean(gp.noise.ρ(X)))))
 end
 
 ## Improved AbstractMLHGP ##
@@ -214,10 +212,10 @@ function (gp::SOImprovedMLHGP)(X::AbstractVector{<:AbstractVector}, δ::Real = f
     gp.signal.ρ(X, Diagonal(_noise_var(gp, X) .+ eltype(gp)(δ)))
 end
 
-# Eltype cast back to the GP's precision for the same reason as `_noise_var(::SOMLHGP, X)`.
+# Cast for the same reason as `_noise_var(::SOMLHGP, X)`
 function _noise_var(gp::SOImprovedMLHGP, X::AbstractVector)
     s_v = eltype(gp)(correction_factor(gp.v))
-    eltype(gp).(moment_to_noise_var(mean(gp.noise.ρ(X)), gp.v, s_v))
+    _as_eltype(eltype(gp), moment_to_noise_var(mean(gp.noise.ρ(X)), gp.v, s_v))
 end
 
 _signal_post(gp::Union{SOMLHGP, SOImprovedMLHGP}) = gp.signal.ρ

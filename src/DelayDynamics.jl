@@ -27,6 +27,7 @@ using SciMLBase
 # definitions in dynamics/sciml.jl. We do not use `import`. `using` already
 # brings these into scope for calls and re-export, so there is no shadowing.
 export DiscreteProblem, EnsembleProblem, EnsembleSolution, EnsembleSummary, solve, remake
+export EnsembleSerial, EnsembleThreads
 @reexport using Statistics
 @reexport using StatsBase
 using UMAP

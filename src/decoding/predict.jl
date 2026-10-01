@@ -34,23 +34,30 @@ _dec_fgp_rand(rng, fgp) = reshape(rand(rng, fgp), 1, :)
 _dec_gp_mean(gp, X) = _dec_fgp_mean(_dec_finite_gp(gp, X))
 _dec_gp_var(gp, X) = _dec_fgp_var(_dec_finite_gp(gp, X))
 _dec_gp_std(gp, X) = _dec_fgp_std(_dec_finite_gp(gp, X))
-# Inside `_with_point_cache` (Monte Carlo mean/var, which use only per-point moments),
-# each column is drawn from its cached single-point distribution, independently across columns.
+# Each column drawn from its single-point distribution, independently across columns. Used
+# for one query point, and inside a point table (Monte Carlo mean/var and batched stepping,
+# which use only per-point distributions). Decoder inputs come from an earlier draw in the
+# same step, so the requests are `dependent` (see `_point_dist_cached`).
 function _dec_point_rand(rng, gp, X)
-    stack(eachcol(X)) do x
-        rand(rng, _point_cached(() -> HeteroscedasticGPs._point_dist(gp, x), gp, x, :dist))
+    D = HeteroscedasticGPs.outdim(gp)
+    return stack(eachcol(X)) do x
+        d = _point_dist_cached(gp, x; dependent = true)
+        d === nothing ? zeros(eltype(gp), D) :
+        (d isa Normal ? [rand(rng, d)] : rand(rng, d))
     end
 end
 
+_dec_pointwise(X) = size(X, 2) == 1 || _in_point_cache()
+
 function _dec_gp_rand(rng, gp::MOGaussianProcess, X)
-    _in_point_cache() && return _dec_point_rand(rng, gp, X)
+    _dec_pointwise(X) && return _dec_point_rand(rng, gp, X)
     return _dec_fgp_rand(rng, _dec_finite_gp(gp, X))
 end
 # SO jitter must be injected before `FiniteGP` construction (an already-built `fgp`'s
 # noise diagonal can't be patched after the fact), so this retries here rather than in
 # `_dec_fgp_rand` — same reasoning as `_indep_rand` (multi/predict.jl).
 function _dec_gp_rand(rng, gp::SOGaussianProcess, X)
-    _in_point_cache() && return reshape(_dec_point_rand(rng, gp, X), 1, :)
+    _dec_pointwise(X) && return _dec_point_rand(rng, gp, X)
     T = eltype(gp)
     δ_max = T(HeteroscedasticGPs.default_sample_δmax)
     samp, δ_used = HeteroscedasticGPs._fit_with_jitter(zero(T), δ_max) do δ_curr

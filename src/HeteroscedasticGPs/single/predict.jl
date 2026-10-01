@@ -22,14 +22,28 @@ function _safe_marginals(fx)
 end
 
 """
+    _point_dists(gp, X::AbstractMatrix) -> Vector
+
+Predictive distribution of `gp` at each column of `X`, each on its own: one batched
+prediction, but no correlation across columns. `rand(rng, _point_dists(gp, X)[n])` has the
+distribution of `rand(rng, gp(X[:, n]))`. Used to draw many independent samples (e.g. one
+per ensemble trajectory) from one prediction.
+"""
+_point_dists(gp::SOGaussianProcess, X::AbstractMatrix) = _safe_marginals(gp(ColVecs(X)))
+
+"""
     _point_dist(gp, z::AbstractVector) -> Sampleable
 
-Predictive distribution of `gp` at the single input `z`, for drawing many samples from one
-prediction. `rand(rng, _point_dist(gp, z))` has the distribution of `rand(rng, gp(z))`.
+[`_point_dists`](@ref) at the single input `z`.
 """
-function _point_dist(gp::SOGaussianProcess, z::AbstractVector)
-    only(_safe_marginals(gp(ColVecs(reshape(z, :, 1)))))
-end
+_point_dist(gp, z::AbstractVector) = only(_point_dists(gp, reshape(z, :, 1)))
+
+"""
+    _point_marginals(d) -> Vector{<:Normal}
+
+Per-output marginal `Normal`s of a point distribution from [`_point_dists`](@ref).
+"""
+_point_marginals(d::Normal) = [d]
 
 """
     (gp::SOGaussianProcess)(x::AbstractVector{<:Real}) -> Normal

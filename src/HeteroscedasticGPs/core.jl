@@ -120,6 +120,10 @@ default_g_tol(n::Integer) = min(4.0e-5 * sqrt(n), 1.0e-2)
 # catching a hung fit mid-run: the live backtrace sat inside `_chol!`, reached
 # through ForwardDiff's `vector_mode_gradient!` — see git history around
 # 2026-07-03 for the incident.
+# Other reverse-mode backends work through the `backend` keyword, e.g. `using Mooncake`
+# then `backend = AutoMooncake(; config = nothing)`. Mooncake fits ran 1.3× faster once
+# compiled but compile per new argument-type signature (~10 s each), so it is not the
+# default.
 const default_backend = AutoZygote()
 
 function optimize_loss(

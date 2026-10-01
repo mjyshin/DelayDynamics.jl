@@ -15,7 +15,9 @@ Returns a [`SOHomoscedasticGP`](@ref).
 factorization fails, the jitter increases by 10× each retry, until it succeeds or
 `δ > δ_max`.
 
-`kwargs` go to the LBFGS hyperparameter optimizer (`iterations`, `g_tol`, `show_trace`, …).
+`kwargs` go to the LBFGS hyperparameter optimizer (`iterations`, `g_tol`, `show_trace`,
+`backend`, …). `backend` is the reverse-mode AD backend, `AutoZygote()` by default; any
+other DifferentiationInterface reverse-mode backend works once its package is loaded.
 `g_tol` defaults to [`default_g_tol`](@ref)`(n)`, a gradient tolerance that grows like `√n`
 with the number of training points `n`; pass a number to fix it.
 

@@ -24,8 +24,9 @@ using Test
         @test prop.vars_corr == [1, 2, 3]
         @test size(prop) == (2, 3, 1)
 
-        # With pratio=1 all noise PCs retained → λ_res ≈ zeros
-        @test all(iszero, prop.gps_corr[1].λ_res)
+        # With pratio=1 all noise PCs retained → no dropped components
+        @test prop.gps_corr[1] isa ResidualPCAGP
+        @test size(prop.gps_corr[1].W_res, 2) == 0
 
         fp = prop(z_raw[:, end])
         @test size(fp) == (2, 3, 1)
@@ -90,12 +91,12 @@ using Test
         @test !isempty(prop.vars_indep)
     end
 
-    @testset "pratio_noise < 1 — residual dims non-zero" begin
+    @testset "pratio < 1 — dropped components kept" begin
         prop = DataValuePropagator(z_sss, y_sss;
-            Δt = 1, corr = DualPCA(pratio_noise = 0.8), noise = Homoscedastic())
+            Δt = 1, corr = ResidualPCA(pratio = 0.8), noise = Homoscedastic())
         gp = prop.gps_corr[1]
-        @test !all(iszero, gp.λ_res)
-        @test size(gp.W, 2) < 3   # K < D retained noise PCs (W is noise basis in DualPCA)
+        @test size(gp.W, 2) < 3
+        @test size(gp.W_res, 2) == 3 - size(gp.W, 2)
 
         fp = prop(z_raw[:, end])
         y_next = rand(fp)
@@ -103,8 +104,8 @@ using Test
     end
 
     @testset "Correlated sampling — cross-output covariance is wired through" begin
-        # Correlation-recovery correctness of the underlying DualPCA noise basis is
-        # covered by test/subpkg/test_corr_het_gps.jl; here we only check that the
+        # Correlation-recovery correctness of the underlying GP is covered by
+        # test/subpkg/test_residual_pca_gp.jl; here we only check that the
         # corr=true kwarg actually wires a non-diagonal predictive covariance into the
         # propagator's stored GP (not that it's numerically accurate).
         prop = DataValuePropagator(
@@ -129,8 +130,8 @@ using Test
     @testset "aggregator default flip: Mixture vs MomentMatching cross-dim correlation" begin
         # Regression guard for the aggregator default change (MomentMatching() -> Mixture()):
         # Mixture samples jointly per lag, preserving the fitted cross-dimension correlation
-        # (dims 1,2 correlate at ρ≈0.9 in y-space, inherited through the DualPCA noise
-        # basis); MomentMatching collapses to independent per-dimension marginals, discarding
+        # (dims 1,2 correlate at ρ≈0.9 in y-space, inherited through the coupled
+        # noise); MomentMatching collapses to independent per-dimension marginals, discarding
         # it. A test that would actually fail if the default were silently reverted to
         # MomentMatching(), not just a type/length check.
         prop = DataValuePropagator(

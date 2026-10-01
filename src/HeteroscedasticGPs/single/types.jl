@@ -84,7 +84,7 @@ _noise_var(gp::SOHomoscedasticGP, X::AbstractVector) = fill(gp.θ.ϵ^2, length(X
 
 Abstract family type for most-likely-heteroscedastic-GP predictors (Kersting et al.
 2007). Concrete subtypes: [`SOMLHGP`](@ref) (single-output) and [`AbstractMOMLHGP`](@ref)
-(multi-output, abstract parent of `IndependentMLHGP` and `ResidualPCAMLHGP`).
+(multi-output, abstract parent of `IndependentMLHGP`).
 
 Use `fit(AbstractMLHGP, X, y)` for SO or `fit(AbstractMLHGP, X, Y)` for MO.
 """
@@ -151,8 +151,7 @@ end
 Abstract family type for improved most-likely-heteroscedastic-GP predictors
 (Zhang & Ni 2020). Concrete subtypes: [`SOImprovedMLHGP`](@ref) (single-output)
 and [`AbstractMOImprovedMLHGP`](@ref) (multi-output, abstract parent of
-`IndependentImprovedMLHGP`, [`ResidualPCAImprovedMLHGP`](@ref), and
-[`DualPCAImprovedMLHGP`](@ref)).
+`IndependentImprovedMLHGP`).
 
 Use `fit(AbstractImprovedMLHGP, X, y)` for SO or `fit(AbstractImprovedMLHGP, X, Y)` for MO.
 """

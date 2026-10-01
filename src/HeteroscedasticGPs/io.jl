@@ -70,24 +70,6 @@ function load_gp(path::AbstractString)
                kind === :indep_mlhgp
             return _load_independent_mo(kind, T, P, f["D"], f)
 
-        elseif kind === :residual_pca_improved_mlhgp
-            return _load_residual_pca_mo(T, P, f)
-
-        elseif kind === :residual_pca_mlhgp
-            return _load_residual_pca_mlhgp_mo(T, P, f)
-
-        elseif kind === :dual_pca_improved_mlhgp
-            return _load_dual_pca_imlhgp_mo(T, P, f)
-
-        elseif kind === :dual_pca_mlhgp
-            return _load_dual_pca_mlhgp_mo(T, P, f)
-
-        elseif kind === :residual_pca_homoscedastic
-            return _load_residual_pca_hom_mo(T, P, f)
-
-        elseif kind === :dual_pca_homoscedastic
-            return _load_dual_pca_hom_mo(T, P, f)
-
         elseif kind === :residual_copula
             return _load_residual_copula_mo(T, P, f)
 

@@ -2,7 +2,7 @@
 #
 # SciML/MLJ-style strategy objects controlling *how* a GP is fit. These are
 # immutable spec (algorithm) objects — the counterpart of the fitted-result
-# types (`SOMLHGP`, `DualPCAImprovedMLHGP`, …). Each spec bundles the
+# types (`SOMLHGP`, `ResidualPCAGP`, …). Each spec bundles the
 # hyperparameters that belong to that strategy, so they no longer clutter the
 # `fit`/constructor keyword surface. Consumed by `fit(GaussianProcess, …)` and
 # dispatched via multiple dispatch instead of `Symbol` `if/elseif` chains
@@ -71,12 +71,11 @@ Heteroscedastic(; v::Int = 1, loo_correct::Bool = false) = ImprovedMLHGP(v, loo_
 Supertype for the output-coupling spec passed as `corr=…`. Concrete specs:
 
 - [`Independent`](@ref) — no coupling; one GP per output (default).
-- [`DualPCA`](@ref) — couples both the signal and noise subspaces via PCA.
-- [`ResidualPCA`](@ref) — couples only the noise/residual subspace via PCA.
-- [`ResidualCopula`](@ref) — couples only the noise through a copula.
+- [`ResidualPCA`](@ref) — couples the noise through an input-dependent Gaussian copula.
+- [`ResidualCopula`](@ref) — couples the noise through a constant copula of any family.
 
 The `corr` keyword also accepts `Bool` as a shorthand: `false`→`Independent()`,
-`true`→`DualPCA()` (the default correlated model). See [`_as_multioutput`](@ref).
+`true`→`ResidualPCA()` (the default coupled model). See [`_as_multioutput`](@ref).
 """
 abstract type MultiOutput end
 
@@ -84,36 +83,17 @@ abstract type MultiOutput end
 struct Independent <: MultiOutput end
 
 """
-    DualPCA(; pratio_signal=1.0, pratio_noise=1.0)
+    ResidualPCA(; pratio=1.0)
 
-Couple outputs through a signal PCA basis and a noise PCA basis. `pratio_signal`/
-`pratio_noise` are the explained-variance ratios that set how many signal/noise
-principal components are retained.
-"""
-struct DualPCA <: MultiOutput
-    pratio_signal::Float64
-    pratio_noise::Float64
-end
-function DualPCA(; pratio_signal::Real = 1.0, pratio_noise::Real = 1.0)
-    DualPCA(Float64(pratio_signal), Float64(pratio_noise))
-end
-
-"""
-    ResidualPCA(; pratio=1.0, scale=true)
-
-Couple outputs' noise through a principal-component basis of their residuals. `pratio` is
-the explained-variance ratio setting how many principal components are retained.
-`scale=true` uses the same leave-one-out residuals as [`ResidualCopula`](@ref), each
-divided by its output's own noise scale ([`ResidualPCAGP`](@ref)); `scale=false` uses
-unscaled residuals ([`ResidualPCAImprovedMLHGP`](@ref) and its noise-model variants).
+Couple the outputs' noise through the principal components of their leave-one-out
+residuals, each divided by its output's own noise scale (the residuals
+[`ResidualCopula`](@ref) uses). `pratio` is the explained-variance ratio setting how many
+principal components may vary with the input. See [`ResidualPCAGP`](@ref).
 """
 struct ResidualPCA <: MultiOutput
     pratio::Float64
-    scale::Bool
 end
-function ResidualPCA(; pratio::Real = 1.0, scale::Bool = true)
-    ResidualPCA(Float64(pratio), scale)
-end
+ResidualPCA(; pratio::Real = 1.0) = ResidualPCA(Float64(pratio))
 
 """
     ResidualCopula(; family=GaussianCopula)
@@ -137,7 +117,7 @@ ResidualCopula(; family = GaussianCopula) = ResidualCopula(family)
     _as_multioutput(corr) -> MultiOutput
 
 Normalize a `corr` argument to a [`MultiOutput`](@ref) spec. Passes specs through
-unchanged; maps `false`→`Independent()` and `true`→`DualPCA()`.
+unchanged; maps `false`→`Independent()` and `true`→`ResidualPCA()`.
 """
 _as_multioutput(m::MultiOutput) = m
-_as_multioutput(b::Bool) = b ? DualPCA() : Independent()
+_as_multioutput(b::Bool) = b ? ResidualPCA() : Independent()

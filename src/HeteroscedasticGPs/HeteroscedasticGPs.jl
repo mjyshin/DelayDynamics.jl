@@ -30,9 +30,9 @@ include("single/predict.jl")     # SO callable interface (uses SOGaussianProcess
 include("single/io.jl")          # SO save_gp/load_gp helpers; _GP_FORMAT_VERSION
 
 include("multi/types.jl")        # AbstractMOHomoscedasticGP/AbstractMOMLHGP/AbstractMOImprovedMLHGP, FiniteMOGP,
-# Independent*/ResidualPCA*/DualPCA* concrete types, MOGaussianProcess Union
-include("multi/fit.jl")          # _fit_independent_mo, _fit_residual_pca_*_mo, _fit_dual_pca_*_mo, _fit_coupled, _fit_mo_dispatch
-include("multi/predict.jl")      # Independent*/ResidualPCA*/DualPCA* statistics
+# Independent*/ResidualCopulaGP/ResidualPCAGP concrete types, MOGaussianProcess Union
+include("multi/fit.jl")          # _fit_independent_mo, _fit_residual_copula_mo, _fit_residual_pca_mo, _fit_coupled, _fit_mo_dispatch
+include("multi/predict.jl")      # Independent*/ResidualCopulaGP/ResidualPCAGP statistics
 include("multi/io.jl")           # MO save_gp/_load_*_mo functions (built on single/io.jl's per-model helpers)
 
 include("io.jl")                 # top-level load_gp dispatcher
@@ -57,13 +57,11 @@ export MOGaussianProcess
 ## MO concrete types ##
 export FiniteMOGP
 export IndependentHomoscedasticGP, IndependentMLHGP, IndependentImprovedMLHGP
-export ResidualPCAImprovedMLHGP, ResidualPCAMLHGP, DualPCAImprovedMLHGP
-export DualPCAMLHGP, ResidualPCAHomoscedasticGP, DualPCAHomoscedasticGP
 export ResidualCopulaGP, ResidualPCAGP
 
 ## Algorithm specs (noise + output coupling) ##
 export NoiseModel, Homoscedastic, MLHGP, ImprovedMLHGP, Heteroscedastic
-export MultiOutput, Independent, DualPCA, ResidualPCA, ResidualCopula
+export MultiOutput, Independent, ResidualPCA, ResidualCopula
 # Copula families accepted by `ResidualCopula(; family)`
 export GaussianCopula, TCopula
 export _as_multioutput

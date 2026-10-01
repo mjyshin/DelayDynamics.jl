@@ -102,12 +102,8 @@ using Statistics
 
     @testset "_point_dist matches rand for every MO type" begin
         S = 5_000
-        specs = [(false, ImprovedMLHGP()), (ResidualPCA(scale = false), ImprovedMLHGP()),
-            (ResidualPCA(scale = false), MLHGP()), (
-                ResidualPCA(scale = false), Homoscedastic()),
-            (DualPCA(), ImprovedMLHGP()), (DualPCA(), MLHGP()), (
-                DualPCA(), Homoscedastic()),
-            (ResidualPCA(), ImprovedMLHGP()), (ResidualPCA(), Homoscedastic())]
+        specs = [(false, ImprovedMLHGP()), (ResidualPCA(), ImprovedMLHGP()),
+            (ResidualPCA(), Homoscedastic())]
         for (corr, noise) in specs
             g = fit(GaussianProcess, X, ColVecs(Y); corr = corr, noise = noise)
             A = reduce(hcat, [vec(rand(rng, g([0.3]))) for _ in 1:S])

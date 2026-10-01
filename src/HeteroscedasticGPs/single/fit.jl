@@ -115,7 +115,7 @@ Algorithm per iteration:
 Stops after `max_iter` iterations regardless of convergence.
 
 Step 2's LOO correction is not in Kersting et al. (2007) — see
-`docs/src/correlated_heteroscedastic_derivation.md` §5 for why it's needed anyway (the
+`docs/src/coupled_noise.md` §4 for why it's needed anyway (the
 paper's own `σ²_fi+ϵ²_i` term happens to *partly* offset the same bias, by an unrelated
 argument, but not fully), the empirical evidence for applying it here, and this fix's
 known limits.
@@ -175,7 +175,7 @@ function fit(
         σ²_y = σ²_f .+ ϵ²
 
         # LOO-correct the residual before squaring it into g² (see this function's
-        # docstring §2, and correlated_heteroscedastic_derivation.md §5): μ_y is gp_1's
+        # docstring §2, and coupled_noise.md §4): μ_y is gp_1's
         # own posterior mean at its own training points, so `y - μ_y` is attenuated by
         # each point's hat-matrix leverage before this correction.
         r = T.(y .- μ_y)
@@ -247,13 +247,13 @@ Algorithm:
 
 `loo_correct`: `μ_1(xᵢ)` is `gp_1`'s own posterior mean at its own training points, so
 `rᵢ` is attenuated by that point's hat-matrix leverage — the same mechanism documented
-for [`fit(::Type{AbstractMLHGP})`](@ref)'s `g²` and for the multi-output residual-PCA
-noise model (`docs/src/correlated_heteroscedastic_derivation.md` §1.5). Unlike those two,
+for [`fit(::Type{AbstractMLHGP})`](@ref)'s `g²` and for the multi-output coupled-noise
+residuals (`docs/src/coupled_noise.md` §3). Unlike those two,
 correcting for it here does **not** reliably help: it clearly reduces bias when the true
 noise is close to constant, but in the one heteroscedastic-ground-truth regime tested so
 far, it made the recovered noise *function* worse (higher RMSE against the true `σ(x)`)
 even though it improved the bias in the highest-noise region. Off by default until that's
-better understood — see §5 of the derivation doc for the numbers and what a resolved
+better understood — see §4 of `docs/src/coupled_noise.md` for the numbers and what a resolved
 version would need. Pass `loo_correct=true` to opt in.
 
 Defaults to `SEKernel()`, like [`fit(::Type{AbstractHomoscedasticGP})`](@ref) — see

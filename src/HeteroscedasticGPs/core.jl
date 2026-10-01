@@ -16,9 +16,7 @@ Base.eltype(::GaussianProcess{T}) where {T} = T
 Abstract family type for all homoscedastic GPs. These are GPs with constant noise that
 does not depend on the input. Concrete subtypes are [`SOHomoscedasticGP`](@ref)
 (single-output) and [`AbstractMOHomoscedasticGP`](@ref) (multi-output, abstract parent
-of `IndependentHomoscedasticGP`). The correlated-but-constant-noise
-`ResidualPCAHomoscedasticGP`/`DualPCAHomoscedasticGP` types are also subtypes. This type
-lives here, not in `single/`, alongside [`AbstractHeteroscedasticGP`](@ref) — both share
+of `IndependentHomoscedasticGP`). This type lives here, not in `single/`, alongside [`AbstractHeteroscedasticGP`](@ref) — both share
 the same MO-and-SO shape.
 
 Use `fit(AbstractHomoscedasticGP, X, y)` for SO. Use `fit(AbstractHomoscedasticGP, X, Y)` for MO.
@@ -213,8 +211,8 @@ const default_sample_δmax = 1.0e-3
     default_epistemic_δmax
 
 Smaller jitter ceiling for retrying *pure-epistemic* (deliberately near-zero-noise)
-signal draws. See the `ResidualPCA*`/`DualPCA*` `rand` methods in `multi/predict.jl`,
-which sample `gp.signal[d].ρ(X, jitter)` with a baseline `jitter=1e-10`. This baseline
+signal draws. See `_signal_draws_and_scale` in `multi/predict.jl`, which samples each
+signal posterior at `X` with a baseline `jitter=1e-10`. This baseline
 avoids injecting aleatoric noise into what is documented as a noise-free draw.
 
 Contamination in the drawn sample scales as `sqrt(jitter)`, not `jitter`. So this
@@ -243,8 +241,11 @@ form of `ϵ²` is for `AbstractMLHGP`'s EM loop (`single/fit.jl`), whose signal 
 per-point noise from its second iteration onward.
 """
 function _hat_diag(ρ::AbstractGPs.PosteriorGP, ϵ²::Union{Real, AbstractVector{<:Real}})
-    return 1 .- ϵ² .* diag(inv(ρ.data.C))
+    return 1 .- ϵ² .* _inv_diag(ρ)
 end
+
+# Diagonal of (K + D)⁻¹ at the training points, from the posterior's stored Cholesky factor
+_inv_diag(ρ::AbstractGPs.PosteriorGP) = diag(inv(ρ.data.C))
 
 """
     default_loo_hat_max

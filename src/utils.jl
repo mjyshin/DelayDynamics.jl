@@ -36,7 +36,7 @@ end
     _resolve_corr(all_vars, corr, vars_corr) -> (vars_indep, vars_corr, coupling)
 
 Resolve which of `all_vars` are coupled. `corr` is `nothing`, a `Bool`, or a coupling
-strategy (a [`MultiOutput`](@ref), e.g. [`DualPCA`](@ref) or [`ResidualCopula`](@ref)). `vars_corr` is
+strategy (a [`MultiOutput`](@ref), e.g. [`ResidualPCA`](@ref) or [`ResidualCopula`](@ref)). `vars_corr` is
 `nothing` (couple all variables) or an explicit subset.
 
 `corr === nothing` resolves to `true` if `vars_corr` is given, else `false`. A coupled

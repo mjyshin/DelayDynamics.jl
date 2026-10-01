@@ -128,19 +128,6 @@ function _load_so_from_file(T, P, f, prefix)
     SOHomoscedasticGP{T, P}(build_post(k, θ, ColVecs(X), y, 0), θ, T(lml), k, X, y)
 end
 
-# Like _load_so_from_file, but uses build_het_post. Use this for SOHomoscedasticGPs
-# that were refit with a vector θ.ϵ (heteroscedastic per-point noise), e.g.
-# ResidualPCAImprovedMLHGP signal GPs. build_post uses θ.ϵ^2 (scalar assumption),
-# which fails on a vector.
-function _load_so_het_signal_from_file(T, P, f, prefix)
-    θ = f["$(prefix)_θ"]
-    X = f["$(prefix)_X"]
-    y = f["$(prefix)_y"]
-    lml = f["$(prefix)_lml"]
-    k = f["$(prefix)_kernel"]
-    SOHomoscedasticGP{T, P}(build_het_post(k, θ, ColVecs(X), y, 0), θ, T(lml), k, X, y)
-end
-
 function _load_imlhgp_from_file(T, P, f, prefix)
     θ_t = f["$(prefix)_θ_signal"]
     X_t = f["$(prefix)_X_signal"]

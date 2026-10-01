@@ -102,7 +102,7 @@ using Distributions: Normal
     end
 
     @testset "LOO residual correction (single-output MLHGP/ImprovedMLHGP)" begin
-        # docs/src/correlated_heteroscedastic_derivation.md §5: the same in-sample-residual
+        # docs/src/coupled_noise.md §4: the same in-sample-residual
         # attenuation bias that motivated the multi-output LOO fix (§1.5) is present in
         # both single-output algorithms. AbstractMLHGP now corrects for it unconditionally;
         # AbstractImprovedMLHGP exposes it as an opt-in `loo_correct` keyword (mixed

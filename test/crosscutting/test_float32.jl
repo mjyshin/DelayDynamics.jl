@@ -35,7 +35,7 @@ using AbstractGPs: ColVecs
         # full 3×3 cross product is unnecessary — one pass covering every noise/corr
         # value at least once is equivalent coverage at a third of the cost.
         noises = (Homoscedastic(), MLHGP(max_iter = 3), ImprovedMLHGP())
-        corrs = (false, DualPCA(), ResidualPCA())
+        corrs = (false, ResidualCopula(), ResidualPCA())
         for (noise, corr) in zip(noises, corrs)
             prop = Propagator(
                 emb, y_sss; prop_mode = JointMode(), extend_phase = true, asinh = true,
@@ -94,7 +94,7 @@ using AbstractGPs: ColVecs
         # 2×2×2=8 cross product: every (kernel,corr), (kernel,noise) and (corr,noise) pair
         # is still exercised at least once.
         kernels = (Matern32Kernel(), Matern52Kernel())
-        corrs = (DualPCA(), ResidualPCA())
+        corrs = (ResidualCopula(), ResidualPCA())
         noises = (MLHGP(max_iter = 3), ImprovedMLHGP())
         combos = (
             (kernels[1], corrs[1], noises[1]),

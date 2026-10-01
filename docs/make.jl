@@ -22,7 +22,7 @@ makedocs(
         "PaCMAPs" => "pacmaps.md",
         "HeteroscedasticGPs" => [
             "heteroscedasticgps.md",
-            "correlated_heteroscedastic_derivation.md"
+            "coupled_noise.md"
         ],
         "Interop" => "interop.md"
     ]

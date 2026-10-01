@@ -362,8 +362,8 @@ Fit a propagator.
 - `prop_mode::`[`PropMode`](@ref): rollout rule ([`DeltaMode`](@ref) /
   [`ValueMode`](@ref) / [`JointMode`](@ref)).
 - `corr`: output-coupling strategy. `false`/[`Independent`](@ref)`()` trains
-  independent GPs; `true`/[`ResidualPCA`](@ref)`()` couples via [`ResidualPCAGP`](@ref);
-  [`ResidualCopula`](@ref)`()` via [`ResidualCopulaGP`](@ref). Left at its default
+  independent GPs; `true`/[`ResidualCopula`](@ref)`()` couples via [`ResidualCopulaGP`](@ref);
+  [`ResidualPCA`](@ref)`()` via [`ResidualPCAGP`](@ref). Left at its default
   (`nothing`), resolves to `true` if `vars_corr` is given, else `false`. Coupling
   hyperparameters are fields of the spec (e.g. `ResidualPCA(pratio=…)`).
 - `vars_corr`: restricts coupling to a subset (default `nothing` = all); the

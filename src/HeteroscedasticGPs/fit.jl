@@ -5,8 +5,8 @@
 #                                 (Homoscedastic()/MLHGP()/ImprovedMLHGP(), default ImprovedMLHGP())
 #   corr::Union{Bool,MultiOutput} — output coupling strategy:
 #                               false / Independent()   → Independent* (default)
-#                               true  / ResidualPCA()   → ResidualPCAGP
-#                               ResidualCopula()        → ResidualCopulaGP
+#                               true  / ResidualCopula() → ResidualCopulaGP
+#                               ResidualPCA()           → ResidualPCAGP
 #   The coupling hyperparameters live on the spec itself: ResidualPCA(pratio),
 #   ResidualCopula(family).
 #
@@ -40,8 +40,8 @@ noise model; `corr::`[`MultiOutput`](@ref) selects the output coupling.
 | `corr`                        | Output coupling (per `noise` family)   |
 |-------------------------------|----------------------------------------|
 | `false` / `Independent()`     | `Independent*GP` (default)             |
-| `true` / `ResidualPCA()`      | [`ResidualPCAGP`](@ref)                |
-| `ResidualCopula(; family)`    | [`ResidualCopulaGP`](@ref)             |
+| `true` / `ResidualCopula()`   | [`ResidualCopulaGP`](@ref)             |
+| `ResidualPCA(; pratio)`       | [`ResidualPCAGP`](@ref)                |
 
 The coupling hyperparameters live on the spec: `ResidualPCA(pratio)` and
 `ResidualCopula(family)`.

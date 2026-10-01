@@ -75,7 +75,7 @@ Supertype for the output-coupling spec passed as `corr=…`. Concrete specs:
 - [`ResidualCopula`](@ref) — couples the noise through a constant copula of any family.
 
 The `corr` keyword also accepts `Bool` as a shorthand: `false`→`Independent()`,
-`true`→`ResidualPCA()` (the default coupled model). See [`_as_multioutput`](@ref).
+`true`→`ResidualCopula()` (the default coupled model). See [`_as_multioutput`](@ref).
 """
 abstract type MultiOutput end
 
@@ -117,7 +117,7 @@ ResidualCopula(; family = GaussianCopula) = ResidualCopula(family)
     _as_multioutput(corr) -> MultiOutput
 
 Normalize a `corr` argument to a [`MultiOutput`](@ref) spec. Passes specs through
-unchanged; maps `false`→`Independent()` and `true`→`ResidualPCA()`.
+unchanged; maps `false`→`Independent()` and `true`→`ResidualCopula()`.
 """
 _as_multioutput(m::MultiOutput) = m
-_as_multioutput(b::Bool) = b ? ResidualPCA() : Independent()
+_as_multioutput(b::Bool) = b ? ResidualCopula() : Independent()

@@ -9,8 +9,8 @@ Train a [`Decoder`](@ref) from phase coordinates `z` to data `y` (auto-aligned).
 - `vars`: which ambient data indices to map to. Default `1:D`, inferred from `y`.
 - `corr`: output-coupling strategy, mirroring [`Propagator`](@ref)'s convention.
   `false`/[`Independent`](@ref)`()` trains independent per-output GPs;
-  `true`/[`ResidualPCA`](@ref)`()` trains [`ResidualPCAGP`](@ref);
-  [`ResidualCopula`](@ref)`()` trains [`ResidualCopulaGP`](@ref). Left at its default
+  `true`/[`ResidualCopula`](@ref)`()` trains [`ResidualCopulaGP`](@ref);
+  [`ResidualPCA`](@ref)`()` trains [`ResidualPCAGP`](@ref). Left at its default
   (`nothing`), resolves to `true` if `vars_corr` is given, else `false`.
 - `vars_corr`: restricts coupling to a subset (default `nothing` = all); the
   rest use independent GPs. Falls back to all-independent if ≤1 variable

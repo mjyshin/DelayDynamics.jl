@@ -24,9 +24,7 @@ using Test
         @test prop.vars_corr == [1, 2, 3]
         @test size(prop) == (2, 3, 1)
 
-        # With pratio=1 all noise PCs retained → no dropped components
-        @test prop.gps_corr[1] isa ResidualPCAGP
-        @test size(prop.gps_corr[1].W_res, 2) == 0
+        @test prop.gps_corr[1] isa ResidualCopulaGP
 
         fp = prop(z_raw[:, end])
         @test size(fp) == (2, 3, 1)

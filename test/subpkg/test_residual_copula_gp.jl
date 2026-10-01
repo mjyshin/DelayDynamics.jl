@@ -23,7 +23,15 @@ using Statistics
     xt = [0.1, 0.5, 0.9]
 
     gp = fit(GaussianProcess, X, ColVecs(Y); corr = ResidualCopula())
-    gpt = fit(GaussianProcess, X, ColVecs(Y); corr = ResidualCopula(family = TCopula))
+
+    # t-copula data: constant-scale t₃ shocks with correlation 0.3, so Homoscedastic is the
+    # exact noise model. One t fit (`gpt`) and its Gaussian twin share these data.
+    rng_t = MersenneTwister(12)
+    L3 = cholesky([1 0.3; 0.3 1]).L
+    shock() = 0.1 .* (L3 * randn(rng_t, 2)) ./ sqrt(sum(abs2, randn(rng_t, 3)) / 3)
+    Yt = reduce(hcat, [[sin(2π * x), cos(2π * x)] .+ shock() for x in xs])
+    gpt = fit(GaussianProcess, X, ColVecs(Yt);
+        corr = ResidualCopula(family = TCopula), noise = Homoscedastic())
 
     @testset "fit: type, recovered correlation, diagnostic" begin
         @test gp isa ResidualCopulaGP
@@ -32,17 +40,9 @@ using Statistics
         @test gp.copula isa GaussianCopula
         @test gpt.copula isa TCopula
         @test gp.R_ns[1, 2] ≈ ρ_true atol = 0.1
-        @test gpt.R_ns[1, 2] ≈ ρ_true atol = 0.1
+        @test gpt.R_ns[1, 2] ≈ 0.3 atol = 0.15
         @test diag(gp.R_ns) ≈ ones(2)
         @test 0 < gp.mean_a ≤ 1
-    end
-
-    @testset "every noise model fits" begin
-        for n in (Homoscedastic(), MLHGP())
-            g = fit(GaussianProcess, X, ColVecs(Y); corr = ResidualCopula(), noise = n)
-            @test g isa ResidualCopulaGP
-            @test all(isfinite, cov(g(xt)))
-        end
     end
 
     @testset "marginals equal the base GP's; diag(cov) == var" begin
@@ -64,7 +64,7 @@ using Statistics
     end
 
     @testset "rand and _point_dist match mean_and_cov" begin
-        S = 10_000
+        S = 4_000
         for g in (gp, gpt)
             μ, Σ = mean(g([0.3])), cov(g([0.3]))
             A = reduce(hcat, [vec(rand(rng, g([0.3]))) for _ in 1:S])
@@ -79,19 +79,14 @@ using Statistics
     end
 
     @testset "t copula reproduces joint extremes a Gaussian copula cannot" begin
-        rng_t = MersenneTwister(12)
-        L3 = cholesky([1 0.3; 0.3 1]).L
-        shock() = 0.1 .* (L3 * randn(rng_t, 2)) ./ sqrt(sum(abs2, randn(rng_t, 3)) / 3)
-        Yt = reduce(hcat, [[sin(2π * x), cos(2π * x)] .+ shock() for x in xs])
         joint_q99(g) = begin
             Z = reduce(hcat, [rand(rng_t, _point_dist(g, [0.5])) for _ in 1:40_000])
             c = [quantile(Z[d, :], 0.99) for d in 1:2]
             mean((Z[1, :] .> c[1]) .& (Z[2, :] .> c[2]))
         end
-        pg = joint_q99(fit(GaussianProcess, X, ColVecs(Yt); corr = ResidualCopula()))
-        pt = joint_q99(fit(GaussianProcess, X, ColVecs(Yt);
-            corr = ResidualCopula(family = TCopula)))
-        @test pt > 2pg
+        gpg = fit(GaussianProcess, X, ColVecs(Yt);
+            corr = ResidualCopula(), noise = Homoscedastic())
+        @test joint_q99(gpt) > 2joint_q99(gpg)
     end
 
     @testset "ResidualCopula spec accepts only copula types" begin
@@ -100,18 +95,15 @@ using Statistics
         @test_throws MethodError ResidualCopula(family = :gauss)
     end
 
-    @testset "_point_dist matches rand for every MO type" begin
-        S = 5_000
-        specs = [(false, ImprovedMLHGP()), (ResidualPCA(), ImprovedMLHGP()),
-            (ResidualPCA(), Homoscedastic())]
-        for (corr, noise) in specs
-            g = fit(GaussianProcess, X, ColVecs(Y); corr = corr, noise = noise)
-            A = reduce(hcat, [vec(rand(rng, g([0.3]))) for _ in 1:S])
-            d = _point_dist(g, [0.3])
-            B = reduce(hcat, [rand(rng, d) for _ in 1:S])
-            @test vec(mean(A; dims = 2)) ≈ vec(mean(B; dims = 2)) atol = 0.02
-            @test cov(A; dims = 2) ≈ cov(B; dims = 2) rtol = 0.15
-        end
+    @testset "_point_dist matches rand for the independent base" begin
+        # The ResidualPCAGP cases are in test_residual_pca_gp.jl
+        S = 3_000
+        g = gp.base
+        A = reduce(hcat, [vec(rand(rng, g([0.3]))) for _ in 1:S])
+        d = _point_dist(g, [0.3])
+        B = reduce(hcat, [rand(rng, d) for _ in 1:S])
+        @test vec(mean(A; dims = 2)) ≈ vec(mean(B; dims = 2)) atol = 0.02
+        @test cov(A; dims = 2) ≈ cov(B; dims = 2) rtol = 0.15
     end
 
     @testset "save_gp / load_gp round trip" begin

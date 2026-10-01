@@ -6,6 +6,8 @@ on:
     tags: ['*']
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: '0 4 * * 1'   # weekly, Monday 04:00 UTC; also runs Julia pre
 concurrency:
   # Skip intermediate builds: always.
   # Cancel intermediate builds: only if it is a pull request build.
@@ -22,10 +24,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        version:
-          - '1.13'    # current stable
-          - '1.10'    # current LTS
-          - 'pre'
+        # current stable and LTS on every run; pre-release only on main, schedule, and
+        # manual runs, so PRs wait for two jobs instead of three
+        version: ${{ github.event_name == 'pull_request' && fromJSON('["1.13", "1.10"]') || fromJSON('["1.13", "1.10", "pre"]') }}
         os:
           - ubuntu-latest
         arch:
@@ -39,3 +40,5 @@ jobs:
       - uses: julia-actions/cache@v2
       - uses: julia-actions/julia-buildpkg@v1
       - uses: julia-actions/julia-runtest@v1
+        with:
+          coverage: false   # nothing uploads coverage; instrumentation only slows the run

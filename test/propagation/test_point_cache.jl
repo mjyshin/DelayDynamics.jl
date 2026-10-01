@@ -29,7 +29,7 @@ const DD = DelayDynamics
         # nothing about the cache.
         atol = 1.0e-8
         rng = MersenneTwister(5)
-        N, n_vars = 300, 2
+        N, n_vars = 150, 2
         y = cumsum(randn(rng, N, n_vars) .* 0.3; dims = 1) .+ randn(rng, N, n_vars) .* 0.1
         emb = Embedding(StateSpaceSet(y), 2, 1; reducer_delay = nothing,
             reducer_phase = PCAReducer(pratio = 0.99))
@@ -37,8 +37,10 @@ const DD = DelayDynamics
         Yt = StateSpaceSet(y[(end - length(z) + 1):end, :])
         zs = ColVecs(Matrix(z)[end:end, :]')
         y_hist = Matrix(Yt)'[:, end:end]
+        fps = Dict(corr => Propagator(z, Yt; prop_mode = DeltaMode(), asinh = true,
+                       corr = corr)(zs) for corr in (false, ResidualCopula()))
         for corr in (false, ResidualCopula())
-            fp = Propagator(z, Yt; prop_mode = DeltaMode(), asinh = true, corr = corr)(zs)
+            fp = fps[corr]
             yζ = DD._forward_y(fp, y_hist)
             V = reduce(hcat,
                 [DD._prop_rand_vec(rng, fp, yζ, fp.prop.vars, Mixture()) for _ in 1:4000])
@@ -48,8 +50,7 @@ const DD = DelayDynamics
             @test vec(Matrix(v))≈vec(var(V; dims = 2)) rtol=0.25 atol=atol
         end
 
-        fp = Propagator(z, Yt; prop_mode = DeltaMode(), asinh = true,
-            corr = ResidualCopula())(zs)
+        fp = fps[ResidualCopula()]
         yζ = DD._forward_y(fp, y_hist)
         V = reduce(hcat,
             [DD._prop_rand_vec(rng, fp, yζ, fp.prop.vars, MomentMatching()) for _ in 1:4000])

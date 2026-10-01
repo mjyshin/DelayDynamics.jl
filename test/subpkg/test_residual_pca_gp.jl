@@ -11,6 +11,7 @@ using LinearAlgebra
 using Random
 using Statistics
 const HG = DelayDynamics.HeteroscedasticGPs
+using DelayDynamics.HeteroscedasticGPs: _point_dist   # private; imported for testing
 
 @testset "ResidualPCAGP" begin
     fmean(x) = [sin(2π * x), cos(2π * x)]
@@ -31,7 +32,10 @@ const HG = DelayDynamics.HeteroscedasticGPs
         Σ = cov(gp(xg)); mean(kl(Σt(x), Symmetric(Σ[:, :, n])) for (n, x) in enumerate(xg)))
 
     X, Y = simulate(Σ_E1, 101)
-    fits = Dict(n => fit(GaussianProcess, X, Y; corr = ResidualPCA(), noise = n)
+    # The structural tests need no large N; only ImprovedMLHGP (the KL test) uses all 400.
+    Xsub, Ysub = ColVecs(X.X[:, 1:3:end]), ColVecs(Y.X[:, 1:3:end])
+    fits = Dict(n => fit(GaussianProcess, n == ImprovedMLHGP() ? X : Xsub,
+                    n == ImprovedMLHGP() ? Y : Ysub; corr = ResidualPCA(), noise = n)
     for n in (ImprovedMLHGP(), MLHGP(max_iter = 3), Homoscedastic()))
     gp = fits[ImprovedMLHGP()]
 
@@ -44,7 +48,8 @@ const HG = DelayDynamics.HeteroscedasticGPs
             @test g isa ResidualPCAGP
             @test all(isfinite, cov(g(xg)))
         end
-        g = fit(GaussianProcess, X, Y; corr = ResidualPCA(pratio = 0.5))
+        g = fit(GaussianProcess, Xsub, Ysub; corr = ResidualPCA(pratio = 0.5),
+            noise = Homoscedastic())
         @test size(g.W, 2) == 1
         @test size(g.W_res) == (2, 1)
         Z, keep, _ = HG._loo_scores(g.base)
@@ -84,6 +89,18 @@ const HG = DelayDynamics.HeteroscedasticGPs
             ϵ = sqrt.(ϵ²[:, n])
             @test (Σ[:, :, n] - Diagonal(σ²_f[:, n])) ./ (ϵ * ϵ') ≈
                   cor(Z[:, keep]; dims = 2)
+        end
+    end
+
+    @testset "_point_dist matches rand" begin
+        S = 3_000
+        rng = MersenneTwister(5)
+        for g in (gp, fits[Homoscedastic()])
+            A = reduce(hcat, [vec(rand(rng, g([0.3]))) for _ in 1:S])
+            d = _point_dist(g, [0.3])
+            B = reduce(hcat, [rand(rng, d) for _ in 1:S])
+            @test vec(mean(A; dims = 2)) ≈ vec(mean(B; dims = 2)) atol = 0.02
+            @test cov(A; dims = 2) ≈ cov(B; dims = 2) rtol = 0.15
         end
     end
 

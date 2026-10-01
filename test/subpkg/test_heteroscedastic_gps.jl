@@ -184,6 +184,14 @@ using Distributions: Normal
         @test g_loose.lml ≤ gp_h.lml + 1e-8
     end
 
+    @testset "θ_init: per-dimension lengthscales" begin
+        # Starting at the fitted lengthscales gives the same optimum
+        gp_l = fit(AbstractHomoscedasticGP, ColVecs(X), y; θ_init = (l = gp_h.θ.l,))
+        @test gp_l.lml ≈ gp_h.lml rtol = 1e-4
+        @test_throws DimensionMismatch fit(AbstractHomoscedasticGP, ColVecs(X), y;
+            θ_init = (l = [1.0, 1.0, 1.0],))
+    end
+
     @testset "fit(GaussianProcess) dispatcher" begin
         @test Heteroscedastic() === ImprovedMLHGP()
         gp_iml = fit(GaussianProcess, ColVecs(X), y; noise = ImprovedMLHGP())

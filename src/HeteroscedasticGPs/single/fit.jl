@@ -8,6 +8,9 @@ const θ_default = (σ = 1, l = 1, ϵ = 1.0e-1)
 Train a single-output homoscedastic GP on inputs `X` and targets `y` (`n`).
 Returns a [`SOHomoscedasticGP`](@ref).
 
+`θ_init` sets starting values for `σ`, `l` and `ϵ` (defaults `1`, `1`, `0.1`). `l` is a
+scalar (the same lengthscale for each input dimension) or a length-`P` vector.
+
 `X` can be `ColVecs(M)` (column-major, P×n), `RowVecs(M)` (row-major, n×P), or a plain
 `AbstractMatrix` (column-major assumed, with an ambiguity warning).
 
@@ -47,9 +50,13 @@ function fit(
     δ = T(δ)
     δ_max = T(δ_max)
     θ_init = (; θ_default..., θ_init...)
+    # `l` is one lengthscale for every input dimension, or a length-P vector (ARD)
+    l_init = θ_init.l isa Real ? fill(θ_init.l, P) : collect(θ_init.l)
+    length(l_init) == P || throw(DimensionMismatch(
+        "θ_init.l has length $(length(l_init)); expected a scalar or length $P"))
     θ_init = (
         σ = positive(T(θ_init.σ)),
-        l = positive(T.(fill(θ_init.l, P))),
+        l = positive(T.(l_init)),
         ϵ = positive(T(θ_init.ϵ)),
         m = fixed(zero(T))
     )

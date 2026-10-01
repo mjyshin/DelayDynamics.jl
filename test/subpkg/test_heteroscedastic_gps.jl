@@ -174,6 +174,15 @@ using Distributions: Normal
         end
     end
 
+    @testset "default_g_tol: strict below 300 points, else scales with n" begin
+        HG = DelayDynamics.HeteroscedasticGPs
+        @test HG.default_g_tol(150) == 1.0e-6
+        @test HG.default_g_tol(600) ≈ 1.7e-6 * 600
+        # An explicit g_tol overrides the rule: a loose one stops the optimizer sooner
+        g_loose = fit(AbstractHomoscedasticGP, ColVecs(X), y; g_tol = 1.0)
+        @test g_loose.lml ≤ gp_h.lml + 1e-8
+    end
+
     @testset "fit(GaussianProcess) dispatcher" begin
         @test Heteroscedastic() === ImprovedMLHGP()
         gp_iml = fit(GaussianProcess, ColVecs(X), y; noise = ImprovedMLHGP())

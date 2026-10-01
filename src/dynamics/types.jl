@@ -255,7 +255,7 @@ DataDynamics(emb::Embedding, p::ExtendedDataValuePropagator) = ExtendedDataDynam
                  extend_phase=nothing, vars=nothing, corr=nothing, vars_corr=nothing,
                  asinh=false, Δt=1, noise=ImprovedMLHGP(), θ_init=NamedTuple(),
                  kernel=Matern52Kernel(), δ=1e-9, δ_max=1e-3, optimizer=nothing, backend=nothing,
-                 iterations=1_000, g_tol=1e-6, show_trace=false)
+                 iterations=1_000, g_tol=nothing, show_trace=false)
 
 One-shot constructor: fits an [`Embedding`](@ref), trains a data [`Propagator`](@ref),
 and composes them into an [`ExtendedDataDynamics`](@ref), or a [`DataDynamics`](@ref) if
@@ -299,7 +299,7 @@ function DataDynamics(
         optimizer = nothing,
         backend = nothing,
         iterations::Int = 1_000,
-        g_tol::Real = 1.0e-6,
+        g_tol::Union{Nothing, Real} = nothing,
         show_trace::Bool = false
 )
     emb = Embedding(
@@ -315,7 +315,7 @@ end
                   prop_space=PhaseSpace(), vars=nothing, corr=nothing,
                   vars_corr=nothing, asinh=false, Δt=1, noise=ImprovedMLHGP(), θ_init=NamedTuple(),
                   kernel=Matern52Kernel(), δ=1e-9, δ_max=1e-3, optimizer=nothing, backend=nothing,
-                  iterations=1_000, g_tol=1e-6, show_trace=false)
+                  iterations=1_000, g_tol=nothing, show_trace=false)
 
 One-shot constructor: fits an [`Embedding`](@ref), trains a phase [`Propagator`](@ref)
 and a [`Decoder`](@ref), and composes them into a [`PhaseDynamics`](@ref).
@@ -366,7 +366,7 @@ function PhaseDynamics(
         optimizer = nothing,
         backend = nothing,
         iterations::Int = 1_000,
-        g_tol::Real = 1.0e-6,
+        g_tol::Union{Nothing, Real} = nothing,
         show_trace::Bool = false
 )
     emb = Embedding(
@@ -385,7 +385,7 @@ end
              prop_mode=JointMode(), vars=nothing, corr=nothing,
              vars_corr=nothing, asinh=false, Δt=1, noise=ImprovedMLHGP(), θ_init=NamedTuple(),
              kernel=Matern52Kernel(), δ=1e-9, δ_max=1e-3, optimizer=nothing, backend=nothing,
-             iterations=1_000, g_tol=1e-6, show_trace=false)
+             iterations=1_000, g_tol=nothing, show_trace=false)
 
 Unified from-data constructor. `prop_space=DataSpace()` (default) dispatches
 to [`DataDynamics`](@ref); `prop_space=PhaseSpace()` dispatches to
@@ -432,7 +432,7 @@ function Dynamics(
         optimizer = nothing,
         backend = nothing,
         iterations::Int = 1_000,
-        g_tol::Real = 1.0e-6,
+        g_tol::Union{Nothing, Real} = nothing,
         show_trace::Bool = false
 )
     if prop_space isa DataSpace

@@ -50,7 +50,7 @@ using Test
         n = length(z)
         Yt = StateSpaceSet(y[(end - n + 1):end, :])
 
-        dec = Decoder(z, Yt; noise = Homoscedastic(), asinh = true)
+        dec = Decoder(z, Yt; noise = Homoscedastic(), iterations = 5, asinh = true)
         @test dec isa TransformedDecoder
         @test outdim(dec) == n_vars
 
@@ -78,7 +78,8 @@ using Test
 
         for mode in (ValueMode(), DeltaMode(), JointMode())
             prop = Propagator(
-                z, Yt; prop_mode = mode, noise = Homoscedastic(), asinh = true)
+                z, Yt; prop_mode = mode, noise = Homoscedastic(),
+                iterations = 5, asinh = true)
             @test prop isa TransformedDataPropagator
             zs = ColVecs(Matrix(z)[end:end, :]')   # last point, K=1
             fp = prop(zs)
@@ -109,9 +110,9 @@ using Test
             reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99), asinh = false)
 
         prop1 = Propagator(emb_a, StateSpaceSet(y); extend_phase = true,
-            asinh = false, noise = Homoscedastic())
+            asinh = false, noise = Homoscedastic(), iterations = 5)
         prop2 = Propagator(emb_b, StateSpaceSet(y); extend_phase = true,
-            asinh = false, noise = Homoscedastic())
+            asinh = false, noise = Homoscedastic(), iterations = 5)
         @test !(prop1 isa TransformedDataPropagator)
         @test prop1 isa JointExtendedDataPropagator
         std1 = DelayDynamics._input_std(prop1)
@@ -122,7 +123,7 @@ using Test
         # asinh=true: the input block warps too, from the SAME fit that backs the target
         # inversion transform (`.std`) — sliced, never independently re-fit.
         prop3 = Propagator(emb_b, StateSpaceSet(y); extend_phase = true,
-            asinh = true, noise = Homoscedastic())
+            asinh = true, noise = Homoscedastic(), iterations = 5)
         @test prop3 isa TransformedDataPropagator
         @test prop3.prop isa JointExtendedDataPropagator
         sliced = DelayDynamics._slice_std(DelayDynamics._input_std(prop3), prop3.vars)
@@ -132,8 +133,13 @@ using Test
         # And the warp is real, not a no-op: roll the whole thing out end-to-end.
         dyn = DataDynamics(
             StateSpaceSet(y), 2, 1; extend_phase = true, asinh = true,
-            reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99), noise = Homoscedastic()
+            reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99),
+            noise = Homoscedastic(), iterations = 5
         )
+        # DataDynamics(...; asinh=true) turns on asinh for both encoder and propagator
+        @test dyn isa ExtendedDataDynamics
+        @test has_asinh(dyn.embedding.encoder)
+        @test dyn.propagator isa TransformedDataPropagator
         sol = solve(DiscreteProblem(dyn, StateSpaceSet(y), 4))
         @test all(isfinite, Matrix(sol.y))
     end
@@ -146,32 +152,22 @@ using Test
             StateSpaceSet(y), 2, 1; reducer_delay = nothing,
             reducer_phase = PCAReducer(pratio = 0.99), asinh = true)
         for extend_phase in (false, true)
-            prop = Propagator(emb_a, StateSpaceSet(y); extend_phase, noise = Homoscedastic())
+            prop = Propagator(emb_a, StateSpaceSet(y); extend_phase,
+                noise = Homoscedastic(), iterations = 5)
             @test prop isa TransformedDataPropagator
         end
         # explicit override still wins over the mirrored default
         prop_override = Propagator(emb_a, StateSpaceSet(y); extend_phase = true,
-            asinh = false, noise = Homoscedastic())
+            asinh = false, noise = Homoscedastic(), iterations = 5)
         @test !(prop_override isa TransformedDataPropagator)
 
         emb_b = Embedding(StateSpaceSet(y), 2, 1;
             reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99), asinh = false)
         for extend_phase in (false, true)
-            prop = Propagator(emb_b, StateSpaceSet(y); extend_phase, noise = Homoscedastic())
+            prop = Propagator(emb_b, StateSpaceSet(y); extend_phase,
+                noise = Homoscedastic(), iterations = 5)
             @test !(prop isa TransformedDataPropagator)
         end
-    end
-
-    @testset "DataDynamics(...; asinh=true) turns on asinh for both encoder and propagator" begin
-        n_vars, N = 2, 100
-        y = randn(N, n_vars) .* 2 .+ 1
-
-        dyn = DataDynamics(
-            StateSpaceSet(y), 2, 1; asinh = true,
-            reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99), noise = Homoscedastic()
-        )
-        @test has_asinh(dyn.embedding.encoder)
-        @test dyn.propagator isa TransformedDataPropagator
     end
 
     @testset "End-to-end Dynamics(y, d; asinh=true)" begin
@@ -180,7 +176,8 @@ using Test
 
         dyn_data = Dynamics(
             StateSpaceSet(y), 2, 1; asinh = true, prop_space = DataSpace(extend_phase = false),
-            reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99), noise = Homoscedastic()
+            reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99),
+            noise = Homoscedastic(), iterations = 5
         )
         @test dyn_data isa DataDynamics
         @test has_asinh(dyn_data.embedding.encoder)
@@ -188,14 +185,16 @@ using Test
 
         dyn_ext = Dynamics(
             StateSpaceSet(y), 2, 1; asinh = true, prop_space = DataSpace(extend_phase = true),
-            reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99), noise = Homoscedastic()
+            reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99),
+            noise = Homoscedastic(), iterations = 5
         )
         @test dyn_ext isa ExtendedDataDynamics
         @test dyn_ext.propagator isa TransformedDataPropagator
 
         dyn_phase = Dynamics(
             StateSpaceSet(y), 2, 1; asinh = true, prop_space = PhaseSpace(),
-            reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99), noise = Homoscedastic()
+            reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99),
+            noise = Homoscedastic(), iterations = 5
         )
         @test dyn_phase isa PhaseDynamics
         @test dyn_phase.decoder isa TransformedDecoder

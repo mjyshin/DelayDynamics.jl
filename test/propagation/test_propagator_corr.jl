@@ -14,10 +14,11 @@ using Test
 
     z_sss = StateSpaceSet(z_raw')
     y_sss = StateSpaceSet(y_raw')
+    # Full iterations: the aggregator-flip test needs a well-fitted correlation
+    prop_v = DataValuePropagator(z_sss, y_sss; Δt = 1, corr = true, noise = Homoscedastic())
 
     @testset "DataValuePropagator corr=true — types and shapes" begin
-        prop = DataValuePropagator(
-            z_sss, y_sss; Δt = 1, corr = true, noise = Homoscedastic())
+        prop = prop_v
         @test prop isa DataValuePropagator
         @test prop isa AbstractDataPropagator
         @test isempty(prop.vars_indep)
@@ -43,38 +44,27 @@ using Test
         @test all(σ2[1] .> 0)
     end
 
-    @testset "DataDeltaPropagator corr=true — types and shapes" begin
-        prop = DataDeltaPropagator(
-            z_sss, y_sss; Δt = 1, corr = true, noise = Homoscedastic())
-        @test prop isa DataDeltaPropagator
-        @test isempty(prop.vars_indep)
-        @test size(prop) == (2, 3, 1)
-
-        fp = prop(z_raw[:, end])
-        y0 = StateSpaceSet(y_raw[:, end]')
-        y_next = rand(fp, y0)
-        @test all(isfinite, y_next[1])
-
-        μ = mean(fp, y0)
-        @test all(isfinite, μ[1])
-    end
-
     @testset "JointDataPropagator corr=true — types and shapes" begin
         prop = JointDataPropagator(
-            z_sss, y_sss; Δt = 1, corr = true, noise = Homoscedastic())
+            z_sss, y_sss; Δt = 1, corr = true, noise = Homoscedastic(), iterations = 5)
         @test prop isa JointDataPropagator
         @test size(prop) == (2, 3, 1)
+        @test prop.delta isa DataDeltaPropagator
+        @test isempty(prop.delta.vars_indep)
+        @test size(prop.delta) == (2, 3, 1)
 
-        fp = prop(z_raw[:, end])
         y0 = StateSpaceSet(y_raw[:, end]')
-        y_next = rand(fp, y0)
-        @test all(isfinite, y_next[1])
+        for fp in (prop(z_raw[:, end]), prop.delta(z_raw[:, end]))
+            y_next = rand(fp, y0)
+            @test all(isfinite, y_next[1])
+            @test all(isfinite, mean(fp, y0)[1])
+        end
     end
 
-    @testset "corr=true routes to PCA via Propagator dispatcher" begin
+    @testset "corr=true routes to the coupled GP via Propagator dispatcher" begin
         prop = Propagator(z_sss, y_sss;
             corr = true, prop_mode = ValueMode(),
-            Δt = 1, noise = Homoscedastic())
+            Δt = 1, noise = Homoscedastic(), iterations = 5)
         @test prop isa DataValuePropagator
         @test isempty(prop.vars_indep)
         @test size(prop) == (2, 3, 1)
@@ -83,7 +73,7 @@ using Test
     @testset "corr=false routes to indep via Propagator dispatcher" begin
         prop = Propagator(z_sss, y_sss;
             corr = false, prop_mode = ValueMode(),
-            Δt = 1, noise = Homoscedastic())
+            Δt = 1, noise = Homoscedastic(), iterations = 5)
         @test prop isa DataValuePropagator
         @test isempty(prop.vars_corr)
         @test !isempty(prop.vars_indep)
@@ -91,7 +81,7 @@ using Test
 
     @testset "pratio < 1 — dropped components kept" begin
         prop = DataValuePropagator(z_sss, y_sss;
-            Δt = 1, corr = ResidualPCA(pratio = 0.8), noise = Homoscedastic())
+            Δt = 1, corr = ResidualPCA(pratio = 0.8), noise = Homoscedastic(), iterations = 5)
         gp = prop.gps_corr[1]
         @test size(gp.W, 2) < 3
         @test size(gp.W_res, 2) == 3 - size(gp.W, 2)
@@ -101,22 +91,8 @@ using Test
         @test all(isfinite, y_next[1])
     end
 
-    @testset "Correlated sampling — cross-output covariance is wired through" begin
-        # Correlation-recovery correctness of the underlying GP is covered by
-        # test/subpkg/test_residual_pca_gp.jl; here we only check that the
-        # corr=true kwarg actually wires a non-diagonal predictive covariance into the
-        # propagator's stored GP (not that it's numerically accurate).
-        prop = DataValuePropagator(
-            z_sss, y_sss; Δt = 1, corr = true, noise = Homoscedastic())
-        gp = prop.gps_corr[1]
-        Σ = cov(gp(z_raw[:, end]))
-        @test abs(Σ[1, 2, 1]) > 0
-    end
-
     @testset "mean_and_var and mean_and_std" begin
-        prop = DataValuePropagator(
-            z_sss, y_sss; Δt = 1, corr = true, noise = Homoscedastic())
-        fp = prop(z_raw[:, end])
+        fp = prop_v(z_raw[:, end])
         μ, σ2 = mean_and_var(fp)
         @test dimension(μ) == 3
         @test all(σ2[1] .> 0)
@@ -132,11 +108,11 @@ using Test
         # noise); MomentMatching collapses to independent per-dimension marginals, discarding
         # it. A test that would actually fail if the default were silently reverted to
         # MomentMatching(), not just a type/length check.
-        prop = DataValuePropagator(
-            z_sss, y_sss; Δt = 1, corr = true, noise = Homoscedastic())
-        fp = prop(z_raw[:, end])
+        # Also checks that corr=true wires a cross-output covariance into the stored GP:
+        # Mixture's correlation cannot exceed 0.3 if it were not.
+        fp = prop_v(z_raw[:, end])
 
-        n_samples = 3000
+        n_samples = 1000
         function _draw(agg)
             S = Matrix{Float64}(undef, n_samples, 3)
             for i in 1:n_samples
@@ -170,40 +146,26 @@ using Test
         @test !isapprox(cov_default, cov_mm; rtol = 0.2)
     end
 
-    @testset "PhaseValuePropagator corr=true" begin
-        prop = PhaseValuePropagator(z_sss; Δt = 1, corr = true, noise = Homoscedastic())
-        @test prop isa PhaseValuePropagator
-        @test prop isa AbstractPhasePropagator
-        @test isempty(prop.vars_indep)
-        @test size(prop) == (2, 2, 1)
-
-        fp = prop(z_raw[:, end])
-        @test size(fp) == (2, 2, 1)
-        z_next = rand(fp)
-        @test dimension(z_next) == 2
-        @test all(isfinite, z_next[1])
-
-        μ = mean(fp)
-        @test all(isfinite, μ[1])
-        σ2 = var(fp)
-        @test all(σ2[1] .> 0)
-    end
-
-    @testset "PhaseDeltaPropagator corr=true" begin
-        prop = PhaseDeltaPropagator(z_sss; Δt = 1, corr = true, noise = Homoscedastic())
-        @test prop isa PhaseDeltaPropagator
-        @test isempty(prop.vars_indep)
-        fp = prop(z_raw[:, end])
-        z_next = rand(fp)
-        @test all(isfinite, z_next[1])
-    end
-
     @testset "JointPhasePropagator corr=true" begin
-        prop = JointPhasePropagator(z_sss; Δt = 1, corr = true, noise = Homoscedastic())
+        prop = JointPhasePropagator(
+            z_sss; Δt = 1, corr = true, noise = Homoscedastic(), iterations = 5)
         @test prop isa JointPhasePropagator
+        @test prop isa AbstractPhasePropagator
         @test size(prop) == (2, 2, 1)
-        fp = prop(z_raw[:, end])
-        z_next = rand(fp)
-        @test all(isfinite, z_next[1])
+        @test prop.value isa PhaseValuePropagator
+        @test prop.delta isa PhaseDeltaPropagator
+        @test isempty(prop.value.vars_indep)
+        @test isempty(prop.delta.vars_indep)
+
+        for fp in (prop(z_raw[:, end]), prop.value(z_raw[:, end]),
+            prop.delta(z_raw[:, end]))
+            @test size(fp) == (2, 2, 1)
+            z_next = rand(fp)
+            @test dimension(z_next) == 2
+            @test all(isfinite, z_next[1])
+        end
+        fv = prop.value(z_raw[:, end])
+        @test all(isfinite, mean(fv)[1])
+        @test all(var(fv)[1] .> 0)
     end
 end

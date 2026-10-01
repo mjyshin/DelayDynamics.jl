@@ -16,9 +16,7 @@ Base.eltype(::GaussianProcess{T}) where {T} = T
 Abstract family type for all homoscedastic GPs. These are GPs with constant noise that
 does not depend on the input. Concrete subtypes are [`SOHomoscedasticGP`](@ref)
 (single-output) and [`AbstractMOHomoscedasticGP`](@ref) (multi-output, abstract parent
-of `IndependentHomoscedasticGP`). The correlated-but-constant-noise
-`ResidualPCAHomoscedasticGP`/`DualPCAHomoscedasticGP` types are also subtypes. This type
-lives here, not in `single/`, alongside [`AbstractHeteroscedasticGP`](@ref) — both share
+of `IndependentHomoscedasticGP`). This type lives here, not in `single/`, alongside [`AbstractHeteroscedasticGP`](@ref) — both share
 the same MO-and-SO shape.
 
 Use `fit(AbstractHomoscedasticGP, X, y)` for SO. Use `fit(AbstractHomoscedasticGP, X, Y)` for MO.
@@ -213,8 +211,8 @@ const default_sample_δmax = 1.0e-3
     default_epistemic_δmax
 
 Smaller jitter ceiling for retrying *pure-epistemic* (deliberately near-zero-noise)
-signal draws. See the `ResidualPCA*`/`DualPCA*` `rand` methods in `multi/predict.jl`,
-which sample `gp.signal[d].ρ(X, jitter)` with a baseline `jitter=1e-10`. This baseline
+signal draws. See `_signal_draws_and_scale` in `multi/predict.jl`, which samples each
+signal posterior at `X` with a baseline `jitter=1e-10`. This baseline
 avoids injecting aleatoric noise into what is documented as a noise-free draw.
 
 Contamination in the drawn sample scales as `sqrt(jitter)`, not `jitter`. So this
@@ -243,28 +241,33 @@ form of `ϵ²` is for `AbstractMLHGP`'s EM loop (`single/fit.jl`), whose signal 
 per-point noise from its second iteration onward.
 """
 function _hat_diag(ρ::AbstractGPs.PosteriorGP, ϵ²::Union{Real, AbstractVector{<:Real}})
-    return 1 .- ϵ² .* diag(inv(ρ.data.C))
+    return 1 .- ϵ² .* _inv_diag(ρ)
 end
+
+# Diagonal of (K + D)⁻¹ at the training points, from the posterior's stored Cholesky factor
+_inv_diag(ρ::AbstractGPs.PosteriorGP) = diag(inv(ρ.data.C))
 
 """
     default_loo_hat_max
 
-Clamp on the hat-matrix diagonal `H_ii` used by [`_loo_correct_residual`](@ref). A
-point whose signal GP nearly interpolates it (`H_ii → 1`, e.g. from a very small
-optimized noise `ϵ` or near-duplicate inputs) makes the leave-one-out correction
-`1/(1-H_ii)` blow up, amplifying floating-point noise in an already-tiny residual into
-a large, spurious value. Clamping `H_ii` at 0.9 caps that blow-up factor at 10×.
+Clamp on the hat-matrix diagonal `H_ii` used by [`_loo_correct_residual`](@ref) and
+[`_studentize_residual`](@ref). A point whose signal GP nearly interpolates it
+(`H_ii → 1`, e.g. from a very small optimized noise `ϵ` or near-duplicate inputs) makes
+the factor `1/(1-H_ii)` blow up, amplifying floating-point noise in an already-tiny
+residual into a large, spurious value. Clamping `H_ii` at 0.9 caps that blow-up factor
+at 10× (`1/(1-H_ii)`) or about 3.2× (`1/√(1-H_ii)`).
 """
 const default_loo_hat_max = 0.9
 
 """
     _loo_correct_residual(R, hat; hat_max=default_loo_hat_max) -> Matrix
 
-Rescale each column of residual `R` (D×N or K×N) by `1/(1-hat[i,j])`, the closed-form
-leave-one-out correction for a linear smoother (Rasmussen & Williams §5.4.2): the
-in-sample residual `Rᵢ = (I-H)eᵢ` is attenuated relative to the true noise `eᵢ` by
-exactly this factor, since `Rᵢ/(1-Hᵢᵢ) = αᵢ/[C⁻¹]ᵢᵢ` (the exact GP-LOOCV residual).
-`hat` is clamped at `hat_max` first — see [`default_loo_hat_max`](@ref).
+Rescale each column of residual `R` (D×N or K×N) by `1/(1-hat[i,j])`. This gives the
+exact leave-one-out (LOO) residual of a linear smoother, `Rᵢ/(1-Hᵢᵢ) = αᵢ/[C⁻¹]ᵢᵢ`
+(Rasmussen & Williams §5.4.2). Its variance under the model is the LOO predictive
+variance `1/[C⁻¹]ᵢᵢ = ϵ²ᵢ + σ²_{f,-i}(xᵢ)`, not the noise variance, so it over-corrects
+a noise estimate. Use [`_studentize_residual`](@ref) for that. `hat` is clamped at
+`hat_max` first — see [`default_loo_hat_max`](@ref).
 """
 function _loo_correct_residual(
         R::AbstractMatrix{T}, hat::AbstractMatrix{T};
@@ -272,4 +275,23 @@ function _loo_correct_residual(
 ) where {T}
     h = min.(hat, hat_max)
     return R ./ (1 .- h)
+end
+
+"""
+    _studentize_residual(R, hat; hat_max=default_loo_hat_max) -> Matrix
+
+Rescale each column of residual `R` (D×N or K×N) by `1/√(1-hat[i,j])`, the studentized
+residual. With `C = K + D`, `I - H = D C⁻¹`, so `Rᵢ = Dᵢᵢ αᵢ` and `1 - Hᵢᵢ = Dᵢᵢ[C⁻¹]ᵢᵢ`.
+Under the model, `Var(αᵢ) = [C⁻¹]ᵢᵢ`, so `Var(Rᵢ) = Dᵢᵢ(1-Hᵢᵢ)` and the studentized
+residual has variance `Dᵢᵢ` exactly. It is also Gaussian, so the absolute-moment
+constant [`correction_factor`](@ref) applies to it for any `v`. See
+`docs/src/coupled_noise.md` §4 for the limits. `hat` is clamped at `hat_max` first —
+see [`default_loo_hat_max`](@ref).
+"""
+function _studentize_residual(
+        R::AbstractMatrix{T}, hat::AbstractMatrix{T};
+        hat_max::T = T(default_loo_hat_max)
+) where {T}
+    h = min.(hat, hat_max)
+    return R ./ sqrt.(1 .- h)
 end

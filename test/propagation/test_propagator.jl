@@ -85,7 +85,7 @@ using Test
     @testset "DataDeltaPropagator — mixed indep+PCA" begin
         corr_sel = [1, 2]
         pd_mix = DataDeltaPropagator(
-            z_sss, y_sss; Δt, corr = DualPCA(), vars_corr = corr_sel, noise = Homoscedastic()
+            z_sss, y_sss; Δt, corr = ResidualPCA(), vars_corr = corr_sel, noise = Homoscedastic()
         )
         @test pd_mix isa DataDeltaPropagator
         @test pd_mix.vars_corr == corr_sel
@@ -102,7 +102,7 @@ using Test
     @testset "corr degenerate fallback" begin
         # Single vars_corr entry → PCA on 1 output is trivial; falls back to all-indep
         pd = DataDeltaPropagator(
-            z_sss, y_sss; Δt, corr = DualPCA(), vars_corr = [2], noise = Homoscedastic())
+            z_sss, y_sss; Δt, corr = ResidualPCA(), vars_corr = [2], noise = Homoscedastic())
         @test isempty(pd.vars_corr)
         @test pd.vars_indep == collect(1:D)
 
@@ -114,12 +114,12 @@ using Test
 
         # corr pointing outside the model → treated as empty → falls back
         pd3 = DataDeltaPropagator(
-            z_sss, y_sss; Δt, corr = DualPCA(), vars_corr = [99], noise = Homoscedastic())
+            z_sss, y_sss; Δt, corr = ResidualPCA(), vars_corr = [99], noise = Homoscedastic())
         @test isempty(pd3.vars_corr)
 
         # Two corr entries → kept (not degenerate)
         pd4 = DataDeltaPropagator(
-            z_sss, y_sss; Δt, corr = DualPCA(), vars_corr = [1, 2], noise = Homoscedastic())
+            z_sss, y_sss; Δt, corr = ResidualPCA(), vars_corr = [1, 2], noise = Homoscedastic())
         @test pd4.vars_corr == [1, 2]
         @test pd4.vars_indep == [3, 4]
     end

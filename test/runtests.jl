@@ -24,7 +24,9 @@ Random.seed!(20260525)
         include("subpkg/test_pacmap_pairs_parity.jl")
         include("subpkg/test_pacmap_predict.jl")
         include("subpkg/test_heteroscedastic_gps.jl")
-        include("subpkg/test_corr_het_gps.jl")
+        include("subpkg/test_loo_correction.jl")
+        include("subpkg/test_residual_copula_gp.jl")
+        include("subpkg/test_residual_pca_gp.jl")
         include("subpkg/test_gaussian_process.jl")
     end
 
@@ -39,6 +41,7 @@ Random.seed!(20260525)
     @testset "Propagation" begin
         include("propagation/test_propagator.jl")
         include("propagation/test_propagator_corr.jl")
+        include("propagation/test_point_cache.jl")
     end
 
     @testset "Dynamics" begin

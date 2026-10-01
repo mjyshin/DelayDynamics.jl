@@ -54,6 +54,9 @@ Note on scope: Zhang & Ni (2020)'s unbiasedness proof assumes `r` already has th
 nothing about — the separate, unrelated bias from `r` being an in-sample residual of a
 signal GP evaluated at its own training points (see
 [`fit(::Type{AbstractImprovedMLHGP})`](@ref)'s `loo_correct` keyword and
-`docs/src/correlated_heteroscedastic_derivation.md` §5).
+`docs/src/coupled_noise.md` §4).
 """
-moment_to_noise_var(μ_z, v::Int, s_v::Real) = max.(0, μ_z .* s_v) .^ (2 / v)
+function moment_to_noise_var(μ_z, v::Int, s_v::Real)
+    m = max.(0, μ_z .* s_v)
+    return m .^ (2 / eltype(m)(v))
+end

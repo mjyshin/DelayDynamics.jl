@@ -102,18 +102,15 @@ using Distributions: Normal
     end
 
     @testset "LOO residual correction (single-output MLHGP/ImprovedMLHGP)" begin
-        # docs/src/correlated_heteroscedastic_derivation.md §5: the same in-sample-residual
-        # attenuation bias that motivated the multi-output LOO fix (§1.5) is present in
-        # both single-output algorithms. AbstractMLHGP now corrects for it unconditionally;
-        # AbstractImprovedMLHGP exposes it as an opt-in `loo_correct` keyword (mixed
-        # empirical evidence for the latter — see §5).
+        # docs/src/coupled_noise.md §4: both single-output algorithms build noise targets
+        # from in-sample residuals. AbstractMLHGP applies the LOO correction
+        # unconditionally; AbstractImprovedMLHGP studentizes by default (`loo_correct`).
         σ_true = 0.5
         f1(x) = sin(2π * x)
 
         @testset "AbstractMLHGP: recovered noise level is close to truth" begin
-            # Averaged over many draws (a single draw is too noisy — §5's numbers show
-            # this too has per-draw variance). Threshold is generous relative to the
-            # ~2% typical bias measured in §5, but tight enough to fail if either the LOO
+            # Averaged over many draws (a single draw is too noisy). Threshold is generous
+            # relative to the ~2% typical bias measured in §4, but tight enough to fail if either the LOO
             # correction or the θ.ϵ/g̃² units fix (both landed together — see this
             # function's source comment) regresses: without them, this configuration's
             # mean relative bias is roughly -17% (LOO missing) to -50%+ (units bug alone).
@@ -132,11 +129,8 @@ using Distributions: Normal
         end
 
         @testset "AbstractImprovedMLHGP: loo_correct reduces bias under constant noise" begin
-            # Per-draw error is roughly a wash between loo_correct on/off (see derivation
-            # doc §5) — the LOO correction's benefit here is in the *average* (systematic)
-            # bias across draws, not the per-draw estimate, so this needs many draws
-            # (n_draws=60 alone is not reliably enough; the direction can flip) rather
-            # than being a fast, small-sample check like the AbstractMLHGP testset above.
+            # The benefit is in the average (systematic) bias across draws, not the
+            # per-draw estimate, so this needs many draws.
             N = 30
             n_draws = 150
             bias_off = Vector{Float64}(undef, n_draws)
@@ -154,16 +148,14 @@ using Distributions: Normal
                 bias_on[i] = (ϵon isa AbstractVector ? mean(ϵon) : ϵon) - σ_true
             end
             @test abs(mean(bias_on)) < abs(mean(bias_off))
-            # Default (no keyword) must match the explicit loo_correct=false path exactly
-            # — off is the shipped default, not just one of two equally-supported modes.
+            # Default (no keyword) must match the explicit loo_correct=true path exactly.
             rng = MersenneTwister(1)
             xs = sort(rand(rng, N))
             y1 = f1.(xs) .+ σ_true .* randn(rng, N)
             Xso = ColVecs(reshape(xs, 1, :))
             gp_default = fit(AbstractImprovedMLHGP, Xso, y1; v = 1)
-            gp_explicit_off = fit(
-                AbstractImprovedMLHGP, Xso, y1; v = 1, loo_correct = false)
-            @test gp_default.signal.θ.ϵ == gp_explicit_off.signal.θ.ϵ
+            gp_explicit_on = fit(AbstractImprovedMLHGP, Xso, y1; v = 1, loo_correct = true)
+            @test gp_default.signal.θ.ϵ == gp_explicit_on.signal.θ.ϵ
         end
 
         @testset "spec plumbing: ImprovedMLHGP(loo_correct=...) reaches fit(GaussianProcess)" begin

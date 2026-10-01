@@ -35,7 +35,7 @@ using AbstractGPs: ColVecs
         # full 3×3 cross product is unnecessary — one pass covering every noise/corr
         # value at least once is equivalent coverage at a third of the cost.
         noises = (Homoscedastic(), MLHGP(max_iter = 3), ImprovedMLHGP())
-        corrs = (false, DualPCA(), ResidualPCA())
+        corrs = (false, ResidualCopula(), ResidualPCA())
         for (noise, corr) in zip(noises, corrs)
             prop = Propagator(
                 emb, y_sss; prop_mode = JointMode(), extend_phase = true, asinh = true,
@@ -94,7 +94,7 @@ using AbstractGPs: ColVecs
         # 2×2×2=8 cross product: every (kernel,corr), (kernel,noise) and (corr,noise) pair
         # is still exercised at least once.
         kernels = (Matern32Kernel(), Matern52Kernel())
-        corrs = (DualPCA(), ResidualPCA())
+        corrs = (ResidualCopula(), ResidualPCA())
         noises = (MLHGP(max_iter = 3), ImprovedMLHGP())
         combos = (
             (kernels[1], corrs[1], noises[1]),
@@ -111,6 +111,22 @@ using AbstractGPs: ColVecs
             sol = solve(DiscreteProblem(dyn, y2_sss, 4))
             @test eltype(Matrix(sol.y)) == Float32
             @test all(isfinite, Matrix(sol.y))
+        end
+    end
+
+    @testset "MO GP statistics stay Float32 for every noise model × coupling" begin
+        rng = MersenneTwister(1)
+        X = ColVecs(rand(rng, Float32, 2, 60))
+        Y = ColVecs(randn(rng, Float32, 2, 60))
+        Xq = rand(rng, Float32, 2, 3)
+        for noise in (Homoscedastic(), ImprovedMLHGP(), MLHGP(max_iter = 3)),
+            corr in (false, ResidualPCA(), ResidualCopula())
+
+            f = fit(GaussianProcess, X, Y; noise, corr)(Xq)
+            @test eltype(mean(f)) == Float32
+            @test eltype(var(f)) == Float32
+            @test eltype(cov(f)) == Float32
+            @test eltype(rand(rng, f)) == Float32
         end
     end
 end

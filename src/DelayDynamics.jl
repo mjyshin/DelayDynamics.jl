@@ -78,11 +78,11 @@ export SOHomoscedasticGP, SOMLHGP, SOImprovedMLHGP
 # MO GP types
 export MOGaussianProcess, FiniteMOGP
 export IndependentHomoscedasticGP, IndependentMLHGP, IndependentImprovedMLHGP
-export ResidualPCAImprovedMLHGP, ResidualPCAMLHGP, DualPCAImprovedMLHGP
-export DualPCAMLHGP, ResidualPCAHomoscedasticGP, DualPCAHomoscedasticGP
+export ResidualCopulaGP, ResidualPCAGP
 # Algorithm specs (noise + output coupling)
 export NoiseModel, Homoscedastic, MLHGP, ImprovedMLHGP, Heteroscedastic
-export MultiOutput, Independent, DualPCA, ResidualPCA
+export MultiOutput, Independent, ResidualPCA, ResidualCopula
+export GaussianCopula, TCopula
 export save_gp, load_gp
 
 # utils.jl needs the MultiOutput specs above in scope (for `_resolve_corr`).

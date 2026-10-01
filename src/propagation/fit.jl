@@ -362,11 +362,10 @@ Fit a propagator.
 - `prop_mode::`[`PropMode`](@ref): rollout rule ([`DeltaMode`](@ref) /
   [`ValueMode`](@ref) / [`JointMode`](@ref)).
 - `corr`: output-coupling strategy. `false`/[`Independent`](@ref)`()` trains
-  independent GPs; `true`/[`DualPCA`](@ref)`()` couples via
-  `DualPCAImprovedMLHGP`; [`ResidualPCA`](@ref)`()` via `ResidualPCA*`. Left
-  at its default (`nothing`), resolves to `true` if `vars_corr` is given,
-  else `false`. PCA variance thresholds are fields of the coupling spec
-  (e.g. `DualPCA(pratio_signal=…, pratio_noise=…)`).
+  independent GPs; `true`/[`ResidualCopula`](@ref)`()` couples via [`ResidualCopulaGP`](@ref);
+  [`ResidualPCA`](@ref)`()` via [`ResidualPCAGP`](@ref). Left at its default
+  (`nothing`), resolves to `true` if `vars_corr` is given, else `false`. Coupling
+  hyperparameters are fields of the spec (e.g. `ResidualPCA(pratio=…)`).
 - `vars_corr`: restricts coupling to a subset (default `nothing` = all); the
   rest use independent GPs.
 - `extend_phase::Bool=false`: train the GP(s) on `vcat(Y_std, z)` instead of

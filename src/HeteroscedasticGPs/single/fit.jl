@@ -114,11 +114,10 @@ Algorithm per iteration:
 
 Stops after `max_iter` iterations regardless of convergence.
 
-Step 2's LOO correction is not in Kersting et al. (2007) — see
-`docs/src/correlated_heteroscedastic_derivation.md` §5 for why it's needed anyway (the
-paper's own `σ²_fi+ϵ²_i` term happens to *partly* offset the same bias, by an unrelated
-argument, but not fully), the empirical evidence for applying it here, and this fix's
-known limits.
+Step 2's LOO correction is not in Kersting et al. (2007). It is known to over-correct:
+`σ²_fi = Hᵢᵢ·ϵ²_i` exactly at a training point, so the raw `E[r²ᵢ + σ²_fi] = ϵ²_i`
+already. It stays because it happens to offset the separate downward (Jensen) bias of
+the log targets in step 2. See `docs/src/coupled_noise.md` §4 before changing it.
 
 Defaults to `SEKernel()`, like [`fit(::Type{AbstractHomoscedasticGP})`](@ref) — see
 that docstring for why the higher-level constructors default to `Matern52Kernel()` instead.
@@ -175,7 +174,7 @@ function fit(
         σ²_y = σ²_f .+ ϵ²
 
         # LOO-correct the residual before squaring it into g² (see this function's
-        # docstring §2, and correlated_heteroscedastic_derivation.md §5): μ_y is gp_1's
+        # docstring §2, and coupled_noise.md §4): μ_y is gp_1's
         # own posterior mean at its own training points, so `y - μ_y` is attenuated by
         # each point's hat-matrix leverage before this correction.
         r = T.(y .- μ_y)
@@ -226,7 +225,7 @@ end
 ## Improved AbstractMLHGP training ##
 
 """
-    fit(::Type{AbstractImprovedMLHGP}, X, y; v=1, loo_correct=false, θ_init=NamedTuple(),
+    fit(::Type{AbstractImprovedMLHGP}, X, y; v=1, loo_correct=true, θ_init=NamedTuple(),
         kernel=SEKernel(), δ=1e-9, δ_max=1e-3, kwargs...)
 
 Train an improved-AbstractMLHGP heteroscedastic GP (Zhang & Ni 2020) on inputs `X` and
@@ -238,23 +237,18 @@ assumed, with an ambiguity warning).
 Algorithm:
 1. Fit a signal GP `gp_1` on `(X, y)` (homoscedastic).
 2. Form pseudo-targets `zᵢ = |rᵢ|ᵛ` from the residual `rᵢ = yᵢ − μ_1(xᵢ)`. If
-   `loo_correct=true`, `r` is first rescaled by the exact leave-one-out correction (see
-   [`_hat_diag`](@ref)/[`_loo_correct_residual`](@ref)) before the `v`-th power. Off by
-   default — see below.
+   `loo_correct=true` (default), `r` is first studentized, `rᵢ/√(1−Hᵢᵢ)` (see
+   [`_hat_diag`](@ref)/[`_studentize_residual`](@ref)).
 3. Fit a noise GP `gp_2` on `(X, z)` (homoscedastic, models the absolute `v`-th moment).
 4. Recover per-point noise stds `ϵᵢ = (max(0, μ_2(xᵢ)) · s_v)^(1/v)`.
 5. Refit the signal GP with the recovered diagonal noise to get the final posterior.
 
 `loo_correct`: `μ_1(xᵢ)` is `gp_1`'s own posterior mean at its own training points, so
-`rᵢ` is attenuated by that point's hat-matrix leverage — the same mechanism documented
-for [`fit(::Type{AbstractMLHGP})`](@ref)'s `g²` and for the multi-output residual-PCA
-noise model (`docs/src/correlated_heteroscedastic_derivation.md` §1.5). Unlike those two,
-correcting for it here does **not** reliably help: it clearly reduces bias when the true
-noise is close to constant, but in the one heteroscedastic-ground-truth regime tested so
-far, it made the recovered noise *function* worse (higher RMSE against the true `σ(x)`)
-even though it improved the bias in the highest-noise region. Off by default until that's
-better understood — see §5 of the derivation doc for the numbers and what a resolved
-version would need. Pass `loo_correct=true` to opt in.
+the raw `rᵢ` has variance `ϵ²(1−Hᵢᵢ)`, not `ϵ²`. The studentized residual has variance
+`ϵ²` exactly under `gp_1`'s model and stays Gaussian, so `s_v` applies to it unchanged.
+Zhang & Ni (2020) do not correct for this. On synthetic data with `N=100` it moves 90%
+held-out coverage from 0.888 to 0.900. Pass `loo_correct=false` for the paper's raw
+residual. See `docs/src/coupled_noise.md` §4 for the derivation and its limits.
 
 Defaults to `SEKernel()`, like [`fit(::Type{AbstractHomoscedasticGP})`](@ref) — see
 that docstring for why the higher-level constructors default to `Matern52Kernel()` instead.
@@ -264,7 +258,7 @@ function fit(
         X_raw::_GPInput,
         y::AbstractVector{<:Real};
         v::Int = 1,
-        loo_correct::Bool = false,
+        loo_correct::Bool = true,
         θ_init::NamedTuple = NamedTuple(),
         kernel::Kernel = SEKernel(),
         δ::Real = 1.0e-9,
@@ -292,7 +286,7 @@ function fit(
     r = T.(y .- μ_y)
     if loo_correct
         hat = T.(_hat_diag(gp_1.ρ, T.(gp_1.θ.ϵ) .^ 2))
-        r = vec(_loo_correct_residual(reshape(r, 1, :), reshape(hat, 1, :)))
+        r = vec(_studentize_residual(reshape(r, 1, :), reshape(hat, 1, :)))
     end
     z = abs.(r) .^ v
 

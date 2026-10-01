@@ -36,7 +36,7 @@ end
     _resolve_corr(all_vars, corr, vars_corr) -> (vars_indep, vars_corr, coupling)
 
 Resolve which of `all_vars` are coupled. `corr` is `nothing`, a `Bool`, or a coupling
-strategy ([`Independent`](@ref)/[`DualPCA`](@ref)/[`ResidualPCA`](@ref)). `vars_corr` is
+strategy (a [`MultiOutput`](@ref), e.g. [`ResidualPCA`](@ref) or [`ResidualCopula`](@ref)). `vars_corr` is
 `nothing` (couple all variables) or an explicit subset.
 
 `corr === nothing` resolves to `true` if `vars_corr` is given, else `false`. A coupled
@@ -57,4 +57,38 @@ function _resolve_corr(
     cv = sort(unique(filter(∈(all_vars), collect(Int, vars_corr))))
     length(cv) <= 1 && return (all_vars, Int[], Independent())
     return (sort(setdiff(all_vars, cv)), cv, corr_mo)
+end
+
+## Point-distribution cache for Monte Carlo loops ##
+
+const _POINT_CACHE_KEY = :DelayDynamics_point_dist_cache
+
+"""
+    _with_point_cache(f)
+
+Run `f()` with a fresh per-task cache, so each `(gp, z)` predictive distribution inside it
+is computed once by [`_point_cached`](@ref) instead of once per draw.
+
+!!! warning
+    Inside this scope, decoder sampling draws each query point independently instead of
+    jointly across points. Use it only around loops that consume per-point moments.
+"""
+function _with_point_cache(f)
+    task_local_storage(f, _POINT_CACHE_KEY, IdDict{
+        Any, Dict{Tuple{Symbol, Vector{Float64}}, Any}}())
+end
+
+_in_point_cache() = haskey(task_local_storage(), _POINT_CACHE_KEY)
+
+"""
+    _point_cached(compute, gp, z, tag::Symbol)
+
+Return `compute()`, memoized on `(gp, z, tag)` inside [`_with_point_cache`](@ref);
+outside it, call `compute()` every time.
+"""
+function _point_cached(compute, gp, z::AbstractVector, tag::Symbol)
+    cache = get(task_local_storage(), _POINT_CACHE_KEY, nothing)
+    cache === nothing && return compute()
+    per_gp = get!(() -> Dict{Tuple{Symbol, Vector{Float64}}, Any}(), cache, gp)
+    return get!(compute, per_gp, (tag, Vector{Float64}(z)))
 end

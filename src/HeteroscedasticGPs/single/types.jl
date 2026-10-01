@@ -72,6 +72,11 @@ function (gp::SOHomoscedasticGP)(X::AbstractVector{<:AbstractVector}, δ::Real =
     gp.ρ(X, gp.θ.ϵ^2 + eltype(gp)(δ))
 end
 
+# Signal posterior, and observation-noise variance ϵ² at training points / at `X`
+_signal_post(gp::SOHomoscedasticGP) = gp.ρ
+_train_noise_var(gp::SOHomoscedasticGP) = gp.θ.ϵ^2
+_noise_var(gp::SOHomoscedasticGP, X::AbstractVector) = fill(gp.θ.ϵ^2, length(X))
+
 ## AbstractMLHGP ##
 
 """
@@ -79,7 +84,7 @@ end
 
 Abstract family type for most-likely-heteroscedastic-GP predictors (Kersting et al.
 2007). Concrete subtypes: [`SOMLHGP`](@ref) (single-output) and [`AbstractMOMLHGP`](@ref)
-(multi-output, abstract parent of `IndependentMLHGP` and `ResidualPCAMLHGP`).
+(multi-output, abstract parent of `IndependentMLHGP`).
 
 Use `fit(AbstractMLHGP, X, y)` for SO or `fit(AbstractMLHGP, X, Y)` for MO.
 """
@@ -128,11 +133,14 @@ retry sampling with escalating jitter on `PosDefException`. The default is `fals
 `0`/`0.0`, so it never silently promotes a `Float32`-precision GP's arithmetic to `Float64`.
 """
 function (gp::SOMLHGP)(X::AbstractVector{<:AbstractVector}, δ::Real = false)
-    # Re-evaluating a kernel at new query points re-runs `kappa`, which for some kernels
-    # (e.g. Matern32Kernel's bare `sqrt(3)`) doesn't preserve the input eltype — cast back
-    # to the GP's own precision rather than trust whatever the kernel happened to return.
-    ϵ² = eltype(gp).(max.(0, exp.(mean(gp.noise.ρ(X)))))
-    return gp.signal.ρ(X, Diagonal(ϵ² .+ eltype(gp)(δ)))
+    gp.signal.ρ(X, Diagonal(_noise_var(gp, X) .+ eltype(gp)(δ)))
+end
+
+# Re-evaluating a kernel at new query points re-runs `kappa`, which for some kernels
+# (e.g. Matern32Kernel's bare `sqrt(3)`) doesn't preserve the input eltype — cast back
+# to the GP's own precision rather than trust whatever the kernel happened to return.
+function _noise_var(gp::SOMLHGP, X::AbstractVector)
+    eltype(gp).(max.(0, exp.(mean(gp.noise.ρ(X)))))
 end
 
 ## Improved AbstractMLHGP ##
@@ -143,8 +151,7 @@ end
 Abstract family type for improved most-likely-heteroscedastic-GP predictors
 (Zhang & Ni 2020). Concrete subtypes: [`SOImprovedMLHGP`](@ref) (single-output)
 and [`AbstractMOImprovedMLHGP`](@ref) (multi-output, abstract parent of
-`IndependentImprovedMLHGP`, [`ResidualPCAImprovedMLHGP`](@ref), and
-[`DualPCAImprovedMLHGP`](@ref)).
+`IndependentImprovedMLHGP`).
 
 Use `fit(AbstractImprovedMLHGP, X, y)` for SO or `fit(AbstractImprovedMLHGP, X, Y)` for MO.
 """
@@ -204,13 +211,17 @@ retry sampling with escalating jitter on `PosDefException`. The default is `fals
 `0`/`0.0`, so it never silently promotes a `Float32`-precision GP's arithmetic to `Float64`.
 """
 function (gp::SOImprovedMLHGP)(X::AbstractVector{<:AbstractVector}, δ::Real = false)
-    s_v = eltype(gp)(correction_factor(gp.v))
-    # Re-evaluating a kernel at new query points re-runs `kappa`, which for some kernels
-    # (e.g. Matern32Kernel's bare `sqrt(3)`) doesn't preserve the input eltype — cast back
-    # to the GP's own precision rather than trust whatever the kernel happened to return.
-    ϵ² = eltype(gp).(moment_to_noise_var(mean(gp.noise.ρ(X)), gp.v, s_v))
-    return gp.signal.ρ(X, Diagonal(ϵ² .+ eltype(gp)(δ)))
+    gp.signal.ρ(X, Diagonal(_noise_var(gp, X) .+ eltype(gp)(δ)))
 end
+
+# Eltype cast back to the GP's precision for the same reason as `_noise_var(::SOMLHGP, X)`.
+function _noise_var(gp::SOImprovedMLHGP, X::AbstractVector)
+    s_v = eltype(gp)(correction_factor(gp.v))
+    eltype(gp).(moment_to_noise_var(mean(gp.noise.ρ(X)), gp.v, s_v))
+end
+
+_signal_post(gp::Union{SOMLHGP, SOImprovedMLHGP}) = gp.signal.ρ
+_train_noise_var(gp::Union{SOMLHGP, SOImprovedMLHGP}) = gp.signal.θ.ϵ .^ 2
 
 ## SO union alias ##
 

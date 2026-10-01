@@ -20,7 +20,7 @@ outdim(::AbstractMOHomoscedasticGP{T, P, D}) where {T, P, D} = D
 Abstract supertype for multi-output AbstractMLHGP predictors. `T` = float type,
 `P` = input dimension, `D` = number of outputs.
 
-Concrete subtypes: [`IndependentMLHGP`](@ref), [`ResidualPCAMLHGP`](@ref).
+Concrete subtype: [`IndependentMLHGP`](@ref).
 """
 abstract type AbstractMOMLHGP{T <: AbstractFloat, P, D} <: AbstractMLHGP{T} end
 
@@ -33,8 +33,7 @@ outdim(::AbstractMOMLHGP{T, P, D}) where {T, P, D} = D
 Abstract supertype for multi-output AbstractImprovedMLHGP predictors. `T` = float type,
 `P` = input dimension, `D` = number of outputs.
 
-Concrete subtypes: [`IndependentImprovedMLHGP`](@ref), [`ResidualPCAImprovedMLHGP`](@ref),
-[`DualPCAImprovedMLHGP`](@ref).
+Concrete subtype: [`IndependentImprovedMLHGP`](@ref).
 """
 abstract type AbstractMOImprovedMLHGP{T <: AbstractFloat, P, D} <: AbstractImprovedMLHGP{T} end
 
@@ -176,573 +175,182 @@ function IndependentImprovedMLHGP(models::Vector{SOImprovedMLHGP{T, P}}) where {
     IndependentImprovedMLHGP{T, P, length(models)}(models)
 end
 
-## ResidualPCA ##
-#
-# Direct multivariate generalization of IMLHGP (Zhang & Ni 2020).
-# PCA applies ONLY to the (LOO-corrected) signal residuals R = Ỹ − μ̂(X), not to the raw
-# data. This gives a loading W whose contamination is bounded by the signal GP's own
-# fitting error, not by the raw signal covariance. Naive PCA on the raw outputs Y gives
-# the wrong W from mixed signal+noise; this approach avoids that failure. See the
-# derivation in docs/src/correlated_heteroscedastic_derivation.md §1.
+const _IndependentMOGP{T, P, D} = Union{
+    IndependentHomoscedasticGP{T, P, D}, IndependentMLHGP{T, P, D},
+    IndependentImprovedMLHGP{T, P, D}}
+
+## ResidualCopula ##
 
 """
-    ResidualPCAImprovedMLHGP{T, P, D}
+    ResidualCopulaGP{T, P, D, G, C}
 
-Correlated heteroscedastic MO GP. It applies the Improved AbstractMLHGP noise-estimation
-algorithm (Zhang & Ni 2020) to multivariate data. It does this by performing PCA on the
-**residuals** (not on the raw data). This decouples the noise structure from signal variance.
+MO GP whose `D` outputs are independent GPs (`base`, any `Independent*` type) with their
+observation noise coupled through a copula `copula` [1]. At a query point `x`:
 
-The noise covariance at any query x is:
-`Σ(x) = diag(σ) [W diag(σ²_z(x)) Wᵀ + diag(λ_res) + diag(epistemic)] diag(σ)`
+```
+y = f(x) + ϵ(x) ⊙ Φ⁻¹(U),   U ~ copula
+```
 
-where W (D×K) are the noise principal directions, σ²_{z,k}(x) are the input-dependent
-noise variances per PC (from K noise-moment GPs), and epistemic is the signal posterior
-variance. The result is PSD by construction. No eigenvalue flooring is needed.
+where `f_d` is output `d`'s signal posterior and `ϵ_d²(x)` its noise variance. Marginals
+equal those of `base`; only the noise is correlated, so the coupling fades where epistemic
+uncertainty dominates. The copula is fit by rank-based pseudo-likelihood [2] to the
+leave-one-out standardized residuals of `base` [3].
 
-# Fields (all noise quantities in *standardized* output space)
-- `std`   : `ZScoreTransform` fitted row-wise on Y (`scale=σ_d`, `mean=μ_d`)
-- `W`     : D×K retained noise PCA loadings (`W'W = I_K`)
-- `λ_pc`  : K retained noise eigenvalues
-- `λ_res` : D per-output residual noise variances (from discarded PCs)
-- `signal` : D refitted `SOHomoscedasticGP`s (heteroscedastic posterior via `build_het_post`)
-- `noise` : K noise moment `SOHomoscedasticGP`s (fit on `|z_k|^v`)
-- `v`     : absolute moment order (`v=2` matches conditional variance; `v=1` more robust)
+# Fields
+- `base`   : the `Independent*` GP giving each output's marginal
+- `copula` : fitted Copulas.jl copula over the `D` noise shocks
+- `R_ns`   : `D×D` correlation of the normal scores `Φ⁻¹(U)` (equals the copula matrix for
+  `GaussianCopula`), used by `cov`
+- `mean_a` : mean of `1 - H_ii` over the training points (hat-matrix diagonal); near 0 means
+  the signal GPs interpolate and the noise dependence is weakly identified
+
+!!! note
+    Residuals at points whose hat value exceeds `default_loo_hat_max` are dropped before
+    the dependence is fit. If no more than `D` points remain, all points are used and a
+    warning is emitted; the near-interpolated points then shrink the fitted dependence
+    toward independence. [`ResidualPCAGP`](@ref) uses the same residuals.
 
 # Fit via
 ```julia
-fit(GaussianProcess, X, Y; corr=ResidualPCA())                    # default noise=ImprovedMLHGP()
-fit(GaussianProcess, X, Y; corr=ResidualPCA(pratio=0.95))        # retain 95% noise variance
+fit(GaussianProcess, X, Y; corr=ResidualCopula())                  # Gaussian copula
+fit(GaussianProcess, X, Y; corr=ResidualCopula(family=TCopula))    # tail dependence
 ```
 
-# Limitations
-- W is fixed (from the LOO-corrected residual covariance). It cannot represent rotating
-  noise principal axes. It is exactly correct for factor-structured noise (fixed
-  directions, varying magnitudes).
-- Signal GPs are independent per output. Shared signal components leak into the residuals
-  and inflate the noise PCA. See the derivation doc §1 for details.
-"""
-struct ResidualPCAImprovedMLHGP{T <: AbstractFloat, P, D} <: AbstractHeteroscedasticGP{T}
-    std::ZScoreTransform{T, Vector{T}}         # row-wise ZScore of Y
-    W::Matrix{T}                                # D×K noise PCA loadings
-    λ_pc::Vector{T}                             # K retained noise eigenvalues
-    λ_res::Vector{T}                            # D per-output residual noise variances
-    signal::Vector{SOHomoscedasticGP{T, P}}    # D refitted signal GPs (het noise)
-    noise::Vector{SOHomoscedasticGP{T, P}}    # K noise moment GPs
-    v::Int                                       # absolute moment order
+[1] - A. Sklar. "Fonctions de répartition à n dimensions et leurs marges". Publications de
+l'Institut de Statistique de l'Université de Paris 8. 1959.
 
-    function ResidualPCAImprovedMLHGP{T, P, D}(
-            std::ZScoreTransform{T, Vector{T}},
-            W::Matrix{T},
-            λ_pc::Vector{T},
-            λ_res::Vector{T},
-            signal::Vector{SOHomoscedasticGP{T, P}},
-            noise::Vector{SOHomoscedasticGP{T, P}},
-            v::Int
-    ) where {T, P, D}
-        K = length(noise)
-        size(W) == (D, K) || throw(DimensionMismatch("W must be $(D)×$(K), got $(size(W))"))
-        length(λ_pc) == K || throw(DimensionMismatch("λ_pc must have length $K"))
-        length(λ_res) == D || throw(DimensionMismatch("λ_res must have length $D"))
-        length(signal) == D || throw(DimensionMismatch("need $D signal GPs"))
-        v > 0 || throw(ArgumentError("moment order v must be positive, got $v"))
-        return new{T, P, D}(std, W, λ_pc, λ_res, signal, noise, v)
+[2] - C. Genest, K. Ghoudi, and L.-P. Rivest. "A semiparametric estimation procedure of
+dependence parameters in multivariate families of distributions". Biometrika 82(3). 1995.
+
+[3] - C. E. Rasmussen and C. K. I. Williams. "Gaussian Processes for Machine Learning",
+§5.4.2. MIT Press. 2006.
+"""
+struct ResidualCopulaGP{T <: AbstractFloat, P, D, G <: _IndependentMOGP{T, P, D},
+    C <: Copulas.Copula} <: GaussianProcess{T}
+    base::G
+    copula::C
+    R_ns::Matrix{T}
+    mean_a::T
+
+    function ResidualCopulaGP(base::G, copula::C, R_ns::AbstractMatrix,
+            mean_a::Real) where {
+            T, P, D, G <: _IndependentMOGP{T, P, D}, C <: Copulas.Copula}
+        length(copula) == D ||
+            throw(DimensionMismatch("copula has dimension $(length(copula)), expected $D"))
+        size(R_ns) == (D, D) || throw(DimensionMismatch("R_ns must be $(D)×$(D)"))
+        return new{T, P, D, G, C}(base, copula, Matrix{T}(R_ns), T(mean_a))
     end
 end
 
-function ResidualPCAImprovedMLHGP(
-        std::ZScoreTransform{T, Vector{T}},
-        W::Matrix{T},
-        λ_pc::Vector{T},
-        λ_res::Vector{T},
-        signal::Vector{SOHomoscedasticGP{T, P}},
-        noise::Vector{SOHomoscedasticGP{T, P}},
-        v::Int
-) where {T, P}
-    D = size(W, 1)
-    ResidualPCAImprovedMLHGP{T, P, D}(std, W, λ_pc, λ_res, signal, noise, v)
-end
-
-indim(::ResidualPCAImprovedMLHGP{T, P}) where {T, P} = P
-outdim(::ResidualPCAImprovedMLHGP{T, P, D}) where {T, P, D} = D
+indim(::ResidualCopulaGP{T, P}) where {T, P} = P
+outdim(::ResidualCopulaGP{T, P, D}) where {T, P, D} = D
 
 function FiniteMOGP(gp::G, X::AbstractMatrix) where {
-        T, P, D, G <: ResidualPCAImprovedMLHGP{T, P, D}}
+        T, P, D, G <: ResidualCopulaGP{T, P, D}}
     FiniteMOGP{T, P, D, G}(gp, Matrix{T}(X))
 end
 
-(gp::ResidualPCAImprovedMLHGP)(X::AbstractMatrix{<:Real}) = FiniteMOGP(gp, X)
-(gp::ResidualPCAImprovedMLHGP)(x::AbstractVector{<:Real}) = FiniteMOGP(gp, reshape(x, :, 1))
-function (gp::ResidualPCAImprovedMLHGP{T, 1})(x::Real) where {T}
+(gp::ResidualCopulaGP)(X::AbstractMatrix{<:Real}) = FiniteMOGP(gp, X)
+(gp::ResidualCopulaGP)(x::AbstractVector{<:Real}) = FiniteMOGP(gp, reshape(x, :, 1))
+function (gp::ResidualCopulaGP{T, 1})(x::Real) where {T}
     FiniteMOGP(gp, reshape([float(x)], 1, 1))
 end
-function (gp::ResidualPCAImprovedMLHGP{T, 1})(X::AbstractVector{<:Real}) where {T}
+function (gp::ResidualCopulaGP{T, 1})(X::AbstractVector{<:Real}) where {T}
     FiniteMOGP(gp, reshape(float.(X), 1, :))
 end
 
+## ResidualPCA (scaled residuals) ##
+
 """
-    ResidualPCAMLHGP{T, P, D}
+    ResidualPCAGP{T, P, D, G, M}
 
-Correlated heteroscedastic MO GP. It uses the iterative AbstractMLHGP (Kersting et al. 2007)
-for per-PC noise estimation. It uses the same Residual-PCA architecture as
-[`ResidualPCAImprovedMLHGP`](@ref).
+MO GP whose `D` outputs are independent GPs (`base`, any `Independent*` type), with noise
+coupled through a Gaussian copula whose correlation varies with the input. At a query
+point `x`:
 
-The noise covariance at any query x is (same formula as the IMLHGP variant):
-`Σ(x) = diag(σ) [W diag(σ²_z(x)) Wᵀ + diag(λ_res) + diag(epistemic)] diag(σ)`
+```
+y = f(x) + ϵ(x) ⊙ ξ,   ξ ~ N(0, R(x)),   R(x) = cov2cor(W diag(σ²(x)) Wᵀ + W_res W_resᵀ)
+```
 
-The difference from [`ResidualPCAImprovedMLHGP`](@ref) is how σ²_z is estimated.
-Here it uses the AbstractMLHGP EM loop applied to each PC residual series.
+where `f_d` is output `d`'s signal posterior and `ϵ_d²(x)` its noise variance, so `mean`
+and `var` equal `base`'s. `W` is the PCA of `base`'s leave-one-out standardized
+residuals [1], the same residuals [`ResidualCopulaGP`](@ref) fits its copula to.
+`σ_k²(x)` is the constant principal variance `λ_pc[k]`, unless a variance model of `base`'s
+noise family (a moment GP on `|s_k|^v` for `ImprovedMLHGP`, an `SOMLHGP` on `s_k` for
+`MLHGP`) beats it in leave-one-out log score; `varying[k]` records which. With no
+varying PC, `R` is the Pearson correlation of the residuals, the Gaussian
+`ResidualCopulaGP` up to its rank-based estimator.
 
 # Fields
-- `std`   : `ZScoreTransform` fitted row-wise on Y
-- `W`     : D×K retained noise PCA loadings
-- `λ_pc`  : K retained noise eigenvalues
-- `λ_res` : D per-output residual noise variances
-- `signal` : D refitted `SOHomoscedasticGP`s (het noise via `build_het_post`)
-- `noise` : K `SOMLHGP`s — AbstractMLHGP fit on each PC residual series
-  (`.noise[k].noise` = AbstractHomoscedasticGP on log(g²_k), used for test-time prediction)
+- `base`    : the `Independent*` GP giving each output's marginal
+- `W`       : `D×K` retained principal directions (`W'W = I`)
+- `λ_pc`    : `K` retained principal variances
+- `W_res`   : `D×(D-K)` dropped directions scaled by the square root of their variances
+- `pcs`     : per-PC variance models (empty for `Homoscedastic`)
+- `varying` : `K` flags, `true` where `pcs[k]` is used instead of `λ_pc[k]`
+- `mean_a`  : mean of `1 - H_ii` over the training points; see [`ResidualCopulaGP`](@ref)
 
 # Fit via
 ```julia
-fit(GaussianProcess, X, Y; corr=ResidualPCA(), noise=MLHGP())
-fit(GaussianProcess, X, Y; corr=ResidualPCA(), noise=MLHGP(max_iter=30, tol=1e-5))
+fit(GaussianProcess, X, Y; corr=ResidualPCA())               # default noise=ImprovedMLHGP()
+fit(GaussianProcess, X, Y; corr=ResidualPCA(pratio=0.95))
 ```
+
+[1] - C. E. Rasmussen and C. K. I. Williams. "Gaussian Processes for Machine Learning",
+§5.4.2. MIT Press. 2006.
 """
-struct ResidualPCAMLHGP{T <: AbstractFloat, P, D} <: AbstractHeteroscedasticGP{T}
-    std::ZScoreTransform{T, Vector{T}}
-    W::Matrix{T}                                # D×K noise PCA loadings
-    λ_pc::Vector{T}                             # K retained noise eigenvalues
-    λ_res::Vector{T}                            # D per-output residual noise variances
-    signal::Vector{SOHomoscedasticGP{T, P}}    # D refitted output signal GPs
-    noise::Vector{SOMLHGP{T, P}}              # K AbstractMLHGP objects (G1_k + G2_k per PC)
+struct ResidualPCAGP{T <: AbstractFloat, P, D, G <: _IndependentMOGP{T, P, D},
+    M <: GaussianProcess{T}} <: GaussianProcess{T}
+    base::G
+    W::Matrix{T}
+    λ_pc::Vector{T}
+    W_res::Matrix{T}
+    pcs::Vector{M}
+    varying::Vector{Bool}
+    mean_a::T
 
-    function ResidualPCAMLHGP{T, P, D}(
-            std::ZScoreTransform{T, Vector{T}},
-            W::Matrix{T},
-            λ_pc::Vector{T},
-            λ_res::Vector{T},
-            signal::Vector{SOHomoscedasticGP{T, P}},
-            noise::Vector{SOMLHGP{T, P}}
-    ) where {T, P, D}
-        K = length(noise)
-        size(W) == (D, K) || throw(DimensionMismatch("W must be $(D)×$(K), got $(size(W))"))
-        length(λ_pc) == K || throw(DimensionMismatch("λ_pc must have length $K"))
-        length(λ_res) == D || throw(DimensionMismatch("λ_res must have length $D"))
-        length(signal) == D || throw(DimensionMismatch("need $D signal GPs"))
-        return new{T, P, D}(std, W, λ_pc, λ_res, signal, noise)
-    end
-end
-
-function ResidualPCAMLHGP(
-        std::ZScoreTransform{T, Vector{T}},
-        W::Matrix{T},
-        λ_pc::Vector{T},
-        λ_res::Vector{T},
-        signal::Vector{SOHomoscedasticGP{T, P}},
-        noise::Vector{SOMLHGP{T, P}}
-) where {T, P}
-    D = size(W, 1)
-    ResidualPCAMLHGP{T, P, D}(std, W, λ_pc, λ_res, signal, noise)
-end
-
-indim(::ResidualPCAMLHGP{T, P}) where {T, P} = P
-outdim(::ResidualPCAMLHGP{T, P, D}) where {T, P, D} = D
-
-function FiniteMOGP(gp::G, X::AbstractMatrix) where {
-        T, P, D, G <: ResidualPCAMLHGP{T, P, D}}
-    FiniteMOGP{T, P, D, G}(gp, Matrix{T}(X))
-end
-
-(gp::ResidualPCAMLHGP)(X::AbstractMatrix{<:Real}) = FiniteMOGP(gp, X)
-(gp::ResidualPCAMLHGP)(x::AbstractVector{<:Real}) = FiniteMOGP(gp, reshape(x, :, 1))
-(gp::ResidualPCAMLHGP{T, 1})(x::Real) where {T} = FiniteMOGP(gp, reshape([float(x)], 1, 1))
-function (gp::ResidualPCAMLHGP{T, 1})(X::AbstractVector{<:Real}) where {T}
-    FiniteMOGP(gp, reshape(float.(X), 1, :))
-end
-
-"""
-    ResidualPCAHomoscedasticGP{T, P, D}
-
-Correlated **homoscedastic** MO GP. Residual PCA captures cross-output noise correlation.
-The per-output noise magnitude stays constant across inputs. This is the simplest member
-of the Residual-PCA family — the per-PC noise variance is the PCA eigenvalue `λ_pc[k]`.
-
-Predictive covariance at x (de-standardized):
-```
-Σ(x) = diag(σ) [W diag(λ_pc) Wᵀ + diag(λ_res) + diag(epistemic(x))] diag(σ)
-```
-The noise part is input-independent. Only `epistemic(x)` varies with x.
-
-# Fields
-- `std`   : `ZScoreTransform` fitted row-wise on Y
-- `W`     : D×K noise PCA loadings (`W'W = I_K`)
-- `λ_pc`  : K retained noise eigenvalues = constant per-PC noise variances
-- `λ_res` : D per-output residual noise variances (from discarded PCs)
-- `signal` : D refitted `SOHomoscedasticGP`s (constant scalar noise `[Σ̂_R]_dd`)
-
-# Fit via
-```julia
-fit(GaussianProcess, X, Y; corr=ResidualPCA(), noise=Homoscedastic())
-```
-"""
-struct ResidualPCAHomoscedasticGP{T <: AbstractFloat, P, D} <: AbstractHomoscedasticGP{T}
-    std::ZScoreTransform{T, Vector{T}}
-    W::Matrix{T}                             # D×K noise PCA loadings
-    λ_pc::Vector{T}                          # K constant per-PC noise variances
-    λ_res::Vector{T}                         # D per-output residual noise variances
-    signal::Vector{SOHomoscedasticGP{T, P}}  # D refitted signal GPs (constant noise)
-
-    function ResidualPCAHomoscedasticGP{T, P, D}(
-            std::ZScoreTransform{T, Vector{T}},
-            W::Matrix{T},
-            λ_pc::Vector{T},
-            λ_res::Vector{T},
-            signal::Vector{SOHomoscedasticGP{T, P}}
-    ) where {T, P, D}
+    function ResidualPCAGP(base::G, W::AbstractMatrix, λ_pc::AbstractVector,
+            W_res::AbstractMatrix, pcs::Vector{M}, varying::AbstractVector{Bool},
+            mean_a::Real) where {
+            T, P, D, G <: _IndependentMOGP{T, P, D}, M <: GaussianProcess{T}}
         K = length(λ_pc)
         size(W) == (D, K) || throw(DimensionMismatch("W must be $(D)×$(K), got $(size(W))"))
-        length(λ_res) == D || throw(DimensionMismatch("λ_res must have length $D"))
-        length(signal) == D || throw(DimensionMismatch("need $D signal GPs"))
-        return new{T, P, D}(std, W, λ_pc, λ_res, signal)
+        size(W_res, 1) == D || throw(DimensionMismatch("W_res must have $D rows"))
+        length(varying) == K || throw(DimensionMismatch("varying must have length $K"))
+        length(pcs) in (0, K) || throw(DimensionMismatch("need 0 or $K PC variance models"))
+        any(varying) && isempty(pcs) &&
+            throw(DimensionMismatch("a varying PC needs one variance model per PC"))
+        return new{T, P, D, G, M}(base, Matrix{T}(W), Vector{T}(λ_pc), Matrix{T}(W_res),
+            pcs, Vector{Bool}(varying), T(mean_a))
     end
 end
 
-function ResidualPCAHomoscedasticGP(
-        std::ZScoreTransform{T, Vector{T}},
-        W::Matrix{T},
-        λ_pc::Vector{T},
-        λ_res::Vector{T},
-        signal::Vector{SOHomoscedasticGP{T, P}}
-) where {T, P}
-    D = size(W, 1)
-    ResidualPCAHomoscedasticGP{T, P, D}(std, W, λ_pc, λ_res, signal)
-end
-
-indim(::ResidualPCAHomoscedasticGP{T, P}) where {T, P} = P
-outdim(::ResidualPCAHomoscedasticGP{T, P, D}) where {T, P, D} = D
+indim(::ResidualPCAGP{T, P}) where {T, P} = P
+outdim(::ResidualPCAGP{T, P, D}) where {T, P, D} = D
 
 function FiniteMOGP(gp::G, X::AbstractMatrix) where {
-        T, P, D, G <: ResidualPCAHomoscedasticGP{T, P, D}}
+        T, P, D, G <: ResidualPCAGP{T, P, D}}
     FiniteMOGP{T, P, D, G}(gp, Matrix{T}(X))
 end
 
-(gp::ResidualPCAHomoscedasticGP)(X::AbstractMatrix{<:Real}) = FiniteMOGP(gp, X)
-function (gp::ResidualPCAHomoscedasticGP)(x::AbstractVector{<:Real})
-    FiniteMOGP(gp, reshape(x, :, 1))
-end
-function (gp::ResidualPCAHomoscedasticGP{T, 1})(x::Real) where {T}
-    FiniteMOGP(gp, reshape([float(x)], 1, 1))
-end
-function (gp::ResidualPCAHomoscedasticGP{T, 1})(X::AbstractVector{<:Real}) where {T}
-    FiniteMOGP(gp, reshape(float.(X), 1, :))
-end
-
-## DualPCA ##
-#
-# Extends the Residual-PCA architecture. It learns correlations in the SIGNAL
-# separately from noise. It uses two PCA decompositions: V (D×K_f) is the signal
-# basis (PCA on smoothed posterior means F̄, not raw Y), and W (D×K_ϵ) is the
-# noise basis (PCA on residuals R, same as ResidualPCA).
-
-"""
-    DualPCAImprovedMLHGP{T, P, D}
-
-Correlated heteroscedastic MO GP with separate signal and noise basis decompositions.
-Extends [`ResidualPCAImprovedMLHGP`](@ref). It learns signal correlations via a second PCA
-on the smoothed posterior means F̄. This separates signal directions from noise directions.
-
-Two PCA decompositions:
-- **V** (D×K_f): signal basis from PCA of smoothed F̄ (noise-immune)
-- **W** (D×K_ϵ): noise basis from PCA of residuals R
-
-Total predictive covariance at x (de-standardized):
-```
-Σ(x) = diag(σ) [V diag(σ²_epist(x)) Vᵀ + W diag(σ²_z(x)) Wᵀ + diag(λ_res)] diag(σ)
-```
-The result is PSD by construction. σ²_epist is clamped to ≥ 0.
-
-# Fields (noise/signal quantities in *standardized* space)
-- `std`   : `ZScoreTransform` fitted row-wise on Y
-- `V`     : D×K_f signal PCA loadings (signal basis; `V'V = I_{K_f}`)
-- `W`     : D×K_ϵ noise PCA loadings (noise basis; `W'W = I_{K_ϵ}`)
-- `λ_f`   : K_f retained signal eigenvalues
-- `λ_ϵ`   : K_ϵ retained noise eigenvalues
-- `λ_res` : D per-output residual noise variances (from truncated noise PCs)
-- `signal` : K_f refitted latent signal `SOHomoscedasticGP`s (het noise via `build_het_post`)
-- `noise` : K_ϵ noise moment `SOHomoscedasticGP`s (fit on `|Z[k,:]|^v`)
-- `v`     : absolute moment order
-
-# Fit via
-```julia
-fit(GaussianProcess, X, Y; corr=DualPCA())         # explicit
-fit(GaussianProcess, X, Y; corr=true)               # corr=true → DualPCA default
-fit(GaussianProcess, X, Y; corr=DualPCA(pratio_signal=0.9, pratio_noise=0.95))
-```
-
-# Limitations
-- V and W are fixed. They cannot represent rotating correlation structures.
-- The epistemic covariance has rank K_f. Uncertainty is limited to K_f retained signal
-  directions.
-- This needs more GP fits than ResidualPCA when K_f ≈ D (D + 2K_f + K_ϵ vs 2D + K_ϵ).
-"""
-struct DualPCAImprovedMLHGP{T <: AbstractFloat, P, D} <: AbstractHeteroscedasticGP{T}
-    std::ZScoreTransform{T, Vector{T}}
-    V::Matrix{T}      # D×K_f signal PCA loadings
-    W::Matrix{T}      # D×K_ϵ noise PCA loadings
-    λ_f::Vector{T}    # K_f retained signal eigenvalues
-    λ_ϵ::Vector{T}    # K_ϵ retained noise eigenvalues
-    λ_res::Vector{T}  # D per-output residual noise variances
-    signal::Vector{SOHomoscedasticGP{T, P}}  # K_f refitted latent signal GPs
-    noise::Vector{SOHomoscedasticGP{T, P}}  # K_ϵ noise moment GPs
-
-    v::Int            # absolute moment order
-
-    function DualPCAImprovedMLHGP{T, P, D}(
-            std::ZScoreTransform{T, Vector{T}},
-            V::Matrix{T},
-            W::Matrix{T},
-            λ_f::Vector{T},
-            λ_ϵ::Vector{T},
-            λ_res::Vector{T},
-            signal::Vector{SOHomoscedasticGP{T, P}},
-            noise::Vector{SOHomoscedasticGP{T, P}},
-            v::Int
-    ) where {T, P, D}
-        K_f = length(signal)
-        K_ϵ = length(noise)
-        size(V) == (D, K_f) ||
-            throw(DimensionMismatch("V must be $(D)×$(K_f), got $(size(V))"))
-        size(W) == (D, K_ϵ) ||
-            throw(DimensionMismatch("W must be $(D)×$(K_ϵ), got $(size(W))"))
-        length(λ_f) == K_f || throw(DimensionMismatch("λ_f must have length $K_f"))
-        length(λ_ϵ) == K_ϵ || throw(DimensionMismatch("λ_ϵ must have length $K_ϵ"))
-        length(λ_res) == D || throw(DimensionMismatch("λ_res must have length $D"))
-        v > 0 || throw(ArgumentError("moment order v must be positive, got $v"))
-        return new{T, P, D}(std, V, W, λ_f, λ_ϵ, λ_res, signal, noise, v)
-    end
-end
-
-function DualPCAImprovedMLHGP(
-        std::ZScoreTransform{T, Vector{T}},
-        V::Matrix{T},
-        W::Matrix{T},
-        λ_f::Vector{T},
-        λ_ϵ::Vector{T},
-        λ_res::Vector{T},
-        signal::Vector{SOHomoscedasticGP{T, P}},
-        noise::Vector{SOHomoscedasticGP{T, P}},
-        v::Int
-) where {T, P}
-    D = size(V, 1)
-    DualPCAImprovedMLHGP{T, P, D}(std, V, W, λ_f, λ_ϵ, λ_res, signal, noise, v)
-end
-
-indim(::DualPCAImprovedMLHGP{T, P}) where {T, P} = P
-outdim(::DualPCAImprovedMLHGP{T, P, D}) where {T, P, D} = D
-
-function FiniteMOGP(gp::G, X::AbstractMatrix) where {
-        T, P, D, G <: DualPCAImprovedMLHGP{T, P, D}}
-    FiniteMOGP{T, P, D, G}(gp, Matrix{T}(X))
-end
-
-(gp::DualPCAImprovedMLHGP)(X::AbstractMatrix{<:Real}) = FiniteMOGP(gp, X)
-(gp::DualPCAImprovedMLHGP)(x::AbstractVector{<:Real}) = FiniteMOGP(gp, reshape(x, :, 1))
-function (gp::DualPCAImprovedMLHGP{T, 1})(x::Real) where {T}
-    FiniteMOGP(gp, reshape([float(x)], 1, 1))
-end
-function (gp::DualPCAImprovedMLHGP{T, 1})(X::AbstractVector{<:Real}) where {T}
-    FiniteMOGP(gp, reshape(float.(X), 1, :))
-end
-
-"""
-    DualPCAMLHGP{T, P, D}
-
-Correlated heteroscedastic MO GP with separate signal/noise bases, like
-[`DualPCAImprovedMLHGP`](@ref). Per-PC noise is inferred by the iterative AbstractMLHGP EM
-loop (Kersting et al. 2007) instead of the one-pass improved-AbstractMLHGP moment estimator.
-
-Total predictive covariance at x (de-standardized):
-```
-Σ(x) = diag(σ) [V diag(σ²_epist(x)) Vᵀ + W diag(σ²_z(x)) Wᵀ + diag(λ_res)] diag(σ)
-```
-where σ²_z is read from each PC's log-variance GP: `σ²_z,k(x) = max(0, exp(mean(noise[k].noise.ρ(x))))`.
-
-# Fields
-- `std`   : `ZScoreTransform` fitted row-wise on Y
-- `V`     : D×K_f signal PCA loadings (signal basis)
-- `W`     : D×K_ϵ noise PCA loadings (noise basis)
-- `λ_f`   : K_f retained signal eigenvalues
-- `λ_ϵ`   : K_ϵ retained noise eigenvalues
-- `λ_res` : D per-output residual noise variances
-- `signal` : K_f refitted latent signal `SOHomoscedasticGP`s (het noise via `build_het_post`)
-- `noise` : K_ϵ `SOMLHGP`s — AbstractMLHGP fit on each PC residual series
-
-# Fit via
-```julia
-fit(GaussianProcess, X, Y; corr=DualPCA(), noise=MLHGP())
-```
-"""
-struct DualPCAMLHGP{T <: AbstractFloat, P, D} <: AbstractHeteroscedasticGP{T}
-    std::ZScoreTransform{T, Vector{T}}
-    V::Matrix{T}      # D×K_f signal PCA loadings
-    W::Matrix{T}      # D×K_ϵ noise PCA loadings
-    λ_f::Vector{T}    # K_f retained signal eigenvalues
-    λ_ϵ::Vector{T}    # K_ϵ retained noise eigenvalues
-    λ_res::Vector{T}  # D per-output residual noise variances
-    signal::Vector{SOHomoscedasticGP{T, P}}  # K_f refitted latent signal GPs
-    noise::Vector{SOMLHGP{T, P}}            # K_ϵ AbstractMLHGP noise objects
-
-    function DualPCAMLHGP{T, P, D}(
-            std::ZScoreTransform{T, Vector{T}},
-            V::Matrix{T},
-            W::Matrix{T},
-            λ_f::Vector{T},
-            λ_ϵ::Vector{T},
-            λ_res::Vector{T},
-            signal::Vector{SOHomoscedasticGP{T, P}},
-            noise::Vector{SOMLHGP{T, P}}
-    ) where {T, P, D}
-        K_f = length(signal)
-        K_ϵ = length(noise)
-        size(V) == (D, K_f) ||
-            throw(DimensionMismatch("V must be $(D)×$(K_f), got $(size(V))"))
-        size(W) == (D, K_ϵ) ||
-            throw(DimensionMismatch("W must be $(D)×$(K_ϵ), got $(size(W))"))
-        length(λ_f) == K_f || throw(DimensionMismatch("λ_f must have length $K_f"))
-        length(λ_ϵ) == K_ϵ || throw(DimensionMismatch("λ_ϵ must have length $K_ϵ"))
-        length(λ_res) == D || throw(DimensionMismatch("λ_res must have length $D"))
-        return new{T, P, D}(std, V, W, λ_f, λ_ϵ, λ_res, signal, noise)
-    end
-end
-
-function DualPCAMLHGP(
-        std::ZScoreTransform{T, Vector{T}},
-        V::Matrix{T},
-        W::Matrix{T},
-        λ_f::Vector{T},
-        λ_ϵ::Vector{T},
-        λ_res::Vector{T},
-        signal::Vector{SOHomoscedasticGP{T, P}},
-        noise::Vector{SOMLHGP{T, P}}
-) where {T, P}
-    D = size(V, 1)
-    DualPCAMLHGP{T, P, D}(std, V, W, λ_f, λ_ϵ, λ_res, signal, noise)
-end
-
-indim(::DualPCAMLHGP{T, P}) where {T, P} = P
-outdim(::DualPCAMLHGP{T, P, D}) where {T, P, D} = D
-
-function FiniteMOGP(gp::G, X::AbstractMatrix) where {T, P, D, G <: DualPCAMLHGP{T, P, D}}
-    FiniteMOGP{T, P, D, G}(gp, Matrix{T}(X))
-end
-
-(gp::DualPCAMLHGP)(X::AbstractMatrix{<:Real}) = FiniteMOGP(gp, X)
-(gp::DualPCAMLHGP)(x::AbstractVector{<:Real}) = FiniteMOGP(gp, reshape(x, :, 1))
-(gp::DualPCAMLHGP{T, 1})(x::Real) where {T} = FiniteMOGP(gp, reshape([float(x)], 1, 1))
-function (gp::DualPCAMLHGP{T, 1})(X::AbstractVector{<:Real}) where {T}
-    FiniteMOGP(gp, reshape(float.(X), 1, :))
-end
-
-"""
-    DualPCAHomoscedasticGP{T, P, D}
-
-Correlated **homoscedastic** MO GP with separate signal (V) and noise (W) bases. It combines
-DualPCA signal compression with a constant, input-independent, correlated noise model.
-The per-PC variances are the noise eigenvalues `λ_ϵ`.
-
-Predictive covariance at x (de-standardized):
-```
-Σ(x) = diag(σ) [V diag(σ²_epist(x)) Vᵀ + W diag(λ_ϵ) Wᵀ + diag(λ_res)] diag(σ)
-```
-
-# Fields
-- `std`   : `ZScoreTransform` fitted row-wise on Y
-- `V`     : D×K_f signal PCA loadings (signal basis)
-- `W`     : D×K_ϵ noise PCA loadings (noise basis)
-- `λ_f`   : K_f retained signal eigenvalues
-- `λ_ϵ`   : K_ϵ constant per-PC noise variances
-- `λ_res` : D per-output residual noise variances
-- `signal` : K_f refitted latent signal `SOHomoscedasticGP`s (constant scalar noise)
-
-# Fit via
-```julia
-fit(GaussianProcess, X, Y; corr=DualPCA(), noise=Homoscedastic())
-```
-"""
-struct DualPCAHomoscedasticGP{T <: AbstractFloat, P, D} <: AbstractHomoscedasticGP{T}
-    std::ZScoreTransform{T, Vector{T}}
-    V::Matrix{T}      # D×K_f signal PCA loadings
-    W::Matrix{T}      # D×K_ϵ noise PCA loadings
-    λ_f::Vector{T}    # K_f retained signal eigenvalues
-    λ_ϵ::Vector{T}    # K_ϵ constant per-PC noise variances
-    λ_res::Vector{T}  # D per-output residual noise variances
-    signal::Vector{SOHomoscedasticGP{T, P}}  # K_f refitted latent signal GPs (constant noise)
-
-    function DualPCAHomoscedasticGP{T, P, D}(
-            std::ZScoreTransform{T, Vector{T}},
-            V::Matrix{T},
-            W::Matrix{T},
-            λ_f::Vector{T},
-            λ_ϵ::Vector{T},
-            λ_res::Vector{T},
-            signal::Vector{SOHomoscedasticGP{T, P}}
-    ) where {T, P, D}
-        K_f = length(signal)
-        K_ϵ = length(λ_ϵ)
-        size(V) == (D, K_f) ||
-            throw(DimensionMismatch("V must be $(D)×$(K_f), got $(size(V))"))
-        size(W) == (D, K_ϵ) ||
-            throw(DimensionMismatch("W must be $(D)×$(K_ϵ), got $(size(W))"))
-        length(λ_f) == K_f || throw(DimensionMismatch("λ_f must have length $K_f"))
-        length(λ_res) == D || throw(DimensionMismatch("λ_res must have length $D"))
-        return new{T, P, D}(std, V, W, λ_f, λ_ϵ, λ_res, signal)
-    end
-end
-
-function DualPCAHomoscedasticGP(
-        std::ZScoreTransform{T, Vector{T}},
-        V::Matrix{T},
-        W::Matrix{T},
-        λ_f::Vector{T},
-        λ_ϵ::Vector{T},
-        λ_res::Vector{T},
-        signal::Vector{SOHomoscedasticGP{T, P}}
-) where {T, P}
-    D = size(V, 1)
-    DualPCAHomoscedasticGP{T, P, D}(std, V, W, λ_f, λ_ϵ, λ_res, signal)
-end
-
-indim(::DualPCAHomoscedasticGP{T, P}) where {T, P} = P
-outdim(::DualPCAHomoscedasticGP{T, P, D}) where {T, P, D} = D
-
-function FiniteMOGP(gp::G, X::AbstractMatrix) where {
-        T, P, D, G <: DualPCAHomoscedasticGP{T, P, D}}
-    FiniteMOGP{T, P, D, G}(gp, Matrix{T}(X))
-end
-
-(gp::DualPCAHomoscedasticGP)(X::AbstractMatrix{<:Real}) = FiniteMOGP(gp, X)
-(gp::DualPCAHomoscedasticGP)(x::AbstractVector{<:Real}) = FiniteMOGP(gp, reshape(x, :, 1))
-function (gp::DualPCAHomoscedasticGP{T, 1})(x::Real) where {T}
-    FiniteMOGP(gp, reshape([float(x)], 1, 1))
-end
-function (gp::DualPCAHomoscedasticGP{T, 1})(X::AbstractVector{<:Real}) where {T}
+(gp::ResidualPCAGP)(X::AbstractMatrix{<:Real}) = FiniteMOGP(gp, X)
+(gp::ResidualPCAGP)(x::AbstractVector{<:Real}) = FiniteMOGP(gp, reshape(x, :, 1))
+(gp::ResidualPCAGP{T, 1})(x::Real) where {T} = FiniteMOGP(gp, reshape([float(x)], 1, 1))
+function (gp::ResidualPCAGP{T, 1})(X::AbstractVector{<:Real}) where {T}
     FiniteMOGP(gp, reshape(float.(X), 1, :))
 end
 
 ## MO union alias ##
 #
-# Defined here, after all ResidualPCA*/DualPCA* types. This lets it include them alongside
+# Defined here, after all concrete correlated types. This lets it include them alongside
 # the three abstract family types.
 
 """
     MOGaussianProcess
 
-Union of all multi-output (MO) GP types. It includes the abstract family types
-([`AbstractMOHomoscedasticGP`](@ref), [`AbstractMOMLHGP`](@ref), [`AbstractMOImprovedMLHGP`](@ref)).
-It also includes the concrete correlated types ([`ResidualPCAImprovedMLHGP`](@ref),
-[`ResidualPCAMLHGP`](@ref), [`DualPCAImprovedMLHGP`](@ref), [`DualPCAMLHGP`](@ref),
-[`ResidualPCAHomoscedasticGP`](@ref), [`DualPCAHomoscedasticGP`](@ref)).
-
-Useful for dispatch and `isa` checks across all MO GPs:
+Union of all multi-output (MO) GP types: the abstract family types
+([`AbstractMOHomoscedasticGP`](@ref), [`AbstractMOMLHGP`](@ref), [`AbstractMOImprovedMLHGP`](@ref))
+and the coupled types ([`ResidualPCAGP`](@ref), [`ResidualCopulaGP`](@ref)).
 
 ```julia
 gp isa MOGaussianProcess   # true for any MO GP
@@ -750,6 +358,5 @@ gp isa MOGaussianProcess   # true for any MO GP
 """
 const MOGaussianProcess = Union{
     AbstractMOHomoscedasticGP, AbstractMOMLHGP, AbstractMOImprovedMLHGP,
-    ResidualPCAImprovedMLHGP, ResidualPCAMLHGP, DualPCAImprovedMLHGP,
-    DualPCAMLHGP, ResidualPCAHomoscedasticGP, DualPCAHomoscedasticGP
+    ResidualCopulaGP, ResidualPCAGP
 }

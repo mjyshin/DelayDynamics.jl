@@ -22,6 +22,16 @@ function _safe_marginals(fx)
 end
 
 """
+    _point_dist(gp, z::AbstractVector) -> Sampleable
+
+Predictive distribution of `gp` at the single input `z`, for drawing many samples from one
+prediction. `rand(rng, _point_dist(gp, z))` has the distribution of `rand(rng, gp(z))`.
+"""
+function _point_dist(gp::SOGaussianProcess, z::AbstractVector)
+    only(_safe_marginals(gp(ColVecs(reshape(z, :, 1)))))
+end
+
+"""
     (gp::SOGaussianProcess)(x::AbstractVector{<:Real}) -> Normal
 
 Evaluate the predictive distribution at a single input point `x`, returning a

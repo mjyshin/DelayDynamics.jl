@@ -4,11 +4,11 @@
 #   noise::NoiseModel          — which noise model to use for each scalar component / PC
 #                                 (Homoscedastic()/MLHGP()/ImprovedMLHGP(), default ImprovedMLHGP())
 #   corr::Union{Bool,MultiOutput} — output coupling strategy:
-#                               false / Independent()  → Independent* (default)
-#                               true  / DualPCA()       → DualPCA* (new default correlated model)
-#                               ResidualPCA()           → ResidualPCA* (old corr=true behavior)
-#   The PCA variance thresholds live on the coupling spec itself:
-#   DualPCA(pratio_signal, pratio_noise), ResidualPCA(pratio).
+#                               false / Independent()   → Independent* (default)
+#                               true  / ResidualCopula() → ResidualCopulaGP
+#                               ResidualPCA()           → ResidualPCAGP
+#   The coupling hyperparameters live on the spec itself: ResidualPCA(pratio),
+#   ResidualCopula(family).
 #
 # This file holds only the two public entry points — a thin router. The SO noise-spec
 # dispatcher (`_fit_so`) lives in single/fit.jl. The MO coupling×noise dispatcher
@@ -40,12 +40,13 @@ noise model; `corr::`[`MultiOutput`](@ref) selects the output coupling.
 | `corr`                        | Output coupling (per `noise` family)   |
 |-------------------------------|----------------------------------------|
 | `false` / `Independent()`     | `Independent*GP` (default)             |
-| `true` / `DualPCA()`          | `DualPCA{ImprovedMLHGP,MLHGP,Hom}`     |
-| `ResidualPCA()`               | `ResidualPCA{ImprovedMLHGP,MLHGP,Hom}` |
+| `true` / `ResidualCopula()`   | [`ResidualCopulaGP`](@ref)             |
+| `ResidualPCA(; pratio)`       | [`ResidualPCAGP`](@ref)                |
 
-The PCA variance thresholds live on the coupling spec: `DualPCA(pratio_signal,
-pratio_noise)`, `ResidualPCA(pratio)`. The noise-family hyperparameters live on
-the noise spec: `ImprovedMLHGP(v)`, `MLHGP(max_iter, tol)`.
+The coupling hyperparameters live on the spec: `ResidualPCA(pratio)` and
+`ResidualCopula(family)`.
+The noise-family hyperparameters live on the noise spec: `ImprovedMLHGP(v)`,
+`MLHGP(max_iter, tol)`.
 """
 function fit(
         ::Type{GaussianProcess},

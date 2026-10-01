@@ -65,7 +65,7 @@ Mutable system carrying one or more independent stochastic realizations of a
 - `_ic`          — IC resampling spec (`NoICSpec`, `DataICSpec`, or `PhaseICSpec`).
                    When NaN dims are present, each trajectory gets an independent IC
                    draw.
-- `ensemblealg`  — `EnsembleSerial()` (default) or `EnsembleThreads()`: whether `step!`
+- `ensemble`  — `EnsembleSerial()` (default) or `EnsembleThreads()`: whether `step!`
                    spreads its batched GP predictions over Julia threads. Results do not
                    depend on it, nor on the number of threads.
 """
@@ -78,13 +78,13 @@ mutable struct DelayDynamicalSystem{D <: Dynamics, U, P, I}
     rng::Random.AbstractRNG
     t::Int
     _ic::I
-    ensemblealg::SciMLBase.EnsembleAlgorithm
+    ensemble::SciMLBase.EnsembleAlgorithm
 end
 
 # Only shared-memory ensemble algorithms make sense for one in-process system
-function _check_ensemblealg(alg::SciMLBase.EnsembleAlgorithm)
+function _check_ensemble(alg::SciMLBase.EnsembleAlgorithm)
     alg isa Union{EnsembleSerial, EnsembleThreads} || throw(ArgumentError(
-        "ensemblealg must be EnsembleSerial() or EnsembleThreads(), got $alg"))
+        "ensemble must be EnsembleSerial() or EnsembleThreads(), got $alg"))
     return alg
 end
 
@@ -213,14 +213,14 @@ end
 """
     DynamicalSystem(dyn::Dynamics, y0=nothing; z0=nothing, filter_phase=true,
                     trajectories=1, aggregator=Mixture(), yt=nothing, rng=Random.default_rng(),
-                    ensemblealg=EnsembleSerial())
+                    ensemble=EnsembleSerial())
 
 Build a stateful [`DelayDynamicalSystem`](@ref) from an immutable model spec
 plus IC data. Exactly one of `y0`/`z0` is required — which one depends on
 the model and `filter_phase`; see [`_dynamics_initial_state`](@ref) for the
 full contract.
 
-`ensemblealg = EnsembleThreads()` spreads each step's batched GP predictions over Julia
+`ensemble = EnsembleThreads()` spreads each step's batched GP predictions over Julia
 threads (opt-in; results do not depend on it). Start Julia with threads (`julia -t N`),
 and consider `BLAS.set_num_threads(1)` so BLAS threads do not compete with them.
 
@@ -253,12 +253,11 @@ function DynamicalSystemsBase.DynamicalSystem(
         aggregator::AbstractAggregator = Mixture(),
         yt = nothing,
         rng::Random.AbstractRNG = Random.default_rng(),
-        ensemblealg::SciMLBase.EnsembleAlgorithm = EnsembleSerial()
+        ensemble::SciMLBase.EnsembleAlgorithm = EnsembleSerial()
 )
     u0, ic = _dynamics_initial_state(dyn, y0, z0, filter_phase, rng)
-    sys = _build_system(dyn, u0, ic, trajectories, aggregator, yt, rng, filter_phase)
-    sys.ensemblealg = _check_ensemblealg(ensemblealg)
-    return sys
+    return _build_system(
+        dyn, u0, ic, trajectories, aggregator, yt, rng, filter_phase, ensemble)
 end
 
 # A flat `y0` is a single observed data point (possibly gappy), unlike `z0`, which is a
@@ -280,7 +279,8 @@ function _normalize_phase_y0(y0, ::Type{F}) where {F}
     return vec(Matrix{F}(_to_colmajor(y0))[:, end])
 end
 
-function _build_system(dyn, u0, ic, trajectories, agg, yt, rng, filter_phase::Bool = true)
+function _build_system(dyn, u0, ic, trajectories, agg, yt, rng, filter_phase::Bool = true,
+        ensemble::SciMLBase.EnsembleAlgorithm = EnsembleSerial())
     trajectories ≥ 1 || throw(ArgumentError("trajectories must be ≥ 1, got $trajectories"))
     # Two independent seed families, drawn once up front — one for per-trajectory IC
     # resampling, one for per-trajectory step draws — so the two don't interleave/couple.
@@ -293,7 +293,7 @@ function _build_system(dyn, u0, ic, trajectories, agg, yt, rng, filter_phase::Bo
                  root_seed = step_root_seed, index = k)
              for k in 1:trajectories]
     return DelayDynamicalSystem(dyn, u0, u_vec, u_next_vec, p_vec, rng, 0, ic,
-        EnsembleSerial())
+        _check_ensemble(ensemble))
 end
 
 # Per-trajectory IC builders. `ic_root_seed` is only actually consumed by the
@@ -383,9 +383,17 @@ _apply_step!(du, u, p, t, ::PhaseDynamics) = phase_step!(du, u, p, t)
 # pass, since its decoder input is the propagator's draw. Recording writes are overwritten
 # by the real pass, which rewrites every buffer of `u_next`.
 function step!(sys::DelayDynamicalSystem)
+    late = _step_batched!(sys)
+    late == 0 || @debug "$late GP predictions were not batched in this step" late
+    return sys
+end
+
+# One batched step; returns the number of predictions the real pass had to compute itself
+# (0 unless the record/replay invariant above is broken)
+function _step_batched!(sys::DelayDynamicalSystem)
     t_next = sys.t + 1
-    threaded = sys.ensemblealg isa EnsembleThreads && Threads.nthreads() > 1
-    _with_point_cache() do
+    threaded = sys.ensemble isa EnsembleThreads && Threads.nthreads() > 1
+    late = _with_point_cache() do
         table = _point_table()
         table.recording = true
         while true
@@ -405,21 +413,21 @@ function step!(sys::DelayDynamicalSystem)
     end
     sys.u, sys.u_next = sys.u_next, sys.u
     sys.t = t_next
-    return sys
+    return late
 end
 
 # Run `f(k)` for every trajectory `k` under the point table `table`. Threaded, each task gets
 # its own table that shares `table.dists` read-only (`frozen`); recorded requests are merged
 # back afterwards. Each trajectory draws only from its own rng, so the results do not depend
 # on the thread count. The first error by trajectory index is rethrown as is, as in a serial
-# run.
+# run. Returns the number of late misses (see `_PointTable`).
 function _foreach_trajectory(f, sys::DelayDynamicalSystem, table::_PointTable, threaded::Bool)
     if !threaded
         for k in eachindex(sys.u)
             table.missed = false
             f(k)
         end
-        return nothing
+        return table.late_misses
     end
     chunks = collect(Iterators.partition(eachindex(sys.u),
         cld(length(sys.u), Threads.nthreads())))
@@ -433,7 +441,7 @@ function _foreach_trajectory(f, sys::DelayDynamicalSystem, table::_PointTable, t
                 try
                     f(k)
                 catch e
-                    errs[k] = e
+                    errs[k] = (e, catch_backtrace())
                 end
             end
         end
@@ -444,9 +452,8 @@ function _foreach_trajectory(f, sys::DelayDynamicalSystem, table::_PointTable, t
         end
         table.skipped |= tab.skipped
     end
-    i = findfirst(!isnothing, errs)
-    i === nothing || throw(errs[i])
-    return nothing
+    _rethrow_first(errs)
+    return sum(tab.late_misses for tab in tabs)
 end
 
 function _with_rng(p::DelayStepParams, rng)
@@ -586,7 +593,7 @@ end
 
 """
     trajectory(sys::DelayDynamicalSystem, horizon::Integer; trajectories=length(sys),
-               saveat=0:horizon, ensemblealg=sys.ensemblealg) -> EnsembleDelaySolution
+               saveat=0:horizon, ensemble=sys.ensemble) -> EnsembleDelaySolution
 
 Roll out `horizon` discrete steps starting from the IC. If `trajectories` differs
 from `length(sys)`, the function first reinitializes the system to that many
@@ -600,7 +607,7 @@ This call **mutates** `sys`. After it returns, the system holds the state at tim
 of `saveat`. So `current_state(sys).z[k]` matches `sol[k].z[end]` only when `saveat`'s
 last element is `horizon` (true for the default `saveat=0:horizon`).
 
-`ensemblealg` (`EnsembleSerial()` or `EnsembleThreads()`) replaces `sys.ensemblealg`; see
+`ensemble` (`EnsembleSerial()` or `EnsembleThreads()`) replaces `sys.ensemble`; see
 [`DelayDynamicalSystem`](@ref). Results do not depend on it.
 """
 function trajectory(
@@ -608,10 +615,10 @@ function trajectory(
         horizon::Integer;
         trajectories::Int = length(sys),
         saveat = 0:horizon,
-        ensemblealg::SciMLBase.EnsembleAlgorithm = sys.ensemblealg
+        ensemble::SciMLBase.EnsembleAlgorithm = sys.ensemble
 )
     horizon ≥ 0 || throw(ArgumentError("horizon must be non-negative, got $horizon"))
-    sys.ensemblealg = _check_ensemblealg(ensemblealg)
+    sys.ensemble = _check_ensemble(ensemble)
     reinit!(sys; trajectories = trajectories)
     return _rollout!(sys, horizon, saveat)
 end

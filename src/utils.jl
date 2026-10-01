@@ -83,11 +83,22 @@ mutable struct _PointTable
     missed::Bool      # a miss happened in the current trajectory's recording pass
     skipped::Bool     # a dependent request was skipped (its input may be a placeholder)
     frozen::Bool      # `dists` is shared with other tasks: compute misses, never store
+    late_misses::Int  # finite inputs computed outside a batch after recording (should be 0)
 end
 function _PointTable(dists = IdDict{Any, Dict{Vector{Float64}, Any}}();
         recording = false, frozen = false)
     _PointTable(
-        dists, IdDict{Any, Vector{Vector{Float64}}}(), recording, false, false, frozen)
+        dists, IdDict{Any, Vector{Vector{Float64}}}(), recording, false, false, frozen, 0)
+end
+
+# Rethrow the first error (by index) caught in a threaded loop, unwrapped, so errors do not
+# depend on threading; its original backtrace goes to the debug log
+function _rethrow_first(errs::Vector)
+    i = findfirst(!isnothing, errs)
+    i === nothing && return nothing
+    e, bt = errs[i]
+    @debug "Error in a threaded task" exception = (e, bt)
+    throw(e)
 end
 
 """
@@ -112,7 +123,7 @@ _in_point_cache() = _point_table() !== nothing
 every time. In a recording pass, a miss records `z` for [`_fill_point_table!`](@ref) and
 returns `nothing`; the caller then returns a placeholder. A `dependent` request (one whose
 input comes from an earlier draw in the same step, such as the decoder's) is not recorded
-after a miss, since its input may itself be a placeholder.
+after a non-dependent miss, since its input may then be a placeholder.
 """
 function _point_dist_cached(gp, z::AbstractVector; dependent::Bool = false)
     t = _point_table()
@@ -127,9 +138,10 @@ function _point_dist_cached(gp, z::AbstractVector; dependent::Bool = false)
         elseif all(isfinite, key)       # never send NaN to a GP (see _valid_lag_cols)
             push!(get!(() -> Vector{Vector{Float64}}(), t.pending, gp), key)
         end
-        t.missed = true
+        dependent || (t.missed = true)
         return nothing
     end
+    all(isfinite, key) && (t.late_misses += 1)
     d = HeteroscedasticGPs._point_dist(gp, z)
     t.frozen || (get!(() -> Dict{Vector{Float64}, Any}(), t.dists, gp)[key] = d)
     return d
@@ -149,9 +161,15 @@ function _fill_point_table!(t::_PointTable; threaded::Bool = false)
     predict(i) = (gp = jobs[i][1]; T = eltype(gp);
         HeteroscedasticGPs._point_dists(gp, reduce(hcat, [T.(z) for z in jobs[i][2]])))
     if threaded
+        errs = Vector{Any}(nothing, length(jobs))
         Threads.@threads :dynamic for i in eachindex(jobs)
-            results[i] = predict(i)
+            try
+                results[i] = predict(i)
+            catch e
+                errs[i] = (e, catch_backtrace())
+            end
         end
+        _rethrow_first(errs)
     else
         for i in eachindex(jobs)
             results[i] = predict(i)

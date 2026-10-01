@@ -10,12 +10,9 @@
 
 ## Per-trajectory RNG derivation ##
 #
-# Follows the SciML/Turing ensemble convention: one seed per trajectory, derived from the
-# caller's master rng, and one RNG object per trajectory (SciMLBase 3's
-# `generate_sim_seeds`; AbstractMCMC's `MCMCThreads`). Here the master rng draws a root
-# seed, and trajectory `k`'s seed is a pure function of `(root_seed, k)`. So every path
-# (`DynamicalSystem`, `reinit!`, the `EnsembleProblem` `prob_func`, which sees only the
-# index) uses one rule, and the draws do not depend on how trajectories are scheduled.
+# Trajectory `k`'s seed is a pure function of `(root_seed, k)`, with `root_seed` drawn from
+# the caller's rng: one seed and one RNG object per trajectory, as in SciML's ensembles and
+# AbstractMCMC's `MCMCThreads`.
 """
     _spawn_rng(root_seed::UInt64, index::Integer) -> Random.Xoshiro
 
@@ -253,8 +250,10 @@ function phase_step!(du, u, p, t)
     # Propose the next phase point.
     z_prop = only(rand(p.rng, prop(Z_past); aggregator = p.aggregator))
 
-    # Decode to data.
-    y_sv = only(rand(p.rng, dec(z_prop)))
+    # Decode to data. A NaN proposal (no usable lag) is not sent to the decoder GP: its
+    # output rows stay NaN, and the checks below report them.
+    y_sv = any(isnan, z_prop) ? fill(eltype(z_prop)(NaN), length(dec.vars)) :
+           only(rand(p.rng, dec(z_prop)))
 
     if p.filter_phase
         enc = p.dynamics.embedding.encoder

@@ -170,9 +170,9 @@ using Test
         dyn_t = Dynamics(StateSpaceSet(y), 3, 1; reducer_phase = PCAReducer(pratio = 0.99),
             Δt = 1, noise = Homoscedastic(), iterations = 5)
         sys = DynamicalSystem(dyn_t, StateSpaceSet(y))
-        @test sys.ensemblealg isa EnsembleSerial
+        @test sys.ensemble isa EnsembleSerial
         @test_throws ArgumentError DynamicalSystem(dyn_t, StateSpaceSet(y);
-            ensemblealg = DelayDynamics.SciMLBase.EnsembleDistributed())
+            ensemble = DelayDynamics.SciMLBase.EnsembleDistributed())
 
         # Bitwise equality across thread counts needs threads, so run it with 2 of them.
         # 300 trajectories give two prediction batches (_POINT_BATCH = 256).
@@ -184,16 +184,21 @@ using Test
         y = StateSpaceSet(hcat(sin.(t), cos.(t)) .+ 0.05 .* randn(Xoshiro(1), 100, 2))
         dyn = Dynamics(y, 3, 1; reducer_phase = PCAReducer(pratio = 0.99), Δt = 1,
             corr = true, noise = Homoscedastic(), iterations = 5)
-        sys = DynamicalSystem(dyn, y; trajectories = 300)
-        function run(alg)
-            sys.ensemblealg = alg
-            reinit!(sys; rng = Xoshiro(7))
-            step!(sys, 3)
-            return deepcopy(current_state(sys))
+        dyn_p = Dynamics(y, 3, 1; reducer_phase = PCAReducer(pratio = 0.99), Δt = 1,
+            prop_space = PhaseSpace(), noise = Homoscedastic(), iterations = 5)
+        same = map((dyn, dyn_p)) do d
+            sys = DynamicalSystem(d, y; trajectories = 300)
+            function run(alg)
+                sys.ensemble = alg
+                reinit!(sys; rng = Xoshiro(7))
+                step!(sys, 3)
+                return deepcopy(current_state(sys))
+            end
+            run(EnsembleSerial()) == run(EnsembleThreads())
         end
-        exit(run(EnsembleSerial()) == run(EnsembleThreads()) ? 0 : 1)
+        exit(all(same) ? 0 : 1)
         """
         cmd = `$(Base.julia_cmd()) --threads=2 --project=$(Base.active_project()) -e $script`
-        @test success(pipeline(cmd; stderr = devnull))
+        @test success(pipeline(cmd; stderr = stdout))
     end
 end

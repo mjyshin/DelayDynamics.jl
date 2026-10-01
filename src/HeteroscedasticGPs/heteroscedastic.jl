@@ -56,4 +56,7 @@ signal GP evaluated at its own training points (see
 [`fit(::Type{AbstractImprovedMLHGP})`](@ref)'s `loo_correct` keyword and
 `docs/src/coupled_noise.md` §4).
 """
-moment_to_noise_var(μ_z, v::Int, s_v::Real) = max.(0, μ_z .* s_v) .^ (2 / v)
+function moment_to_noise_var(μ_z, v::Int, s_v::Real)
+    m = max.(0, μ_z .* s_v)
+    return m .^ (2 / eltype(m)(v))
+end

@@ -113,4 +113,20 @@ using AbstractGPs: ColVecs
             @test all(isfinite, Matrix(sol.y))
         end
     end
+
+    @testset "MO GP statistics stay Float32 for every noise model × coupling" begin
+        rng = MersenneTwister(1)
+        X = ColVecs(rand(rng, Float32, 2, 60))
+        Y = ColVecs(randn(rng, Float32, 2, 60))
+        Xq = rand(rng, Float32, 2, 3)
+        for noise in (Homoscedastic(), ImprovedMLHGP(), MLHGP(max_iter = 3)),
+            corr in (false, ResidualPCA(), ResidualCopula())
+
+            f = fit(GaussianProcess, X, Y; noise, corr)(Xq)
+            @test eltype(mean(f)) == Float32
+            @test eltype(var(f)) == Float32
+            @test eltype(cov(f)) == Float32
+            @test eltype(rand(rng, f)) == Float32
+        end
+    end
 end

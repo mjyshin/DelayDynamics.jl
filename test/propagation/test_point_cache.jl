@@ -1,4 +1,4 @@
-# Tests for the Monte Carlo point-distribution cache (`_with_point_cache`).
+# Tests for the point-distribution table: Monte Carlo moments and batched stepping.
 
 using DelayDynamics
 using Random
@@ -7,20 +7,56 @@ using Test
 const DD = DelayDynamics
 
 @testset "point-distribution cache" begin
-    @testset "scope: active only inside _with_point_cache" begin
+    @testset "point table: scope and memoization" begin
+        rng = MersenneTwister(1)
+        gp = fit(GaussianProcess, ColVecs(rand(rng, 1, 30)), randn(rng, 30);
+            noise = Homoscedastic(), iterations = 5)
         @test !DD._in_point_cache()
-        calls = Ref(0)
-        compute() = (calls[] += 1; calls[])
-        gp = :gp_stub
         DD._with_point_cache() do
             @test DD._in_point_cache()
-            @test DD._point_cached(compute, gp, [1.0, 2.0], :dist) == 1
-            @test DD._point_cached(compute, gp, [1.0, 2.0], :dist) == 1
-            @test DD._point_cached(compute, gp, [1.0, 3.0], :dist) == 2
-            @test DD._point_cached(compute, gp, [1.0, 2.0], :marginals) == 3
+            d = DD._point_dist_cached(gp, [0.5])
+            @test DD._point_dist_cached(gp, [0.5]) === d
+            @test DD._point_dist_cached(gp, [0.6]) !== d
         end
         @test !DD._in_point_cache()
-        @test DD._point_cached(compute, gp, [1.0, 2.0], :dist) == 4
+
+        # Recording misses, then one batched fill, gives the single-point distributions
+        DD._with_point_cache() do
+            t = DD._point_table()
+            t.recording = true
+            @test DD._point_dist_cached(gp, [0.5]) === nothing
+            @test DD._point_dist_cached(gp, [NaN]) === nothing
+            @test length(t.pending[gp]) == 1          # NaN input is never sent to the GP
+            DD._fill_point_table!(t)
+            t.recording = false
+            d = DD.HeteroscedasticGPs._point_dist(gp, [0.5])
+            @test mean(DD._point_dist_cached(gp, [0.5])) ≈ mean(d)
+            @test std(DD._point_dist_cached(gp, [0.5])) ≈ std(d)
+        end
+    end
+
+    @testset "batched step! matches per-trajectory stepping" begin
+        rng = MersenneTwister(3)
+        t = range(0, 6π, length = 120)
+        y = StateSpaceSet(hcat(sin.(t), cos.(t), sin.(2t)) .+ 0.05 .* randn(rng, 120, 3))
+        kw = (; reducer_phase = PCAReducer(pratio = 0.99), Δt = [1, 2],
+            noise = Homoscedastic(), iterations = 5)
+        for dyn in (Dynamics(y, 3, 1; corr = true, kw...),
+            Dynamics(y, 3, 1; prop_space = PhaseSpace(), kw...))
+            sys = DynamicalSystem(dyn, y[(end - 10):end]; trajectories = 4,
+                rng = MersenneTwister(9))
+            ref = deepcopy(sys)
+            step!(sys, 3)
+            for s in 1:3            # the same steps, one trajectory at a time, no table
+                for k in eachindex(ref.u)
+                    DD._apply_step!(ref.u_next[k], ref.u[k], ref.p[k], s, ref.f)
+                end
+                ref.u, ref.u_next = ref.u_next, ref.u
+            end
+            for k in eachindex(sys.u)
+                @test sys.u[k] ≈ ref.u[k] rtol = 1e-8
+            end
+        end
     end
 
     @testset "cached Monte Carlo mean_and_var matches per-draw sampling" begin

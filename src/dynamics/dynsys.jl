@@ -355,14 +355,42 @@ _apply_step!(du, u, p, t, ::DataDynamics) = simple_data_step!(du, u, p, t)
 _apply_step!(du, u, p, t, ::ExtendedDataDynamics) = extended_data_step!(du, u, p, t)
 _apply_step!(du, u, p, t, ::PhaseDynamics) = phase_step!(du, u, p, t)
 
+# Batched over trajectories: each GP is predicted once per step for all trajectories that
+# query it, not once per trajectory. A recording pass runs every trajectory's step on a copy
+# of its rng, collecting the `(gp, z)` predictions it needs; `_fill_point_table!` computes
+# them in one batched call per GP; the real pass then draws from that table, consuming each
+# trajectory's rng exactly as a lone step would. PhaseDynamics needs a second recording
+# pass, since its decoder input is the propagator's draw. Recording writes are overwritten
+# by the real pass, which rewrites every buffer of `u_next`.
 function step!(sys::DelayDynamicalSystem)
     t_next = sys.t + 1
-    @inbounds for k in eachindex(sys.u)
-        _apply_step!(sys.u_next[k], sys.u[k], sys.p[k], t_next, sys.f)
+    _with_point_cache() do
+        table = _point_table()
+        table.recording = true
+        while true
+            table.skipped = false
+            @inbounds for k in eachindex(sys.u)
+                table.missed = false
+                p_rec = _with_rng(sys.p[k], copy(sys.p[k].rng))
+                _apply_step!(sys.u_next[k], sys.u[k], p_rec, t_next, sys.f)
+            end
+            isempty(table.pending) && break
+            _fill_point_table!(table)
+            table.skipped || break
+        end
+        table.recording = false
+        @inbounds for k in eachindex(sys.u)
+            _apply_step!(sys.u_next[k], sys.u[k], sys.p[k], t_next, sys.f)
+        end
     end
     sys.u, sys.u_next = sys.u_next, sys.u
     sys.t = t_next
     return sys
+end
+
+function _with_rng(p::DelayStepParams, rng)
+    DelayStepParams(
+        p.dynamics, p.aggregator, p.yt, p.filter_phase, p.cache, p.root_seed, rng)
 end
 
 """

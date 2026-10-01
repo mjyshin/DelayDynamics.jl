@@ -59,36 +59,95 @@ function _resolve_corr(
     return (sort(setdiff(all_vars, cv)), cv, corr_mo)
 end
 
-## Point-distribution cache for Monte Carlo loops ##
+## Point-distribution table ##
+#
+# One table of single-point predictive distributions, keyed by `(gp, z)`, serves two uses:
+#   • Monte Carlo moments (`_with_point_cache`): each `(gp, z)` is predicted once, not once
+#     per draw.
+#   • Batched ensemble stepping (`step!` in dynamics/dynsys.jl): a recording pass collects
+#     every `(gp, z)` the trajectories need, `_fill_point_table!` predicts them in one
+#     batched call per GP, and the real pass then draws from the table.
+# The table lives in task-local storage so the sampling code between `step!` and the GP
+# leaves (`_gp_sample`, `_gp_marginals`, `_dec_point_rand`) needs no extra argument.
 
 const _POINT_CACHE_KEY = :DelayDynamics_point_dist_cache
+
+# Columns per batched prediction: bounds the K×N cross-kernel block in memory
+const _POINT_BATCH = 2048
+
+mutable struct _PointTable
+    dists::IdDict{Any, Dict{Vector{Float64}, Any}}       # gp => z => point distribution
+    pending::IdDict{Any, Vector{Vector{Float64}}}        # gp => inputs missed while recording
+    recording::Bool
+    missed::Bool      # a miss happened in the current trajectory's recording pass
+    skipped::Bool     # a dependent request was skipped (its input may be a placeholder)
+end
+function _PointTable()
+    _PointTable(IdDict{Any, Dict{Vector{Float64}, Any}}(),
+        IdDict{Any, Vector{Vector{Float64}}}(), false, false, false)
+end
 
 """
     _with_point_cache(f)
 
-Run `f()` with a fresh per-task cache, so each `(gp, z)` predictive distribution inside it
-is computed once by [`_point_cached`](@ref) instead of once per draw.
+Run `f()` with a fresh per-task point table, so each `(gp, z)` predictive distribution
+inside it is computed once by [`_point_dist_cached`](@ref) instead of once per draw.
 
 !!! warning
     Inside this scope, decoder sampling draws each query point independently instead of
     jointly across points. Use it only around loops that consume per-point moments.
 """
-function _with_point_cache(f)
-    task_local_storage(f, _POINT_CACHE_KEY, IdDict{
-        Any, Dict{Tuple{Symbol, Vector{Float64}}, Any}}())
+_with_point_cache(f) = task_local_storage(f, _POINT_CACHE_KEY, _PointTable())
+
+_point_table() = get(task_local_storage(), _POINT_CACHE_KEY, nothing)
+_in_point_cache() = _point_table() !== nothing
+
+"""
+    _point_dist_cached(gp, z; dependent=false) -> Union{Nothing, Sampleable}
+
+`_point_dist(gp, z)`, memoized in the current point table. Outside a table, computes it
+every time. In a recording pass, a miss records `z` for [`_fill_point_table!`](@ref) and
+returns `nothing`; the caller then returns a placeholder. A `dependent` request (one whose
+input comes from an earlier draw in the same step, such as the decoder's) is not recorded
+after a miss, since its input may itself be a placeholder.
+"""
+function _point_dist_cached(gp, z::AbstractVector; dependent::Bool = false)
+    t = _point_table()
+    t === nothing && return HeteroscedasticGPs._point_dist(gp, z)
+    per_gp = get!(() -> Dict{Vector{Float64}, Any}(), t.dists, gp)
+    key = Vector{Float64}(z)
+    d = get(per_gp, key, nothing)
+    d === nothing || return d
+    if t.recording
+        if dependent && t.missed
+            t.skipped = true
+        elseif all(isfinite, key)       # never send NaN to a GP (see _valid_lag_cols)
+            push!(get!(() -> Vector{Vector{Float64}}(), t.pending, gp), key)
+        end
+        t.missed = true
+        return nothing
+    end
+    return per_gp[key] = HeteroscedasticGPs._point_dist(gp, z)
 end
 
-_in_point_cache() = haskey(task_local_storage(), _POINT_CACHE_KEY)
-
 """
-    _point_cached(compute, gp, z, tag::Symbol)
+    _fill_point_table!(t::_PointTable)
 
-Return `compute()`, memoized on `(gp, z, tag)` inside [`_with_point_cache`](@ref);
-outside it, call `compute()` every time.
+Predict every pending `(gp, z)` with one [`_point_dists`](@ref) call per GP and chunk of
+`_POINT_BATCH` inputs, and store the results.
 """
-function _point_cached(compute, gp, z::AbstractVector, tag::Symbol)
-    cache = get(task_local_storage(), _POINT_CACHE_KEY, nothing)
-    cache === nothing && return compute()
-    per_gp = get!(() -> Dict{Tuple{Symbol, Vector{Float64}}, Any}(), cache, gp)
-    return get!(compute, per_gp, (tag, Vector{Float64}(z)))
+function _fill_point_table!(t::_PointTable)
+    for (gp, zs) in t.pending
+        per_gp = t.dists[gp]
+        zs = unique(zs)
+        T = eltype(gp)
+        for chunk in Iterators.partition(zs, _POINT_BATCH)
+            ds = HeteroscedasticGPs._point_dists(gp, reduce(hcat, [T.(z) for z in chunk]))
+            for (z, d) in zip(chunk, ds)
+                per_gp[z] = d
+            end
+        end
+    end
+    empty!(t.pending)
+    return t
 end

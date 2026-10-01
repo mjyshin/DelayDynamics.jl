@@ -10,36 +10,20 @@
 
 ## Per-trajectory RNG derivation ##
 #
-# Mirrors the convention `SciMLBase.SDEProblem`/`StochasticDiffEq` use for reproducible
-# stochastic solves: a plain `UInt64` seed travels on the problem/params struct
-# (`SDEProblem.seed`, here `DelayStepParams.root_seed`), and a stochastic solve
-# materializes a **fresh, concretely-typed** RNG from it
-# (`StochasticDiffEq` builds `Xorshifts.Xoroshiro128Plus(_seed)`; `DiffEqNoiseProcess`
-# guards against handing out a shared/task-local singleton via
-# `rng = rng isa Random.TaskLocalRNG ? copy(rng) : rng`).
-#
-# `_spawn_rng` does the same "seed → fresh instance" step, but as a pure function of
-# `(root_seed, index)` rather than a single ambient seed. This sidesteps the
-# `TaskLocalRNG`-aliasing hazard entirely — every call always allocates a brand-new
-# object, never a reference to a shared/global one — and needs no `Random.default_rng()`
-# version-dependent guard, so it works identically on every supported Julia version
-# (the package's compat floor is 1.6; `Random.Xoshiro`/`TaskLocalRNG`, and hence
-# `StochasticDiffEq`'s own `Xoroshiro128Plus` choice, need 1.7+). `MersenneTwister` is
-# used instead of `Xoroshiro128Plus` for the same reason: it needs no extra dependency
-# and has been in Base since Julia 1.0.
-#
-# Being a pure function of `(root_seed, index)` (no shared mutable state) also makes it
-# safe to call concurrently for different `index` values — relevant if `EnsembleThreads()`
-# is ever exercised for real (see the `EnsembleProblem` `prob_func` in `sciml.jl`).
+# Follows the SciML/Turing ensemble convention: one seed per trajectory, derived from the
+# caller's master rng, and one RNG object per trajectory (SciMLBase 3's
+# `generate_sim_seeds`; AbstractMCMC's `MCMCThreads`). Here the master rng draws a root
+# seed, and trajectory `k`'s seed is a pure function of `(root_seed, k)`. So every path
+# (`DynamicalSystem`, `reinit!`, the `EnsembleProblem` `prob_func`, which sees only the
+# index) uses one rule, and the draws do not depend on how trajectories are scheduled.
 """
-    _spawn_rng(root_seed::UInt64, index::Integer) -> Random.MersenneTwister
+    _spawn_rng(root_seed::UInt64, index::Integer) -> Random.Xoshiro
 
-Deterministically derive trajectory `index`'s own independent RNG from a shared
-`root_seed`. Pure function of its arguments — safe to call from multiple trajectories
-concurrently, unlike reseeding or advancing one shared RNG object.
+Trajectory `index`'s own RNG, a pure function of `(root_seed, index)`: safe to call
+concurrently, and independent of the order in which trajectories are built.
 """
 function _spawn_rng(root_seed::UInt64, index::Integer)
-    Random.MersenneTwister(hash((root_seed, index)))
+    Random.Xoshiro(hash(root_seed, UInt64(index)))
 end
 
 ## Lag-window indexing ##

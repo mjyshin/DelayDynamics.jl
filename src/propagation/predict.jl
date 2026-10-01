@@ -83,13 +83,12 @@ _propmode(::PhaseValuePropagator) = ValueMode
 # every caller that can see a NaN lag passes the pre-filtered subset from
 # `_collect_valid_normals` below instead, so a GP is never queried with missing data.
 
-function _gp_marginals(gp::SOGaussianProcess, z::AbstractVector)
-    _point_cached(gp, z, :marginals) do
-        [only(HeteroscedasticGPs._safe_marginals(gp(ColVecs(reshape(z, :, 1)))))]
-    end
-end
-function _gp_marginals(gp::MOGaussianProcess, z::AbstractVector)
-    _point_cached(() -> marginals(gp(z)), gp, z, :marginals)
+# A recording pass (see `_point_dist_cached`) gets placeholders of the right size and type
+function _gp_marginals(gp, z::AbstractVector)
+    d = _point_dist_cached(gp, z)
+    T = eltype(gp)
+    d === nothing && return fill(Normal(zero(T), one(T)), HeteroscedasticGPs.outdim(gp))
+    return HeteroscedasticGPs._point_marginals(d)
 end
 
 function _fill_normals!(
@@ -178,14 +177,11 @@ end
 # Sampling via marginal Normals loses cross-dimension correlation for PCA GPs.
 # For Mixture, sample jointly from each GP using its native rand.
 
-# Inside `_with_point_cache`, draw from the cached single-point distribution instead.
-function _gp_sample(rng, gp::SOGaussianProcess, z)
-    _in_point_cache() || return [only(rand(rng, gp(ColVecs(reshape(z, :, 1)))))]
-    return [rand(rng, _point_cached(() -> HeteroscedasticGPs._point_dist(gp, z), gp, z, :dist))]
-end
-function _gp_sample(rng, gp::MOGaussianProcess, z)
-    _in_point_cache() || return vec(rand(rng, gp(z)))
-    return rand(rng, _point_cached(() -> HeteroscedasticGPs._point_dist(gp, z), gp, z, :dist))
+# One draw from the single-point distribution (from the point table, if one is active)
+function _gp_sample(rng, gp, z)
+    d = _point_dist_cached(gp, z)
+    d === nothing && return zeros(eltype(gp), HeteroscedasticGPs.outdim(gp))
+    return d isa Normal ? [rand(rng, d)] : rand(rng, d)
 end
 
 # Restrict `lags` to those with a finite DeltaMode `y`-offset — `Mixture`'s native

@@ -137,13 +137,15 @@ function StatsBase.mean_and_cov(fgp::FiniteMOGP{
 end
 
 # At a single point every MO type's `rand` is Gaussian with its own `mean_and_cov`.
-function _point_dist(gp::MOGaussianProcess, z::AbstractVector)
-    μ, Σ = mean_and_cov(gp(z))
+function _point_dists(gp::MOGaussianProcess, X::AbstractMatrix)
+    μ, Σ = mean_and_cov(gp(X))
     T = eltype(μ)
-    return first(_fit_with_jitter(zero(T), T(default_sample_δmax)) do δ_curr
-        MvNormal(vec(μ), Symmetric(Σ[:, :, 1] + δ_curr * I))
-    end)
+    return [first(_fit_with_jitter(zero(T), T(default_sample_δmax)) do δ_curr
+                MvNormal(μ[:, n], Symmetric(Σ[:, :, n] + δ_curr * I))
+            end) for n in axes(μ, 2)]
 end
+
+_point_marginals(d::MvNormal) = Normal.(mean(d), sqrt.(var(d)))
 
 # MO single-point marginals: mirror of `(gp::SOGaussianProcess)(x) → Normal`.
 # Assumes the FiniteMOGP was created with a single query point (N=1).
@@ -224,6 +226,14 @@ struct _CopulaPointDist{T, C} <: Sampleable{Multivariate, Continuous}
     copula::C
 end
 
+# Promote to a common element type: Matern kernels currently return Float64 for a Float32
+# GP's signal parts, while its noise part stays Float32 (see test_float32.jl's
+# @test_broken)
+function _CopulaPointDist(μ::Vector, σ_f::Vector, ϵ::Vector, copula)
+    T = promote_type(eltype(μ), eltype(σ_f), eltype(ϵ))
+    return _CopulaPointDist{T, typeof(copula)}(T.(μ), T.(σ_f), T.(ϵ), copula)
+end
+
 Base.length(d::_CopulaPointDist) = length(d.μ)
 Base.eltype(::Type{<:_CopulaPointDist{T}}) where {T} = T
 
@@ -233,10 +243,13 @@ function Distributions._rand!(
     x .= d.μ .+ d.σ_f .* randn(rng, eltype(d.μ), length(d.μ)) .+ d.ϵ .* ξ
 end
 
-function _point_dist(gp::ResidualCopulaGP, z::AbstractVector)
-    μ, σ²_f, ϵ² = _base_parts(gp(z))
-    return _CopulaPointDist(vec(μ), sqrt.(vec(σ²_f)), sqrt.(vec(ϵ²)), gp.copula)
+function _point_dists(gp::ResidualCopulaGP, X::AbstractMatrix)
+    μ, σ²_f, ϵ² = _base_parts(gp(X))
+    σ_f, ϵ = sqrt.(σ²_f), sqrt.(ϵ²)
+    return [_CopulaPointDist(μ[:, n], σ_f[:, n], ϵ[:, n], gp.copula) for n in axes(μ, 2)]
 end
+
+_point_marginals(d::_CopulaPointDist) = Normal.(d.μ, sqrt.(d.σ_f .^ 2 .+ d.ϵ .^ 2))
 
 ## ResidualPCA ##
 

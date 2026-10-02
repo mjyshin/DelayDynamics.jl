@@ -9,7 +9,7 @@ const DD = DelayDynamics
     N = 80
     t = range(0, 4π, length = N)
     y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N)))
-    emb = Embedding(y, 3; reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99))
+    emb = Embedding(y, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
     gp_kw = (; noise = Homoscedastic(), iterations = 5)
     prop = Propagator(
         emb, y; prop_mode = DeltaMode(), extend_phase = false, vars = [1], Δt = 1, gp_kw...)

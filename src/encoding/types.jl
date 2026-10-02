@@ -65,8 +65,9 @@ end
     PhaseReducer{T, R}
 
 Dimensionality reduction applied to one or more disjoint, independently-pooled
-row groups of the post-delay-reduction matrix. `sel_ranges[k]` gives the rows
-pooled into `reducers[k]`; `rest_ranges` gives the rows that pass through
+row groups of the post-delay-reduction matrix. `vars_reduce_phase[k]` is group `k`'s data
+variables (groups left with fewer than 2 pooled rows are dropped), and `sel_ranges[k]` gives
+the rows pooled into `reducers[k]`; `rest_ranges` gives the rows that pass through
 unchanged. Output layout: `vcat(predict(reducers[1], ...), ...,
 predict(reducers[end], ...), passthrough rows)` — see
 [`apply_phase_reducer!`](@ref).
@@ -76,6 +77,7 @@ predict(reducers[end], ...), passthrough rows)` — see
 these `Int` fields instead of `size(predict(...), 1)`.
 """
 struct PhaseReducer{T <: AbstractFloat, R}
+    vars_reduce_phase::Vector{Vector{Int}}
     sel_ranges::Vector{Vector{UnitRange{Int}}}
     reducers::Vector{R}
     outdims::Vector{Int}
@@ -83,19 +85,21 @@ struct PhaseReducer{T <: AbstractFloat, R}
     outdim::Int
 
     function PhaseReducer{T, R}(
+            vars_reduce_phase::Vector{Vector{Int}},
             sel_ranges::Vector{Vector{UnitRange{Int}}}, reducers::Vector{R},
             rest_ranges::Vector{UnitRange{Int}}) where {T, R}
-        length(sel_ranges) == length(reducers) ||
-            throw(DimensionMismatch("sel_ranges and reducers must have equal length"))
+        length(vars_reduce_phase) == length(sel_ranges) == length(reducers) ||
+            throw(DimensionMismatch(
+                "vars_reduce_phase, sel_ranges and reducers must have equal length"))
         outdims = Int[_reducer_outdim(r) for r in reducers]
         outdim = sum(outdims; init = 0) + sum(length, rest_ranges; init = 0)
-        new{T, R}(sel_ranges, reducers, outdims, rest_ranges, outdim)
+        new{T, R}(vars_reduce_phase, sel_ranges, reducers, outdims, rest_ranges, outdim)
     end
 end
-function PhaseReducer(::Type{T}, sel_ranges::Vector{Vector{UnitRange{Int}}},
-        reducers::Vector{R}, rest_ranges::Vector{UnitRange{Int}}) where {
-        T <: AbstractFloat, R}
-    PhaseReducer{T, R}(sel_ranges, reducers, rest_ranges)
+function PhaseReducer(::Type{T}, vars_reduce_phase::Vector{Vector{Int}},
+        sel_ranges::Vector{Vector{UnitRange{Int}}}, reducers::Vector{R},
+        rest_ranges::Vector{UnitRange{Int}}) where {T <: AbstractFloat, R}
+    PhaseReducer{T, R}(vars_reduce_phase, sel_ranges, reducers, rest_ranges)
 end
 
 ## Reducer outdim ##

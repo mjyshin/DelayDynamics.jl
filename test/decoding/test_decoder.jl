@@ -8,7 +8,7 @@ using Test
     y = randn(N, n_vars)   # N×M: samples × features
 
     emb = Embedding(StateSpaceSet(y), 2, 1;
-        reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99))
+        reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
     z = emb.z                                          # StateSpaceSet (n × P)
     n = length(emb.z)
     Yt = StateSpaceSet(y[(end - n + 1):end, :])        # aligned N×M slice → SSS

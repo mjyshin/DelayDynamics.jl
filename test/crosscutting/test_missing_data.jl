@@ -42,7 +42,7 @@ using AbstractGPs: ColVecs, RowVecs
         y = Vector{Union{Missing, Float64}}(randn(60))
         y[30] = missing
 
-        emb = Embedding(y, 3, 1; reducer_delay = nothing, reducer_phase = nothing)
+        emb = Embedding(y, 3, 1; reduce_delay = nothing, reduce_phase = nothing)
         @test any(isnan, Matrix(emb.z))
         @test !all(isnan, Matrix(emb.z))
 
@@ -146,7 +146,7 @@ using AbstractGPs: ColVecs, RowVecs
         y_missing[45, 1] = missing
 
         emb = Embedding(RowVecs(y_missing), 3, 1;
-            reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.95))
+            reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.95))
         Zm = Matrix(emb.z)
         @test any(isnan, Zm)
         @test !all(isnan, Zm)
@@ -319,7 +319,7 @@ using AbstractGPs: ColVecs, RowVecs
         X = Matrix{Union{Nothing, Float64}}(randn(3, 20))
         X[1, 1] = nothing
         @test_throws Exception Embedding(
-            RowVecs(permutedims(X)), 3, 1; reducer_phase = PCAReducer(pratio = 0.95))
+            RowVecs(permutedims(X)), 3, 1; reduce_phase = PCAReducer(pratio = 0.95))
     end
 
     @testset "missing y0 (z0-primary / filter_phase=false path) resamples, doesn't crash" begin
@@ -331,7 +331,7 @@ using AbstractGPs: ColVecs, RowVecs
         n_vars, N = 2, 60
         y = randn(N, n_vars)
         emb = Embedding(StateSpaceSet(y), 3, 1;
-            reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.95))
+            reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.95))
         prop = Propagator(
             emb; prop_mode = ValueMode(), Δt = 1, noise = Homoscedastic(), iterations = 5)
         dec = Decoder(emb, RowVecs(y); noise = Homoscedastic(), iterations = 5)
@@ -365,7 +365,7 @@ using AbstractGPs: ColVecs, RowVecs
         n_vars, N = 2, 60
         y = randn(N, n_vars)
         dyn = Dynamics(
-            StateSpaceSet(y), 3, 1; reducer_phase = PCAReducer(pratio = 0.95), Δt = 1,
+            StateSpaceSet(y), 3, 1; reduce_phase = PCAReducer(pratio = 0.95), Δt = 1,
             noise = Homoscedastic(), iterations = 5)
 
         # Δt=1 means Z_buf keeps only the *last* delay-embedded point, so the gap must
@@ -425,7 +425,7 @@ using AbstractGPs: ColVecs, RowVecs
             # surviving lags and only the 3rd — once every lag's history covers the gap
             # — has none left. A check that only ran at IC construction would miss this.
             dyn_multi = Dynamics(
-                StateSpaceSet(y), 3, 1; reducer_phase = PCAReducer(pratio = 0.95),
+                StateSpaceSet(y), 3, 1; reduce_phase = PCAReducer(pratio = 0.95),
                 Δt = [1, 2, 3], noise = Homoscedastic(), iterations = 5)
             sys_multi = DynamicalSystem(dyn_multi, RowVecs(y0_gap))
             step!(sys_multi)

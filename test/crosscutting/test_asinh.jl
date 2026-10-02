@@ -28,10 +28,9 @@ using Test
         n_vars, N = 3, 100
         y = randn(N, n_vars) .* 2
         emb0 = Embedding(StateSpaceSet(y), 3, 1;
-            reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.95), asinh = false)
+            reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.95), asinh = false)
         emb1 = Embedding(
-            StateSpaceSet(y), 3, 1; reducer_delay = nothing,
-            reducer_phase = PCAReducer(pratio = 0.95), asinh = true)
+            StateSpaceSet(y), 3, 1; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.95), asinh = true)
         @test !has_asinh(emb0.encoder)
         @test has_asinh(emb1.encoder)
         @test size(Matrix(emb0.z)) == size(Matrix(emb1.z))
@@ -44,8 +43,7 @@ using Test
     @testset "Decoder(z, y; asinh=true) standalone (no Embedding)" begin
         n_vars, N = 2, 60
         y = randn(N, n_vars) .* 5 .+ 2
-        emb = Embedding(StateSpaceSet(y), 2, 1; reducer_delay = nothing,
-            reducer_phase = PCAReducer(pratio = 0.99))
+        emb = Embedding(StateSpaceSet(y), 2, 1; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
         z = emb.z
         n = length(z)
         Yt = StateSpaceSet(y[(end - n + 1):end, :])
@@ -81,8 +79,7 @@ using Test
     @testset "Propagator(z, y; asinh=true) standalone (no Embedding), Delta/Value/Joint" begin
         n_vars, N = 2, 80
         y = randn(N, n_vars) .* 4 .+ 1
-        emb = Embedding(StateSpaceSet(y), 2, 1; reducer_delay = nothing,
-            reducer_phase = PCAReducer(pratio = 0.99))
+        emb = Embedding(StateSpaceSet(y), 2, 1; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
         z = emb.z
         n = length(z)
         Yt = StateSpaceSet(y[(end - n + 1):end, :])
@@ -115,10 +112,9 @@ using Test
         # test_propagator.jl, next to the ExtendedData*Propagator types themselves — this
         # file only covers what's specific to the asinh interaction.)
         emb_a = Embedding(
-            StateSpaceSet(y), 2, 1; reducer_delay = nothing,
-            reducer_phase = PCAReducer(pratio = 0.99), asinh = true)
+            StateSpaceSet(y), 2, 1; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99), asinh = true)
         emb_b = Embedding(StateSpaceSet(y), 2, 1;
-            reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99), asinh = false)
+            reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99), asinh = false)
 
         prop1 = Propagator(emb_a, StateSpaceSet(y); extend_phase = true,
             asinh = false, noise = Homoscedastic(), iterations = 5)
@@ -144,7 +140,7 @@ using Test
         # And the warp is real, not a no-op: roll the whole thing out end-to-end.
         dyn = DataDynamics(
             StateSpaceSet(y), 2, 1; extend_phase = true, asinh = true,
-            reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99),
+            reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99),
             noise = Homoscedastic(), iterations = 5
         )
         # DataDynamics(...; asinh=true) turns on asinh for both encoder and propagator
@@ -160,8 +156,7 @@ using Test
         y = randn(N, n_vars) .* 3
 
         emb_a = Embedding(
-            StateSpaceSet(y), 2, 1; reducer_delay = nothing,
-            reducer_phase = PCAReducer(pratio = 0.99), asinh = true)
+            StateSpaceSet(y), 2, 1; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99), asinh = true)
         for extend_phase in (false, true)
             prop = Propagator(emb_a, StateSpaceSet(y); extend_phase,
                 noise = Homoscedastic(), iterations = 5)
@@ -173,7 +168,7 @@ using Test
         @test !(prop_override isa TransformedDataPropagator)
 
         emb_b = Embedding(StateSpaceSet(y), 2, 1;
-            reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99), asinh = false)
+            reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99), asinh = false)
         for extend_phase in (false, true)
             prop = Propagator(emb_b, StateSpaceSet(y); extend_phase,
                 noise = Homoscedastic(), iterations = 5)
@@ -187,7 +182,7 @@ using Test
 
         dyn_data = Dynamics(
             StateSpaceSet(y), 2, 1; asinh = true, prop_space = DataSpace(extend_phase = false),
-            reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99),
+            reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99),
             noise = Homoscedastic(), iterations = 5
         )
         @test dyn_data isa DataDynamics
@@ -196,7 +191,7 @@ using Test
 
         dyn_ext = Dynamics(
             StateSpaceSet(y), 2, 1; asinh = true, prop_space = DataSpace(extend_phase = true),
-            reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99),
+            reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99),
             noise = Homoscedastic(), iterations = 5
         )
         @test dyn_ext isa ExtendedDataDynamics
@@ -204,7 +199,7 @@ using Test
 
         dyn_phase = Dynamics(
             StateSpaceSet(y), 2, 1; asinh = true, prop_space = PhaseSpace(),
-            reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99),
+            reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99),
             noise = Homoscedastic(), iterations = 5
         )
         @test dyn_phase isa PhaseDynamics

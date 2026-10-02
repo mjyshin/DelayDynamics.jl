@@ -195,7 +195,7 @@ using Test
 
     @testset "extend_phase=true — input standardization is fit fresh on y, not on emb" begin
         emb = Embedding(
-            y_sss, 2, 1; reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99))
+            y_sss, 2, 1; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
         z = emb.z
         n = length(z)
         Yt = StateSpaceSet(Matrix(y_sss)[(end - n + 1):end, :])
@@ -234,21 +234,19 @@ using Test
         # are PCA-reduced (1 dim each), var 2 stays as d3 raw rows (delayed, unreduced),
         # vars 4/5 are never delayed at all (1 raw row each) — unreduced = [2,4,5].
         emb_partial = Embedding(StateSpaceSet(y3), d3, 1;
-            delay = 1:3, reducer_delay = PCAReducer(n_components = 1, min_components = 1),
-            vars_delay = [1, 3], reducer_phase = nothing)
+            delay = 1:3, reduce_delay = [1, 3] => PCAReducer(n_components = 1, min_components = 1), reduce_phase = nothing)
 
-        @testset "_unreduced_vars / _reduced_vars — reducer_delay partial subset" begin
+        @testset "_unreduced_vars / _reduced_vars — reduce_delay partial subset" begin
             enc = emb_partial.encoder
             @test DelayDynamics._unreduced_vars(enc) == [2, 4, 5]
             @test DelayDynamics._reduced_vars(enc) == [1, 3]
         end
 
-        @testset "_unreduced_vars / _reduced_vars — reducer_phase rest_ranges subset" begin
+        @testset "_unreduced_vars / _reduced_vars — reduce_phase rest_ranges subset" begin
             # No reducer_delay at all; reducer_phase only pools vars 1 and 3 — var 2 (in
             # delay but unreduced) and vars 4/5 (never delayed) fall to rest_ranges.
             emb_phase = Embedding(StateSpaceSet(y3), d3, 1;
-                delay = 1:3, reducer_delay = nothing,
-                reducer_phase = PCAReducer(pratio = 0.5), vars_phase = [1, 3])
+                delay = 1:3, reduce_delay = nothing, reduce_phase = [1, 3] => PCAReducer(pratio = 0.5))
             enc = emb_phase.encoder
             @test DelayDynamics._unreduced_vars(enc) == [2, 4, 5]
             @test DelayDynamics._reduced_vars(enc) == [1, 3]
@@ -276,7 +274,7 @@ using Test
 
         @testset "fully-unreduced embedding — extend_phase=true downgrades to a plain propagator" begin
             emb_raw = Embedding(StateSpaceSet(y3), d3, 1;
-                delay = nothing, reducer_delay = nothing, reducer_phase = nothing)
+                delay = nothing, reduce_delay = nothing, reduce_phase = nothing)
             @test DelayDynamics._reduced_vars(emb_raw.encoder) == Int[]
 
             n_raw = length(emb_raw.z)

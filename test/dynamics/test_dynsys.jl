@@ -15,7 +15,7 @@ using Test
     # result afterward.
     _build(prop_mode) = begin
         y_sss = StateSpaceSet(y)
-        emb = Embedding(y_sss, 3; reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99))
+        emb = Embedding(y_sss, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
         prop = Propagator(
             emb.z, y_sss; prop_mode, vars = 1:2, Δt = 1, noise = Homoscedastic())
         dyn = Dynamics(emb, prop)
@@ -167,7 +167,7 @@ using Test
     end
 
     @testset "EnsembleThreads: opt-in, same results as EnsembleSerial" begin
-        dyn_t = Dynamics(StateSpaceSet(y), 3, 1; reducer_phase = PCAReducer(pratio = 0.99),
+        dyn_t = Dynamics(StateSpaceSet(y), 3, 1; reduce_phase = PCAReducer(pratio = 0.99),
             Δt = 1, noise = Homoscedastic(), iterations = 5)
         sys = DynamicalSystem(dyn_t, StateSpaceSet(y))
         @test sys.ensemble isa EnsembleSerial
@@ -182,9 +182,9 @@ using Test
         Threads.nthreads() == 2 || exit(2)
         t = range(0, 4π, length = 100)
         y = StateSpaceSet(hcat(sin.(t), cos.(t)) .+ 0.05 .* randn(Xoshiro(1), 100, 2))
-        dyn = Dynamics(y, 3, 1; reducer_phase = PCAReducer(pratio = 0.99), Δt = 1,
+        dyn = Dynamics(y, 3, 1; reduce_phase = PCAReducer(pratio = 0.99), Δt = 1,
             corr = true, noise = Homoscedastic(), iterations = 5)
-        dyn_p = Dynamics(y, 3, 1; reducer_phase = PCAReducer(pratio = 0.99), Δt = 1,
+        dyn_p = Dynamics(y, 3, 1; reduce_phase = PCAReducer(pratio = 0.99), Δt = 1,
             prop_space = PhaseSpace(), noise = Homoscedastic(), iterations = 5)
         same = map((dyn, dyn_p)) do d
             sys = DynamicalSystem(d, y; trajectories = 300)

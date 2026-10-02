@@ -250,8 +250,8 @@ DataDynamics(emb::Embedding, p::ExtendedDataValuePropagator) = ExtendedDataDynam
 ## From-data convenience constructors ##
 
 """
-    DataDynamics(y, d, τ=1; delay=1:dimension(y), reducer_delay=PCAReducer(), vars_delay=nothing,
-                 reducer_phase=nothing, vars_phase=nothing, prop_mode=JointMode(),
+    DataDynamics(y, d, τ=1; delay=1:dimension(y), reduce_delay=PCAReducer(),
+                 reduce_phase=nothing, prop_mode=JointMode(),
                  extend_phase=nothing, vars=nothing, corr=nothing, vars_corr=nothing,
                  asinh=false, Δt=1, noise=ImprovedMLHGP(), θ_init=NamedTuple(),
                  kernel=Matern52Kernel(), δ=1e-9, δ_max=1e-3, optimizer=nothing, backend=nothing,
@@ -263,7 +263,7 @@ and composes them into an [`ExtendedDataDynamics`](@ref), or a [`DataDynamics`](
 `extend_phase` values.
 
 Every keyword passes through directly to the call it feeds:
-- `delay`, `reducer_delay`, `vars_delay`, `reducer_phase`, `vars_phase` →
+- `delay`, `reduce_delay`, `reduce_phase` →
   `Embedding(y, d, τ; ...)` — see [`_fit_embedding`](@ref) for their semantics.
 - `prop_mode`, `extend_phase`, `vars`, `corr`, `vars_corr`, `Δt`, `noise`, `θ_init`,
   `kernel`, `δ`, `δ_max`, `optimizer`, `backend`, `iterations`, `g_tol`, `show_trace` →
@@ -280,10 +280,8 @@ function DataDynamics(
         d::Union{Int, AbstractVector{Int}},
         τ::Union{Int, AbstractVector{Int}} = 1;
         delay::Union{Nothing, Int, AbstractVector{Int}} = 1:dimension(y),
-        reducer_delay::Union{Nothing, Reducer, AbstractVector{<:Reducer}} = PCAReducer(),
-        vars_delay::Union{Nothing, Int, AbstractVector{Int}} = nothing,
-        reducer_phase::Union{Nothing, Reducer, AbstractVector} = nothing,
-        vars_phase::Union{Nothing, Int, AbstractVector} = nothing,
+        reduce_delay = PCAReducer(),
+        reduce_phase = nothing,
         prop_mode::PropMode = JointMode(),
         extend_phase::Union{Nothing, Bool} = nothing,
         vars::Union{Int, AbstractVector{Int}, Nothing} = nothing,
@@ -303,15 +301,15 @@ function DataDynamics(
         show_trace::Bool = false
 )
     emb = Embedding(
-        y, d, τ; delay, asinh, reducer_delay, vars_delay, reducer_phase, vars_phase)
+        y, d, τ; delay, asinh, reduce_delay, reduce_phase)
     prop = Propagator(emb, y; prop_mode, extend_phase, vars, corr, vars_corr, asinh,
         Δt, noise, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
     return Dynamics(emb, prop)
 end
 
 """
-    PhaseDynamics(y, d, τ=1; delay=1:dimension(y), reducer_delay=PCAReducer(), vars_delay=nothing,
-                  reducer_phase=nothing, vars_phase=nothing, prop_mode=JointMode(),
+    PhaseDynamics(y, d, τ=1; delay=1:dimension(y), reduce_delay=PCAReducer(),
+                  reduce_phase=nothing, prop_mode=JointMode(),
                   prop_space=PhaseSpace(), vars=nothing, corr=nothing,
                   vars_corr=nothing, asinh=false, Δt=1, noise=ImprovedMLHGP(), θ_init=NamedTuple(),
                   kernel=Matern52Kernel(), δ=1e-9, δ_max=1e-3, optimizer=nothing, backend=nothing,
@@ -320,7 +318,7 @@ end
 One-shot constructor: fits an [`Embedding`](@ref), trains a phase [`Propagator`](@ref)
 and a [`Decoder`](@ref), and composes them into a [`PhaseDynamics`](@ref).
 
-- `delay`, `reducer_delay`, `vars_delay`, `reducer_phase`, `vars_phase` →
+- `delay`, `reduce_delay`, `reduce_phase` →
   `Embedding(y, d, τ; ...)` — see [`_fit_embedding`](@ref) and
   [`DataDynamics`](@ref) for their semantics.
 - `prop_mode` → `Propagator(emb; ...)` (the phase propagator; it has no `y` target).
@@ -347,10 +345,8 @@ function PhaseDynamics(
         d::Union{Int, AbstractVector{Int}},
         τ::Union{Int, AbstractVector{Int}} = 1;
         delay::Union{Nothing, Int, AbstractVector{Int}} = 1:dimension(y),
-        reducer_delay::Union{Nothing, Reducer, AbstractVector{<:Reducer}} = PCAReducer(),
-        vars_delay::Union{Nothing, Int, AbstractVector{Int}} = nothing,
-        reducer_phase::Union{Nothing, Reducer, AbstractVector} = nothing,
-        vars_phase::Union{Nothing, Int, AbstractVector} = nothing,
+        reduce_delay = PCAReducer(),
+        reduce_phase = nothing,
         prop_mode::PropMode = JointMode(),
         prop_space::PhaseSpace = PhaseSpace(),
         vars::Union{AbstractVector{Int}, Nothing} = nothing,
@@ -370,7 +366,7 @@ function PhaseDynamics(
         show_trace::Bool = false
 )
     emb = Embedding(
-        y, d, τ; delay, asinh, reducer_delay, vars_delay, reducer_phase, vars_phase)
+        y, d, τ; delay, asinh, reduce_delay, reduce_phase)
     prop = Propagator(
         emb; prop_mode, corr = prop_space.corr, vars_corr = prop_space.vars_corr,
         Δt, noise, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
@@ -380,8 +376,8 @@ function PhaseDynamics(
 end
 
 """
-    Dynamics(y, d, τ=1; prop_space=DataSpace(), delay=1:dimension(y), reducer_delay=PCAReducer(),
-             vars_delay=nothing, reducer_phase=nothing, vars_phase=nothing,
+    Dynamics(y, d, τ=1; prop_space=DataSpace(), delay=1:dimension(y), reduce_delay=PCAReducer(),
+             reduce_phase=nothing,
              prop_mode=JointMode(), vars=nothing, corr=nothing,
              vars_corr=nothing, asinh=false, Δt=1, noise=ImprovedMLHGP(), θ_init=NamedTuple(),
              kernel=Matern52Kernel(), δ=1e-9, δ_max=1e-3, optimizer=nothing, backend=nothing,
@@ -414,10 +410,8 @@ function Dynamics(
         τ::Union{Int, AbstractVector{Int}} = 1;
         prop_space::PropSpace = DataSpace(),
         delay::Union{Nothing, Int, AbstractVector{Int}} = 1:dimension(y),
-        reducer_delay::Union{Nothing, Reducer, AbstractVector{<:Reducer}} = PCAReducer(),
-        vars_delay::Union{Nothing, Int, AbstractVector{Int}} = nothing,
-        reducer_phase::Union{Nothing, Reducer, AbstractVector} = nothing,
-        vars_phase::Union{Nothing, Int, AbstractVector} = nothing,
+        reduce_delay = PCAReducer(),
+        reduce_phase = nothing,
         prop_mode::PropMode = JointMode(),
         vars::Union{Int, AbstractVector{Int}, Nothing} = nothing,
         corr::Union{Nothing, Bool, MultiOutput} = nothing,
@@ -436,13 +430,13 @@ function Dynamics(
         show_trace::Bool = false
 )
     if prop_space isa DataSpace
-        return DataDynamics(y, d, τ; delay, reducer_delay, vars_delay, reducer_phase,
-            vars_phase, prop_mode, extend_phase = prop_space.extend_phase, vars, corr,
+        return DataDynamics(y, d, τ; delay, reduce_delay, reduce_phase,
+            prop_mode, extend_phase = prop_space.extend_phase, vars, corr,
             vars_corr, asinh, Δt, noise, θ_init, kernel, δ, δ_max, optimizer, backend,
             iterations, g_tol, show_trace)
     else
-        return PhaseDynamics(y, d, τ; delay, reducer_delay, vars_delay, reducer_phase,
-            vars_phase, prop_mode, prop_space = prop_space::PhaseSpace, vars, corr,
+        return PhaseDynamics(y, d, τ; delay, reduce_delay, reduce_phase,
+            prop_mode, prop_space = prop_space::PhaseSpace, vars, corr,
             vars_corr, asinh, Δt, noise, θ_init, kernel, δ, δ_max, optimizer, backend,
             iterations, g_tol, show_trace)
     end

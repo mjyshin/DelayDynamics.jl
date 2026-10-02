@@ -56,7 +56,7 @@ using Test
 
         z_last = Vector(z[end])
         fd = dec(z_last)
-        @test fd isa TransformedFiniteDecoder
+        @test fd isa FiniteDecoder && fd.decoder isa TransformedDecoder
         ysamp = rand(fd)
         @test dimension(ysamp) == n_vars
         @test all(isfinite, ysamp[1])
@@ -65,6 +65,17 @@ using Test
         m, v = mean_and_var(fd; n_samples = 300)
         @test all(isfinite, Matrix(m))
         @test all(x -> x >= 0, Matrix(v))
+
+        # Every query method takes the transformed path, never the plain ζ-space one.
+        DD = DelayDynamics
+        @test !hasmethod(DD._dec_assemble_mean, Tuple{typeof(fd)})
+        rng = MersenneTwister(4)
+        @test abs(only(rand(rng, fd; vars = 1)[1])) < 100
+        for f in (mean, var, std)
+            @test all(isfinite, Matrix(f(fd; n_samples = 50)))
+        end
+        μ, σ = mean_and_std(fd; n_samples = 50)
+        @test all(isfinite, Matrix(μ)) && all(>=(0), Matrix(σ))
     end
 
     @testset "Propagator(z, y; asinh=true) standalone (no Embedding), Delta/Value/Joint" begin

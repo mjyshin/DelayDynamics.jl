@@ -338,7 +338,7 @@ function _resolve_phase_y0(dyn::PhaseDynamics, Z, y0, rng::Random.AbstractRNG)
         resample = findall(isnan, y0)
         z_last = Vector{F}(view(Z, :, size(Z, 2)))
         fd = dyn.decoder(z_last)
-        y_sample = only(rand(rng, fd; vars = fd.vars[resample]))
+        y_sample = only(rand(rng, fd; vars = fd.decoder.vars[resample]))
         y0_resolved = Vector{F}(y0)
         y0_resolved[resample] .= y_sample
         return y0_resolved

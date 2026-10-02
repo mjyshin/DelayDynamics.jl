@@ -893,7 +893,7 @@ end
 ## TransformedDataPropagator / FiniteDataPropagator — ζ-space predictions inverted to
 ## native y units ##
 #
-# Same rationale as decoding/predict.jl's TransformedFiniteDecoder section. `rand` inverts
+# Same rationale as decoding/predict.jl's transformed `FiniteDecoder` section. `rand` inverts
 # a single exact sample — a deterministic map: exact, O(1), and the only method the
 # forecast/rollout machinery actually calls (see src/dynamics/{dynsys,step}.jl). A warped
 # Gaussian's mean/variance has no simple closed form. So, consistent with how this package

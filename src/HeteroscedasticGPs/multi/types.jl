@@ -212,8 +212,8 @@ leave-one-out standardized residuals of `base` [3].
 
 # Fit via
 ```julia
-fit(GaussianProcess, X, Y; corr=ResidualCopula())                  # Gaussian copula
-fit(GaussianProcess, X, Y; corr=ResidualCopula(family=TCopula))    # tail dependence
+fit(GaussianProcess, X, Y; multi=ResidualCopula())                  # Gaussian copula
+fit(GaussianProcess, X, Y; multi=ResidualCopula(family=TCopula))    # tail dependence
 ```
 
 [1] - A. Sklar. "Fonctions de répartition à n dimensions et leurs marges". Publications de
@@ -292,8 +292,8 @@ varying PC, `R` is the Pearson correlation of the residuals, the Gaussian
 
 # Fit via
 ```julia
-fit(GaussianProcess, X, Y; corr=ResidualPCA())               # default noise=ImprovedMLHGP()
-fit(GaussianProcess, X, Y; corr=ResidualPCA(pratio=0.95))
+fit(GaussianProcess, X, Y; multi=ResidualPCA())               # default noise=ImprovedMLHGP()
+fit(GaussianProcess, X, Y; multi=ResidualPCA(pratio=0.95))
 ```
 
 [1] - C. E. Rasmussen and C. K. I. Williams. "Gaussian Processes for Machine Learning",

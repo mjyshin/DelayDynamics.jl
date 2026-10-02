@@ -1,4 +1,4 @@
-# Tests for ResidualCopulaGP (corr=ResidualCopula()).
+# Tests for ResidualCopulaGP (multi=ResidualCopula()).
 #
 # Synthetic 2-output data: noise correlation 0.8 everywhere, but output 2's noise sd grows
 # with x while output 1's is constant. Fixed-basis PCA coupling cannot represent this
@@ -22,7 +22,8 @@ using Statistics
     X = ColVecs(reshape(xs, 1, :))
     xt = [0.1, 0.5, 0.9]
 
-    gp = fit(GaussianProcess, X, ColVecs(Y); corr = ResidualCopula())
+    gp = fit(GaussianProcess, X, ColVecs(Y); multi = ResidualCopula())
+    @test_throws "not a `Bool`" fit(GaussianProcess, X, ColVecs(Y); multi = true)
 
     # t-copula data: constant-scale t₃ shocks with correlation 0.3, so Homoscedastic is the
     # exact noise model. One t fit (`gpt`) and its Gaussian twin share these data.
@@ -31,7 +32,7 @@ using Statistics
     shock() = 0.1 .* (L3 * randn(rng_t, 2)) ./ sqrt(sum(abs2, randn(rng_t, 3)) / 3)
     Yt = reduce(hcat, [[sin(2π * x), cos(2π * x)] .+ shock() for x in xs])
     gpt = fit(GaussianProcess, X, ColVecs(Yt);
-        corr = ResidualCopula(family = TCopula), noise = Homoscedastic())
+        multi = ResidualCopula(family = TCopula), noise = Homoscedastic())
 
     @testset "fit: type, recovered correlation, diagnostic" begin
         @test gp isa ResidualCopulaGP
@@ -85,7 +86,7 @@ using Statistics
             mean((Z[1, :] .> c[1]) .& (Z[2, :] .> c[2]))
         end
         gpg = fit(GaussianProcess, X, ColVecs(Yt);
-            corr = ResidualCopula(), noise = Homoscedastic())
+            multi = ResidualCopula(), noise = Homoscedastic())
         @test joint_q99(gpt) > 2joint_q99(gpg)
     end
 

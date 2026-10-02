@@ -3,10 +3,10 @@
 # Public API selectors (consumed here, never passed to inner fits):
 #   noise::NoiseModel          — which noise model to use for each scalar component / PC
 #                                 (Homoscedastic()/MLHGP()/ImprovedMLHGP(), default ImprovedMLHGP())
-#   corr::Union{Bool,MultiOutput} — output coupling strategy:
-#                               false / Independent()   → Independent* (default)
-#                               true  / ResidualCopula() → ResidualCopulaGP
-#                               ResidualPCA()           → ResidualPCAGP
+#   multi::MultiOutput         — output coupling strategy:
+#                               Independent()    → Independent* (default)
+#                               ResidualCopula() → ResidualCopulaGP
+#                               ResidualPCA()    → ResidualPCAGP
 #   The coupling hyperparameters live on the spec itself: ResidualPCA(pratio),
 #   ResidualCopula(family).
 #
@@ -20,27 +20,27 @@
 
 Fit a single-output GP. `noise` selects the scalar noise model
 ([`Homoscedastic`](@ref) / [`MLHGP`](@ref) / [`ImprovedMLHGP`](@ref), default
-[`Heteroscedastic`](@ref)`()`); `corr` is accepted but ignored for single-output data.
+[`Heteroscedastic`](@ref)`()`); `multi` is accepted but ignored for single-output data.
 """
 function fit(::Type{GaussianProcess}, X::_GPInput, y::AbstractVector{<:Real};
-        noise::NoiseModel = ImprovedMLHGP(), corr::Union{Bool, MultiOutput} = false, kwargs...)
+        noise::NoiseModel = ImprovedMLHGP(), multi = Independent(), kwargs...)
     _fit_so(noise, X, y; kwargs...)
 end
 
 """
-    fit(::Type{GaussianProcess}, X, Y; noise=ImprovedMLHGP(), corr=false, kwargs...)
+    fit(::Type{GaussianProcess}, X, Y; noise=ImprovedMLHGP(), multi=Independent(), kwargs...)
 
 Unified entry point for both SO (vector `y`) and MO (matrix / ColVecs / RowVecs `Y`).
 
-**SO** (`y::AbstractVector{<:Real}`): `noise=` selects the model; `corr=` is ignored.
+**SO** (`y::AbstractVector{<:Real}`): `noise=` selects the model; `multi=` is ignored.
 
 **MO** (`Y` multi-row): `noise::`[`NoiseModel`](@ref) selects the per-output/per-PC
-noise model; `corr::`[`MultiOutput`](@ref) selects the output coupling.
+noise model; `multi::`[`MultiOutput`](@ref) selects the output coupling.
 
-| `corr`                        | Output coupling (per `noise` family)   |
+| `multi`                       | Output coupling (per `noise` family)   |
 |-------------------------------|----------------------------------------|
-| `false` / `Independent()`     | `Independent*GP` (default)             |
-| `true` / `ResidualCopula()`   | [`ResidualCopulaGP`](@ref)             |
+| `Independent()`               | `Independent*GP` (default)             |
+| `ResidualCopula(; family)`    | [`ResidualCopulaGP`](@ref)             |
 | `ResidualPCA(; pratio)`       | [`ResidualPCAGP`](@ref)                |
 
 The coupling hyperparameters live on the spec: `ResidualPCA(pratio)` and
@@ -53,10 +53,10 @@ function fit(
         X::_GPInput,
         Y::_GPInput;
         noise::NoiseModel = ImprovedMLHGP(),
-        corr::Union{Bool, MultiOutput} = false,
+        multi = Independent(),
         kwargs...
 )
     X_col = ColVecs(_to_colmajor(X))
     Y_mat = _to_colmajor_y(Y)
-    return _fit_mo_dispatch(noise, _as_multioutput(corr), X_col, Y_mat; kwargs...)
+    return _fit_mo_dispatch(noise, _check_multi(multi), X_col, Y_mat; kwargs...)
 end

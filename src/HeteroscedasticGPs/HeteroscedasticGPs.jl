@@ -64,7 +64,6 @@ export NoiseModel, Homoscedastic, MLHGP, ImprovedMLHGP, Heteroscedastic
 export MultiOutput, Independent, ResidualPCA, ResidualCopula
 # Copula families accepted by `ResidualCopula(; family)`
 export GaussianCopula, TCopula
-export _as_multioutput
 
 ## I/O ##
 export save_gp, load_gp

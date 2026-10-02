@@ -23,11 +23,11 @@ not size; each output's size is carried by its own `ϵ_d(x)`.
 
 ## 2. The two coupled models
 
-- **[`ResidualCopulaGP`](@ref)** (`corr=ResidualCopula(; family)`, the `corr=true` default): `ξ = Φ⁻¹(U)`,
+- **[`ResidualCopulaGP`](@ref)** (`multi=ResidualCopula(; family)`): `ξ = Φ⁻¹(U)`,
   `U ~ C`, one constant copula `C` of any Copulas.jl family, fit by rank-based
   pseudo-likelihood (Genest, Ghoudi & Rivest 1995). A `TCopula` gives tail dependence
   (extremes occurring together), which no Gaussian model can.
-- **[`ResidualPCAGP`](@ref)** (`corr=ResidualPCA()`): a Gaussian
+- **[`ResidualPCAGP`](@ref)** (`multi=ResidualPCA()`): a Gaussian
   copula whose correlation varies with the input,
   `R(x) = cov2cor(W diag(σ²(x)) Wᵀ + W_res W_resᵀ)`, with `W` the principal directions of
   `z`. `σ_k²(x)` stays the constant principal variance unless an input-dependent variance

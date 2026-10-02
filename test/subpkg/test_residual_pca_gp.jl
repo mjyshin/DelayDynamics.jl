@@ -1,4 +1,4 @@
-# Tests for ResidualPCAGP (corr=ResidualPCA(), scaled residuals).
+# Tests for ResidualPCAGP (multi=ResidualPCA(), scaled residuals).
 #
 # Two noise structures, each exact for one of the unscaled couplings:
 #   E1: fixed correlation, per-output noise scales that differ in x (exact for ResidualCopula)
@@ -35,7 +35,7 @@ using DelayDynamics.HeteroscedasticGPs: _point_dist   # private; imported for te
     # The structural tests need no large N; only ImprovedMLHGP (the KL test) uses all 400.
     Xsub, Ysub = ColVecs(X.X[:, 1:3:end]), ColVecs(Y.X[:, 1:3:end])
     fits = Dict(n => fit(GaussianProcess, n == ImprovedMLHGP() ? X : Xsub,
-                    n == ImprovedMLHGP() ? Y : Ysub; corr = ResidualPCA(), noise = n)
+                    n == ImprovedMLHGP() ? Y : Ysub; multi = ResidualPCA(), noise = n)
     for n in (ImprovedMLHGP(), MLHGP(max_iter = 3), Homoscedastic()))
     gp = fits[ImprovedMLHGP()]
 
@@ -48,7 +48,7 @@ using DelayDynamics.HeteroscedasticGPs: _point_dist   # private; imported for te
             @test g isa ResidualPCAGP
             @test all(isfinite, cov(g(xg)))
         end
-        g = fit(GaussianProcess, Xsub, Ysub; corr = ResidualPCA(pratio = 0.5),
+        g = fit(GaussianProcess, Xsub, Ysub; multi = ResidualPCA(pratio = 0.5),
             noise = Homoscedastic())
         @test size(g.W, 2) == 1
         @test size(g.W_res) == (2, 1)
@@ -59,7 +59,7 @@ using DelayDynamics.HeteroscedasticGPs: _point_dist   # private; imported for te
     @testset "close to the truth on both noise structures" begin
         @test mean_kl(gp, Σ_E1) < 0.05
         XF, YF = simulate(Σ_F, 101)
-        gpF = fit(GaussianProcess, XF, YF; corr = ResidualPCA())
+        gpF = fit(GaussianProcess, XF, YF; multi = ResidualPCA())
         @test mean_kl(gpF, Σ_F) < 0.05
 
         # rand on the input-dependent path matches cov

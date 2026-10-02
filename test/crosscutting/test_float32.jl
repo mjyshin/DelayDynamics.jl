@@ -93,11 +93,11 @@ using AbstractGPs: ColVecs
         # appears once, with no extra fits
         kernels = (SEKernel(), Matern32Kernel(), Matern52Kernel())
         noises = (Homoscedastic(), ImprovedMLHGP(), MLHGP(max_iter = 3))
-        corrs = (false, ResidualPCA(), ResidualCopula())
-        for (i, noise) in enumerate(noises), (j, corr) in enumerate(corrs)
+        multis = (Independent(), ResidualPCA(), ResidualCopula())
+        for (i, noise) in enumerate(noises), (j, multi) in enumerate(multis)
 
             kernel = kernels[mod1(i + j, 3)]
-            gp = fit(GaussianProcess, X, Y; noise, corr, kernel)
+            gp = fit(GaussianProcess, X, Y; noise, multi, kernel)
             @test eltype(gp) == Float32
             f = gp(Xq)
             @test all(isfinite, cov(f))

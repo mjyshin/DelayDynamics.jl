@@ -48,7 +48,7 @@ function _resolve_corr(
         vars_corr::Union{Nothing, AbstractVector{Int}}
 )
     corr === nothing && (corr = vars_corr !== nothing)
-    corr_mo = _as_multioutput(corr)
+    corr_mo = corr isa Bool ? (corr ? ResidualCopula() : Independent()) : corr
     corr_mo isa Independent && return (all_vars, Int[], Independent())
     if vars_corr === nothing
         length(all_vars) <= 1 && return (all_vars, Int[], Independent())

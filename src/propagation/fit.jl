@@ -14,7 +14,7 @@ function _fit_data_gps(
         vars::Vector{Int},
         Δt::Vector{Int};
         noise::NoiseModel,
-        corr::MultiOutput,
+        multi::MultiOutput,
         θ_init::NamedTuple,
         kernel::Kernel,
         δ::Real,
@@ -33,7 +33,7 @@ function _fit_data_gps(
                 X_raw = Z[:, 1:(n - l)]
                 Y_raw = _lag_target(mode, Y, vars, l, n)
                 X_l, Y_l = _drop_nan_pairs(X_raw, Y_raw, "lag $l")
-                fit(GaussianProcess, ColVecs(X_l), ColVecs(Y_l); noise, corr, fit_kw...)
+                fit(GaussianProcess, ColVecs(X_l), ColVecs(Y_l); noise, multi, fit_kw...)
             end
             for l in Δt]
 end
@@ -45,7 +45,7 @@ function _fit_phase_gps(
         vars::Vector{Int},
         Δt::Vector{Int};
         noise::NoiseModel,
-        corr::MultiOutput,
+        multi::MultiOutput,
         θ_init::NamedTuple,
         kernel::Kernel,
         δ::Real,
@@ -64,7 +64,7 @@ function _fit_phase_gps(
                 X_raw = Z[:, 1:(n - l)]
                 Z_raw = _lag_target(mode, Z, vars, l, n)
                 X_l, Z_l = _drop_nan_pairs(X_raw, Z_raw, "lag $l")
-                fit(GaussianProcess, ColVecs(X_l), ColVecs(Z_l); noise, corr, fit_kw...)
+                fit(GaussianProcess, ColVecs(X_l), ColVecs(Z_l); noise, multi, fit_kw...)
             end
             for l in Δt]
 end
@@ -79,9 +79,9 @@ function _build_gp_vectors(
     gp_kw = (;
         noise, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
     gps_i = isempty(vars_indep) ? nothing :
-            _fit_data_gps(mode, Z, Y, vars_indep, Δt; corr = Independent(), gp_kw...)
+            _fit_data_gps(mode, Z, Y, vars_indep, Δt; multi = Independent(), gp_kw...)
     gps_c = isempty(vars_corr) ? nothing :
-            _fit_data_gps(mode, Z, Y, vars_corr, Δt; corr = coupling, gp_kw...)
+            _fit_data_gps(mode, Z, Y, vars_corr, Δt; multi = coupling, gp_kw...)
     return gps_i, gps_c
 end
 
@@ -94,9 +94,9 @@ function _build_phase_gp_vectors(
     gp_kw = (;
         noise, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
     gps_i = isempty(vars_indep) ? nothing :
-            _fit_phase_gps(mode, Z, vars_indep, Δt; corr = Independent(), gp_kw...)
+            _fit_phase_gps(mode, Z, vars_indep, Δt; multi = Independent(), gp_kw...)
     gps_c = isempty(vars_corr) ? nothing :
-            _fit_phase_gps(mode, Z, vars_corr, Δt; corr = coupling, gp_kw...)
+            _fit_phase_gps(mode, Z, vars_corr, Δt; multi = coupling, gp_kw...)
     return gps_i, gps_c
 end
 

@@ -135,7 +135,6 @@ export AbstractDecoder
 export Decoder
 export TransformedDecoder
 export FiniteDecoder
-export TransformedFiniteDecoder
 
 include("decoding/predict.jl")
 

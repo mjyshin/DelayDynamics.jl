@@ -20,7 +20,7 @@ mutable struct EncoderCache{T <: AbstractFloat}
     #                         contiguous case, including "reduce everything", needs none.)
 
     # Step buffers (fixed width = delay_window(d,τ))
-    y_std::Matrix{T}        # dim_data × w
+    Y_std_window::Matrix{T} # dim_data × w
     x::Vector{T}            # delay_rows
     z_delay::Vector{T}      # n_after_reducer
     z_phase_sel::Vector{T}  # phase_gather_width
@@ -42,7 +42,7 @@ function make_cache(enc::Encoder{T}, N::Int = 0) where {T}
         "output columns, got N=$N"
     )
     )
-    drows = delay_rows(dim_data, enc.delay, d)
+    drows = delay_rows(dim_data, enc.vars_delay, d)
     rrows = _after_reducer_rows(enc)
     prows = _phase_gather_width(enc.reducer_phase)
     w = delay_window(d, τ)
@@ -63,21 +63,22 @@ make_step_cache(enc::Encoder) = make_cache(enc, 0)
 
 # Compute the number of rows after `reducer_delay` (used by cache sizing)
 function _after_reducer_rows(enc::Encoder)
-    _after_reducer_rows(enc.reducer_delay, enc.dim_data, enc.delay, enc.d)
+    _after_reducer_rows(enc.reducer_delay, enc.dim_data, enc.vars_delay, enc.d)
 end
 
-# `delay` is ignored: `dr.delay`/`dr.vars` are self-contained.
+# `delay` is ignored: `dr.vars_delay`/`dr.vars_reduce_delay` are self-contained.
 function _after_reducer_rows(dr::DelayReducer, dim_data::Int, ::Vector{Int}, d::Vector{Int})
     unreduced = 0
     ri = 1
-    @inbounds for vi in eachindex(dr.delay)
-        if ri ≤ length(dr.vars) && dr.vars[ri] == dr.delay[vi]
+    @inbounds for vi in eachindex(dr.vars_delay)
+        if ri ≤ length(dr.vars_reduce_delay) &&
+           dr.vars_reduce_delay[ri] == dr.vars_delay[vi]
             ri += 1
         else
             unreduced += d[vi]
         end
     end
-    sum(dr.outdims; init = 0) + unreduced + (dim_data - length(dr.delay))
+    sum(dr.outdims; init = 0) + unreduced + (dim_data - length(dr.vars_delay))
 end
 
 function _after_reducer_rows(::NoStage, dim_data::Int, delay::Vector{Int}, d::Vector{Int})
@@ -150,7 +151,7 @@ function predict!(
     apply!(Y_std, enc.asinh_data, Y_std)
 
     # (2) delay embed
-    delay_embed!(X, Y_std, enc.d, enc.τ, enc.delay)
+    delay_embed!(X, Y_std, enc.d, enc.τ, enc.vars_delay)
 
     # (3) reducer_delay
     apply_delay_reducer!(Z_delay, enc.reducer_delay, X, enc.d, enc.dim_data)
@@ -234,13 +235,13 @@ function predict_step!(
     )
 
     # (1) std_data on the window (per-row standardization needs all w columns)
-    apply!(cache.y_std, enc.std_data, Y_window)
+    apply!(cache.Y_std_window, enc.std_data, Y_window)
 
     # (1b) asinh_data (in-place; NoStage → no-op)
-    apply!(cache.y_std, enc.asinh_data, cache.y_std)
+    apply!(cache.Y_std_window, enc.asinh_data, cache.Y_std_window)
 
     # (2) delay embed → single column
-    delay_embed_step!(cache.x, cache.y_std, enc.d, enc.τ, enc.delay)
+    delay_embed_step!(cache.x, cache.Y_std_window, enc.d, enc.τ, enc.vars_delay)
 
     # (3) reducer_delay
     apply_delay_reducer_step!(
@@ -284,7 +285,7 @@ end
 function _ensure_batch_cache!(
         cache::EncoderCache{T}, enc::Encoder{T}, N::Int, n::Int
 ) where {T}
-    drows = delay_rows(enc.dim_data, enc.delay, enc.d)
+    drows = delay_rows(enc.dim_data, enc.vars_delay, enc.d)
     rrows = _after_reducer_rows(enc)
     prows = _phase_gather_width(enc.reducer_phase)
 

@@ -19,9 +19,9 @@ const _sincos = let
     N = 80
     t = range(0, 4π, length = N)
     y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N)))   # N×M → SSS
-    emb = Embedding(y, 3; reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99))
+    emb = Embedding(y, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
     prop = Propagator(
-        emb.z, y; prop_mode = DeltaMode(), vars = 1:2, Δt = 1,
+        emb.z, y; prop_mode = DeltaMode(), prop = 1:2, Δt = 1,
         noise = Homoscedastic(), iterations = 5)
     (; y, emb, prop)
 end
@@ -99,7 +99,7 @@ end
 end
 
 @testset "ExtendedDataDynamics rollout" begin
-    # extend_phase's input block is standardized by the propagator's own fitted
+    # extend's input block is standardized by the propagator's own fitted
     # transform (not the encoder's) at both build_initial_state and each step — this
     # exercises that path end-to-end and would surface a train/inference mismatch as
     # non-finite or wildly-scaled output.
@@ -109,9 +109,9 @@ end
     t = range(0, 4π, length = N)
     y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N)))
 
-    emb = Embedding(y, 3; reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99))
+    emb = Embedding(y, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
     prop = Propagator(
-        emb.z, y; prop_mode = DeltaMode(), extend_phase = true, vars = 1:2, Δt = 1,
+        emb.z, y; prop_mode = DeltaMode(), extend = true, prop = 1:2, Δt = 1,
         noise = Homoscedastic(), iterations = 5
     )
     @test prop isa ExtendedDataDeltaPropagator
@@ -139,9 +139,9 @@ end
         _test_dynamicalsystem_bridge(DiscreteProblem(dyn, y, 3))
     end
 
-    @testset "Propagator(emb, y; extend_phase=true) wrapper rolls out the same as the bare form" begin
+    @testset "Propagator(emb, y; extend=true) wrapper rolls out the same as the bare form" begin
         prop2 = Propagator(
-            emb, y; prop_mode = DeltaMode(), extend_phase = true, vars = 1:2, Δt = 1,
+            emb, y; prop_mode = DeltaMode(), extend = true, prop = 1:2, Δt = 1,
             noise = Homoscedastic(), iterations = 5
         )
         dyn2 = Dynamics(emb, prop2)
@@ -150,12 +150,12 @@ end
         @test all(isfinite, Matrix(sol2.y))
     end
 
-    # The extend_phase=true + asinh=true rollout is covered in test_asinh.jl
-    # ("extend_phase's input transform …") and test_float32.jl ("round trip").
+    # The extend=true + asinh=true rollout is covered in test_asinh.jl
+    # ("extend's input transform …") and test_float32.jl ("round trip").
 end
 
 @testset "ExtendedDataDynamics rollout — partially-reduced embedding (vars_extend fix)" begin
-    # Regression test for the extend_phase duplication fix: only var 1 is reduced by
+    # Regression test for the extend duplication fix: only var 1 is reduced by
     # reducer_delay (var 2 stays as raw, delayed-but-unreduced) — vars_extend must be [1],
     # not [1,2], and the whole rollout stack (build_initial_state/extended_data_step!/
     # _make_cache) must agree on that width end-to-end (mismatched sizing would surface as
@@ -165,8 +165,8 @@ end
     t = range(0, 4π, length = N)
     y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N)))
 
-    dyn = DataDynamics(y, 3; extend_phase = true, prop_mode = DeltaMode(),
-        reducer_delay = PCAReducer(), vars_delay = [1], reducer_phase = nothing,
+    dyn = DataDynamics(y, 3; extend = true, prop_mode = DeltaMode(),
+        reduce_delay = [1] => PCAReducer(), reduce_phase = nothing,
         Δt = 1, noise = Homoscedastic(), iterations = 5)
     @test dyn isa ExtendedDataDynamics
     @test DelayDynamics._vars_extend(dyn.propagator) == [1]
@@ -183,34 +183,34 @@ end
     t = range(0, 4π, length = N)
     y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N)))
 
-    emb = Embedding(y, 3; reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99))
+    emb = Embedding(y, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
     plain_prop = Propagator(
-        emb, y; prop_mode = DeltaMode(), extend_phase = false,
+        emb, y; prop_mode = DeltaMode(), extend = false,
         noise = Homoscedastic(), iterations = 5)
     @test_throws ArgumentError ExtendedDataDynamics(emb, plain_prop)
 end
 
-@testset "extend_phase default — extend when the encoder reduced something" begin
+@testset "extend default — extend when the encoder reduced something" begin
     Random.seed!(20260525)
     t = range(0, 4π, length = 80)
     y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(80), cos.(t) .+ 0.05randn(80)))
     kw = (; noise = Homoscedastic(), iterations = 2)
 
-    dyn = Dynamics(y, 3, 1; reducer_delay = nothing,
-        reducer_phase = PCAReducer(pratio = 0.99), kw...)
+    dyn = Dynamics(
+        y, 3, 1; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99), kw...)
     @test dyn isa ExtendedDataDynamics
 
-    dyn_off = Dynamics(y, 3, 1; prop_space = DataSpace(; extend_phase = false),
-        reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99), kw...)
+    dyn_off = Dynamics(y, 3, 1; prop_space = DataSpace(; extend = false),
+        reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99), kw...)
     @test dyn_off isa DataDynamics
 
     # Nothing reduced: the default falls back to a plain propagator without a warning.
     logger = Test.TestLogger()
     dyn_raw = Base.CoreLogging.with_logger(logger) do
-        Dynamics(y, 3, 1; reducer_delay = nothing, reducer_phase = nothing, kw...)
+        Dynamics(y, 3, 1; reduce_delay = nothing, reduce_phase = nothing, kw...)
     end
     @test dyn_raw isa DataDynamics
-    @test !any(l -> occursin("extend_phase", string(l.message)), logger.logs)
+    @test !any(l -> occursin("extend", string(l.message)), logger.logs)
 end
 
 @testset "_lag_columns — per-lag rollout window indexing" begin
@@ -232,7 +232,7 @@ end
     t = range(0, 4π, length = N)
     y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N)))
 
-    emb = Embedding(y, 3; reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99))
+    emb = Embedding(y, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
     prop = Propagator(
         emb.z, y; prop_mode = JointMode(), Δt = [1, 3], noise = Homoscedastic(), iterations = 5)
     dyn = Dynamics(emb, prop)
@@ -256,10 +256,10 @@ end
     t = range(0, 4π, length = N)
     y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N)))
 
-    emb = Embedding(y, 3; reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99))
+    emb = Embedding(y, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
     prop = Propagator(
         emb; prop_mode = DeltaMode(), Δt = 1, noise = Homoscedastic(), iterations = 5)
-    dec = Decoder(emb, y; vars = 1:2, noise = Homoscedastic(), iterations = 5)
+    dec = Decoder(emb, y; decode = 1:2, noise = Homoscedastic(), iterations = 5)
     dyn = Dynamics(emb, prop, dec)
     @test dyn isa PhaseDynamics
 
@@ -296,7 +296,7 @@ end
 
     @testset "filter_phase is a no-op (not an error) for non-PhaseDynamics" begin
         prop_data = Propagator(
-            emb, y; prop_mode = DeltaMode(), extend_phase = false, vars = 1:2, Δt = 1,
+            emb, y; prop_mode = DeltaMode(), extend = false, prop = 1:2, Δt = 1,
             noise = Homoscedastic(), iterations = 5)
         dyn_data = Dynamics(emb, prop_data)
         @test dyn_data isa DataDynamics
@@ -348,8 +348,9 @@ end
 
     @testset "from-data: Dynamics(y, d, τ; prop_space=PhaseSpace())" begin
         dyn2 = Dynamics(
-            y, 3, 1; prop_space = PhaseSpace(), reducer_delay = nothing,
-            reducer_phase = PCAReducer(pratio = 0.99), noise = Homoscedastic(), iterations = 5
+            y, 3, 1; prop_space = PhaseSpace(), reduce_delay = nothing,
+            reduce_phase = PCAReducer(pratio = 0.99),
+            noise = Homoscedastic(), iterations = 5
         )
         @test dyn2 isa PhaseDynamics
         sol2_f = solve(DiscreteProblem(dyn2, y, (0, 5); filter_phase = true))
@@ -389,7 +390,7 @@ end
         # rather than silently truncating or erroring somewhere deep in a step function.
         y3 = StateSpaceSet(hcat(Matrix(y), sin.(t .+ 1) .+ 0.05randn(N)))
         prop3 = Propagator(
-            emb.z, y3; prop_mode = DeltaMode(), vars = 1:3,
+            emb.z, y3; prop_mode = DeltaMode(), prop = 1:3,
             Δt = 1, noise = Homoscedastic(), iterations = 5)
         @test_throws ArgumentError Dynamics(emb, prop3)
     end

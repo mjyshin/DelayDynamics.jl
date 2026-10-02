@@ -42,7 +42,7 @@ using AbstractGPs: ColVecs, RowVecs
         y = Vector{Union{Missing, Float64}}(randn(60))
         y[30] = missing
 
-        emb = Embedding(y, 3, 1; reducer_delay = nothing, reducer_phase = nothing)
+        emb = Embedding(y, 3, 1; reduce_delay = nothing, reduce_phase = nothing)
         @test any(isnan, Matrix(emb.z))
         @test !all(isnan, Matrix(emb.z))
 
@@ -146,7 +146,7 @@ using AbstractGPs: ColVecs, RowVecs
         y_missing[45, 1] = missing
 
         emb = Embedding(RowVecs(y_missing), 3, 1;
-            reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.95))
+            reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.95))
         Zm = Matrix(emb.z)
         @test any(isnan, Zm)
         @test !all(isnan, Zm)
@@ -159,9 +159,9 @@ using AbstractGPs: ColVecs, RowVecs
         zsss = StateSpaceSet(permutedims(z))
 
         prop_full = Propagator(zsss; prop_mode = ValueMode(), Δt = [1, 2, 3],
-            corr = false, noise = Homoscedastic(), iterations = 5)
+            corr = nothing, noise = Homoscedastic(), iterations = 5)
         prop_sub = Propagator(zsss; prop_mode = ValueMode(), Δt = [1, 3],
-            corr = false, noise = Homoscedastic(), iterations = 5)
+            corr = nothing, noise = Homoscedastic(), iterations = 5)
 
         ic_col = z[:, 20]
         zs_full_nan = hcat(ic_col, fill(NaN, P), ic_col)
@@ -232,22 +232,22 @@ using AbstractGPs: ColVecs, RowVecs
         Y_dead2[2, :] .= NaN   # dimension 2's offset is permanently unavailable
 
         rng = Random.default_rng()
-        D_out = length(fp.prop.vars)
+        D_out = length(fp.propagator.vars_prop)
 
         samp_mix = DelayDynamics._rand_single(
-            rng, fp.prop, fp.zs, DeltaMode, ColVecs(Y_dead2), D_out, Mixture())
+            rng, fp.propagator, fp.Z, DeltaMode, ColVecs(Y_dead2), D_out, Mixture())
         @test all(isnan, samp_mix)
 
         for agg in (MomentMatching(), Wasserstein())
             samp = DelayDynamics._rand_single(
-                rng, fp.prop, fp.zs, DeltaMode, ColVecs(Y_dead2), D_out, agg)
+                rng, fp.propagator, fp.Z, DeltaMode, ColVecs(Y_dead2), D_out, agg)
             @test isfinite(samp[1])
             @test isnan(samp[2])
             @test_throws "output row(s) [2]" DelayDynamics._check_informative(
-                samp, 1, fp.prop.Δt)
+                samp, 1, fp.propagator.Δt)
         end
 
-        DelayDynamics._check_informative([1.0, 2.0], 1, fp.prop.Δt)   # fully-finite: no throw
+        DelayDynamics._check_informative([1.0, 2.0], 1, fp.propagator.Δt)   # fully-finite: no throw
     end
 
     @testset "GP training drops NaN pairs" begin
@@ -304,12 +304,12 @@ using AbstractGPs: ColVecs, RowVecs
         y_gap[1, [3, 17]] .= missing   # gaps only in an independent output (var 1)
 
         dec_gap = Decoder(StateSpaceSet(permutedims(z)), RowVecs(permutedims(y_gap));
-            vars_corr = [3, 4], noise = Homoscedastic(), iterations = 5)
+            corr = [3, 4], noise = Homoscedastic(), iterations = 5)
         dec_clean = Decoder(StateSpaceSet(permutedims(z)), RowVecs(permutedims(y));
-            vars = [3, 4], vars_corr = [3, 4], noise = Homoscedastic(), iterations = 5)
+            decode = [3, 4], corr = [3, 4], noise = Homoscedastic(), iterations = 5)
 
         zq = z[:, 1]
-        @test Matrix(mean(dec_gap(zq); vars = [3, 4])) ≈ Matrix(mean(dec_clean(zq))) atol=1.0e-6
+        @test Matrix(mean(dec_gap(zq); idxs = [3, 4])) ≈ Matrix(mean(dec_clean(zq))) atol=1.0e-6
     end
 
     @testset "nothing is not a sentinel" begin
@@ -319,7 +319,7 @@ using AbstractGPs: ColVecs, RowVecs
         X = Matrix{Union{Nothing, Float64}}(randn(3, 20))
         X[1, 1] = nothing
         @test_throws Exception Embedding(
-            RowVecs(permutedims(X)), 3, 1; reducer_phase = PCAReducer(pratio = 0.95))
+            RowVecs(permutedims(X)), 3, 1; reduce_phase = PCAReducer(pratio = 0.95))
     end
 
     @testset "missing y0 (z0-primary / filter_phase=false path) resamples, doesn't crash" begin
@@ -331,7 +331,7 @@ using AbstractGPs: ColVecs, RowVecs
         n_vars, N = 2, 60
         y = randn(N, n_vars)
         emb = Embedding(StateSpaceSet(y), 3, 1;
-            reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.95))
+            reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.95))
         prop = Propagator(
             emb; prop_mode = ValueMode(), Δt = 1, noise = Homoscedastic(), iterations = 5)
         dec = Decoder(emb, RowVecs(y); noise = Homoscedastic(), iterations = 5)
@@ -365,7 +365,7 @@ using AbstractGPs: ColVecs, RowVecs
         n_vars, N = 2, 60
         y = randn(N, n_vars)
         dyn = Dynamics(
-            StateSpaceSet(y), 3, 1; reducer_phase = PCAReducer(pratio = 0.95), Δt = 1,
+            StateSpaceSet(y), 3, 1; reduce_phase = PCAReducer(pratio = 0.95), Δt = 1,
             noise = Homoscedastic(), iterations = 5)
 
         # Δt=1 means Z_buf keeps only the *last* delay-embedded point, so the gap must
@@ -425,7 +425,7 @@ using AbstractGPs: ColVecs, RowVecs
             # surviving lags and only the 3rd — once every lag's history covers the gap
             # — has none left. A check that only ran at IC construction would miss this.
             dyn_multi = Dynamics(
-                StateSpaceSet(y), 3, 1; reducer_phase = PCAReducer(pratio = 0.95),
+                StateSpaceSet(y), 3, 1; reduce_phase = PCAReducer(pratio = 0.95),
                 Δt = [1, 2, 3], noise = Homoscedastic(), iterations = 5)
             sys_multi = DynamicalSystem(dyn_multi, RowVecs(y0_gap))
             step!(sys_multi)

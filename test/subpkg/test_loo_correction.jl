@@ -63,7 +63,7 @@ end
         xt = collect(0.05:0.1:0.95)
 
         gpH = fit(
-            GaussianProcess, X, ColVecs(Y); corr = ResidualPCA(), noise = Homoscedastic())
+            GaussianProcess, X, ColVecs(Y); multi = ResidualPCA(), noise = Homoscedastic())
         @test all(isfinite, gpH.W)
         @test all(isfinite, gpH.λ_pc)
         Σ = cov(gpH(reshape(xt, 1, :)))

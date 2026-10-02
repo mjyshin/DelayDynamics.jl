@@ -67,14 +67,12 @@ Heteroscedastic(; v::Int = 1, loo_correct::Bool = true) = ImprovedMLHGP(v, loo_c
 """
     MultiOutput
 
-Supertype for the output-coupling spec passed as `corr=…`. Concrete specs:
+Supertype for the output-coupling spec passed as `multi=…`. Concrete specs:
 
 - [`Independent`](@ref) — no coupling; one GP per output (default).
 - [`ResidualPCA`](@ref) — couples the noise through an input-dependent Gaussian copula.
 - [`ResidualCopula`](@ref) — couples the noise through a constant copula of any family.
 
-The `corr` keyword also accepts `Bool` as a shorthand: `false`→`Independent()`,
-`true`→`ResidualCopula()` (the default coupled model). See [`_as_multioutput`](@ref).
 """
 abstract type MultiOutput end
 
@@ -112,11 +110,9 @@ struct ResidualCopula{F <: Copulas.Copula} <: MultiOutput
 end
 ResidualCopula(; family = GaussianCopula) = ResidualCopula(family)
 
-"""
-    _as_multioutput(corr) -> MultiOutput
-
-Normalize a `corr` argument to a [`MultiOutput`](@ref) spec. Passes specs through
-unchanged; maps `false`→`Independent()` and `true`→`ResidualCopula()`.
-"""
-_as_multioutput(m::MultiOutput) = m
-_as_multioutput(b::Bool) = b ? ResidualCopula() : Independent()
+# Return `multi` if it is a `MultiOutput` spec; throw a targeted error for a `Bool`
+_check_multi(multi::MultiOutput) = multi
+function _check_multi(multi::Bool)
+    throw(ArgumentError("`multi` takes a `MultiOutput` spec, not a `Bool`: use " *
+                        "`Independent()` or a coupled spec such as `ResidualCopula()`"))
+end

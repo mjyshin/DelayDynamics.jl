@@ -39,8 +39,8 @@ reducer per entry; the rest pass through as raw `d[i]`-row blocks (see
 `Union` of these when different variables use different reducer specs.
 """
 struct DelayReducer{T <: AbstractFloat, R}
-    delay::Vector{Int}
-    vars::Vector{Int}
+    vars_delay::Vector{Int}
+    vars_reduce_delay::Vector{Int}
     reducers::Vector{R}
     outdims::Vector{Int}    # outdim of each reducer, cached for layout math
 
@@ -65,8 +65,9 @@ end
     PhaseReducer{T, R}
 
 Dimensionality reduction applied to one or more disjoint, independently-pooled
-row groups of the post-delay-reduction matrix. `sel_ranges[k]` gives the rows
-pooled into `reducers[k]`; `rest_ranges` gives the rows that pass through
+row groups of the post-delay-reduction matrix. `vars_reduce_phase[k]` is group `k`'s data
+variables (groups left with fewer than 2 pooled rows are dropped), and `sel_ranges[k]` gives
+the rows pooled into `reducers[k]`; `rest_ranges` gives the rows that pass through
 unchanged. Output layout: `vcat(predict(reducers[1], ...), ...,
 predict(reducers[end], ...), passthrough rows)` — see
 [`apply_phase_reducer!`](@ref).
@@ -76,6 +77,7 @@ predict(reducers[end], ...), passthrough rows)` — see
 these `Int` fields instead of `size(predict(...), 1)`.
 """
 struct PhaseReducer{T <: AbstractFloat, R}
+    vars_reduce_phase::Vector{Vector{Int}}
     sel_ranges::Vector{Vector{UnitRange{Int}}}
     reducers::Vector{R}
     outdims::Vector{Int}
@@ -83,19 +85,21 @@ struct PhaseReducer{T <: AbstractFloat, R}
     outdim::Int
 
     function PhaseReducer{T, R}(
+            vars_reduce_phase::Vector{Vector{Int}},
             sel_ranges::Vector{Vector{UnitRange{Int}}}, reducers::Vector{R},
             rest_ranges::Vector{UnitRange{Int}}) where {T, R}
-        length(sel_ranges) == length(reducers) ||
-            throw(DimensionMismatch("sel_ranges and reducers must have equal length"))
+        length(vars_reduce_phase) == length(sel_ranges) == length(reducers) ||
+            throw(DimensionMismatch(
+                "vars_reduce_phase, sel_ranges and reducers must have equal length"))
         outdims = Int[_reducer_outdim(r) for r in reducers]
         outdim = sum(outdims; init = 0) + sum(length, rest_ranges; init = 0)
-        new{T, R}(sel_ranges, reducers, outdims, rest_ranges, outdim)
+        new{T, R}(vars_reduce_phase, sel_ranges, reducers, outdims, rest_ranges, outdim)
     end
 end
-function PhaseReducer(::Type{T}, sel_ranges::Vector{Vector{UnitRange{Int}}},
-        reducers::Vector{R}, rest_ranges::Vector{UnitRange{Int}}) where {
-        T <: AbstractFloat, R}
-    PhaseReducer{T, R}(sel_ranges, reducers, rest_ranges)
+function PhaseReducer(::Type{T}, vars_reduce_phase::Vector{Vector{Int}},
+        sel_ranges::Vector{Vector{UnitRange{Int}}}, reducers::Vector{R},
+        rest_ranges::Vector{UnitRange{Int}}) where {T <: AbstractFloat, R}
+    PhaseReducer{T, R}(vars_reduce_phase, sel_ranges, reducers, rest_ranges)
 end
 
 ## Reducer outdim ##
@@ -138,7 +142,7 @@ struct Encoder{T <: AbstractFloat, A0, R0, S1, R1}
     d::Vector{Int}
     τ::Vector{Int}
     dim_data::Int
-    delay::Vector{Int}
+    vars_delay::Vector{Int}
     dim_phase::Int
 
     std_data::ZScoreTransform{T, Vector{T}}
@@ -299,10 +303,10 @@ function _merge_var_ranges(spans::Vector{UnitRange{Int}}, var_idxs::Vector{Int})
     return ranges
 end
 
-## Unreduced-variable detection (feeds Propagator's extend_phase de-duplication) ##
+## Unreduced-variable detection (feeds Propagator's extend de-duplication) ##
 
 _delay_reduced_vars(::NoStage) = Int[]
-_delay_reduced_vars(dr::DelayReducer) = dr.vars
+_delay_reduced_vars(dr::DelayReducer) = dr.vars_reduce_delay
 _delay_reduced_outdims(::NoStage) = Int[]
 _delay_reduced_outdims(dr::DelayReducer) = dr.outdims
 
@@ -315,14 +319,14 @@ end
     _unreduced_vars(enc::Encoder) -> Vector{Int}
 
 Original variable indices whose contribution to `enc`'s phase output `Z` is
-entirely raw/passthrough. Used by `Propagator(emb, y; extend_phase=true)`
+entirely raw/passthrough. Used by `Propagator(emb, y; extend=true)`
 (see [`_reduced_vars`](@ref), `propagation/types.jl`) to avoid prepending a
 variable that already appears raw inside `emb.z`.
 """
 function _unreduced_vars(enc::Encoder)
     dr_vars = _delay_reduced_vars(enc.reducer_delay)
     dr_outdims = _delay_reduced_outdims(enc.reducer_delay)
-    spans = _var_row_spans(enc.dim_data, enc.delay, dr_vars, dr_outdims, enc.d)
+    spans = _var_row_spans(enc.dim_data, enc.vars_delay, dr_vars, dr_outdims, enc.d)
     return filter(
         v -> v ∉ dr_vars && _span_unreduced(enc.reducer_phase, spans[v]), 1:enc.dim_data)
 end
@@ -331,7 +335,7 @@ end
     _reduced_vars(enc::Encoder) -> Vector{Int}
 
 Complement of [`_unreduced_vars`](@ref) — the subset
-`Propagator(emb, y; extend_phase=true)` prepends alongside `emb.z`.
+`Propagator(emb, y; extend=true)` prepends alongside `emb.z`.
 """
 _reduced_vars(enc::Encoder) = sort(setdiff(1:enc.dim_data, _unreduced_vars(enc)))
 

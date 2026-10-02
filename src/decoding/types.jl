@@ -15,7 +15,7 @@ abstract type AbstractDecoder{T <: AbstractFloat, P, D} end
 
 Maps phase-space coordinates back to the original data variables.
 `gp_indep`/`gp_corr` are independent/correlated GPs for `vars_indep`/`vars_corr`
-(each `nothing` if unused; at least one must be set). `vars =
+(each `nothing` if unused; at least one must be set). `vars_decode =
 sort(union(vars_indep, vars_corr))`.
 """
 struct Decoder{T <: AbstractFloat, P, D, GI, GP} <: AbstractDecoder{T, P, D}
@@ -23,7 +23,7 @@ struct Decoder{T <: AbstractFloat, P, D, GI, GP} <: AbstractDecoder{T, P, D}
     gp_corr::GP     # GaussianProcess{T} subtype, or Nothing
     vars_indep::Vector{Int}
     vars_corr::Vector{Int}
-    vars::Vector{Int}
+    vars_decode::Vector{Int}
 end
 
 function Decoder(
@@ -70,29 +70,19 @@ outdim(::AbstractDecoder{T, P, D}) where {T, P, D} = D
 ## FiniteDecoder ##
 
 """
-    FiniteDecoder{T, P, D, GI, GP}
+    FiniteDecoder{T, P, D, Dec}
 
-A [`Decoder`](@ref) pinned at `N` phase points (`P×N` matrix). Created by
-calling a decoder: `dec(z)` or `dec(Z)`. `mean`/`var`/`std`/`rand` return
-`N`-point `StateSpaceSet`s.
+A decoder `Dec <: AbstractDecoder` pinned at `N` phase points (`Z`, a `P×N` matrix).
+Created by calling a decoder: `dec(z)`. `mean`/`var`/`std`/`rand` return `N`-point
+`StateSpaceSet`s, in native `y` units for a [`TransformedDecoder`](@ref).
 """
-struct FiniteDecoder{T <: AbstractFloat, P, D, GI, GP}
-    gp_indep::GI   # GaussianProcess{T} subtype, or Nothing
-    gp_corr::GP     # GaussianProcess{T} subtype, or Nothing
-    vars_indep::Vector{Int}
-    vars_corr::Vector{Int}
-    vars::Vector{Int}  # global ambient data indices for the D outputs
-    X::Matrix{T}       # P×N query points
+struct FiniteDecoder{T <: AbstractFloat, P, D, Dec <: AbstractDecoder{T, P, D}}
+    decoder::Dec
+    Z::Matrix{T}       # P×N query points
 end
 
-function FiniteDecoder(dec::Decoder, X::AbstractMatrix)
-    T = eltype(dec)
-    return FiniteDecoder{
-        T, indim(dec), outdim(dec), typeof(dec.gp_indep), typeof(dec.gp_corr)}(
-        dec.gp_indep, dec.gp_corr,
-        dec.vars_indep, dec.vars_corr, dec.vars,
-        Matrix{T}(X)
-    )
+function FiniteDecoder(decoder::AbstractDecoder{T, P, D}, Z::AbstractMatrix) where {T, P, D}
+    FiniteDecoder{T, P, D, typeof(decoder)}(decoder, Matrix{T}(Z))
 end
 
 Base.eltype(::FiniteDecoder{T}) where {T} = T
@@ -104,78 +94,54 @@ outdim(::FiniteDecoder{T, P, D}) where {T, P, D} = D
 ## Callable: decoder → FiniteDecoder ##
 
 """
-    (dec::Decoder)(z::AbstractVector{<:Real}) -> FiniteDecoder
+    (dec::AbstractDecoder)(z::AbstractVector{<:Real}) -> FiniteDecoder
 
 Pin `dec` at a single phase vector `z` (length `P`). `z` is an already-encoded point, not
 raw ingestion — a missing-data gap already arrives here as `NaN`, a valid `Real`.
 """
-function (dec::Decoder{T, P, D})(z::AbstractVector{<:Real}) where {T, P, D}
+function (dec::AbstractDecoder{T, P, D})(z::AbstractVector{<:Real}) where {T, P, D}
     length(z) == P || throw(
         DimensionMismatch("z has length $(length(z)) but decoder expects P = $P")
     )
-    return FiniteDecoder(dec, Matrix{T}(reshape(z, P, 1)))
+    return FiniteDecoder(dec, reshape(z, P, 1))
 end
 
 """
-    (dec::Decoder)(Z::_Input) -> FiniteDecoder
+    (dec::AbstractDecoder)(z::_Input) -> FiniteDecoder
 
-Pin `dec` at `N` phase points packed as a `P×N` matrix `Z`. Accepted forms:
+Pin `dec` at the `N` phase points `z`. Accepted forms:
 `StateSpaceSet`, `ColVecs`, `RowVecs`, `AbstractVector{<:AbstractVector}`, or a
 raw `AbstractMatrix` (dims × N, with an ambiguity warning).
 """
-function (dec::Decoder{T, P, D})(Z::_Input) where {T, P, D}
-    Z_mat = _to_colmajor(Z)
+function (dec::AbstractDecoder{T, P, D})(z::_Input) where {T, P, D}
+    Z_mat = _to_colmajor(z)
     size(Z_mat, 1) == P || throw(
-        DimensionMismatch("Z is $(size(Z_mat, 1))-dimensional but decoder expects P = $P")
+        DimensionMismatch("z is $(size(Z_mat, 1))-dimensional but decoder expects P = $P")
     )
-    return FiniteDecoder(dec, Matrix{T}(Z_mat))
+    return FiniteDecoder(dec, Z_mat)
 end
 
 ## TransformedDecoder ##
 
 """
-    TransformedDecoder{T, P, D, GI, GP} <: AbstractDecoder{T, P, D}
+    TransformedDecoder{T, P, D, Dec} <: AbstractDecoder{T, P, D}
 
-A [`Decoder`](@ref) fit against an `asinh`-warped target
-(`Decoder(z, y; asinh=true)`). Wraps the underlying `Decoder` (fit in
-transformed space) with the `ZScoreTransform` needed to invert predictions
-back to native `y` units. All fields other than `dec`/`std` delegate to the
-wrapped `Decoder`.
+A [`Decoder`](@ref) fit against an `asinh`-warped target (`Decoder(z, y; asinh=true)`).
+`transform` is the `ZScoreTransform` that maps predictions back to native `y` units.
+Fields other than `decoder`/`transform` delegate to the wrapped `Decoder`.
 """
-struct TransformedDecoder{T <: AbstractFloat, P, D, GI, GP} <: AbstractDecoder{T, P, D}
-    dec::Decoder{T, P, D, GI, GP}
-    std::ZScoreTransform{T, Vector{T}}
+struct TransformedDecoder{T <: AbstractFloat, P, D, Dec <: Decoder{T, P, D}} <:
+       AbstractDecoder{T, P, D}
+    decoder::Dec
+    transform::ZScoreTransform{T, Vector{T}}
+end
+
+function TransformedDecoder(
+        decoder::Decoder{T, P, D}, transform::ZScoreTransform{T, Vector{T}}) where {T, P, D}
+    TransformedDecoder{T, P, D, typeof(decoder)}(decoder, transform)
 end
 
 function Base.getproperty(tdec::TransformedDecoder, s::Symbol)
-    (s === :dec || s === :std) && return getfield(tdec, s)
-    return getproperty(getfield(tdec, :dec), s)
+    (s === :decoder || s === :transform) && return getfield(tdec, s)
+    return getproperty(getfield(tdec, :decoder), s)
 end
-
-"""
-    TransformedFiniteDecoder{T, P, D, GI, GP}
-
-A [`TransformedDecoder`](@ref) pinned at `N` phase points. Created by calling
-a `TransformedDecoder`: `tdec(z)` or `tdec(Z)`. `mean`/`var`/`std`/`rand` are
-reported in native `y` units.
-"""
-struct TransformedFiniteDecoder{T <: AbstractFloat, P, D, GI, GP}
-    fd::FiniteDecoder{T, P, D, GI, GP}
-    std::ZScoreTransform{T, Vector{T}}
-end
-
-function Base.getproperty(tfd::TransformedFiniteDecoder, s::Symbol)
-    (s === :fd || s === :std) && return getfield(tfd, s)
-    return getproperty(getfield(tfd, :fd), s)
-end
-
-Base.eltype(::TransformedFiniteDecoder{T}) where {T} = T
-Base.size(tfd::TransformedFiniteDecoder) = size(tfd.fd)
-Base.size(tfd::TransformedFiniteDecoder, i::Int) = size(tfd.fd, i)
-indim(tfd::TransformedFiniteDecoder) = indim(tfd.fd)
-outdim(tfd::TransformedFiniteDecoder) = outdim(tfd.fd)
-
-function (tdec::TransformedDecoder)(z::AbstractVector{<:Real})
-    TransformedFiniteDecoder(tdec.dec(z), tdec.std)
-end
-(tdec::TransformedDecoder)(Z::_Input) = TransformedFiniteDecoder(tdec.dec(Z), tdec.std)

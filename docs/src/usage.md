@@ -17,7 +17,7 @@ accepts a `missing`-eltype matrix/`ColVecs`/`RowVecs`/vector-of-vectors and conv
 internally; `StateSpaceSet` itself has no such conversion, so build it from already-clean
 data only. `nothing` is not a supported sentinel — use `missing` or `NaN`.
 
-`NaN`-containing delay points are excluded from `reducer_delay`/`reducer_phase` fitting
+`NaN`-containing delay points are excluded from `reduce_delay`/`reduce_phase` fitting
 (and come out as `NaN` phase coordinates); `NaN`-containing training pairs are excluded
 from `Propagator`/`Decoder` GP fitting. For a multi-output fit, this exclusion is
 complete-case *per output group* (independent vs. correlated) — a `NaN` confined to one
@@ -36,11 +36,11 @@ simultaneously stuck, since a non-default aggregator (`MomentMatching`/`Wasserst
 degrade one output independently of the others. A `yt` override supplying real data for
 that step avoids the throw.
 
-A variable left out of the propagator's `vars` (or the decoder's, for `PhaseDynamics`) is
-not forecast. Its future values come from `yt` only, so `yt` must give a finite value for it
-at every forecast step, or the forecast throws. If such a variable can be unknown at some
-future step, keep it in `vars`, and give its known values in `yt`; the model samples the
-rest.
+A variable left out of the propagator's `prop` rows (the decoder's `decode` rows, for
+`PhaseDynamics`) is not forecast. Its future values come from `yt` only, so `yt` must give a
+finite value for it at every forecast step, or the forecast throws. If such a variable can be
+unknown at some future step, keep it in `prop` (or `decode`), and give its known values in
+`yt`; the model samples the rest.
 
 This complete-case handling assumes gaps are ignorable (not systematically tied to the
 state itself). A sensor that drops out specifically during extreme excursions violates
@@ -59,25 +59,31 @@ z = emb.z
 
 Encoding runs two stages:
 
-- `reducer_delay` reduces each delay-embedded variable on its own.
-- `reducer_phase` then pools variables into a shared phase space. It is off by default.
+- `reduce_delay` reduces each delay-embedded variable on its own.
+- `reduce_phase` then pools variables into a shared phase space. It is off by default.
 
-Defaults: `reducer_delay=PCAReducer()`, `reducer_phase=nothing`. Set either to `nothing` to
-skip that stage. Use `DMapsReducer()` or `UMAPReducer()` instead of `PCAReducer()` to reduce
-with diffusion maps or UMAP.
+Defaults: `reduce_delay=PCAReducer()`, `reduce_phase=nothing`. Set either to `nothing` to
+skip that stage. Each takes a reducer (all variables), a list of variables (reduced with
+`PCAReducer()`), or `variables => reducer`. Use `DMapsReducer()` or `UMAPReducer()` instead
+of `PCAReducer()` to reduce with diffusion maps or UMAP.
 
-To pool variables, pass `vars_phase`:
+`reduce_delay` reduces each listed variable separately:
 
-- A flat list, e.g. `vars_phase=[1,3]` or `1:3`, pools those variables into **one** group.
-- A nested list, e.g. `vars_phase=[[1,2],[3,4],[5],[6]]`, makes independent groups.
-  `vars_phase=[1:2, 3:4, 5, 6]` is shorthand for the same thing.
+- `reduce_delay=[1, 3]` reduces variables 1 and 3, each with `PCAReducer()`.
+- `reduce_delay=[1 => UMAPReducer(), 3 => PCAReducer()]` gives each variable its own reducer.
 
-**Caution:** `vars_phase=[5,6]` is one group of two variables, not two groups. Use
-`vars_phase=[[5],[6]]` for two groups.
+`reduce_phase` pools variables into groups:
 
-Pass one reducer per group to `reducer_phase`, e.g.
-`[PCAReducer(pratio=0.9), PCAReducer(pratio=0.7)]`. Or pass a single reducer to use for
-every group.
+- A flat list, e.g. `reduce_phase=[1,3]` or `1:3`, pools those variables into **one** group.
+- A nested list, e.g. `reduce_phase=[[1,2],[3,4],[5],[6]]`, makes independent groups.
+  `reduce_phase=[1:2, 3:4, 5, 6]` is shorthand for the same thing.
+- `reduce_phase=[[1,2] => PCAReducer(pratio=0.9), [3,4] => PCAReducer(pratio=0.7)]` gives
+  each group its own reducer, and `reduce_phase=[[1,2],[3,4]] => DMapsReducer()` gives the
+  groups one shared reducer.
+
+**Caution:** `reduce_phase=[5,6]` is one group of two variables, not two groups. Use
+`reduce_phase=[[5],[6]]` for two groups. The same pair, `[5,6] => r`, means two separate
+reductions in `reduce_delay` but one pooled group in `reduce_phase`.
 
 `emb.z` holds the phase-space time series. It comes from applying `enc` to `y`:
 

@@ -1,20 +1,14 @@
 ## Decoder constructor ##
 
 """
-    Decoder(z, y; vars=nothing, noise=ImprovedMLHGP(), corr=nothing, vars_corr=nothing,
-            asinh=false, …) -> Decoder or TransformedDecoder
+    Decoder(z, y; decode=nothing, corr=nothing, noise=ImprovedMLHGP(), asinh=false, …)
+        -> Decoder or TransformedDecoder
 
 Train a [`Decoder`](@ref) from phase coordinates `z` to data `y` (auto-aligned).
 
-- `vars`: which ambient data indices to map to. Default `1:D`, inferred from `y`.
-- `corr`: output-coupling strategy, mirroring [`Propagator`](@ref)'s convention.
-  `false`/[`Independent`](@ref)`()` trains independent per-output GPs;
-  `true`/[`ResidualCopula`](@ref)`()` trains [`ResidualCopulaGP`](@ref);
-  [`ResidualPCA`](@ref)`()` trains [`ResidualPCAGP`](@ref). Left at its default
-  (`nothing`), resolves to `true` if `vars_corr` is given, else `false`.
-- `vars_corr`: restricts coupling to a subset (default `nothing` = all); the
-  rest use independent GPs. Falls back to all-independent if ≤1 variable
-  would be coupled.
+- `decode`: the rows of `y` to decode to (`Int` or vector). Default `nothing`, all rows.
+- `corr`: which outputs to couple, and how, as for [`Propagator`](@ref): `nothing`
+  (default), a [`MultiOutput`](@ref) spec (every output), rows, or `rows => spec`.
 - `asinh::Bool=false`: fit the GP against `asinh(zscore(y))` instead of raw
   `y` — see [`Propagator`](@ref)'s `asinh` kwarg for the rationale.
   Self-contained and independent of any `asinh` used to fit `z`'s
@@ -31,10 +25,9 @@ Train a [`Decoder`](@ref) from phase coordinates `z` to data `y` (auto-aligned).
 function Decoder(
         z::_Input,
         y::_Target;
-        vars::Union{AbstractVector{Int}, Nothing} = nothing,
+        decode::Union{Nothing, _Rows} = nothing,
+        corr = nothing,
         noise::NoiseModel = ImprovedMLHGP(),
-        corr::Union{Nothing, Bool, MultiOutput} = nothing,
-        vars_corr::Union{Nothing, AbstractVector{Int}} = nothing,
         asinh::Bool = false,
         θ_init::NamedTuple = NamedTuple(),
         kernel::Kernel = Matern52Kernel(),
@@ -48,11 +41,11 @@ function Decoder(
 )
     Z = _to_colmajor(z)
     Y = _align_yz(Z, _targets_to_colmajor(y))
-    resolved_vars = isnothing(vars) ? collect(1:size(Y, 1)) : collect(vars)
+    resolved_vars = _resolve_vars(Y, decode)
     Yt, std = _asinh_target(Y, asinh)
     tr = isnothing(std) ? nothing : _slice_std(std, resolved_vars)
 
-    vars_indep, vars_corr_v, coupling = _resolve_corr(resolved_vars, corr, vars_corr)
+    vars_indep, vars_corr_v, coupling = _resolve_corr(resolved_vars, corr)
     fit_kw = (; θ_init, kernel, δ, δ_max, iterations, g_tol, show_trace)
     isnothing(optimizer) || (fit_kw = merge(fit_kw, (; optimizer)))
     isnothing(backend) || (fit_kw = merge(fit_kw, (; backend)))
@@ -65,29 +58,29 @@ function Decoder(
         Zi, Yi = _drop_nan_pairs(
             Z, view(Yt, vars_indep, :), "the (z, y) training pairs (independent outputs)")
         fit(GaussianProcess, ColVecs(Zi), ColVecs(Yi);
-            noise, corr = Independent(), fit_kw...)
+            noise, multi = Independent(), fit_kw...)
     end
     gp_corr = if isempty(vars_corr_v)
         nothing
     else
         Zc, Yc = _drop_nan_pairs(
             Z, view(Yt, vars_corr_v, :), "the (z, y) training pairs (correlated outputs)")
-        fit(GaussianProcess, ColVecs(Zc), ColVecs(Yc); noise, corr = coupling, fit_kw...)
+        fit(GaussianProcess, ColVecs(Zc), ColVecs(Yc); noise, multi = coupling, fit_kw...)
     end
-    dec = Decoder(gp_indep, gp_corr, vars_indep, vars_corr_v)
-    return isnothing(tr) ? dec : TransformedDecoder(dec, tr)
+    decoder = Decoder(gp_indep, gp_corr, vars_indep, vars_corr_v)
+    return isnothing(tr) ? decoder : TransformedDecoder(decoder, tr)
 end
 
 """
-    Decoder(emb::Embedding, y; vars=nothing, noise=ImprovedMLHGP(), corr=nothing,
-            vars_corr=nothing, asinh=nothing, …) -> Decoder or TransformedDecoder
+    Decoder(embedding::Embedding, y; decode=nothing, corr=nothing, noise=ImprovedMLHGP(),
+            asinh=nothing, …) -> Decoder or TransformedDecoder
 
-Convenience wrapper around `Decoder(emb.z, y; ...)`. `emb` contributes only
-`emb.z` — nothing about how `emb` was fit affects how the returned decoder
+Convenience wrapper around `Decoder(embedding.z, y; ...)`. `embedding` contributes only
+`embedding.z` — nothing about how `embedding` was fit affects how the returned decoder
 standardizes or transforms `y`.
 
-`asinh::Union{Nothing,Bool}=nothing` is the one default `emb` sets: left
-unset, it mirrors `has_asinh(emb.encoder)`, so a decoder trained from an
+`asinh::Union{Nothing,Bool}=nothing` is the one default `embedding` sets: left
+unset, it mirrors `has_asinh(embedding.encoder)`, so a decoder trained from an
 `asinh=true` embedding warps its own target too, by default. Pass `true`/`false`
 to override.
 
@@ -95,12 +88,11 @@ GP training: `noise::`[`NoiseModel`](@ref), `θ_init`, `kernel`, `δ`, `δ_max`,
 `optimizer`, `backend`, `iterations`, `g_tol`, `show_trace`.
 """
 function Decoder(
-        emb::Embedding,
+        embedding::Embedding,
         y::_Target;
-        vars::Union{AbstractVector{Int}, Nothing} = nothing,
+        decode::Union{Nothing, _Rows} = nothing,
+        corr = nothing,
         noise::NoiseModel = ImprovedMLHGP(),
-        corr::Union{Nothing, Bool, MultiOutput} = nothing,
-        vars_corr::Union{Nothing, AbstractVector{Int}} = nothing,
         asinh::Union{Nothing, Bool} = nothing,
         θ_init::NamedTuple = NamedTuple(),
         kernel::Kernel = Matern52Kernel(),
@@ -112,8 +104,8 @@ function Decoder(
         g_tol::Union{Nothing, Real} = nothing,
         show_trace::Bool = false
 )
-    asinh_target = isnothing(asinh) ? has_asinh(emb.encoder) : asinh
+    asinh_target = isnothing(asinh) ? has_asinh(embedding.encoder) : asinh
     gp_kw = _gp_kw(;
         θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
-    return Decoder(emb.z, y; vars, noise, corr, vars_corr, asinh = asinh_target, gp_kw...)
+    return Decoder(embedding.z, y; decode, corr, noise, asinh = asinh_target, gp_kw...)
 end

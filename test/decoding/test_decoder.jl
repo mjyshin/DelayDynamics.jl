@@ -8,7 +8,7 @@ using Test
     y = randn(N, n_vars)   # N×M: samples × features
 
     emb = Embedding(StateSpaceSet(y), 2, 1;
-        reducer_delay = nothing, reducer_phase = PCAReducer(pratio = 0.99))
+        reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
     z = emb.z                                          # StateSpaceSet (n × P)
     n = length(emb.z)
     Yt = StateSpaceSet(y[(end - n + 1):end, :])        # aligned N×M slice → SSS
@@ -36,7 +36,7 @@ using Test
 
     @testset "mean/var/std/mean_and_var/mean_and_std on a plain (non-transformed) FiniteDecoder" begin
         # `rand` is exercised above; the direct-computation moment accessors (as opposed
-        # to TransformedFiniteDecoder's Monte-Carlo path, covered in test_asinh.jl) are
+        # to the transformed `FiniteDecoder`'s Monte-Carlo path, covered in test_asinh.jl) are
         # otherwise never called on a base Decoder anywhere in the suite.
         Z_batch = ColVecs(transpose(Matrix(z)[(end - 2):end, :]))
         fd = dec(Z_batch)
@@ -67,7 +67,7 @@ using Test
         # internally, so these invariants can only be violated by calling the low-level
         # positional Decoder(gp_indep, gp_corr, vars_indep, vars_corr) constructor
         # directly — still worth guarding since it's public API.
-        dec_corr = Decoder(z, Yt; noise = Homoscedastic(), corr = true)
+        dec_corr = Decoder(z, Yt; noise = Homoscedastic(), corr = ResidualCopula())
         @test dec_corr.gp_corr !== nothing
         gp_i, gp_c = dec.gp_indep, dec_corr.gp_corr   # both outdim == n_vars == 2
 

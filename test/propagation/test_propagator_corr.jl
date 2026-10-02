@@ -15,9 +15,10 @@ using Test
     z_sss = StateSpaceSet(z_raw')
     y_sss = StateSpaceSet(y_raw')
     # Full iterations: the aggregator-flip test needs a well-fitted correlation
-    prop_v = DataValuePropagator(z_sss, y_sss; Δt = 1, corr = true, noise = Homoscedastic())
+    prop_v = DataValuePropagator(
+        z_sss, y_sss; Δt = 1, corr = ResidualCopula(), noise = Homoscedastic())
 
-    @testset "DataValuePropagator corr=true — types and shapes" begin
+    @testset "DataValuePropagator corr=ResidualCopula() — types and shapes" begin
         prop = prop_v
         @test prop isa DataValuePropagator
         @test prop isa AbstractDataPropagator
@@ -44,9 +45,10 @@ using Test
         @test all(σ2[1] .> 0)
     end
 
-    @testset "JointDataPropagator corr=true — types and shapes" begin
+    @testset "JointDataPropagator corr=ResidualCopula() — types and shapes" begin
         prop = JointDataPropagator(
-            z_sss, y_sss; Δt = 1, corr = true, noise = Homoscedastic(), iterations = 5)
+            z_sss, y_sss; Δt = 1, corr = ResidualCopula(),
+            noise = Homoscedastic(), iterations = 5)
         @test prop isa JointDataPropagator
         @test size(prop) == (2, 3, 1)
         @test prop.delta isa DataDeltaPropagator
@@ -61,18 +63,18 @@ using Test
         end
     end
 
-    @testset "corr=true routes to the coupled GP via Propagator dispatcher" begin
+    @testset "corr=ResidualCopula() routes to the coupled GP via Propagator dispatcher" begin
         prop = Propagator(z_sss, y_sss;
-            corr = true, prop_mode = ValueMode(),
+            corr = ResidualCopula(), prop_mode = ValueMode(),
             Δt = 1, noise = Homoscedastic(), iterations = 5)
         @test prop isa DataValuePropagator
         @test isempty(prop.vars_indep)
         @test size(prop) == (2, 3, 1)
     end
 
-    @testset "corr=false routes to indep via Propagator dispatcher" begin
+    @testset "corr=nothing routes to indep via Propagator dispatcher" begin
         prop = Propagator(z_sss, y_sss;
-            corr = false, prop_mode = ValueMode(),
+            corr = nothing, prop_mode = ValueMode(),
             Δt = 1, noise = Homoscedastic(), iterations = 5)
         @test prop isa DataValuePropagator
         @test isempty(prop.vars_corr)
@@ -108,7 +110,7 @@ using Test
         # noise); MomentMatching collapses to independent per-dimension marginals, discarding
         # it. A test that would actually fail if the default were silently reverted to
         # MomentMatching(), not just a type/length check.
-        # Also checks that corr=true wires a cross-output covariance into the stored GP:
+        # Also checks that corr=ResidualCopula() wires a cross-output covariance into the stored GP:
         # Mixture's correlation cannot exceed 0.3 if it were not.
         fp = prop_v(z_raw[:, end])
 
@@ -146,9 +148,9 @@ using Test
         @test !isapprox(cov_default, cov_mm; rtol = 0.2)
     end
 
-    @testset "JointPhasePropagator corr=true" begin
+    @testset "JointPhasePropagator corr=ResidualCopula()" begin
         prop = JointPhasePropagator(
-            z_sss; Δt = 1, corr = true, noise = Homoscedastic(), iterations = 5)
+            z_sss; Δt = 1, corr = ResidualCopula(), noise = Homoscedastic(), iterations = 5)
         @test prop isa JointPhasePropagator
         @test prop isa AbstractPhasePropagator
         @test size(prop) == (2, 2, 1)

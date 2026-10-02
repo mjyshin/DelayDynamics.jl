@@ -52,7 +52,7 @@ no-op. Unlike log/Box-Cox, `asinh` is defined for zero/negative values too, need
 `DeltaMode` targets are signed increments — see [1].
 
 Fits `std` on all rows of `Y`, not just the caller's rows — cheap, and lets
-`extend_phase` reuse it for its full-width input block.
+`extend` reuse it for its full-width input block.
 
 [1] - Snelson, Ghahramani & Rasmussen. "Warped Gaussian Processes". NeurIPS, 2003.
 """

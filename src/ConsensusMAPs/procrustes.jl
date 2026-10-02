@@ -252,6 +252,10 @@ scipy's `scipy.spatial.procrustes` and MATLAB's `procrustes` (verified in
 - `metric = ArithmeticMean()`: arithmetic mean throughout — breakdown point 0, but exactly
   the criterion the [`_ten_berge_scale`](@ref) closed form is derived to minimise.
 
+`tol` bounds the Frobenius norm of the last consensus step in the unit-scaled frame
+(`Σᵢ tr(XᵢXᵢ') = length(X)`). `Float16`/`Float32` input (`UMAP.fit` returns `Float32`) is
+aligned in `Float64` and returned in its own type.
+
 Returns:
 - `consensus`: the consensus embedding at physical (original, per-run) UMAP scale.
 - `stability`: length-`n` vector of per-point RMS displacement across the aligned
@@ -383,4 +387,11 @@ function procrustes(
     end
 
     return consensus, stability
+end
+
+# Below Float64, eps(T) at the unit-scaled consensus exceeds the default `tol`.
+function procrustes(X::AbstractVector{<:AbstractMatrix{T}};
+        kwargs...) where {T <: Union{Float16, Float32}}
+    consensus, stability = procrustes([Float64.(x) for x in X]; kwargs...)
+    return T.(consensus), T.(stability)
 end

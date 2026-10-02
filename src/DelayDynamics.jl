@@ -19,6 +19,7 @@ using OrdinaryDiffEq                      # provides FunctionMap solver for Disc
 using ProgressMeter
 using Random
 using Logging
+import CovarianceMatrices: aVar, Bartlett, Andrews
 import AbstractGPs: ColVecs, RowVecs    # import before @reexport to allow constructor extension in preproc/types.jl
 @reexport using AbstractGPs             # to expose kernel types and `Kernel`
 using SciMLBase
@@ -173,5 +174,7 @@ export DelayDynamicalSystem
 
 include("evaluation/wis.jl")
 export wis
+include("evaluation/select_d.jl")
+export select_d, DimensionSearch, DoublingSearch, GridSearch, DimensionSelection
 
 end  # module

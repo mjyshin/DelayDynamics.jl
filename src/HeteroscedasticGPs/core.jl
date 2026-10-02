@@ -268,6 +268,14 @@ end
 # Diagonal of (K + D)⁻¹ at the training points, from the posterior's stored Cholesky factor
 _inv_diag(ρ::AbstractGPs.PosteriorGP) = diag(inv(ρ.data.C))
 
+# One-step log predictive densities log p(yᵢ | y₁…yᵢ₋₁) of the training targets in column
+# order, from the posterior's stored Cholesky factor; they sum to the log marginal likelihood
+function _prequential_terms(ρ::AbstractGPs.PosteriorGP, y::AbstractVector, m::Real)
+    L = ρ.data.C.L
+    v = L \ (y .- m)
+    return @. -v^2 / 2 - log($(diag(L))) - log(2π) / 2
+end
+
 # Kernel evaluations can return Float64 for a Float32 GP: KernelFunctions' Matern32/52
 # `kappa` uses a bare `sqrt(3)`/`sqrt(5)` (upstream issue reported by the maintainer of this
 # package). The kernel matrices, and with them the fit-time Cholesky and gradients, then run

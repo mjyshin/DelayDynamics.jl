@@ -33,30 +33,35 @@ end
 # below need to already be in scope.
 
 """
-    _resolve_corr(all_vars, corr, vars_corr) -> (vars_indep, vars_corr, coupling)
+    _resolve_corr(all_vars, corr) -> (vars_indep, vars_corr, coupling)
 
-Resolve which of `all_vars` are coupled. `corr` is `nothing`, a `Bool`, or a coupling
-strategy (a [`MultiOutput`](@ref), e.g. [`ResidualPCA`](@ref) or [`ResidualCopula`](@ref)). `vars_corr` is
-`nothing` (couple all variables) or an explicit subset.
-
-`corr === nothing` resolves to `true` if `vars_corr` is given, else `false`. A coupled
-set of ≤1 variable falls back to `Independent()`.
+Split `all_vars` into independent and coupled rows. `corr` is `nothing` (no coupling), a
+[`MultiOutput`](@ref) spec (couple every row in `all_vars`), rows (couple them with
+[`ResidualCopula`](@ref)`()`), or `rows => spec`. Coupling one row only falls back to
+`Independent()`.
 """
-function _resolve_corr(
-        all_vars::Vector{Int},
-        corr::Union{Nothing, Bool, MultiOutput},
-        vars_corr::Union{Nothing, AbstractVector{Int}}
-)
-    corr === nothing && (corr = vars_corr !== nothing)
-    corr_mo = corr isa Bool ? (corr ? ResidualCopula() : Independent()) : corr
-    corr_mo isa Independent && return (all_vars, Int[], Independent())
-    if vars_corr === nothing
-        length(all_vars) <= 1 && return (all_vars, Int[], Independent())
-        return (Int[], all_vars, corr_mo)
-    end
-    cv = sort(unique(filter(∈(all_vars), collect(Int, vars_corr))))
-    length(cv) <= 1 && return (all_vars, Int[], Independent())
-    return (sort(setdiff(all_vars, cv)), cv, corr_mo)
+_resolve_corr(all_vars::Vector{Int}, ::Nothing) = (all_vars, Int[], Independent())
+function _resolve_corr(all_vars::Vector{Int}, m::MultiOutput)
+    (m isa Independent || length(all_vars) <= 1) && return (all_vars, Int[], Independent())
+    return (Int[], all_vars, m)
+end
+_resolve_corr(all_vars::Vector{Int}, rows::_Rows) = _resolve_corr(all_vars, rows => ResidualCopula())
+function _resolve_corr(all_vars::Vector{Int}, p::Pair{<:_Rows, <:MultiOutput})
+    cv = sort(unique(collect(Int, p.first)))
+    bad = setdiff(cv, all_vars)
+    isempty(bad) || throw(ArgumentError(
+        "corr rows $bad are not among the outputs $all_vars"))
+    length(cv) >= 2 || throw(ArgumentError("corr needs at least 2 rows to couple, got $cv"))
+    p.second isa Independent && return (all_vars, Int[], Independent())
+    return (sort(setdiff(all_vars, cv)), cv, p.second)
+end
+function _resolve_corr(::Vector{Int}, ::Bool)
+    throw(ArgumentError("corr takes rows or a `MultiOutput` spec, not a `Bool`: use " *
+                        "`ResidualCopula()` to couple every row, or `nothing` for none"))
+end
+function _resolve_corr(::Vector{Int}, corr)
+    throw(ArgumentError("corr takes `nothing`, a `MultiOutput` spec, rows, or a " *
+                        "`rows => spec` pair; got $(repr(corr))"))
 end
 
 ## Point-distribution table ##

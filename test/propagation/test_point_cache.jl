@@ -42,7 +42,7 @@ const DD = DelayDynamics
         y = StateSpaceSet(hcat(sin.(t), cos.(t), sin.(2t)) .+ 0.05 .* randn(rng, 120, 3))
         kw = (; reduce_phase = PCAReducer(pratio = 0.99), Δt = [1, 2],
             noise = Homoscedastic(), iterations = 5)
-        dyn_data = Dynamics(y, 3, 1; corr = true, kw...)          # Joint propagator
+        dyn_data = Dynamics(y, 3, 1; corr = ResidualCopula(), kw...)          # Joint propagator
         dyn_phase = Dynamics(y, 3, 1; prop_space = PhaseSpace(), kw...)
         y0 = y[(end - 10):end]
         y0_gap = Matrix{Union{Missing, Float64}}(Matrix(y0))
@@ -90,8 +90,8 @@ const DD = DelayDynamics
         zs = ColVecs(Matrix(z)[end:end, :]')
         y_hist = Matrix(Yt)'[:, end:end]
         fps = Dict(corr => Propagator(z, Yt; prop_mode = DeltaMode(), asinh = true,
-                       corr = corr)(zs) for corr in (false, ResidualCopula()))
-        for corr in (false, ResidualCopula())
+                       corr = corr)(zs) for corr in (nothing, ResidualCopula()))
+        for corr in (nothing, ResidualCopula())
             fp = fps[corr]
             yζ = DD._forward_y(fp, y_hist)
             V = reduce(hcat,

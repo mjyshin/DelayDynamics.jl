@@ -303,7 +303,7 @@ function _merge_var_ranges(spans::Vector{UnitRange{Int}}, var_idxs::Vector{Int})
     return ranges
 end
 
-## Unreduced-variable detection (feeds Propagator's extend_phase de-duplication) ##
+## Unreduced-variable detection (feeds Propagator's extend de-duplication) ##
 
 _delay_reduced_vars(::NoStage) = Int[]
 _delay_reduced_vars(dr::DelayReducer) = dr.vars_reduce_delay
@@ -319,7 +319,7 @@ end
     _unreduced_vars(enc::Encoder) -> Vector{Int}
 
 Original variable indices whose contribution to `enc`'s phase output `Z` is
-entirely raw/passthrough. Used by `Propagator(emb, y; extend_phase=true)`
+entirely raw/passthrough. Used by `Propagator(emb, y; extend=true)`
 (see [`_reduced_vars`](@ref), `propagation/types.jl`) to avoid prepending a
 variable that already appears raw inside `emb.z`.
 """
@@ -335,7 +335,7 @@ end
     _reduced_vars(enc::Encoder) -> Vector{Int}
 
 Complement of [`_unreduced_vars`](@ref) — the subset
-`Propagator(emb, y; extend_phase=true)` prepends alongside `emb.z`.
+`Propagator(emb, y; extend=true)` prepends alongside `emb.z`.
 """
 _reduced_vars(enc::Encoder) = sort(setdiff(1:enc.dim_data, _unreduced_vars(enc)))
 

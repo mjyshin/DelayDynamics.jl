@@ -31,6 +31,10 @@ const _Input = Union{
 # `_Input`, or a plain target vector
 const _Target = Union{_Input, AbstractVector{<:Union{Missing, Real}}}
 
+# Row selectors in keywords (`reduce_delay`, `prop`, `corr`, ...). `Int`, not `Integer`, so a
+# `Bool` never reads as a row.
+const _Rows = Union{Int, AbstractVector{Int}}
+
 ## Input coercion helpers ##
 
 # Shared by every `AbstractMatrix{<:Union{Missing,Real}}` method below whose row/column

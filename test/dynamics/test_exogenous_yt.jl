@@ -12,7 +12,7 @@ const DD = DelayDynamics
     emb = Embedding(y, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
     gp_kw = (; noise = Homoscedastic(), iterations = 5)
     prop = Propagator(
-        emb, y; prop_mode = DeltaMode(), extend_phase = false, vars = [1], Δt = 1, gp_kw...)
+        emb, y; prop_mode = DeltaMode(), extend = false, prop = [1], Δt = 1, gp_kw...)
     dyn = Dynamics(emb, prop)
     @test dyn isa DataDynamics
 
@@ -101,8 +101,8 @@ const DD = DelayDynamics
     end
 
     @testset "ExtendedDataDynamics: an exogenous row feeds the extended phase" begin
-        prop_ext = Propagator(emb, y; prop_mode = DeltaMode(), extend_phase = true,
-            vars = [1], Δt = 1, gp_kw...)
+        prop_ext = Propagator(emb, y; prop_mode = DeltaMode(), extend = true,
+            prop = [1], Δt = 1, gp_kw...)
         dyn_ext = Dynamics(emb, prop_ext)
         @test dyn_ext isa ExtendedDataDynamics
         @test_throws "row(s) [2] are not modelled" DynamicalSystem(dyn_ext, y)
@@ -121,7 +121,7 @@ const DD = DelayDynamics
 
     @testset "PhaseDynamics" begin
         prop_z = Propagator(emb; prop_mode = DeltaMode(), Δt = 1, gp_kw...)
-        dec = Decoder(emb, y; vars = [1], gp_kw...)
+        dec = Decoder(emb, y; decode = [1], gp_kw...)
         dyn_z = Dynamics(emb, prop_z, dec)
         @test dyn_z isa PhaseDynamics
 
@@ -137,8 +137,8 @@ const DD = DelayDynamics
     end
 
     @testset "fully modelled rows: yt stays optional and may be short" begin
-        prop_all = Propagator(emb, y; prop_mode = DeltaMode(), extend_phase = false,
-            vars = 1:2, Δt = 1, gp_kw...)
+        prop_all = Propagator(emb, y; prop_mode = DeltaMode(), extend = false,
+            prop = 1:2, Δt = 1, gp_kw...)
         dyn_all = Dynamics(emb, prop_all)
         yt_short = fill(NaN, 2, 1)
         yt_short[2, 1] = 0.3

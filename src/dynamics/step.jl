@@ -106,7 +106,7 @@ function build_initial_state(dynamics::ExtendedDataDynamics{F, Di, P, Do, K},
     Dr = length(vars_extend)
     Z_buf = Matrix{F}(undef, Dr + P, n_z)
 
-    # Bottom Dr+1:end rows: phase, via the encoder (Y → Z only, no `extend_phase` awareness).
+    # Bottom Dr+1:end rows: phase, via the encoder (Y → Z only, no `extend` awareness).
     predict!(view(Z_buf, (Dr + 1):(Dr + P), :), enc, Y_hist)
 
     # Top 1:Dr rows: the propagator's own reduced-variable subset (`vars_extend`).

@@ -35,13 +35,13 @@ using AbstractGPs: ColVecs
         # full 3×3 cross product is unnecessary — one pass covering every noise/corr
         # value at least once is equivalent coverage at a third of the cost.
         noises = (Homoscedastic(), MLHGP(max_iter = 3), ImprovedMLHGP())
-        corrs = (false, ResidualCopula(), ResidualPCA())
+        corrs = (nothing, ResidualCopula(), ResidualPCA())
         for (noise, corr) in zip(noises, corrs)
-            prop = Propagator(
-                emb, y_sss; prop_mode = JointMode(), extend_phase = true, asinh = true,
-                vars = 1:2, Δt = 1, noise = noise, corr = corr
+            propagator = Propagator(
+                emb, y_sss; prop_mode = JointMode(), extend = true, asinh = true,
+                prop = 1:2, Δt = 1, noise = noise, corr = corr
             )
-            dyn = Dynamics(emb, prop)
+            dyn = Dynamics(emb, propagator)
             sol = solve(DiscreteProblem(dyn, y_sss, 4))
             @test eltype(Matrix(sol.y)) == Float32
             @test all(isfinite, Matrix(sol.y))
@@ -56,7 +56,7 @@ using AbstractGPs: ColVecs
         y_sss = StateSpaceSet(Float32.(y))
         emb = Embedding(y_sss, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
 
-        dec = Decoder(emb.z, y_sss; asinh = true, vars = 1:2)
+        dec = Decoder(emb.z, y_sss; asinh = true, decode = 1:2)
         zq = emb.z[1]
         @test eltype(eltype(mean(dec(zq)))) == Float32
         @test eltype(eltype(var(dec(zq)))) == Float32

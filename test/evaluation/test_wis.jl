@@ -12,7 +12,7 @@ using Test
     emb = Embedding(y_sss, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
     prop = Propagator(
         emb.z, y_sss; prop_mode = DeltaMode(),
-        vars = 1:2, Δt = 1,
+        prop = 1:2, Δt = 1,
         noise = Homoscedastic()
     )
     dyn = Dynamics(emb, prop)

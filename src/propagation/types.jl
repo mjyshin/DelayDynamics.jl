@@ -242,7 +242,7 @@ to `vars_extend`) — not the `Embedding`'s — so this type has no dependency
 on any `Embedding`/`Encoder`.
 
 `vars_extend` is always non-empty: an `ExtendedData*Propagator` always
-prepends at least one raw variable. `Propagator(emb, y; extend_phase=true)`
+prepends at least one raw variable. `Propagator(emb, y; extend=true)`
 downgrades to a plain propagator instead of ever constructing one with
 nothing to prepend.
 """
@@ -301,7 +301,7 @@ function _check_vars_extend(
         vars_extend::AbstractVector{Int}, std::ZScoreTransform, Pe::Int)
     isempty(vars_extend) && throw(ArgumentError(
         "vars_extend must be non-empty — an Extended*Propagator always prepends at " *
-        "least one raw variable; use extend_phase=false for a plain propagator"))
+        "least one raw variable; use extend=false for a plain propagator"))
     issorted(vars_extend) && allunique(vars_extend) && all(vars_extend .> 0) ||
         throw(ArgumentError("vars_extend must be sorted, unique, positive indices"))
     length(vars_extend) == length(std.mean) || throw(DimensionMismatch(
@@ -425,7 +425,7 @@ Whether `p`'s extended input block (`_input_std`) is additionally
 `asinh`-warped — true exactly when `p` is a
 [`TransformedDataPropagator`](@ref) wrapping an extended propagator. The
 input block and the regression target share one fit (see `Propagator`'s
-`extend_phase` docs), so the wrapper's presence alone is enough.
+`extend` docs), so the wrapper's presence alone is enough.
 """
 _input_asinh(::AbstractDataPropagator) = false
 _input_asinh(::TransformedDataPropagator) = true

@@ -80,7 +80,7 @@ end
 ## Fitting helpers ##
 # Each returns `(stage, out)`: a fitted stage or `NoStage()`, and the data after applying
 # it. `_fit_std` itself lives in preproc/standardize.jl, shared with the propagator's
-# `extend_phase` fitting.
+# `extend` fitting.
 
 ## Reducer specs ##
 # SciML/MLJ-style spec objects selecting the dimensionality-reduction stage. Pass as
@@ -640,9 +640,7 @@ end
 
 ## Reduction keyword parsing ##
 # `reduce_delay`/`reduce_phase` are parsed into the `(reducer, rows)` pairs the fit
-# helpers below take. Rows are typed `Int`, so a `Bool` never reads as a row.
-
-const _Rows = Union{Int, AbstractVector{Int}}
+# helpers below take.
 
 _parse_reduce_delay(::Nothing) = (nothing, nothing)
 _parse_reduce_delay(r::Reducer) = (r, nothing)

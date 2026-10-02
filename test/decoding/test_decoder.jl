@@ -67,7 +67,7 @@ using Test
         # internally, so these invariants can only be violated by calling the low-level
         # positional Decoder(gp_indep, gp_corr, vars_indep, vars_corr) constructor
         # directly — still worth guarding since it's public API.
-        dec_corr = Decoder(z, Yt; noise = Homoscedastic(), corr = true)
+        dec_corr = Decoder(z, Yt; noise = Homoscedastic(), corr = ResidualCopula())
         @test dec_corr.gp_corr !== nothing
         gp_i, gp_c = dec.gp_indep, dec_corr.gp_corr   # both outdim == n_vars == 2
 

@@ -17,7 +17,7 @@ using Test
 
         # The property the whole "fit once, slice for everyone" design leans on: fitting
         # directly on a row subset must give identical stats to fitting on everything and
-        # slicing afterward — this is what lets `extend_phase` and `asinh` share one fit.
+        # slicing afterward — this is what lets `extend` and `asinh` share one fit.
         std_full, _ = DelayDynamics._fit_std(y)
         std_sliced = DelayDynamics._slice_std(std_full, vars)
         @test std_sliced.mean == std.mean
@@ -102,7 +102,7 @@ using Test
         end
     end
 
-    @testset "extend_phase's input transform is the Propagator's own, and asinh shares it" begin
+    @testset "extend's input transform is the Propagator's own, and asinh shares it" begin
         n_vars, N = 2, 80
         y = randn(N, n_vars) .* 3
 
@@ -116,9 +116,9 @@ using Test
         emb_b = Embedding(StateSpaceSet(y), 2, 1;
             reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99), asinh = false)
 
-        prop1 = Propagator(emb_a, StateSpaceSet(y); extend_phase = true,
+        prop1 = Propagator(emb_a, StateSpaceSet(y); extend = true,
             asinh = false, noise = Homoscedastic(), iterations = 5)
-        prop2 = Propagator(emb_b, StateSpaceSet(y); extend_phase = true,
+        prop2 = Propagator(emb_b, StateSpaceSet(y); extend = true,
             asinh = false, noise = Homoscedastic(), iterations = 5)
         @test !(prop1 isa TransformedDataPropagator)
         @test prop1 isa JointExtendedDataPropagator
@@ -129,7 +129,7 @@ using Test
 
         # asinh=true: the input block warps too, from the SAME fit that backs the target
         # inversion transform (`.transform`) — sliced, never independently re-fit.
-        prop3 = Propagator(emb_b, StateSpaceSet(y); extend_phase = true,
+        prop3 = Propagator(emb_b, StateSpaceSet(y); extend = true,
             asinh = true, noise = Homoscedastic(), iterations = 5)
         @test prop3 isa TransformedDataPropagator
         @test prop3.propagator isa JointExtendedDataPropagator
@@ -139,7 +139,7 @@ using Test
 
         # And the warp is real, not a no-op: roll the whole thing out end-to-end.
         dyn = DataDynamics(
-            StateSpaceSet(y), 2, 1; extend_phase = true, asinh = true,
+            StateSpaceSet(y), 2, 1; extend = true, asinh = true,
             reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99),
             noise = Homoscedastic(), iterations = 5
         )
@@ -157,20 +157,20 @@ using Test
 
         emb_a = Embedding(
             StateSpaceSet(y), 2, 1; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99), asinh = true)
-        for extend_phase in (false, true)
-            prop = Propagator(emb_a, StateSpaceSet(y); extend_phase,
+        for extend in (false, true)
+            prop = Propagator(emb_a, StateSpaceSet(y); extend,
                 noise = Homoscedastic(), iterations = 5)
             @test prop isa TransformedDataPropagator
         end
         # explicit override still wins over the mirrored default
-        prop_override = Propagator(emb_a, StateSpaceSet(y); extend_phase = true,
+        prop_override = Propagator(emb_a, StateSpaceSet(y); extend = true,
             asinh = false, noise = Homoscedastic(), iterations = 5)
         @test !(prop_override isa TransformedDataPropagator)
 
         emb_b = Embedding(StateSpaceSet(y), 2, 1;
             reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99), asinh = false)
-        for extend_phase in (false, true)
-            prop = Propagator(emb_b, StateSpaceSet(y); extend_phase,
+        for extend in (false, true)
+            prop = Propagator(emb_b, StateSpaceSet(y); extend,
                 noise = Homoscedastic(), iterations = 5)
             @test !(prop isa TransformedDataPropagator)
         end
@@ -181,7 +181,7 @@ using Test
         y = randn(N, n_vars) .* 2 .+ 1
 
         dyn_data = Dynamics(
-            StateSpaceSet(y), 2, 1; asinh = true, prop_space = DataSpace(extend_phase = false),
+            StateSpaceSet(y), 2, 1; asinh = true, prop_space = DataSpace(extend = false),
             reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99),
             noise = Homoscedastic(), iterations = 5
         )
@@ -190,7 +190,7 @@ using Test
         @test dyn_data.propagator isa TransformedDataPropagator
 
         dyn_ext = Dynamics(
-            StateSpaceSet(y), 2, 1; asinh = true, prop_space = DataSpace(extend_phase = true),
+            StateSpaceSet(y), 2, 1; asinh = true, prop_space = DataSpace(extend = true),
             reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99),
             noise = Homoscedastic(), iterations = 5
         )

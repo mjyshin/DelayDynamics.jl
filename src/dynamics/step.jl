@@ -281,12 +281,12 @@ end
 
 ## Step helpers ##
 
-# If a fixed-value override matrix `yt` is supplied, copy non-NaN entries from
-# column `t` into the last column of `Y_buf`. No-op when no override supplied.
+# Copy the non-NaN entries of column `t` of `yt` into the last column of `Y_buf`. No-op when
+# no `yt` is supplied, or when `yt` has no column `t`.
 _overlay_yt!(::AbstractMatrix, ::Nothing, ::Integer) = nothing
 
 function _overlay_yt!(Y_buf::AbstractMatrix, yt::AbstractMatrix, t::Integer)
-    (isempty(yt) || t < 1 || t > size(yt, 2)) && return nothing
+    (t < 1 || t > size(yt, 2)) && return nothing
     @inbounds for i in axes(Y_buf, 1)
         v = yt[i, t]
         isnan(v) || (Y_buf[i, end] = v)
@@ -311,24 +311,36 @@ function _check_informative(x, t, Δt, labels = eachindex(x))
     ))
 end
 
+# Throw if a row the step does not sample is still NaN after the `yt` overlay
+function _check_exogenous(y::AbstractVector, t)
+    any(isnan, y) || return nothing
+    throw(ArgumentError("at step $t, " * _exogenous_msg(findall(isnan, y))))
+end
+
+function _exogenous_msg(rows)
+    "ambient row(s) $rows are not modelled (not in the propagator's or decoder's " *
+    "`vars`), so `yt` must give a finite value for them at every step. Supply them in " *
+    "`yt`, or refit with them in `vars`."
+end
+
 """
     _shift_write_y!(du, u, p, t, vars, y_sv)
 
-Shift `Y_buf` left by one column. Carry the previous last column forward as the
-default for the new one. Write `y_sv` into rows `vars` of that new column. Then
-apply any `yt` overlay, and throw if any row `vars` is still NaN (see
-[`_check_informative`](@ref)).
+Shift `Y_buf` left by one column. Fill the new last column with `NaN`, write `y_sv` into
+rows `vars`, and apply any `yt` overlay. Then throw if a row `vars` is still NaN (see
+[`_check_informative`](@ref)), or if any other row is (`yt` gave no value for it).
 
 Shared tail of every step function that produces a new ambient-data sample each
 tick.
 """
 function _shift_write_y!(du, u, p, t, vars, y_sv)
     @views du.Y_buf[:, 1:(end - 1)] .= u.Y_buf[:, 2:end]
-    @views du.Y_buf[:, end] .= u.Y_buf[:, end]
-    @views du.Y_buf[vars, end] .= y_sv
+    y_new = view(du.Y_buf, :, lastindex(du.Y_buf, 2))
+    fill!(y_new, NaN)
+    y_new[vars] .= y_sv
     _overlay_yt!(du.Y_buf, p.yt, t)
-    _check_informative(
-        view(du.Y_buf, vars, lastindex(du.Y_buf, 2)), t, p.dynamics.propagator.Δt, vars)
+    _check_informative(view(y_new, vars), t, p.dynamics.propagator.Δt, vars)
+    _check_exogenous(y_new, t)
     return du
 end
 

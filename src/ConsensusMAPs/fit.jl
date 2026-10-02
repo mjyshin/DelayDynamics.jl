@@ -60,7 +60,7 @@ function fit(
     models = [UMAP.fit(Xm, n_components; kwargs...) for _ in 1:n_embeddings]
 
     # The element type we'll use for the consensus + stability outputs is whatever
-    # UMAP picks for its embedding (currently always Float64 due to spectral init).
+    # UMAP picks for its embedding (Float32 as of UMAP.jl 0.3).
     T = eltype(models[1].embedding)
 
     # (2) Use the converged trained embedding for each fit. n_transforms only applies

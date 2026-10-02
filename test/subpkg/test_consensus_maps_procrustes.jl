@@ -286,4 +286,15 @@ const _OCTAVE_Z_2 = permutedims([2.641520187702214 -3.307953261803222
         Sr = 3 * λ^2 * sum(abs2, stability)
         @test 0.55 < Sr < 0.65
     end
+
+    @testset "Float32 ensemble (UMAP's eltype) converges at the default tol" begin
+        Random.seed!(5)
+        base = randn(Float32, 2, 600)
+        Es = [Matrix{Float32}(qr(randn(2, 2)).Q) * base .+ 0.1f0 .* randn(Float32, 2, 600)
+              for _ in 1:5]
+        consensus, stability = @test_logs procrustes(Es)
+        @test eltype(consensus) == Float32
+        ref, _ = procrustes([Float64.(E) for E in Es])
+        @test maximum(abs, consensus .- ref) < 1.0e-3 * median(stability)
+    end
 end

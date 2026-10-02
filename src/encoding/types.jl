@@ -39,8 +39,8 @@ reducer per entry; the rest pass through as raw `d[i]`-row blocks (see
 `Union` of these when different variables use different reducer specs.
 """
 struct DelayReducer{T <: AbstractFloat, R}
-    delay::Vector{Int}
-    vars::Vector{Int}
+    vars_delay::Vector{Int}
+    vars_reduce_delay::Vector{Int}
     reducers::Vector{R}
     outdims::Vector{Int}    # outdim of each reducer, cached for layout math
 
@@ -138,7 +138,7 @@ struct Encoder{T <: AbstractFloat, A0, R0, S1, R1}
     d::Vector{Int}
     τ::Vector{Int}
     dim_data::Int
-    delay::Vector{Int}
+    vars_delay::Vector{Int}
     dim_phase::Int
 
     std_data::ZScoreTransform{T, Vector{T}}
@@ -302,7 +302,7 @@ end
 ## Unreduced-variable detection (feeds Propagator's extend_phase de-duplication) ##
 
 _delay_reduced_vars(::NoStage) = Int[]
-_delay_reduced_vars(dr::DelayReducer) = dr.vars
+_delay_reduced_vars(dr::DelayReducer) = dr.vars_reduce_delay
 _delay_reduced_outdims(::NoStage) = Int[]
 _delay_reduced_outdims(dr::DelayReducer) = dr.outdims
 
@@ -322,7 +322,7 @@ variable that already appears raw inside `emb.z`.
 function _unreduced_vars(enc::Encoder)
     dr_vars = _delay_reduced_vars(enc.reducer_delay)
     dr_outdims = _delay_reduced_outdims(enc.reducer_delay)
-    spans = _var_row_spans(enc.dim_data, enc.delay, dr_vars, dr_outdims, enc.d)
+    spans = _var_row_spans(enc.dim_data, enc.vars_delay, dr_vars, dr_outdims, enc.d)
     return filter(
         v -> v ∉ dr_vars && _span_unreduced(enc.reducer_phase, spans[v]), 1:enc.dim_data)
 end

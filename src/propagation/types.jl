@@ -73,7 +73,7 @@ struct DataDeltaPropagator{
     gps_corr::Union{Nothing, Vector{GP}}
     vars_indep::Vector{Int}
     vars_corr::Vector{Int}
-    vars::Vector{Int}
+    vars_prop::Vector{Int}
     Δt::Vector{Int}
 
     function DataDeltaPropagator{T, P, D, K, GI, GP}(
@@ -138,7 +138,7 @@ struct DataValuePropagator{
     gps_corr::Union{Nothing, Vector{GP}}
     vars_indep::Vector{Int}
     vars_corr::Vector{Int}
-    vars::Vector{Int}
+    vars_prop::Vector{Int}
     Δt::Vector{Int}
 
     function DataValuePropagator{T, P, D, K, GI, GP}(
@@ -200,7 +200,7 @@ struct JointDataPropagator{T <: AbstractFloat, P, D, K} <:
        AbstractDataPropagator{T, P, D, K}
     delta::DataDeltaPropagator{T, P}
     value::DataValuePropagator{T, P}
-    vars::Vector{Int}
+    vars_prop::Vector{Int}
     Δt::Vector{Int}
 
     function JointDataPropagator(
@@ -211,7 +211,7 @@ struct JointDataPropagator{T <: AbstractFloat, P, D, K} <:
     ) where {T, P}
         D = length(vars)
         K = length(Δt)
-        vars == sort(union(delta.vars, value.vars)) ||
+        vars == sort(union(delta.vars_prop, value.vars_prop)) ||
             throw(ArgumentError("Invalid joint propagator vars."))
         Δt == sort(union(delta.Δt, value.Δt)) ||
             throw(ArgumentError("Invalid joint propagator time lags."))
@@ -222,7 +222,7 @@ end
 function JointDataPropagator(delta::DataDeltaPropagator, value::DataValuePropagator)
     JointDataPropagator(
         delta, value,
-        sort(union(delta.vars, value.vars)),
+        sort(union(delta.vars_prop, value.vars_prop)),
         sort(union(delta.Δt, value.Δt))
     )
 end
@@ -350,7 +350,7 @@ struct JointExtendedDataPropagator{T <: AbstractFloat, Pe, Do, K} <:
        AbstractDataPropagator{T, Pe, Do, K}
     delta::ExtendedDataDeltaPropagator{T, Pe}
     value::ExtendedDataValuePropagator{T, Pe}
-    vars::Vector{Int}
+    vars_prop::Vector{Int}
     Δt::Vector{Int}
 
     function JointExtendedDataPropagator(
@@ -361,7 +361,7 @@ struct JointExtendedDataPropagator{T <: AbstractFloat, Pe, Do, K} <:
     ) where {T, Pe}
         Do = length(vars)
         K = length(Δt)
-        vars == sort(union(delta.vars, value.vars)) ||
+        vars == sort(union(delta.vars_prop, value.vars_prop)) ||
             throw(ArgumentError("Invalid joint extended propagator vars."))
         Δt == sort(union(delta.Δt, value.Δt)) ||
             throw(ArgumentError("Invalid joint extended propagator time lags."))
@@ -374,7 +374,7 @@ end
 function JointExtendedDataPropagator(delta::ExtendedDataDeltaPropagator, value::ExtendedDataValuePropagator)
     JointExtendedDataPropagator(
         delta, value,
-        sort(union(delta.vars, value.vars)),
+        sort(union(delta.vars_prop, value.vars_prop)),
         sort(union(delta.Δt, value.Δt))
     )
 end

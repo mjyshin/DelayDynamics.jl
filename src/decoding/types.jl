@@ -15,7 +15,7 @@ abstract type AbstractDecoder{T <: AbstractFloat, P, D} end
 
 Maps phase-space coordinates back to the original data variables.
 `gp_indep`/`gp_corr` are independent/correlated GPs for `vars_indep`/`vars_corr`
-(each `nothing` if unused; at least one must be set). `vars =
+(each `nothing` if unused; at least one must be set). `vars_decode =
 sort(union(vars_indep, vars_corr))`.
 """
 struct Decoder{T <: AbstractFloat, P, D, GI, GP} <: AbstractDecoder{T, P, D}
@@ -23,7 +23,7 @@ struct Decoder{T <: AbstractFloat, P, D, GI, GP} <: AbstractDecoder{T, P, D}
     gp_corr::GP     # GaussianProcess{T} subtype, or Nothing
     vars_indep::Vector{Int}
     vars_corr::Vector{Int}
-    vars::Vector{Int}
+    vars_decode::Vector{Int}
 end
 
 function Decoder(

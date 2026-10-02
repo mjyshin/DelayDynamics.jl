@@ -85,7 +85,7 @@ struct DataDynamics{F <: AbstractFloat, Di, P, Do, K} <:
     ) where {F, Di, P, Do, K}
         Di ≥ Do ||
             throw(ArgumentError("indim(embedding.encoder)=$Di must be ≥ propagator output Do=$Do"))
-        all(propagator.vars .≤ Di) ||
+        all(propagator.vars_prop .≤ Di) ||
             throw(ArgumentError("propagator vars exceed indim(embedding.encoder)=$Di"))
         return new{F, Di, P, Do, K}(embedding, propagator)
     end
@@ -135,7 +135,7 @@ struct ExtendedDataDynamics{F <: AbstractFloat, Di, P, Do, K} <:
             throw(ArgumentError("propagator vars_extend exceed indim(embedding.encoder)=$Di"))
         Do ≤ Di ||
             throw(ArgumentError("propagator output Do=$Do must be ≤ indim(embedding.encoder)=$Di"))
-        all(propagator.vars .≤ Di) ||
+        all(propagator.vars_prop .≤ Di) ||
             throw(ArgumentError("propagator vars exceed indim(embedding.encoder)=$Di"))
         return new{F, Di, P, Do, K}(embedding, propagator)
     end
@@ -176,7 +176,7 @@ struct PhaseDynamics{F <: AbstractFloat, Di, P, D, K} <: Dynamics{F, P, K}
             propagator::AbstractPhasePropagator{F, P, K},
             decoder::AbstractDecoder{F, P, D}
     ) where {F, Di, P, D, K}
-        all(decoder.vars .≤ Di) ||
+        all(decoder.vars_decode .≤ Di) ||
             throw(ArgumentError("decoder vars exceed indim(embedding.encoder)=$Di"))
         return new{F, Di, P, D, K}(embedding, propagator, decoder)
     end

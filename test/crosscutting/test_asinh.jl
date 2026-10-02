@@ -70,7 +70,7 @@ using Test
         DD = DelayDynamics
         @test !hasmethod(DD._dec_assemble_mean, Tuple{typeof(fd)})
         rng = MersenneTwister(4)
-        @test abs(only(rand(rng, fd; vars = 1)[1])) < 100
+        @test abs(only(rand(rng, fd; idxs = 1)[1])) < 100
         for f in (mean, var, std)
             @test all(isfinite, Matrix(f(fd; n_samples = 50)))
         end
@@ -137,7 +137,7 @@ using Test
             asinh = true, noise = Homoscedastic(), iterations = 5)
         @test prop3 isa TransformedDataPropagator
         @test prop3.propagator isa JointExtendedDataPropagator
-        sliced = DelayDynamics._slice_std(DelayDynamics._input_std(prop3), prop3.vars)
+        sliced = DelayDynamics._slice_std(DelayDynamics._input_std(prop3), prop3.vars_prop)
         @test sliced.mean == prop3.transform.mean
         @test sliced.scale == prop3.transform.scale
 

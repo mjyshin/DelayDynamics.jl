@@ -170,7 +170,7 @@ function simple_data_step!(du, u, p, t)
     y_sss = rand(p.rng, prop(Z_past), Y_past; aggregator = p.aggregator)    # StateSpaceSet{D}
     y_sv = only(y_sss)                                              # SVector{D}
 
-    _shift_write_y!(du, u, p, t, prop.vars, y_sv)
+    _shift_write_y!(du, u, p, t, prop.vars_prop, y_sv)
 
     # Encode new phase column from the last delay_window columns of Y_buf.
     w = delay_window(enc.d, enc.τ)
@@ -211,7 +211,7 @@ function extended_data_step!(du, u, p, t)
     y_sss = rand(p.rng, prop(Z_past), Y_past; aggregator = p.aggregator)
     y_sv = only(y_sss)
 
-    _shift_write_y!(du, u, p, t, prop.vars, y_sv)
+    _shift_write_y!(du, u, p, t, prop.vars_prop, y_sv)
 
     w = delay_window(enc.d, enc.τ)
     Yw = view(du.Y_buf, :, (size(du.Y_buf, 2) - w + 1):size(du.Y_buf, 2))
@@ -252,14 +252,14 @@ function phase_step!(du, u, p, t)
 
     # Decode to data. A NaN proposal (no usable lag) is not sent to the decoder GP: its
     # output rows stay NaN, and the checks below report them.
-    y_sv = any(isnan, z_prop) ? fill(eltype(z_prop)(NaN), length(dec.vars)) :
+    y_sv = any(isnan, z_prop) ? fill(eltype(z_prop)(NaN), length(dec.vars_decode)) :
            only(rand(p.rng, dec(z_prop)))
 
     if p.filter_phase
         enc = p.dynamics.embedding.encoder
         cache = p.cache
 
-        _shift_write_y!(du, u, p, t, dec.vars, y_sv)
+        _shift_write_y!(du, u, p, t, dec.vars_decode, y_sv)
 
         # Re-encode the corrected window into the phase point that gets committed.
         w = delay_window(enc.d, enc.τ)
@@ -318,9 +318,9 @@ function _check_exogenous(y::AbstractVector, t)
 end
 
 function _exogenous_msg(rows)
-    "ambient row(s) $rows are not modelled (not in the propagator's or decoder's " *
-    "`vars`), so `yt` must give a finite value for them at every step. Supply them in " *
-    "`yt`, or refit with them in `vars`."
+    "ambient row(s) $rows are not modelled (not in the propagator's `prop` or the " *
+    "decoder's `decode` rows), so `yt` must give a finite value for them at every step. " *
+    "Supply them in `yt`, or refit with them in `prop` (`decode` for PhaseDynamics)."
 end
 
 """
@@ -338,7 +338,7 @@ function _shift_write_y!(du, u, p, t, vars, y_sv)
     y_new = view(du.Y_buf, :, lastindex(du.Y_buf, 2))
     fill!(y_new, NaN)
     y_new[vars] .= y_sv
-    _overlay_yt!(du.Y_buf, p.yt, t)
+    _overlay_yt!(du.Y_buf, p.Yt, t)
     _check_informative(view(y_new, vars), t, p.dynamics.propagator.Δt, vars)
     _check_exogenous(y_new, t)
     return du

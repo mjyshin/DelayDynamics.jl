@@ -45,7 +45,7 @@ using Test
         @test size(sol.y) == (2, horizon + 1, 4)
         @test size(sol.z) == (outdim(emb.encoder), horizon + 1, 4)
         @test sol.t == 0:horizon
-        @test sol.vars == [1, 2]
+        @test sol.idxs == [1, 2]
 
         # Per-trajectory slice: sol[k] → DiscreteDelaySolution (zero-copy)
         slice = sol[2]

@@ -485,7 +485,7 @@ end
 function _apply_delay_reducer_alloc(
         dr::DelayReducer{T, R}, Z_in::AbstractMatrix{T}, d::Vector{Int}, dim_data::Int
 ) where {T, R}
-    rrows = _after_reducer_rows(dr, dim_data, dr.delay, d)
+    rrows = _after_reducer_rows(dr, dim_data, dr.vars_delay, d)
     Z_out = Matrix{T}(undef, rrows, size(Z_in, 2))
     apply_delay_reducer!(Z_out, dr, Z_in, d, dim_data)
     return Z_out
@@ -772,7 +772,7 @@ function _fit_embedding(
                                 "$(length(reducer_phase)) reducers, but vars_phase does not specify that " *
                                 "many groups (got vars_phase=$vars_phase) — pass a matching vector-of-" *
                                 "vectors, or a scalar Reducer to broadcast across groups"))
-        r0_vars = r0 isa DelayReducer ? r0.vars : Int[]
+        r0_vars = r0 isa DelayReducer ? r0.vars_reduce_delay : Int[]
         r0_outdims = r0 isa DelayReducer ? r0.outdims : Int[]
         spans = _var_row_spans(dim_data, delay_vec, r0_vars, r0_outdims, d_vec)
         groups_idx = _normalise_phase_groups(vars_phase, dim_data)

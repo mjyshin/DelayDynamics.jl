@@ -19,7 +19,7 @@ using Test
         pd = pd1
         @test pd isa DataDeltaPropagator
         @test pd isa AbstractDataPropagator
-        @test pd.vars == collect(1:D)
+        @test pd.vars_prop == collect(1:D)
         @test isempty(pd.vars_corr)
         @test pd.vars_indep == collect(1:D)
 
@@ -95,7 +95,7 @@ using Test
         @test pd_mix isa DataDeltaPropagator
         @test pd_mix.vars_corr == corr_sel
         @test pd_mix.vars_indep == setdiff(collect(1:D), corr_sel)
-        @test pd_mix.vars == collect(1:D)
+        @test pd_mix.vars_prop == collect(1:D)
 
         fp = pd_mix(ColVecs(randn(P, length(Δt))))
         out = rand(fp, ColVecs(randn(D, length(Δt))))
@@ -131,7 +131,7 @@ using Test
         jp = JointDataPropagator(z_sss, y_sss; Δt, noise = Homoscedastic(), iterations = 5)
         @test jp isa JointDataPropagator
         @test jp isa AbstractDataPropagator
-        @test jp.vars == collect(1:D)
+        @test jp.vars_prop == collect(1:D)
 
         fp_j = jp(ColVecs(randn(P, length(Δt))))
         Y_past = randn(D, length(Δt))
@@ -271,7 +271,7 @@ using Test
             prop = Propagator(emb_partial, Yt3; prop_mode = DeltaMode(),
                 extend_phase = true, vars = [2, 4], noise = Homoscedastic(), iterations = 5)
             @test DelayDynamics._vars_extend(prop) == [1, 3]
-            @test prop.vars == [2, 4]
+            @test prop.vars_prop == [2, 4]
         end
 
         @testset "fully-unreduced embedding — extend_phase=true downgrades to a plain propagator" begin
@@ -312,11 +312,11 @@ using Test
     @testset "Variable selection" begin
         pd = DataDeltaPropagator(
             z_sss, y_sss; Δt, vars = [1, 3], noise = Homoscedastic(), iterations = 5)
-        @test pd.vars == [1, 3]
+        @test pd.vars_prop == [1, 3]
 
         fp = pd(ColVecs(randn(P, length(Δt))))
-        # Y must have enough rows to cover max(prop.vars)=3; use full D=4 here
-        out = rand(fp, ColVecs(randn(D, length(Δt))); vars = 1)
+        # Y must have enough rows to cover max(prop.vars_prop)=3; use full D=4 here
+        out = rand(fp, ColVecs(randn(D, length(Δt))); idxs = 1)
         @test length(out) == 1
         @test dimension(out) == 1
     end

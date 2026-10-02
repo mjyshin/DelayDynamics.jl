@@ -96,7 +96,7 @@ const DD = DelayDynamics
             fp = fps[corr]
             yζ = DD._forward_y(fp, y_hist)
             V = reduce(hcat,
-                [DD._prop_rand_vec(rng, fp, yζ, fp.propagator.vars, Mixture()) for _ in 1:4000])
+                [DD._prop_rand_vec(rng, fp, yζ, fp.propagator.vars_prop, Mixture()) for _ in 1:4000])
             m, v = mean_and_var(fp, y_hist; n_samples = 4000, rng = rng)
             @test all(abs.(vec(Matrix(m)) .- vec(mean(V; dims = 2))) .<
                       0.1 .* vec(std(V; dims = 2)))
@@ -106,7 +106,7 @@ const DD = DelayDynamics
         fp = fps[ResidualCopula()]
         yζ = DD._forward_y(fp, y_hist)
         V = reduce(hcat,
-            [DD._prop_rand_vec(rng, fp, yζ, fp.propagator.vars, MomentMatching()) for _ in 1:4000])
+            [DD._prop_rand_vec(rng, fp, yζ, fp.propagator.vars_prop, MomentMatching()) for _ in 1:4000])
         m, v = mean_and_var(fp, y_hist; aggregator = MomentMatching(), n_samples = 4000,
             rng = rng)
         @test all(abs.(vec(Matrix(m)) .- vec(mean(V; dims = 2))) .<
@@ -115,7 +115,7 @@ const DD = DelayDynamics
 
         dec = Decoder(z, Yt; asinh = true, corr = ResidualCopula())
         fd = dec(ColVecs(Matrix(Matrix(z)[(end - 2):end, :]')))
-        idx = DD._dec_idx(fd, fd.decoder.vars)
+        idx = DD._dec_idx(fd, fd.decoder.vars_decode)
         M = [DD._dec_rand_mat(rng, fd, idx) for _ in 1:4000]
         m, v = mean_and_var(fd; n_samples = 4000, rng = rng)
         @test all(abs.(Matrix(m)' .- mean(M)) .< 0.1 .* sqrt.(var(M)))

@@ -345,8 +345,8 @@ end
             vars_delay = [1, 3], reducer_phase = nothing)
         dr = emb.encoder.reducer_delay
         @test dr isa DelayDynamics.DelayReducer
-        @test dr.delay == [1, 2, 3]
-        @test dr.vars == [1, 3]
+        @test dr.vars_delay == [1, 2, 3]
+        @test dr.vars_reduce_delay == [1, 3]
         @test outdim(emb.encoder) == sum(dr.outdims) + d2 * (3 - 2) + (n_vars2 - 3)
 
         Z = predict(emb.encoder, StateSpaceSet(y2))
@@ -419,7 +419,7 @@ end
             delay = 1:3, reducer_delay = PCAReducer(n_components = 1, min_components = 1),
             vars_delay = [2], reducer_phase = PCAReducer(pratio = 0.5), vars_phase = [1, 3])
         dr = emb.encoder.reducer_delay
-        @test dr.vars == [2]
+        @test dr.vars_reduce_delay == [2]
         pr = emb.encoder.reducer_phase
         @test length(only(pr.sel_ranges)) == 2
 
@@ -446,7 +446,7 @@ end
         emb_old = Embedding(StateSpaceSet(y2), d2, 1;
             delay = 1:5, reducer_delay = PCAReducer(), vars_delay = 1:5,
             reducer_phase = PCAReducer(pratio = 0.9), vars_phase = 1:5)
-        @test emb_new.encoder.reducer_delay.vars == emb_old.encoder.reducer_delay.vars
+        @test emb_new.encoder.reducer_delay.vars_reduce_delay == emb_old.encoder.reducer_delay.vars_reduce_delay
         @test Matrix(emb_new.z) ≈ Matrix(emb_old.z)
     end
 
@@ -473,7 +473,7 @@ end
         emb = @test_logs min_level = Logging.Warn Embedding(StateSpaceSet(y2), 1, 1;
             delay = 1:3, reducer_delay = PCAReducer(), reducer_phase = nothing)
         @test emb.encoder.reducer_delay isa DelayDynamics.NoStage
-        @test emb.encoder.delay == Int[]
+        @test emb.encoder.vars_delay == Int[]
 
         # vars_phase isolating a single undelayed variable pools only 1 row — nothing to
         # reduce.
@@ -488,8 +488,8 @@ end
         quiet(f) = @test_logs min_level = Logging.Warn f()
         function same(a, b)
             ea, eb = a.encoder, b.encoder
-            @test (ea.d, ea.τ, ea.delay, ea.dim_phase) ==
-                  (eb.d, eb.τ, eb.delay, eb.dim_phase)
+            @test (ea.d, ea.τ, ea.vars_delay, ea.dim_phase) ==
+                  (eb.d, eb.τ, eb.vars_delay, eb.dim_phase)
             @test ea.reducer_delay isa typeof(eb.reducer_delay)
             @test Matrix(a.z) ≈ Matrix(b.z)
             @test Matrix(predict(a, ys[1:40])) ≈ Matrix(predict(b, ys[1:40]))
@@ -498,7 +498,7 @@ end
 
         a = Embedding(ys, 3, 1; delay = [1, 3])
         b = quiet(() -> Embedding(ys, [3, 1, 3], 1))
-        @test a.encoder.delay == [1, 3] && a.encoder.d == [3, 3]
+        @test a.encoder.vars_delay == [1, 3] && a.encoder.d == [3, 3]
         same(a, b)
 
         same(Embedding(ys, 3, 1; delay = [2, 3]), quiet(() -> Embedding(ys, [1, 3, 3], 1)))
@@ -516,7 +516,7 @@ end
         # All d=1 is no delay stage, the same as delay=nothing.
         c = quiet(() -> Embedding(ys, [1, 1, 1], 1))
         same(c, Embedding(ys, 1, 1; delay = nothing))
-        @test c.encoder.delay == Int[] && c.encoder.reducer_delay isa DelayDynamics.NoStage
+        @test c.encoder.vars_delay == Int[] && c.encoder.reducer_delay isa DelayDynamics.NoStage
         prop = Propagator(c, ys; noise = Homoscedastic(), iterations = 2)
         @test Dynamics(c, prop) isa DelayDynamics.AbstractDataDynamics
     end
@@ -771,10 +771,10 @@ end
             StateSpaceSet(y6), [1, d6, d6, d6, d6], 1;
             delay = 1:5, vars_delay = [1, 2, 3], reducer_delay = PCAReducer(pratio = 0.9),
             reducer_phase = nothing)
-        @test emb.encoder.delay == [2, 3, 4, 5]
+        @test emb.encoder.vars_delay == [2, 3, 4, 5]
         dr = emb.encoder.reducer_delay
         @test dr isa DelayDynamics.DelayReducer
-        @test dr.vars == [2, 3]    # variable 1 dropped, 2 and 3 kept
+        @test dr.vars_reduce_delay == [2, 3]    # variable 1 dropped, 2 and 3 kept
     end
 
     @testset "unsorted vars_delay + vector reducer_delay: ArgumentError" begin
@@ -837,7 +837,7 @@ end
         @test enc.τ == τ7
         wmax = delay_window(d7, τ7)
         @test wmax == maximum((d7 .- 1) .* τ7 .+ 1)
-        @test DelayDynamics.delay_rows(n_vars7, enc.delay, enc.d) == sum(d7) + 1  # var 4 never delayed
+        @test DelayDynamics.delay_rows(n_vars7, enc.vars_delay, enc.d) == sum(d7) + 1  # var 4 never delayed
 
         Z = predict(enc, StateSpaceSet(y7))
         @test maximum(abs.(Matrix(Z) .- Matrix(emb.z))) < 1.0e-8

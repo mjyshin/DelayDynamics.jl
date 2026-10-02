@@ -11,7 +11,7 @@
 #     sol.y       :: EnsembleDataSolution{T,D}    # (D, n_t, n_traj) — data trajectories
 #     sol.z       :: EnsemblePhaseSolution{T,P}   # (P, n_t, n_traj) — phase trajectories
 #     sol.t       :: AbstractRange{Int}            # shared time indices (0:horizon by default)
-#     sol.vars    :: Vector{Int}                   # which original data dims appear in `y`
+#     sol.idxs    :: Vector{Int}                   # which original data dims appear in `y`
 #     sol[k]                                       # DelaySolution view of sample k
 #     length(sol) == trajectories
 #
@@ -296,7 +296,7 @@ function _build_system(dyn, u0, ic, trajectories, agg, yt, rng, filter_phase::Bo
     step_root_seed = rand(rng, UInt64)
     u_vec = _build_u_vec(ic, u0, dyn, trajectories, ic_root_seed)
     u_next_vec = [copy(u) for u in u_vec]
-    p_vec = [make_step_params(dyn; aggregator = agg, yt = yt, filter_phase = filter_phase,
+    p_vec = [make_step_params(dyn; aggregator = agg, Yt = yt, filter_phase = filter_phase,
                  root_seed = step_root_seed, index = k)
              for k in 1:trajectories]
     return DelayDynamicalSystem(dyn, u0, u_vec, u_next_vec, p_vec, rng, 0, ic,
@@ -338,7 +338,7 @@ function _resolve_phase_y0(dyn::PhaseDynamics, Z, y0, rng::Random.AbstractRNG)
         resample = findall(isnan, y0)
         z_last = Vector{F}(view(Z, :, size(Z, 2)))
         fd = dyn.decoder(z_last)
-        y_sample = only(rand(rng, fd; vars = fd.decoder.vars[resample]))
+        y_sample = only(rand(rng, fd; idxs = fd.decoder.vars_decode[resample]))
         y0_resolved = Vector{F}(y0)
         y0_resolved[resample] .= y_sample
         return y0_resolved
@@ -465,7 +465,7 @@ end
 
 function _with_rng(p::DelayStepParams, rng)
     DelayStepParams(
-        p.dynamics, p.aggregator, p.yt, p.filter_phase, p.cache, p.root_seed, rng)
+        p.dynamics, p.aggregator, p.Yt, p.filter_phase, p.cache, p.root_seed, rng)
 end
 
 """
@@ -697,7 +697,7 @@ function _rollout!(
 
     y_arr = Array{F, 3}(undef, filtered ? Di : D, n_save, n_traj)
     z_arr = Array{F, 3}(undef, P, n_save, n_traj)
-    vars = filtered ? collect(1:Di) : collect(dynamics.decoder.vars)
+    idxs = filtered ? collect(1:Di) : collect(dynamics.decoder.vars_decode)
 
     save_idx = 0
     if 0 ∈ saveset
@@ -719,5 +719,5 @@ function _rollout!(
         end
     end
 
-    return EnsembleDelaySolution(y_arr, z_arr, saveat, vars)
+    return EnsembleDelaySolution(y_arr, z_arr, saveat, idxs)
 end

@@ -232,7 +232,7 @@ using AbstractGPs: ColVecs, RowVecs
         Y_dead2[2, :] .= NaN   # dimension 2's offset is permanently unavailable
 
         rng = Random.default_rng()
-        D_out = length(fp.propagator.vars)
+        D_out = length(fp.propagator.vars_prop)
 
         samp_mix = DelayDynamics._rand_single(
             rng, fp.propagator, fp.Z, DeltaMode, ColVecs(Y_dead2), D_out, Mixture())
@@ -309,7 +309,7 @@ using AbstractGPs: ColVecs, RowVecs
             vars = [3, 4], vars_corr = [3, 4], noise = Homoscedastic(), iterations = 5)
 
         zq = z[:, 1]
-        @test Matrix(mean(dec_gap(zq); vars = [3, 4])) ≈ Matrix(mean(dec_clean(zq))) atol=1.0e-6
+        @test Matrix(mean(dec_gap(zq); idxs = [3, 4])) ≈ Matrix(mean(dec_clean(zq))) atol=1.0e-6
     end
 
     @testset "nothing is not a sentinel" begin

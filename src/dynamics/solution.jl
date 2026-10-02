@@ -360,17 +360,17 @@ struct DiscreteDelaySolution{T <: AbstractFloat, D, P, R <: AbstractVector{<:Rea
     _z::Az
     _i::Int
     t::R
-    vars::Vector{Int}
+    idxs::Vector{Int}
 end
 function DiscreteDelaySolution(y::Ay,
         z::Az,
         i::Int,
         t::R,
-        vars::Vector{Int}) where {
+        idxs::Vector{Int}) where {
         T <: AbstractFloat, Ay <: AbstractArray{T, 3}, Az <: AbstractArray{T, 3},
         R <: AbstractVector{<:Real}}
     D, P = size(y, 1), size(z, 1)
-    DiscreteDelaySolution{T, D, P, R, Ay, Az}(y, z, i, t, vars)
+    DiscreteDelaySolution{T, D, P, R, Ay, Az}(y, z, i, t, idxs)
 end
 
 function Base.getproperty(s::DiscreteDelaySolution{T, D, P}, name::Symbol) where {T, D, P}
@@ -382,7 +382,7 @@ function Base.getproperty(s::DiscreteDelaySolution{T, D, P}, name::Symbol) where
         return getfield(s, name)
     end
 end
-Base.propertynames(::DiscreteDelaySolution) = (:y, :z, :t, :vars)
+Base.propertynames(::DiscreteDelaySolution) = (:y, :z, :t, :idxs)
 Base.length(s::DiscreteDelaySolution) = length(s.t)
 
 # `s(time)` — single (y, z) point at the given time.
@@ -403,7 +403,7 @@ function (s::DiscreteDelaySolution{T, D, P})(ts::AbstractRange{<:Integer}) where
     _y, _z = getfield(s, :_y), getfield(s, :_z)
     i = getfield(s, :_i)
     idxs = _time_indices(s.t, ts)
-    DiscreteDelaySolution(@view(_y[:, idxs, i:i]), @view(_z[:, idxs, i:i]), 1, ts, s.vars)
+    DiscreteDelaySolution(@view(_y[:, idxs, i:i]), @view(_z[:, idxs, i:i]), 1, ts, s.idxs)
 end
 function (s::DiscreteDelaySolution{T, D, P})(ts::AbstractRange) where {T, D, P}
     _y, _z = getfield(s, :_y), getfield(s, :_z)
@@ -412,7 +412,7 @@ function (s::DiscreteDelaySolution{T, D, P})(ts::AbstractRange) where {T, D, P}
     DiscreteDelaySolution(
         reshape(_y[:, idxs, i], D, length(idxs), 1),
         reshape(_z[:, idxs, i], P, length(idxs), 1),
-        1, ts, s.vars
+        1, ts, s.idxs
     )
 end
 
@@ -430,7 +430,7 @@ Storage layout (private, `(D, n_t, n_traj)` — dims × time × trajectory):
 - `sol._y::Ay`  — data backing store (type-stable concrete array)
 - `sol._z::Az`  — phase backing store
 - `sol.t::R`    — shared time indices (default `0:horizon`)
-- `sol.vars`    — which original data dims appear in `y`
+- `sol.idxs`    — which original data dims appear in `y`
 
 # Interface
 
@@ -457,14 +457,14 @@ struct EnsembleDelaySolution{T <: AbstractFloat, D, P, R <: AbstractVector{<:Rea
     _y::Ay
     _z::Az
     t::R
-    vars::Vector{Int}
+    idxs::Vector{Int}
     elapsedTime::Float64
     converged::Bool
 end
 
 # Outer constructor: infer T, D, P, Ay, Az from arrays. The u vector is no longer
 # pre-built.
-function EnsembleDelaySolution(y::Ay, z::Az, t::R, vars::Vector{Int},
+function EnsembleDelaySolution(y::Ay, z::Az, t::R, idxs::Vector{Int},
         elapsed::Float64 = 0.0, converged::Bool = true) where {
         T <: AbstractFloat, Ay <: AbstractArray{T, 3}, Az <: AbstractArray{T, 3},
         R <: AbstractVector{<:Real}}
@@ -475,7 +475,7 @@ function EnsembleDelaySolution(y::Ay, z::Az, t::R, vars::Vector{Int},
         DimensionMismatch("y, z trajectory dim mismatch: $(size(y,3)) vs $(size(z,3))")
     )
     D, P = size(y, 1), size(z, 1)
-    EnsembleDelaySolution{T, D, P, R, Ay, Az}(y, z, t, vars, elapsed, converged)
+    EnsembleDelaySolution{T, D, P, R, Ay, Az}(y, z, t, idxs, elapsed, converged)
 end
 
 function Base.getproperty(sol::EnsembleDelaySolution, name::Symbol)
@@ -483,7 +483,7 @@ function Base.getproperty(sol::EnsembleDelaySolution, name::Symbol)
     name === :z && return EnsemblePhaseSolution(getfield(sol, :_z), getfield(sol, :t))
     return getfield(sol, name)
 end
-Base.propertynames(::EnsembleDelaySolution) = (:y, :z, :t, :vars, :elapsedTime, :converged)
+Base.propertynames(::EnsembleDelaySolution) = (:y, :z, :t, :idxs, :elapsedTime, :converged)
 
 # Internal raw-array accessors (bypass getproperty for stats/summary functions)
 _ydata(sol::EnsembleDelaySolution) = getfield(sol, :_y)
@@ -536,14 +536,14 @@ end
 # Single trajectory: construct DiscreteDelaySolution lazily (no pre-built u vector)
 function Base.getindex(sol::EnsembleDelaySolution, k::Int)
     1 ≤ k ≤ length(sol) || throw(BoundsError(sol, k))
-    DiscreteDelaySolution(getfield(sol, :_y), getfield(sol, :_z), k, sol.t, sol.vars)
+    DiscreteDelaySolution(getfield(sol, :_y), getfield(sol, :_z), k, sol.t, sol.idxs)
 end
 
 # Trajectory range: zero-copy EnsembleDelaySolution view
 function Base.getindex(sol::EnsembleDelaySolution, ks::AbstractRange)
     EnsembleDelaySolution(
         @view(_ydata(sol)[:, :, ks]), @view(_zdata(sol)[:, :, ks]),
-        sol.t, sol.vars
+        sol.t, sol.idxs
     )
 end
 
@@ -551,12 +551,12 @@ end
 function (sol::EnsembleDelaySolution)(ts::AbstractRange{<:Integer})
     y_raw, z_raw = _ydata(sol), _zdata(sol)
     idxs = _time_indices(sol.t, ts)
-    EnsembleDelaySolution(@view(y_raw[:, idxs, :]), @view(z_raw[:, idxs, :]), ts, sol.vars)
+    EnsembleDelaySolution(@view(y_raw[:, idxs, :]), @view(z_raw[:, idxs, :]), ts, sol.idxs)
 end
 function (sol::EnsembleDelaySolution)(ts::AbstractRange)
     y_raw, z_raw = _ydata(sol), _zdata(sol)
     idxs = _time_indices(sol.t, ts)
-    EnsembleDelaySolution(y_raw[:, idxs, :], z_raw[:, idxs, :], ts, sol.vars)
+    EnsembleDelaySolution(y_raw[:, idxs, :], z_raw[:, idxs, :], ts, sol.idxs)
 end
 
 # Time-slice across the ensemble: `sol(time)`
@@ -597,14 +597,14 @@ A single ensemble-reduced statistic (e.g. mean, median, a quantile) of an
 stat.y   # StateSpaceSet{D, T} — timeseries for data dimensions
 stat.z   # StateSpaceSet{P, T} — timeseries for phase dimensions
 stat.t   # time axis
-stat.vars
+stat.idxs
 ```
 """
 struct DelayEnsembleStatistic{T <: AbstractFloat, D, P, R <: AbstractVector{<:Real}}
     y::StateSpaceSet{D, T}
     z::StateSpaceSet{P, T}
     t::R
-    vars::Vector{Int}
+    idxs::Vector{Int}
 end
 
 # y and z ensemble views share one reduction implementation: `mean(sol.y)`, `mean(sol.z)`,
@@ -654,43 +654,43 @@ function Statistics.quantile(s::_EnsembleComponent, qs::AbstractVector)
 end
 
 function Statistics.mean(sol::EnsembleDelaySolution)
-    DelayEnsembleStatistic(mean(sol.y), mean(sol.z), sol.t, sol.vars)
+    DelayEnsembleStatistic(mean(sol.y), mean(sol.z), sol.t, sol.idxs)
 end
 
 function Statistics.std(sol::EnsembleDelaySolution; corrected::Bool = true)
-    DelayEnsembleStatistic(std(sol.y; corrected), std(sol.z; corrected), sol.t, sol.vars)
+    DelayEnsembleStatistic(std(sol.y; corrected), std(sol.z; corrected), sol.t, sol.idxs)
 end
 
 function Statistics.var(sol::EnsembleDelaySolution; corrected::Bool = true)
-    DelayEnsembleStatistic(var(sol.y; corrected), var(sol.z; corrected), sol.t, sol.vars)
+    DelayEnsembleStatistic(var(sol.y; corrected), var(sol.z; corrected), sol.t, sol.idxs)
 end
 
 function Statistics.median(sol::EnsembleDelaySolution)
-    DelayEnsembleStatistic(median(sol.y), median(sol.z), sol.t, sol.vars)
+    DelayEnsembleStatistic(median(sol.y), median(sol.z), sol.t, sol.idxs)
 end
 
 function StatsBase.mean_and_std(sol::EnsembleDelaySolution; corrected::Bool = true)
     my, sy = mean_and_std(sol.y; corrected)
     mz, sz = mean_and_std(sol.z; corrected)
-    t, vars = sol.t, sol.vars
+    t, idxs = sol.t, sol.idxs
     return (
-        mean = DelayEnsembleStatistic(my, mz, t, vars),
-        std = DelayEnsembleStatistic(sy, sz, t, vars)
+        mean = DelayEnsembleStatistic(my, mz, t, idxs),
+        std = DelayEnsembleStatistic(sy, sz, t, idxs)
     )
 end
 
 function StatsBase.mean_and_var(sol::EnsembleDelaySolution; corrected::Bool = true)
     my, vy = mean_and_var(sol.y; corrected)
     mz, vz = mean_and_var(sol.z; corrected)
-    t, vars = sol.t, sol.vars
+    t, idxs = sol.t, sol.idxs
     return (
-        mean = DelayEnsembleStatistic(my, mz, t, vars),
-        var = DelayEnsembleStatistic(vy, vz, t, vars)
+        mean = DelayEnsembleStatistic(my, mz, t, idxs),
+        var = DelayEnsembleStatistic(vy, vz, t, idxs)
     )
 end
 
 function Statistics.quantile(sol::EnsembleDelaySolution, q::Real)
-    DelayEnsembleStatistic(quantile(sol.y, q), quantile(sol.z, q), sol.t, sol.vars)
+    DelayEnsembleStatistic(quantile(sol.y, q), quantile(sol.z, q), sol.t, sol.idxs)
 end
 
 function Statistics.quantile(sol::EnsembleDelaySolution, qs::AbstractVector)

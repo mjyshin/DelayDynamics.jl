@@ -15,7 +15,8 @@ using Test
     z_sss = StateSpaceSet(z_raw')
     y_sss = StateSpaceSet(y_raw')
     # Full iterations: the aggregator-flip test needs a well-fitted correlation
-    prop_v = DataValuePropagator(z_sss, y_sss; Δt = 1, corr = ResidualCopula(), noise = Homoscedastic())
+    prop_v = DataValuePropagator(
+        z_sss, y_sss; Δt = 1, corr = ResidualCopula(), noise = Homoscedastic())
 
     @testset "DataValuePropagator corr=ResidualCopula() — types and shapes" begin
         prop = prop_v
@@ -46,7 +47,8 @@ using Test
 
     @testset "JointDataPropagator corr=ResidualCopula() — types and shapes" begin
         prop = JointDataPropagator(
-            z_sss, y_sss; Δt = 1, corr = ResidualCopula(), noise = Homoscedastic(), iterations = 5)
+            z_sss, y_sss; Δt = 1, corr = ResidualCopula(),
+            noise = Homoscedastic(), iterations = 5)
         @test prop isa JointDataPropagator
         @test size(prop) == (2, 3, 1)
         @test prop.delta isa DataDeltaPropagator

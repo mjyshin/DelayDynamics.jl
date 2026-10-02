@@ -30,7 +30,8 @@ using Test
         emb0 = Embedding(StateSpaceSet(y), 3, 1;
             reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.95), asinh = false)
         emb1 = Embedding(
-            StateSpaceSet(y), 3, 1; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.95), asinh = true)
+            StateSpaceSet(y), 3, 1; reduce_delay = nothing,
+            reduce_phase = PCAReducer(pratio = 0.95), asinh = true)
         @test !has_asinh(emb0.encoder)
         @test has_asinh(emb1.encoder)
         @test size(Matrix(emb0.z)) == size(Matrix(emb1.z))
@@ -43,7 +44,8 @@ using Test
     @testset "Decoder(z, y; asinh=true) standalone (no Embedding)" begin
         n_vars, N = 2, 60
         y = randn(N, n_vars) .* 5 .+ 2
-        emb = Embedding(StateSpaceSet(y), 2, 1; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
+        emb = Embedding(StateSpaceSet(y), 2, 1; reduce_delay = nothing,
+            reduce_phase = PCAReducer(pratio = 0.99))
         z = emb.z
         n = length(z)
         Yt = StateSpaceSet(y[(end - n + 1):end, :])
@@ -79,7 +81,8 @@ using Test
     @testset "Propagator(z, y; asinh=true) standalone (no Embedding), Delta/Value/Joint" begin
         n_vars, N = 2, 80
         y = randn(N, n_vars) .* 4 .+ 1
-        emb = Embedding(StateSpaceSet(y), 2, 1; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
+        emb = Embedding(StateSpaceSet(y), 2, 1; reduce_delay = nothing,
+            reduce_phase = PCAReducer(pratio = 0.99))
         z = emb.z
         n = length(z)
         Yt = StateSpaceSet(y[(end - n + 1):end, :])
@@ -112,7 +115,8 @@ using Test
         # test_propagator.jl, next to the ExtendedData*Propagator types themselves — this
         # file only covers what's specific to the asinh interaction.)
         emb_a = Embedding(
-            StateSpaceSet(y), 2, 1; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99), asinh = true)
+            StateSpaceSet(y), 2, 1; reduce_delay = nothing,
+            reduce_phase = PCAReducer(pratio = 0.99), asinh = true)
         emb_b = Embedding(StateSpaceSet(y), 2, 1;
             reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99), asinh = false)
 
@@ -156,7 +160,8 @@ using Test
         y = randn(N, n_vars) .* 3
 
         emb_a = Embedding(
-            StateSpaceSet(y), 2, 1; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99), asinh = true)
+            StateSpaceSet(y), 2, 1; reduce_delay = nothing,
+            reduce_phase = PCAReducer(pratio = 0.99), asinh = true)
         for extend in (false, true)
             prop = Propagator(emb_a, StateSpaceSet(y); extend,
                 noise = Homoscedastic(), iterations = 5)

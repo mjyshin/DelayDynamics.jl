@@ -115,7 +115,8 @@ using Test
 
         # A spec over a single-output model falls back to independent
         pd_v3 = DataDeltaPropagator(
-            z_sss, y_sss; Δt, prop = [3], corr = ResidualCopula(), noise = Homoscedastic(), iterations = 5)
+            z_sss, y_sss; Δt, prop = [3], corr = ResidualCopula(),
+            noise = Homoscedastic(), iterations = 5)
         @test isempty(pd_v3.vars_corr)
         @test pd_v3.vars_indep == [3]
 
@@ -242,7 +243,9 @@ using Test
         # are PCA-reduced (1 dim each), var 2 stays as d3 raw rows (delayed, unreduced),
         # vars 4/5 are never delayed at all (1 raw row each) — unreduced = [2,4,5].
         emb_partial = Embedding(StateSpaceSet(y3), d3, 1;
-            delay = 1:3, reduce_delay = [1, 3] => PCAReducer(n_components = 1, min_components = 1), reduce_phase = nothing)
+            delay = 1:3, reduce_delay = [1, 3] =>
+                PCAReducer(n_components = 1, min_components = 1),
+            reduce_phase = nothing)
 
         @testset "_unreduced_vars / _reduced_vars — reduce_delay partial subset" begin
             enc = emb_partial.encoder
@@ -254,7 +257,8 @@ using Test
             # No reducer_delay at all; reducer_phase only pools vars 1 and 3 — var 2 (in
             # delay but unreduced) and vars 4/5 (never delayed) fall to rest_ranges.
             emb_phase = Embedding(StateSpaceSet(y3), d3, 1;
-                delay = 1:3, reduce_delay = nothing, reduce_phase = [1, 3] => PCAReducer(pratio = 0.5))
+                delay = 1:3, reduce_delay = nothing, reduce_phase = [1, 3] =>
+                    PCAReducer(pratio = 0.5))
             enc = emb_phase.encoder
             @test DelayDynamics._unreduced_vars(enc) == [2, 4, 5]
             @test DelayDynamics._reduced_vars(enc) == [1, 3]
@@ -445,7 +449,8 @@ using Test
         # way: vars is always re-derived as sort(union(vars_indep, vars_corr)) before it
         # gets there, so it can never be unsorted/mismatched at that point.)
         pd_c1 = DataDeltaPropagator(
-            z_sss, y_sss; Δt = [1], corr = ResidualCopula(), noise = Homoscedastic(), iterations = 5)
+            z_sss, y_sss; Δt = [1], corr = ResidualCopula(),
+            noise = Homoscedastic(), iterations = 5)
         gi1, gc1 = pd1.gps_indep, pd_c1.gps_corr   # length-1 (K=1)
         gi2 = pd2.gps_indep                        # length-2 (K=2)
 

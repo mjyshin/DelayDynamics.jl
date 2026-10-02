@@ -30,10 +30,11 @@ function _fit_data_gps(
     isnothing(optimizer) || (fit_kw = merge(fit_kw, (; optimizer)))
     isnothing(backend) || (fit_kw = merge(fit_kw, (; backend)))
     return [begin
-                X_raw = Z[:, 1:(n - l)]
-                Y_raw = _lag_target(mode, Y, vars, l, n)
-                X_l, Y_l = _drop_nan_pairs(X_raw, Y_raw, "lag $l")
-                fit(GaussianProcess, ColVecs(X_l), ColVecs(Y_l); noise, multi, fit_kw...)
+                Z_in = Z[:, 1:(n - l)]
+                Y_out = _lag_target(mode, Y, vars, l, n)
+                Z_in_l, Y_out_l = _drop_nan_pairs(Z_in, Y_out, "lag $l")
+                fit(GaussianProcess, ColVecs(Z_in_l),
+                    ColVecs(Y_out_l); noise, multi, fit_kw...)
             end
             for l in Δt]
 end
@@ -61,10 +62,11 @@ function _fit_phase_gps(
     isnothing(optimizer) || (fit_kw = merge(fit_kw, (; optimizer)))
     isnothing(backend) || (fit_kw = merge(fit_kw, (; backend)))
     return [begin
-                X_raw = Z[:, 1:(n - l)]
-                Z_raw = _lag_target(mode, Z, vars, l, n)
-                X_l, Z_l = _drop_nan_pairs(X_raw, Z_raw, "lag $l")
-                fit(GaussianProcess, ColVecs(X_l), ColVecs(Z_l); noise, multi, fit_kw...)
+                Z_in = Z[:, 1:(n - l)]
+                Z_out = _lag_target(mode, Z, vars, l, n)
+                Z_in_l, Z_out_l = _drop_nan_pairs(Z_in, Z_out, "lag $l")
+                fit(GaussianProcess, ColVecs(Z_in_l),
+                    ColVecs(Z_out_l); noise, multi, fit_kw...)
             end
             for l in Δt]
 end
@@ -285,9 +287,9 @@ Standalone convenience constructor. It is equivalent to `Propagator(z, y;
 prop_mode=JointMode(), extend=true, kwargs...)`. See [`Propagator`](@ref) for the
 `extend` mechanism.
 
-Note: the `Propagator(emb::Embedding, y; ...)` method of the same name/family
-(`JointExtendedDataPropagator(emb, y; ...)`, `propagation/fit.jl`) can return a plain
-`JointDataPropagator` instead, when `emb`'s encoder reduced nothing. This bare `(z, y)`
+Note: the `Propagator(embedding::Embedding, y; ...)` method of the same name/family
+(`JointExtendedDataPropagator(embedding, y; ...)`, `propagation/fit.jl`) can return a plain
+`JointDataPropagator` instead, when `embedding`'s encoder reduced nothing. This bare `(z, y)`
 method has no such downgrade: it has no `Embedding` in scope to check against, so it
 always returns a genuinely extended propagator.
 """
@@ -350,7 +352,7 @@ end
 """
     Propagator(z, y; prop_mode=JointMode(), prop=nothing, corr=nothing, extend=false, …)
     Propagator(z;    prop_mode=JointMode(), corr=nothing, …)
-    Propagator(emb, y; prop_mode=JointMode(), prop=nothing, corr=nothing, extend=nothing, …)
+    Propagator(embedding, y; prop_mode=JointMode(), prop=nothing, corr=nothing, extend=nothing, …)
 
 Fit a propagator.
 
@@ -367,7 +369,7 @@ Fit a propagator.
   [`ExtendedDataDeltaPropagator`](@ref)/[`ExtendedDataValuePropagator`](@ref)/
   [`JointExtendedDataPropagator`](@ref); the fitted transform travels with it
   (`.transform`), so rollout (`ExtendedDataDynamics`) can replay the same standardization.
-  See the `emb` method below for its different default.
+  See the `embedding` method below for its different default.
 - `asinh::Bool=false`: fit the GP(s) against `asinh(zscore(y))` instead of
   raw `y` — unlike `log`/Box-Cox, defined for the zero/negative values
   `DeltaMode` increments can take (see `Decoder`'s `asinh` kwarg for the
@@ -380,20 +382,20 @@ GP training: `noise::`[`NoiseModel`](@ref) (default
 [`Heteroscedastic`](@ref)`()`), `θ_init`, `kernel`, `δ`, `δ_max`,
 `optimizer`, `backend`, `iterations`, `g_tol`, `show_trace`.
 
-## `Propagator(emb::Embedding, y; ...)`
+## `Propagator(embedding::Embedding, y; ...)`
 
-Fits a data propagator on `emb.z`. Nothing about how `emb` was fit feeds into how the
+Fits a data propagator on `embedding.z`. Nothing about how `embedding` was fit feeds into how the
 propagator standardizes or transforms `y`. `asinh::Union{Nothing,Bool}=nothing`, left
-unset, mirrors `has_asinh(emb.encoder)`. `extend` defaults to `nothing` here:
+unset, mirrors `has_asinh(embedding.encoder)`. `extend` defaults to `nothing` here:
 
 | `extend` | Rows prepended |
 |---|---|
-| `nothing` (default) | the variables `emb.encoder` reduced; none (plain propagator) if it reduced nothing |
-| `true` | the same, but with a `@warn` if `emb.encoder` reduced nothing |
+| `nothing` (default) | the variables `embedding.encoder` reduced; none (plain propagator) if it reduced nothing |
+| `true` | the same, but with a `@warn` if `embedding.encoder` reduced nothing |
 | `false` | none |
-| rows | exactly those rows (a `@warn` names any row already raw in `emb.z`) |
+| rows | exactly those rows (a `@warn` names any row already raw in `embedding.z`) |
 
-`Propagator(emb; ...)` fits a phase propagator on `emb.z`.
+`Propagator(embedding; ...)` fits a phase propagator on `embedding.z`.
 
 !!! warning
     A `NaN`-contaminated training pair at a given lag (from `missing`/`NaN` in the input)
@@ -479,7 +481,7 @@ function Propagator(
 end
 
 function Propagator(
-        emb::Embedding,
+        embedding::Embedding,
         y::_Target;
         prop_mode::PropMode = JointMode(),
         prop::Union{Nothing, _Rows} = nothing,
@@ -498,34 +500,34 @@ function Propagator(
         g_tol::Union{Nothing, Real} = nothing,
         show_trace::Bool = false
 )
-    asinh_target = isnothing(asinh) ? has_asinh(emb.encoder) : asinh
+    asinh_target = isnothing(asinh) ? has_asinh(embedding.encoder) : asinh
     gp_kw = _gp_kw(;
         θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
     kw = (; prop_mode, prop, corr, asinh = asinh_target, Δt, noise, gp_kw...)
 
-    extend === false && return Propagator(emb.z, y; extend = false, kw...)
+    extend === false && return Propagator(embedding.z, y; extend = false, kw...)
     if extend isa _Rows
         rows = _extend_rows(extend)
-        raw = setdiff(rows, _reduced_vars(emb.encoder))
+        raw = setdiff(rows, _reduced_vars(embedding.encoder))
         isempty(raw) || @warn "extend rows $raw already appear unreduced in the phase " *
-              "representation `emb.z`; they are prepended again."
-        return _extended_data_propagator(emb.z, y; vars_extend = rows, kw...)
+              "representation `embedding.z`; they are prepended again."
+        return _extended_data_propagator(embedding.z, y; vars_extend = rows, kw...)
     end
 
-    vars_extend = _reduced_vars(emb.encoder)
+    vars_extend = _reduced_vars(embedding.encoder)
     if isempty(vars_extend)
         if extend === true
             @warn "extend=true has no effect for this Embedding: every input " *
-                  "variable already appears unreduced in the phase representation `emb.z` " *
+                  "variable already appears unreduced in the phase representation `embedding.z` " *
                   "— returning a plain (non-extended) propagator instead."
         end
-        return Propagator(emb.z, y; extend = false, kw...)
+        return Propagator(embedding.z, y; extend = false, kw...)
     end
-    return _extended_data_propagator(emb.z, y; vars_extend, kw...)
+    return _extended_data_propagator(embedding.z, y; vars_extend, kw...)
 end
 
-Propagator(emb::Embedding; kwargs...) = Propagator(emb.z; kwargs...)
+Propagator(embedding::Embedding; kwargs...) = Propagator(embedding.z; kwargs...)
 
-function JointExtendedDataPropagator(emb::Embedding, y::_Target; kwargs...)
-    return Propagator(emb, y; prop_mode = JointMode(), extend = true, kwargs...)
+function JointExtendedDataPropagator(embedding::Embedding, y::_Target; kwargs...)
+    return Propagator(embedding, y; prop_mode = JointMode(), extend = true, kwargs...)
 end

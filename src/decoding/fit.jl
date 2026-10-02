@@ -72,15 +72,15 @@ function Decoder(
 end
 
 """
-    Decoder(emb::Embedding, y; decode=nothing, corr=nothing, noise=ImprovedMLHGP(),
+    Decoder(embedding::Embedding, y; decode=nothing, corr=nothing, noise=ImprovedMLHGP(),
             asinh=nothing, …) -> Decoder or TransformedDecoder
 
-Convenience wrapper around `Decoder(emb.z, y; ...)`. `emb` contributes only
-`emb.z` — nothing about how `emb` was fit affects how the returned decoder
+Convenience wrapper around `Decoder(embedding.z, y; ...)`. `embedding` contributes only
+`embedding.z` — nothing about how `embedding` was fit affects how the returned decoder
 standardizes or transforms `y`.
 
-`asinh::Union{Nothing,Bool}=nothing` is the one default `emb` sets: left
-unset, it mirrors `has_asinh(emb.encoder)`, so a decoder trained from an
+`asinh::Union{Nothing,Bool}=nothing` is the one default `embedding` sets: left
+unset, it mirrors `has_asinh(embedding.encoder)`, so a decoder trained from an
 `asinh=true` embedding warps its own target too, by default. Pass `true`/`false`
 to override.
 
@@ -88,7 +88,7 @@ GP training: `noise::`[`NoiseModel`](@ref), `θ_init`, `kernel`, `δ`, `δ_max`,
 `optimizer`, `backend`, `iterations`, `g_tol`, `show_trace`.
 """
 function Decoder(
-        emb::Embedding,
+        embedding::Embedding,
         y::_Target;
         decode::Union{Nothing, _Rows} = nothing,
         corr = nothing,
@@ -104,8 +104,8 @@ function Decoder(
         g_tol::Union{Nothing, Real} = nothing,
         show_trace::Bool = false
 )
-    asinh_target = isnothing(asinh) ? has_asinh(emb.encoder) : asinh
+    asinh_target = isnothing(asinh) ? has_asinh(embedding.encoder) : asinh
     gp_kw = _gp_kw(;
         θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
-    return Decoder(emb.z, y; decode, corr, noise, asinh = asinh_target, gp_kw...)
+    return Decoder(embedding.z, y; decode, corr, noise, asinh = asinh_target, gp_kw...)
 end

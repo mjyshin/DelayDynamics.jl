@@ -71,7 +71,8 @@ function _after_reducer_rows(dr::DelayReducer, dim_data::Int, ::Vector{Int}, d::
     unreduced = 0
     ri = 1
     @inbounds for vi in eachindex(dr.vars_delay)
-        if ri ≤ length(dr.vars_reduce_delay) && dr.vars_reduce_delay[ri] == dr.vars_delay[vi]
+        if ri ≤ length(dr.vars_reduce_delay) &&
+           dr.vars_reduce_delay[ri] == dr.vars_delay[vi]
             ri += 1
         else
             unreduced += d[vi]

@@ -196,7 +196,8 @@ end
     y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(80), cos.(t) .+ 0.05randn(80)))
     kw = (; noise = Homoscedastic(), iterations = 2)
 
-    dyn = Dynamics(y, 3, 1; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99), kw...)
+    dyn = Dynamics(
+        y, 3, 1; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99), kw...)
     @test dyn isa ExtendedDataDynamics
 
     dyn_off = Dynamics(y, 3, 1; prop_space = DataSpace(; extend = false),
@@ -347,7 +348,9 @@ end
 
     @testset "from-data: Dynamics(y, d, τ; prop_space=PhaseSpace())" begin
         dyn2 = Dynamics(
-            y, 3, 1; prop_space = PhaseSpace(), reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99), noise = Homoscedastic(), iterations = 5
+            y, 3, 1; prop_space = PhaseSpace(), reduce_delay = nothing,
+            reduce_phase = PCAReducer(pratio = 0.99),
+            noise = Homoscedastic(), iterations = 5
         )
         @test dyn2 isa PhaseDynamics
         sol2_f = solve(DiscreteProblem(dyn2, y, (0, 5); filter_phase = true))

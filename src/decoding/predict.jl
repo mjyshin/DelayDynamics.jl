@@ -116,7 +116,8 @@ end
 function _dec_assemble_rand(rng, fd::_PlainFiniteDecoder{T}) where {T}
     M = Matrix{T}(undef, outdim(fd), size(fd.Z, 2))
     if !isnothing(fd.decoder.gp_indep)
-        _dec_fill!(M, fd.decoder.vars_indep, fd.decoder.vars_decode, _dec_gp_rand(rng, fd.decoder.gp_indep, fd.Z))
+        _dec_fill!(M, fd.decoder.vars_indep, fd.decoder.vars_decode,
+            _dec_gp_rand(rng, fd.decoder.gp_indep, fd.Z))
     end
     if !isnothing(fd.decoder.gp_corr)
         _dec_fill!(M, fd.decoder.vars_corr, fd.decoder.vars_decode, _dec_gp_rand(rng, fd.decoder.gp_corr, fd.Z))

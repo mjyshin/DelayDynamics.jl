@@ -287,7 +287,8 @@ function Base.rand(
         throw(
             ArgumentError("DeltaMode rand requires y (the current data history, dims × K)")
         )
-    prop = fp.propagator isa Union{ExtendedDataDeltaPropagator, ExtendedDataValuePropagator} ?
+    prop = fp.propagator isa
+           Union{ExtendedDataDeltaPropagator, ExtendedDataValuePropagator} ?
            fp.propagator.propagator : fp.propagator
 
     y_out = _rand_single(rng, prop, fp.Z, M, y, D, aggregator)
@@ -310,7 +311,8 @@ function Statistics.mean(
         aggregator::AbstractAggregator = Mixture()
 ) where {T, P, D, K}
     M = _propmode(fp.propagator)
-    prop = fp.propagator isa Union{ExtendedDataDeltaPropagator, ExtendedDataValuePropagator} ?
+    prop = fp.propagator isa
+           Union{ExtendedDataDeltaPropagator, ExtendedDataValuePropagator} ?
            fp.propagator.propagator : fp.propagator
     offset = if M === DeltaMode
         isnothing(y) && throw(
@@ -333,7 +335,8 @@ function Statistics.var(
         idxs::Union{Int, AbstractVector{Int}} = fp.propagator.vars_prop,
         aggregator::AbstractAggregator = Mixture()
 ) where {T, P, D, K}
-    prop = fp.propagator isa Union{ExtendedDataDeltaPropagator, ExtendedDataValuePropagator} ?
+    prop = fp.propagator isa
+           Union{ExtendedDataDeltaPropagator, ExtendedDataValuePropagator} ?
            fp.propagator.propagator : fp.propagator
     𝒩 = _collect_valid_normals(fp.propagator, fp.Z)
     sel, sel_idx = _resolve_sel(prop.vars_prop, idxs)
@@ -359,7 +362,8 @@ function StatsBase.mean_and_var(
         aggregator::AbstractAggregator = Mixture()
 ) where {T, P, D, K}
     M = _propmode(fp.propagator)
-    prop = fp.propagator isa Union{ExtendedDataDeltaPropagator, ExtendedDataValuePropagator} ?
+    prop = fp.propagator isa
+           Union{ExtendedDataDeltaPropagator, ExtendedDataValuePropagator} ?
            fp.propagator.propagator : fp.propagator
     offset = if M === DeltaMode
         isnothing(y) && throw(ArgumentError("DeltaMode mean_and_var requires y"))

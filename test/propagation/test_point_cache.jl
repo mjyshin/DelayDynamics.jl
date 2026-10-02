@@ -84,7 +84,8 @@ const DD = DelayDynamics
         rng = MersenneTwister(5)
         N, n_vars = 150, 2
         y = cumsum(randn(rng, N, n_vars) .* 0.3; dims = 1) .+ randn(rng, N, n_vars) .* 0.1
-        emb = Embedding(StateSpaceSet(y), 2, 1; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
+        emb = Embedding(StateSpaceSet(y), 2, 1; reduce_delay = nothing,
+            reduce_phase = PCAReducer(pratio = 0.99))
         z = emb.z
         Yt = StateSpaceSet(y[(end - length(z) + 1):end, :])
         zs = ColVecs(Matrix(z)[end:end, :]')
@@ -95,7 +96,8 @@ const DD = DelayDynamics
             fp = fps[corr]
             yζ = DD._forward_y(fp, y_hist)
             V = reduce(hcat,
-                [DD._prop_rand_vec(rng, fp, yζ, fp.propagator.vars_prop, Mixture()) for _ in 1:4000])
+                [DD._prop_rand_vec(rng, fp, yζ, fp.propagator.vars_prop, Mixture())
+                 for _ in 1:4000])
             m, v = mean_and_var(fp, y_hist; n_samples = 4000, rng = rng)
             @test all(abs.(vec(Matrix(m)) .- vec(mean(V; dims = 2))) .<
                       0.1 .* vec(std(V; dims = 2)))
@@ -105,7 +107,8 @@ const DD = DelayDynamics
         fp = fps[ResidualCopula()]
         yζ = DD._forward_y(fp, y_hist)
         V = reduce(hcat,
-            [DD._prop_rand_vec(rng, fp, yζ, fp.propagator.vars_prop, MomentMatching()) for _ in 1:4000])
+            [DD._prop_rand_vec(rng, fp, yζ, fp.propagator.vars_prop, MomentMatching())
+             for _ in 1:4000])
         m, v = mean_and_var(fp, y_hist; aggregator = MomentMatching(), n_samples = 4000,
             rng = rng)
         @test all(abs.(vec(Matrix(m)) .- vec(mean(V; dims = 2))) .<

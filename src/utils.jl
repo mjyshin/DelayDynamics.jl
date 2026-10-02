@@ -35,17 +35,18 @@ end
 """
     _resolve_corr(all_vars, corr) -> (vars_indep, vars_corr, coupling)
 
-Split `all_vars` into independent and coupled rows. `corr` is `nothing` (no coupling), a
-[`MultiOutput`](@ref) spec (couple every row in `all_vars`), rows (couple them with
-[`ResidualCopula`](@ref)`()`), or `rows => spec`. Coupling one row only falls back to
-`Independent()`.
+Split `all_vars` into independent and coupled rows. `corr` is `nothing`, a
+[`MultiOutput`](@ref) spec (couple every row), rows (with [`ResidualCopula`](@ref)`()`), or
+`rows => spec`. A spec over a single row falls back to `Independent()`.
 """
 _resolve_corr(all_vars::Vector{Int}, ::Nothing) = (all_vars, Int[], Independent())
 function _resolve_corr(all_vars::Vector{Int}, m::MultiOutput)
     (m isa Independent || length(all_vars) <= 1) && return (all_vars, Int[], Independent())
     return (Int[], all_vars, m)
 end
-_resolve_corr(all_vars::Vector{Int}, rows::_Rows) = _resolve_corr(all_vars, rows => ResidualCopula())
+function _resolve_corr(all_vars::Vector{Int}, rows::_Rows)
+    _resolve_corr(all_vars, rows => ResidualCopula())
+end
 function _resolve_corr(all_vars::Vector{Int}, p::Pair{<:_Rows, <:MultiOutput})
     cv = sort(unique(collect(Int, p.first)))
     bad = setdiff(cv, all_vars)

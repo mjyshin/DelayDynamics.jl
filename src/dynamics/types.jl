@@ -23,7 +23,8 @@ struct DataSpace <: PropSpace
     extend::Union{Nothing, Bool, Vector{Int}}
 end
 function DataSpace(; extend::Union{Nothing, Bool, _Rows} = nothing)
-    DataSpace(extend isa _Rows ? (extend isa Int ? [extend] : collect(Int, extend)) : extend)
+    DataSpace(extend isa _Rows ? (extend isa Int ? [extend] : collect(Int, extend)) :
+              extend)
 end
 
 """
@@ -399,11 +400,13 @@ function Dynamics(
 )
     if prop_space isa DataSpace
         return DataDynamics(y, d, τ; delay, reduce_delay, reduce_phase,
-            prop_mode, extend = prop_space.extend, prop, corr, asinh, Δt, noise, θ_init, kernel, δ, δ_max, optimizer, backend,
+            prop_mode, extend = prop_space.extend, prop, corr, asinh, Δt,
+            noise, θ_init, kernel, δ, δ_max, optimizer, backend,
             iterations, g_tol, show_trace)
     else
         return PhaseDynamics(y, d, τ; delay, reduce_delay, reduce_phase,
-            prop_mode, prop_space = prop_space::PhaseSpace, decode = prop, corr, asinh, Δt, noise, θ_init, kernel, δ, δ_max, optimizer, backend,
+            prop_mode, prop_space = prop_space::PhaseSpace, decode = prop, corr,
+            asinh, Δt, noise, θ_init, kernel, δ, δ_max, optimizer, backend,
             iterations, g_tol, show_trace)
     end
 end

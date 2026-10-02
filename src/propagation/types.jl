@@ -6,8 +6,8 @@
 Singleton-trait supertype. It selects the *rollout rule* of a [`Propagator`](@ref),
 passed as `prop_mode=…` to the [`Propagator`](@ref) constructors. Concrete subtypes:
 
-- [`DeltaMode`](@ref): `x' = x + f(x)` — the propagator GPs model increments.
-- [`ValueMode`](@ref): `x' = f(x)`     — the propagator GPs model raw values.
+- [`DeltaMode`](@ref): `y' = y + f(z)` — the propagator GPs model increments.
+- [`ValueMode`](@ref): `y' = f(z)`     — the propagator GPs model raw values.
 - [`JointMode`](@ref): fits both a delta and a value propagator (the default).
 """
 abstract type PropMode end
@@ -15,16 +15,17 @@ abstract type PropMode end
 """
     DeltaMode
 
-Rollout rule `x' = x + f(x)`: the propagator GPs model increments. Pass as
-`prop_mode=DeltaMode()` to the [`Propagator`](@ref) constructors.
+Rollout rule `y' = y + f(z)` (`z' = z + f(z)` for a phase propagator): the propagator
+GPs model increments. Pass as `prop_mode=DeltaMode()` to the [`Propagator`](@ref)
+constructors.
 """
 struct DeltaMode <: PropMode end
 
 """
     ValueMode
 
-Rollout rule `x' = f(x)`: the propagator GPs model raw values. Pass as
-`prop_mode=ValueMode()` to the [`Propagator`](@ref) constructors.
+Rollout rule `y' = f(z)` (`z' = f(z)` for a phase propagator): the propagator GPs model
+raw values. Pass as `prop_mode=ValueMode()` to the [`Propagator`](@ref) constructors.
 """
 struct ValueMode <: PropMode end
 

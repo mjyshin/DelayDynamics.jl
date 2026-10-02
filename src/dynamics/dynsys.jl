@@ -228,6 +228,12 @@ Both are fixed at construction time here. `filter_phase` determines the
 per-trajectory state shape; `aggregator` does not, so it can differ between
 two systems built from one `Dynamics` — see [`PhaseDynamics`](@ref)'s docstring.
 
+`yt` (`dims × steps`, column `t` = step `t`) gives known future ambient data. Its non-`NaN`
+entries replace the sampled values at that step, and `NaN` marks an unobserved value. A row
+that the propagator (or decoder, for `PhaseDynamics`) does not sample takes its value from
+`yt` only, so `yt` must give a finite value for that row at every step taken; else the
+constructor, `trajectory`, or `step!` throws. `filter_phase = false` takes no `yt`.
+
 Non-`NaN` entries in `z0` override the encoder output. `NaN` entries (the default) use
 a fresh encoder call per trajectory, so each trajectory gets an independent IC draw.
 This matters when the encoder is stochastic — for example, ConsensusUMAP's
@@ -255,9 +261,10 @@ function DynamicalSystemsBase.DynamicalSystem(
         rng::Random.AbstractRNG = Random.default_rng(),
         ensemble::SciMLBase.EnsembleAlgorithm = EnsembleSerial()
 )
+    yt_prepared = _prepare_yt(dyn, yt, filter_phase)
     u0, ic = _dynamics_initial_state(dyn, y0, z0, filter_phase, rng)
     return _build_system(
-        dyn, u0, ic, trajectories, aggregator, yt, rng, filter_phase, ensemble)
+        dyn, u0, ic, trajectories, aggregator, yt_prepared, rng, filter_phase, ensemble)
 end
 
 # A flat `y0` is a single observed data point (possibly gappy), unlike `z0`, which is a
@@ -619,6 +626,7 @@ function trajectory(
 )
     horizon ≥ 0 || throw(ArgumentError("horizon must be non-negative, got $horizon"))
     sys.ensemble = _check_ensemble(ensemble)
+    _check_yt_horizon(first(sys.p), horizon)
     reinit!(sys; trajectories = trajectories)
     return _rollout!(sys, horizon, saveat)
 end

@@ -67,14 +67,67 @@ end
 `root_seed`/`index` are required (no default) — every caller must consciously supply a
 seed, rather than silently sharing one RNG across trajectories. `index` picks this
 trajectory's RNG out of the `root_seed`-derived family via [`_spawn_rng`](@ref).
+`yt` is stored as given: pass the output of [`_prepare_yt`](@ref).
 """
 function make_step_params(
-        dyn::Dynamics; aggregator::AbstractAggregator = Mixture(), yt = nothing,
+        dyn::Dynamics; aggregator::AbstractAggregator = Mixture(),
+        yt::Union{Nothing, AbstractMatrix} = nothing,
         filter_phase::Bool = true, root_seed::UInt64, index::Integer = 1
 )
     return DelayStepParams(
-        dyn, aggregator, _normalize_yt(yt, eltype(dyn)), filter_phase, _make_cache(dyn),
+        dyn, aggregator, yt, filter_phase, _make_cache(dyn),
         root_seed, _spawn_rng(root_seed, index))
+end
+
+## yt validation ##
+
+_sampled_vars(dyn::AbstractDataDynamics) = dyn.propagator.vars
+_sampled_vars(dyn::PhaseDynamics) = dyn.decoder.vars
+
+# Rows of `dyn`'s ambient buffer that its step does not sample (they come from `yt`)
+_exogenous_rows(dyn::Dynamics) = setdiff(1:indim(dyn.embedding.encoder), _sampled_vars(dyn))
+
+"""
+    _prepare_yt(dyn, yt, filter_phase) -> Union{Nothing, Matrix}
+
+Normalize `yt` to a `dims × steps` matrix. Throw if it has the wrong row count, an infinite
+entry, or a `NaN` in a row `dyn` does not sample, or if such rows exist and `yt === nothing`,
+or if `yt` is given for the unfiltered `PhaseDynamics` rollout.
+"""
+function _prepare_yt(dyn::Dynamics, yt, filter_phase::Bool)
+    if _z0_is_primary(dyn, filter_phase)
+        yt === nothing || throw(ArgumentError(
+            "`yt` is not used when filter_phase=false: the unfiltered PhaseDynamics rollout " *
+            "has no ambient-data buffer to overlay"))
+        return nothing
+    end
+    Di = indim(dyn.embedding.encoder)
+    exog = _exogenous_rows(dyn)
+    if yt === nothing
+        isempty(exog) || throw(ArgumentError("no `yt` given, but " * _exogenous_msg(exog)))
+        return nothing
+    end
+    Yt = _normalize_yt(yt, eltype(dyn))
+    size(Yt, 1) == Di || throw(DimensionMismatch(
+        "yt has $(size(Yt, 1)) rows, expected indim(enc) = $Di"))
+    any(isinf, Yt) && throw(ArgumentError(
+        "yt has an infinite entry; mark an unobserved value with `NaN` or `missing`"))
+    for i in exog
+        j = findfirst(isnan, view(Yt, i, :))
+        j === nothing || throw(ArgumentError(
+            "yt is NaN at row $i, step $j, but " * _exogenous_msg(exog)))
+    end
+    return Yt
+end
+
+# Throw if `yt` has too few columns for a `horizon`-step rollout that needs its exogenous rows
+function _check_yt_horizon(p::DelayStepParams, horizon::Integer)
+    p.yt === nothing && return nothing
+    exog = _exogenous_rows(p.dynamics)
+    (isempty(exog) || size(p.yt, 2) ≥ horizon) && return nothing
+    throw(DimensionMismatch(
+        "yt has $(size(p.yt, 2)) columns (steps), but the rollout has $horizon steps and " *
+        _exogenous_msg(exog)))
 end
 
 """
@@ -118,6 +171,8 @@ model and `filter_phase`; see [`_dynamics_initial_state`](@ref) for the full
 contract. If `z0` is the one required, pass `y0=nothing` explicitly, e.g.
 `DiscreteProblem(dyn, nothing, (0, 5); z0=z0_window)`.
 
+`yt` follows the contract in [`DynamicalSystem`](@ref)'s docstring.
+
 `filter_phase` is fixed here, at construction time, since it changes the
 required state shape. `aggregator` isn't fixed here: it's chosen later, at
 `solve(prob, aggregator)` or `DynamicalSystem(prob; aggregator=...)`
@@ -143,11 +198,13 @@ function SciMLBase.DiscreteProblem(
         yt = nothing,
         rng::Random.AbstractRNG = Random.default_rng()
 )
+    yt_prepared = _prepare_yt(dyn, yt, filter_phase)
     u0, _ = _dynamics_initial_state(dyn, y0, z0, filter_phase, rng)
     # aggregator here is a structural placeholder; see file header for when the
     # real one binds.
     root_seed = rand(rng, UInt64)
-    p = make_step_params(dyn; yt = yt, filter_phase = filter_phase, root_seed = root_seed)
+    p = make_step_params(
+        dyn; yt = yt_prepared, filter_phase = filter_phase, root_seed = root_seed)
     step_fn = dyn isa ExtendedDataDynamics ? extended_data_step! :
               dyn isa PhaseDynamics ? phase_step! : simple_data_step!
     return DiscreteProblem(step_fn, u0, tspan, p)

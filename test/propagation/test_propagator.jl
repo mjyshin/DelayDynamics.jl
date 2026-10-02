@@ -177,7 +177,7 @@ using Test
             extend_phase = true, noise = Homoscedastic(), iterations = 5)
         @test p_joint isa JointExtendedDataPropagator
         # delta/value share exactly the same fitted input transform
-        @test p_joint.delta.std === p_joint.value.std
+        @test p_joint.delta.transform === p_joint.value.transform
 
         p_conv = JointExtendedDataPropagator(z_sss, y_sss; noise = Homoscedastic(), iterations = 5)
         @test p_conv isa JointExtendedDataPropagator

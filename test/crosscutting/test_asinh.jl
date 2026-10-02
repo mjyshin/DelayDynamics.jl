@@ -121,14 +121,14 @@ using Test
         @test std1.scale == std2.scale
 
         # asinh=true: the input block warps too, from the SAME fit that backs the target
-        # inversion transform (`.std`) — sliced, never independently re-fit.
+        # inversion transform (`.transform`) — sliced, never independently re-fit.
         prop3 = Propagator(emb_b, StateSpaceSet(y); extend_phase = true,
             asinh = true, noise = Homoscedastic(), iterations = 5)
         @test prop3 isa TransformedDataPropagator
-        @test prop3.prop isa JointExtendedDataPropagator
+        @test prop3.propagator isa JointExtendedDataPropagator
         sliced = DelayDynamics._slice_std(DelayDynamics._input_std(prop3), prop3.vars)
-        @test sliced.mean == prop3.std.mean
-        @test sliced.scale == prop3.std.scale
+        @test sliced.mean == prop3.transform.mean
+        @test sliced.scale == prop3.transform.scale
 
         # And the warp is real, not a no-op: roll the whole thing out end-to-end.
         dyn = DataDynamics(

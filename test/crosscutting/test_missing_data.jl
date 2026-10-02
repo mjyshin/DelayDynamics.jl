@@ -232,22 +232,22 @@ using AbstractGPs: ColVecs, RowVecs
         Y_dead2[2, :] .= NaN   # dimension 2's offset is permanently unavailable
 
         rng = Random.default_rng()
-        D_out = length(fp.prop.vars)
+        D_out = length(fp.propagator.vars)
 
         samp_mix = DelayDynamics._rand_single(
-            rng, fp.prop, fp.zs, DeltaMode, ColVecs(Y_dead2), D_out, Mixture())
+            rng, fp.propagator, fp.Z, DeltaMode, ColVecs(Y_dead2), D_out, Mixture())
         @test all(isnan, samp_mix)
 
         for agg in (MomentMatching(), Wasserstein())
             samp = DelayDynamics._rand_single(
-                rng, fp.prop, fp.zs, DeltaMode, ColVecs(Y_dead2), D_out, agg)
+                rng, fp.propagator, fp.Z, DeltaMode, ColVecs(Y_dead2), D_out, agg)
             @test isfinite(samp[1])
             @test isnan(samp[2])
             @test_throws "output row(s) [2]" DelayDynamics._check_informative(
-                samp, 1, fp.prop.Δt)
+                samp, 1, fp.propagator.Δt)
         end
 
-        DelayDynamics._check_informative([1.0, 2.0], 1, fp.prop.Δt)   # fully-finite: no throw
+        DelayDynamics._check_informative([1.0, 2.0], 1, fp.propagator.Δt)   # fully-finite: no throw
     end
 
     @testset "GP training drops NaN pairs" begin

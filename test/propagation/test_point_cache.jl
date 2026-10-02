@@ -96,7 +96,7 @@ const DD = DelayDynamics
             fp = fps[corr]
             yζ = DD._forward_y(fp, y_hist)
             V = reduce(hcat,
-                [DD._prop_rand_vec(rng, fp, yζ, fp.prop.vars, Mixture()) for _ in 1:4000])
+                [DD._prop_rand_vec(rng, fp, yζ, fp.propagator.vars, Mixture()) for _ in 1:4000])
             m, v = mean_and_var(fp, y_hist; n_samples = 4000, rng = rng)
             @test all(abs.(vec(Matrix(m)) .- vec(mean(V; dims = 2))) .<
                       0.1 .* vec(std(V; dims = 2)))
@@ -106,7 +106,7 @@ const DD = DelayDynamics
         fp = fps[ResidualCopula()]
         yζ = DD._forward_y(fp, y_hist)
         V = reduce(hcat,
-            [DD._prop_rand_vec(rng, fp, yζ, fp.prop.vars, MomentMatching()) for _ in 1:4000])
+            [DD._prop_rand_vec(rng, fp, yζ, fp.propagator.vars, MomentMatching()) for _ in 1:4000])
         m, v = mean_and_var(fp, y_hist; aggregator = MomentMatching(), n_samples = 4000,
             rng = rng)
         @test all(abs.(vec(Matrix(m)) .- vec(mean(V; dims = 2))) .<

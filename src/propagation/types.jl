@@ -237,7 +237,7 @@ input `vcat(Y_std, Z)` (size `Pe = length(vars_extend) + P`). Uses
 independent GPs by default; pass `corr=true`/`vars_corr` to couple some or
 all of the extended output variables instead.
 
-`std` is the propagator's own `ZScoreTransform`, fit on its own `y` (sliced
+`transform` is the propagator's own `ZScoreTransform`, fit on its own `y` (sliced
 to `vars_extend`) — not the `Embedding`'s — so this type has no dependency
 on any `Embedding`/`Encoder`.
 
@@ -248,8 +248,8 @@ nothing to prepend.
 """
 struct ExtendedDataDeltaPropagator{T <: AbstractFloat, Pe, Do, K} <:
        AbstractDataPropagator{T, Pe, Do, K}
-    prop::DataDeltaPropagator{T, Pe, Do, K}
-    std::ZScoreTransform{T, Vector{T}}
+    propagator::DataDeltaPropagator{T, Pe, Do, K}
+    transform::ZScoreTransform{T, Vector{T}}
     vars_extend::Vector{Int}
 
     function ExtendedDataDeltaPropagator{T, Pe, Do, K}(
@@ -275,8 +275,8 @@ Value-mode analogue of [`ExtendedDataDeltaPropagator`](@ref).
 """
 struct ExtendedDataValuePropagator{T <: AbstractFloat, Pe, Do, K} <:
        AbstractDataPropagator{T, Pe, Do, K}
-    prop::DataValuePropagator{T, Pe, Do, K}
-    std::ZScoreTransform{T, Vector{T}}
+    propagator::DataValuePropagator{T, Pe, Do, K}
+    transform::ZScoreTransform{T, Vector{T}}
     vars_extend::Vector{Int}
 
     function ExtendedDataValuePropagator{T, Pe, Do, K}(
@@ -314,12 +314,12 @@ function _check_vars_extend(
 end
 
 function Base.getproperty(p::ExtendedDataDeltaPropagator, s::Symbol)
-    s === :prop || s === :std || s === :vars_extend ? getfield(p, s) :
-    getproperty(getfield(p, :prop), s)
+    s === :propagator || s === :transform || s === :vars_extend ? getfield(p, s) :
+    getproperty(getfield(p, :propagator), s)
 end
 function Base.getproperty(p::ExtendedDataValuePropagator, s::Symbol)
-    s === :prop || s === :std || s === :vars_extend ? getfield(p, s) :
-    getproperty(getfield(p, :prop), s)
+    s === :propagator || s === :transform || s === :vars_extend ? getfield(p, s) :
+    getproperty(getfield(p, :propagator), s)
 end
 
 """
@@ -328,8 +328,8 @@ end
 The propagator-owned z-score transform used to build an extended
 propagator's `Y_std` input block, at both training and rollout time.
 """
-_input_std(p::ExtendedDataDeltaPropagator) = p.std
-_input_std(p::ExtendedDataValuePropagator) = p.std
+_input_std(p::ExtendedDataDeltaPropagator) = p.transform
+_input_std(p::ExtendedDataValuePropagator) = p.transform
 
 """
     _vars_extend(p) -> Union{Nothing, Vector{Int}}
@@ -379,7 +379,7 @@ function JointExtendedDataPropagator(delta::ExtendedDataDeltaPropagator, value::
     )
 end
 
-_input_std(p::JointExtendedDataPropagator) = p.delta.std
+_input_std(p::JointExtendedDataPropagator) = p.delta.transform
 _vars_extend(p::JointExtendedDataPropagator) = p.delta.vars_extend
 
 ## TransformedDataPropagator ##
@@ -389,13 +389,13 @@ _vars_extend(p::JointExtendedDataPropagator) = p.delta.vars_extend
 
 An [`AbstractDataPropagator`](@ref) fit against an `asinh`-warped target
 (`Propagator(...; asinh=true)`), generic over the wrapped propagator `Prop`
-(delta/value/joint, extended or not). `prop` is fit exactly as it would be
-without `asinh`, just against `asinh(zscore(y))`. `std` carries what's
+(delta/value/joint, extended or not). `propagator` is fit exactly as it would be
+without `asinh`, just against `asinh(zscore(y))`. `transform` carries what's
 needed to invert predictions back to native `y` units. Fields other than
-`prop`/`std` delegate to the wrapped propagator.
+`propagator`/`transform` delegate to the wrapped propagator.
 
 !!! note
-    When `Prop` is an extended type, `tp.std` (sized to `Prop`'s output
+    When `Prop` is an extended type, `tp.transform` (sized to `Prop`'s output
     `vars`, for inverting target predictions) and `_input_std(tp)` (the
     propagator's own, differently-sized input-block transform — see
     [`_input_std`](@ref)) are different lookups, not the same field twice.
@@ -404,19 +404,19 @@ struct TransformedDataPropagator{
     T <: AbstractFloat, P, D, K,
     Prop <: AbstractDataPropagator{T, P, D, K}
 } <: AbstractDataPropagator{T, P, D, K}
-    prop::Prop
-    std::ZScoreTransform{T, Vector{T}}
+    propagator::Prop
+    transform::ZScoreTransform{T, Vector{T}}
 end
 
 function Base.getproperty(tp::TransformedDataPropagator, s::Symbol)
-    (s === :prop || s === :std) && return getfield(tp, s)
-    return getproperty(getfield(tp, :prop), s)
+    (s === :propagator || s === :transform) && return getfield(tp, s)
+    return getproperty(getfield(tp, :propagator), s)
 end
 
-Base.size(tp::TransformedDataPropagator) = size(tp.prop)
+Base.size(tp::TransformedDataPropagator) = size(tp.propagator)
 
-_input_std(p::TransformedDataPropagator) = _input_std(p.prop)
-_vars_extend(p::TransformedDataPropagator) = _vars_extend(p.prop)
+_input_std(p::TransformedDataPropagator) = _input_std(p.propagator)
+_vars_extend(p::TransformedDataPropagator) = _vars_extend(p.propagator)
 
 """
     _input_asinh(p) -> Bool
@@ -630,41 +630,41 @@ Base.size(p::Propagator, i::Int) = size(p)[i]
 """
     FiniteDataPropagator{T, P, D, K, Prop}
 
-An [`AbstractDataPropagator`](@ref) pinned at a specific phase history `zs`
+An [`AbstractDataPropagator`](@ref) pinned at a specific phase history `Z`
 (`P × K`). Created by calling a propagator: `prop(Z)`.
 
 !!! warning
-    A NaN lag in `zs` (from missing data) is dropped from `mean`/`var`/`rand`'s
+    A NaN lag in `Z` (from missing data) is dropped from `mean`/`var`/`rand`'s
     combination of the `K` per-lag predictions, not treated as an error; the result
     itself comes out NaN once every lag is NaN (or, in the rare case every lag is
     non-finite but not all NaN, e.g. a mix with an unrelated `Inf` overflow, the
     fallback may return `Inf` instead — see [`_finite_mean`](@ref)). `var` (unlike `mean`/`rand`) takes no
     `y`, so under `DeltaMode` it can retain a lag that a separately-called `mean(fp, y)`
-    drops, when the gap is in `y` rather than `zs` — use [`mean_and_var`](@ref) for a
+    drops, when the gap is in `y` rather than `Z` — use [`mean_and_var`](@ref) for a
     mutually consistent pair.
 """
 struct FiniteDataPropagator{
     T <: AbstractFloat, P, D, K,
     Prop <: AbstractDataPropagator{T, P, D, K}
 }
-    prop::Prop
-    zs::Matrix{T}   # P × K
+    propagator::Prop
+    Z::Matrix{T}   # P × K
 
     function FiniteDataPropagator(
             prop::AbstractDataPropagator{T, P, D, K},
-            zs::AbstractMatrix{<:Real}
+            Z::AbstractMatrix{<:Real}
     ) where {T, P, D, K}
-        size(zs) == (P, K) || throw(
-            DimensionMismatch("zs has size $(size(zs)) but propagator expects (P=$P, K=$K)")
+        size(Z) == (P, K) || throw(
+            DimensionMismatch("Z has size $(size(Z)) but propagator expects (P=$P, K=$K)")
         )
-        return new{T, P, D, K, typeof(prop)}(prop, Matrix{T}(zs))
+        return new{T, P, D, K, typeof(prop)}(prop, Matrix{T}(Z))
     end
 end
 
 """
     FinitePhasePropagator{T, P, K, Prop}
 
-A [`AbstractPhasePropagator`](@ref) pinned at a specific phase history `zs`
+A [`AbstractPhasePropagator`](@ref) pinned at a specific phase history `Z`
 (`P × K`). Created by calling a phase propagator: `prop(Z)`.
 
 !!! warning
@@ -675,17 +675,17 @@ struct FinitePhasePropagator{
     T <: AbstractFloat, P, K,
     Prop <: AbstractPhasePropagator{T, P, K}
 }
-    prop::Prop
-    zs::Matrix{T}   # P × K
+    propagator::Prop
+    Z::Matrix{T}   # P × K
 
     function FinitePhasePropagator(
             prop::AbstractPhasePropagator{T, P, K},
-            zs::AbstractMatrix{<:Real}
+            Z::AbstractMatrix{<:Real}
     ) where {T, P, K}
-        size(zs) == (P, K) || throw(
-            DimensionMismatch("zs has size $(size(zs)) but phase propagator expects (P=$P, K=$K)")
+        size(Z) == (P, K) || throw(
+            DimensionMismatch("Z has size $(size(Z)) but phase propagator expects (P=$P, K=$K)")
         )
-        return new{T, P, K, typeof(prop)}(prop, Matrix{T}(zs))
+        return new{T, P, K, typeof(prop)}(prop, Matrix{T}(Z))
     end
 end
 
@@ -702,13 +702,13 @@ MultivariateStats.outdim(::FinitePhasePropagator{T, P}) where {T, P} = P
 
 ## Callable: propagator → finite type ##
 
-function (prop::AbstractDataPropagator{T, P, D, K})(Z::_Input) where {T, P, D, K}
-    Z_mat = _to_colmajor(Z)
+function (prop::AbstractDataPropagator{T, P, D, K})(z::_Input) where {T, P, D, K}
+    Z_mat = _to_colmajor(z)
     size(Z_mat, 1) == P || throw(
-        DimensionMismatch("Z is $(size(Z_mat, 1))-dimensional but propagator expects P = $P")
+        DimensionMismatch("z is $(size(Z_mat, 1))-dimensional but propagator expects P = $P")
     )
     size(Z_mat, 2) == K || throw(
-        DimensionMismatch("Z has $(size(Z_mat, 2)) columns but propagator has K = $K lags")
+        DimensionMismatch("z has $(size(Z_mat, 2)) columns but propagator has K = $K lags")
     )
     return FiniteDataPropagator(prop, Z_mat)
 end
@@ -723,13 +723,13 @@ function (prop::AbstractDataPropagator{T, P, D, K})(z::AbstractVector{<:Real}) w
     return FiniteDataPropagator(prop, repeat(convert(Vector{T}, z), 1, K))
 end
 
-function (prop::AbstractPhasePropagator{T, P, K})(Z::_Input) where {T, P, K}
-    Z_mat = _to_colmajor(Z)
+function (prop::AbstractPhasePropagator{T, P, K})(z::_Input) where {T, P, K}
+    Z_mat = _to_colmajor(z)
     size(Z_mat, 1) == P || throw(
-        DimensionMismatch("Z is $(size(Z_mat, 1))-dimensional but phase propagator expects P = $P")
+        DimensionMismatch("z is $(size(Z_mat, 1))-dimensional but phase propagator expects P = $P")
     )
     size(Z_mat, 2) == K || throw(
-        DimensionMismatch("Z has $(size(Z_mat, 2)) columns but phase propagator has K = $K lags")
+        DimensionMismatch("z has $(size(Z_mat, 2)) columns but phase propagator has K = $K lags")
     )
     return FinitePhasePropagator(prop, Z_mat)
 end

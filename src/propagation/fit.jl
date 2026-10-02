@@ -218,7 +218,7 @@ end
 # a `ZScoreTransform` fit fresh here, on the propagator's own (aligned) `y` — never on
 # anything belonging to an `Embedding`/`Encoder`. When `asinh=true`, that same fit also
 # backs the GP's regression-target warp (sliced via `_slice_std`): one ZScoreTransform,
-# never two. The unsliced fit travels inside the result (`.std`, see `types.jl`), so
+# never two. The unsliced fit travels inside the result (`.transform`, see `types.jl`), so
 # rollout can replay it (see `_apply_input_transform!`, `dynamics/step.jl`).
 function _extended_data_propagator(
         z::_Input, y::_Target;
@@ -373,7 +373,7 @@ Fit a propagator.
   here, from `y` alone — self-contained, no `Embedding` needed. Returns an
   [`ExtendedDataDeltaPropagator`](@ref)/[`ExtendedDataValuePropagator`](@ref)/
   [`JointExtendedDataPropagator`](@ref) instead of the usual concrete type;
-  the fitted transform travels with it (`.std`), so rollout
+  the fitted transform travels with it (`.transform`), so rollout
   (`ExtendedDataDynamics`) can replay the same standardization.
 
   !!! note

@@ -227,7 +227,7 @@ end
 # inner propagator. We cannot dispatch on it like the three concrete Extended* types
 # above. Check the wrapped propagator instead.
 function Dynamics(embedding::Embedding, propagator::TransformedDataPropagator)
-    propagator.prop isa Union{
+    propagator.propagator isa Union{
         JointExtendedDataPropagator, ExtendedDataDeltaPropagator, ExtendedDataValuePropagator
     } && return ExtendedDataDynamics(embedding, propagator)
     return DataDynamics(embedding, propagator)

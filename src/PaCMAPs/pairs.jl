@@ -16,12 +16,14 @@
 # `xmin`/`xmax` are meaningless placeholders (`0`) on Branch A, matching the reference.
 
 """
-    _preprocess(X, apply_pca) -> (Xp, center, xmin, xmax, basis)
+    _preprocess(X, apply_pca) -> (Xp, center, xmin, xmax, basis, proj)
 
 Preprocess `X` (`D × n`) exactly as the reference package's `preprocess_X` does. See this
 file's header comment for the two branches. `basis` is the PCA components (`n_components ×
 D`) used only to build [`PCAInit`](@ref)'s embedding on Branch B, or `nothing` on Branch A
-(where the leading rows of the already-reduced `Xp` serve that role directly).
+(where the leading rows of the already-reduced `Xp` serve that role directly). `proj` is the
+Branch A projection (`r × D`, `Xp = proj * Xc`) that `predict` applies to new points, or
+`nothing` on Branch B.
 """
 function _preprocess(
         X::AbstractMatrix{T}, apply_pca::Bool, n_components::Int
@@ -30,8 +32,8 @@ function _preprocess(
     if D > 100 && apply_pca
         center = vec(mean(X; dims = 2))
         Xc = X .- center
-        Xp = _svd_reduce(Xc, min(100, D, size(Xc, 2)))
-        return Xp, center, zero(T), zero(T), nothing
+        Xp, proj = _svd_reduce(Xc, min(100, D, size(Xc, 2)))
+        return Xp, center, zero(T), zero(T), nothing, proj
     else
         xmin = minimum(X)
         X1 = X .- xmin
@@ -44,7 +46,7 @@ function _preprocess(
         center = vec(mean(X2; dims = 2))
         Xp = X2 .- center
         basis = _svd_reduce_basis(Xp, n_components)
-        return Xp, center, xmin, xmax, basis
+        return Xp, center, xmin, xmax, basis, nothing
     end
 end
 
@@ -63,7 +65,8 @@ function _svd_reduce(Xc::AbstractMatrix{T}, r::Int) where {T <: AbstractFloat}
     F = svd(Xc)
     U, S, V = F.U[:, 1:r], F.S[1:r], F.V[:, 1:r]
     _svd_flip!(U, V)
-    return Diagonal(S) * V'    # r × n — the reduced data, PCA/TruncatedSVD scores convention
+    # r × n scores (= U'Xc), and the r × D projection for new points (sklearn `transform`).
+    return Diagonal(S) * V', Matrix(U')
 end
 
 # Same SVD, returning only the component basis (n_components × D), for Branch B's

@@ -11,7 +11,7 @@ below); `pacmap_*` covers `PaCMAPs`.
 | `circle_*` | non-uniform unit circle, `N=300`, `d=1` | `VariableBwDiffusionMap` | `VBDM.m` (Octave) | `test_diffusion_maps_vbdm_parity.jl` |
 | `swissroll_*` | non-uniform Swiss roll, `N=1500`, `d=2` | `FixedBwDiffusionMap`, `VariableBwDiffusionMap` | pyDiffMap 0.2.0.1, `VBDM.m` | `test_diffusion_maps_swissroll_parity.jl` |
 | `pacmap_rng_*` | none (raw RNG streams) | `PaCMAPs`' NumPy-legacy MT19937 port | `numpy.random.RandomState` 2.0.2 | `test_pacmap_rng_parity.jl` |
-| `pacmap_pair_*`/`pacmap_grad_*`/`pacmap_snapshots_*`/`pacmap_lrt_*` | non-uniform Swiss roll, first `N=300` rows | `PaCMAPs`' loss/gradient kernel and weight schedule (**not** the Adam step — see below) | `pacmap` 0.9.1 | `test_pacmap_optimizer_parity.jl` |
+| `pacmap_pair_*`/`pacmap_grad_*`/`pacmap_snapshots_*`/`pacmap_lrt_*` | non-uniform Swiss roll, first `N=300` rows | `PaCMAPs`' loss/gradient kernel and weight schedule (bit-exact); Adam trajectory (to a tolerance — see below) | `pacmap` 0.9.1 | `test_pacmap_optimizer_parity.jl` |
 
 Both sets follow the same recipe: recreate one example manifold in the reference language
 and in Julia, run both on identical inputs with **identical neighbour semantics**, pin `ϵ`
@@ -408,14 +408,14 @@ there is no measured-agreement table for this fixture because there is nothing t
 
 ---
 
-## `pacmap_pair_*` / `pacmap_grad_*` / `pacmap_snapshots_*` / `pacmap_lrt_*` — loss/gradient
-and weight-schedule parity
+## `pacmap_pair_*` / `pacmap_grad_*` / `pacmap_snapshots_*` / `pacmap_lrt_*` — loss/gradient,
+weight-schedule and Adam-trajectory parity
 
 `PaCMAPs`' loss/gradient kernel (`_pacmap_grad!`) and 3-phase weight schedule
 (`_phase_weights`) are checked bit-for-bit against the installed reference `pacmap` package
 directly — no k-NN backend involved (Julia's exact search and the reference's approximate
 ANN backend are not comparable bit-for-bit; see `test_pacmap_pairs_parity.jl`, not this
-section, for that). **The Adam step itself is not part of this parity claim** — see below.
+section, for that). The Adam trajectory is checked to a tolerance, not bit for bit — see below.
 
 Dataset: first `N=300` rows of the already-checked-in `swissroll_x_ref.csv` (`D=3`). Fit with
 `pacmap.PaCMAP(n_neighbors=10, MN_ratio=0.5, FP_ratio=2.0, lr=1.0, num_iters=(100,100,250),
@@ -430,13 +430,14 @@ k-NN backend.
 
 `pacmap_snapshots_ref.csv`: 13 stacked `N×2` embedding blocks at the fit's own
 `intermediate_snapshots` checkpoints; block 1 is `Y0` (already `0.01`-scaled PCA init).
+Blocks 2–13 are the Adam trajectory test's targets.
 
 `pacmap_grad_ref.csv`: `pacmap_grad(Y0, pair_neighbors, pair_MN, pair_FP, w_NB, w_MN, w_FP)`
 called directly (bypassing the fit loop entirely), once per schedule phase's weight triple
 — `(2,1000,1)`, `(3,3,1)`, `(1,0,1)`. Each block is `(N+1)×2`; row `N+1` is the reference's
 own loss-hijacked row (`grad[-1,0] = loss.sum()`), not a gradient row.
 
-`pacmap_lrt_ref.csv`: **not currently used** by any test (see below) — kept as a byte-exact
+`pacmap_lrt_ref.csv`: optional; **not used** by any test (see below) — kept as a byte-exact
 `lr_t` reference in case bit-exact Adam parity is revisited later. Generation note for
 whoever regenerates it: `lr_t` must be extracted from a Numba-**compiled** replica of
 `update_embedding_adam`'s `lr_t` line (same argument types, `f4,f4,f4,i4`) — a naive
@@ -447,19 +448,14 @@ plain-Python hand computation gets this wrong (differs by ~1e-6 relative by `itr
 this mistake was made once already while building this fixture — regenerate via the
 `_lr_t_calc` `@numba.njit` helper in the recipe below, not a hand-rolled formula.
 
-**Why bit-exact parity stops at the gradient, and doesn't extend to the Adam step**:
-PaCMAP's reference Adam is a hand-rolled, non-standard variant (bias correction folded into
-the learning rate, `eps` outside the square root) whose exact floating-point behavior depends
-on Numba-compiled implementation details all the way down to which specific
-binary-exponentiation bit-order it uses for `β^t` (verified: Julia's own native
-`^(::Float32,::Integer)` uses a *different* repeated-squaring bit order and diverges from the
-reference by `itr≈5`; matching it exactly required hand-porting the specific right-to-left
-binary-exponentiation algorithm LLVM's `powi` intrinsic uses). Reproducing this was judged not
-worth the engineering cost for a single scalar whose effect on the final embedding is far
-below the noise floor the whole optimization already tolerates. `PaCMAPs` uses
-`Optimisers.jl`'s standard `Adam` instead, for both the default path and this package's own
-tests — `test_pacmap_optimizer_parity.jl`'s trajectory check is a functional sanity check
-(finite values, loss decreases), not a Python-parity claim.
+**Why the Adam step is checked to a tolerance, not bit for bit**: the reference Adam folds
+bias correction into the learning rate, `lr_t = lr·√(1-β2^t)/(1-β1^t)`, with `ε` outside the
+square root. That is Kingma & Ba's (2015, §2) "efficient version", with effective
+`ε̂ = ε/√(1-β2^t)`. `PaCMAPs` uses `Optimisers.Adam` and sets `ε̂` each step with
+`Optimisers.adjust!`. Without that, the trajectory differs from these snapshots by up to ~2%;
+with it, by ≤ ~2e-4. The rest of the gap is Numba's float32 promotion pattern, down to the
+bit order of its `β^t` repeated squaring (Julia's `^(::Float32,::Integer)` diverges by
+`itr≈5`). Matching that is not worth a hand-rolled optimizer.
 
 ### Regenerating
 

@@ -74,11 +74,16 @@ using Test
         end
     end
 
-    @testset "Branch A (D>100) is a documented, clear error for now" begin
-        Xwide = randn(Float32, 150, 60)
-        model_wide = fit(PaCMAP, Xwide, 2)
+    @testset "Branch A (D>100) projects new points with the training SVD" begin
+        Xwide = randn(MersenneTwister(1), Float32, 120, 60)
+        model_wide = fit(PaCMAP, Xwide, 2; rng = MersenneTwister(2))
         @test model_wide.basis === nothing    # confirms Branch A actually fired
-        @test_throws ArgumentError predict(model_wide, randn(Float32, 150, 3))
+        @test size(model_wide.proj) == (60, 120)
+        # Training columns replay `_preprocess` exactly: proj*(x - center) == stored X.
+        @test model_wide.proj * (Xwide .- model_wide.center)≈model_wide.X rtol=1e-4
+        Y_new = predict(model_wide, Xwide[:, 1:3])
+        @test size(Y_new) == (2, 3)
+        @test all(isfinite, Y_new)
     end
 
     @testset "dimension mismatch is rejected" begin

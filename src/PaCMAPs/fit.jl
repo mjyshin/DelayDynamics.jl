@@ -7,7 +7,7 @@ Build the initial `n_components × n` embedding per `init` — see [`PaCMAPInit`
 concrete subtypes for what each one does. `rng` is threaded through for [`RandomInit`](@ref)
 alone (the only stochastic case); the other three methods ignore it — accepting it uniformly
 across all four methods, rather than only where it's used, is what lets the call site pass
-one `effective_rng` without a special case, and is what makes `RandomInit` actually honor
+one `rng` without a special case, and is what makes `RandomInit` actually honor
 `fit`'s `rng=` kwarg (see [`RandomInit`](@ref)'s docstring for why this matters).
 """
 function _init_embedding(
@@ -49,6 +49,7 @@ function _init_embedding(
         row = view(Y, d, :)
         μ = mean(row)
         σ = std(row; corrected = false)    # population std (ddof=0), NOT Julia's default
+        σ = iszero(σ) ? one(σ) : σ         # sklearn `_handle_zeros_in_scale`
         row .= (row .- μ) ./ σ
     end
     return T(1e-4) .* Y
@@ -121,17 +122,27 @@ function _pacmap_graph_prep(
     n_neighbors_r < n ||
         throw(ArgumentError("n_neighbors ($n_neighbors_r) must be < n = $n"))
     n_MN = round(Int, n_neighbors_r * MN_ratio)
+    n_FP = round(Int, n_neighbors_r * FP_ratio)
+    # The stronger of the reference's two n_FP clamps (decide_num_pairs's, not
+    # generate_pair's weaker one) — this is what guarantees the FP rejection sampler
+    # terminates.
+    n_FP = min(n_FP, n - 1 - n_neighbors_r)
+    # Reference `decide_num_pairs`: Python `int()` truncation, same association order.
+    if n_neighbors_r + n_MN + n_FP ≥ n
+        @warn "n=$n is smaller than the total pair count " *
+              "($n_neighbors_r + $n_MN + $n_FP); reducing all three pair counts as the " *
+              "reference does."
+        q = n / (1 + MN_ratio + FP_ratio)
+        n_neighbors_r = floor(Int, q)
+        n_MN = floor(Int, q * MN_ratio)
+        n_FP = floor(Int, q * FP_ratio)
+    end
     n_MN == 0 &&
         @warn "n_MN=0 (n_neighbors=$n_neighbors_r, MN_ratio=$MN_ratio rounds to " *
               "zero mid-near pairs) — the paper identifies this as PaCMAP's one " *
               "sharp failure mode: without mid-near pairs, global structure is " *
               "not preserved (Wang et al. 2021, §8.3, Fig. 14). Raise n_neighbors " *
               "or MN_ratio unless this is deliberate."
-    n_FP = round(Int, n_neighbors_r * FP_ratio)
-    # The stronger of the reference's two n_FP clamps (decide_num_pairs's, not
-    # generate_pair's weaker one) — this is what guarantees the FP rejection sampler
-    # terminates.
-    n_FP = min(n_FP, n - 1 - n_neighbors_r)
     n_FP ≥ 1 || throw(ArgumentError(
         "n=$n, n_neighbors=$n_neighbors_r leave no room for further pairs (n_FP would be " *
         "$n_FP) — without further pairs there is no repulsive force and the embedding " *
@@ -147,15 +158,15 @@ function _pacmap_graph_prep(
     n ≥ 7 ||
         throw(ArgumentError("n=$n is too small: σ needs at least 6 other points (n ≥ 7)"))
 
-    Xp, center, xmin, xmax, basis = _preprocess(Xm, apply_pca, n_components)
+    Xp, center, xmin, xmax, basis, proj = _preprocess(Xm, apply_pca, n_components)
 
     idx, dist, tree = _knn_extra(Xp, n_neighbors_r)
     σ = _sigma(dist)
     neighbors = _sample_neighbor_pairs(idx, dist, σ, n_neighbors_r)
 
     return (;
-        T, D, n, n_components, n_neighbors_r, n_MN, n_FP, apply_pca,
-        Xp, center, xmin, xmax, basis, tree, σ, neighbors
+        D, n, n_components, n_neighbors_r, n_MN, n_FP, apply_pca,
+        Xp, center, xmin, xmax, basis, proj, tree, σ, neighbors
     )
 end
 
@@ -205,7 +216,7 @@ function _pacmap_run!(
         w_NB, w_MN, w_FP = T.(_phase_weights(itr, n_iters_t))
         _pacmap_grad!(grad, loss_step, Y, pairs, w_NB, w_MN, w_FP, backend)
         loss_history[:, itr + 1] .= loss_step
-        state = _adam_step!(Y, grad, state)
+        state = _adam_step!(Y, grad, state, itr + 1)
         if snap_pos ≤ length(snap_iters_r) && snap_iters_r[snap_pos] == itr + 1
             push!(snaps, copy(Y))
             snap_pos += 1
@@ -220,7 +231,7 @@ end
 """
     _pacmap_optimize(prep; init=PCAInit(), MN_ratio=0.5, FP_ratio=2.0, lr=1.0,
                       num_iters=(100,100,250), backend=SerialBackend(), snapshots=nothing,
-                      rng=nothing) -> PaCMAP
+                      rng=Random.default_rng()) -> PaCMAP
 
 The stochastic half of a PaCMAP fit, given an already-built [`_pacmap_graph_prep`](@ref)
 result `prep`: draws fresh mid-near/further-point pairs from `rng`, initializes `Y` (also
@@ -245,12 +256,11 @@ function _pacmap_optimize(
         num_iters::Union{Int, NTuple{3, Int}} = (100, 100, 250),
         backend::GradientBackend = SerialBackend(),
         snapshots::Union{Nothing, AbstractVector{Int}} = nothing,
-        rng::Union{Nothing, AbstractRNG} = nothing
+        rng::AbstractRNG = Random.default_rng()
 )
     n_iters_t = num_iters isa NTuple{3, Int} ? num_iters : (100, 100, num_iters)
     all(≥(0), n_iters_t) || throw(ArgumentError("num_iters entries must be ≥ 0"))
-    rng = something(rng, Random.default_rng())
-    T = prep.T
+    T = eltype(prep.Xp)
 
     mn = _sample_mn_pairs(prep.Xp, prep.n_MN, rng)
     fp = _sample_fp_pairs(prep.neighbors, prep.n_FP, rng)
@@ -263,9 +273,10 @@ function _pacmap_optimize(
     )
 
     return PaCMAP(
-        Y, prep.Xp, prep.center, T(prep.xmin), T(prep.xmax), prep.basis, prep.tree, prep.σ,
-        pairs_, prep.D, prep.n_neighbors_r, prep.n_MN, prep.n_FP, T(MN_ratio), T(FP_ratio),
-        T(lr), n_iters_t, prep.apply_pca, loss_history, snap_iters_final, snaps
+        Y, prep.Xp, prep.center, T(prep.xmin), T(prep.xmax), prep.basis, prep.proj,
+        prep.tree, prep.σ, pairs_, prep.D, prep.n_neighbors_r, prep.n_MN, prep.n_FP,
+        T(MN_ratio), T(FP_ratio), T(lr), n_iters_t, prep.apply_pca,
+        loss_history, snap_iters_final, snaps
     )
 end
 
@@ -294,14 +305,19 @@ Fit a PaCMAP embedding to `X` (`D × n`). MultivariateStats-style entry point.
   `predict`), only pair *selection* is skipped. The returned model's `n_neighbors`/`n_MN`/
   `n_FP` are read back from `pairs`' own shapes, not from `n_neighbors`/`MN_ratio`/`FP_ratio`
   above — those three kwargs are simply unused on this path.
-- `rng::Union{Nothing,AbstractRNG}=nothing`: the source of randomness for pair sampling AND
-  for `init=`[`RandomInit`](@ref)'s draw (the only stochastic `init`); `nothing` uses
-  `Random.default_rng()`. Passing the same `rng=` to two otherwise-identical calls gives a
-  bit-identical fit end to end, regardless of `init`.
+- `rng::AbstractRNG=Random.default_rng()`: the source of randomness for pair sampling AND
+  for `init=`[`RandomInit`](@ref)'s draw (the only stochastic `init`). Passing the same
+  `rng=` to two otherwise-identical calls gives a bit-identical fit end to end, regardless of
+  `init`.
 - `distance::Symbol=:euclidean`: only `:euclidean` is implemented; anything else throws.
 - `backend::GradientBackend=SerialBackend()`: see [`GradientBackend`](@ref).
 - `snapshots::Union{Nothing,AbstractVector{Int}}=nothing`: 0-based iteration numbers at which
   to checkpoint the embedding (stored in the returned model's `snapshot_iters`/`snapshots`).
+
+!!! note
+    When `n_neighbors + n_MN + n_FP ≥ n`, all three counts are reduced to
+    `⌊n/(1+MN_ratio+FP_ratio)⌋`-based values with a warning, as the reference's
+    `decide_num_pairs` does (e.g. `n=30` gives `(8, 4, 17)`, not `(10, 5, 19)`).
 """
 function fit(
         ::Type{PaCMAP},
@@ -315,7 +331,7 @@ function fit(
         apply_pca::Bool = true,
         init::PaCMAPInit = PCAInit(),
         pairs::Union{Nothing, PaCMAPPairs} = nothing,
-        rng::Union{Nothing, AbstractRNG} = nothing,
+        rng::AbstractRNG = Random.default_rng(),
         distance::Symbol = :euclidean,
         backend::GradientBackend = SerialBackend(),
         snapshots::Union{Nothing, AbstractVector{Int}} = nothing
@@ -336,7 +352,6 @@ function fit(
     end
 
     n_iters_t = num_iters isa NTuple{3, Int} ? num_iters : (100, 100, num_iters)
-    effective_rng = something(rng, Random.default_rng())
 
     # `pairs=` bypass: the caller supplies the whole graph, so none of `_pacmap_graph_prep`'s
     # neighbor-selection work applies — only `_preprocess` and a minimal σ-only k-NN query
@@ -363,7 +378,7 @@ function fit(
     n ≥ 7 ||
         throw(ArgumentError("n=$n is too small: σ needs at least 6 other points (n ≥ 7)"))
 
-    Xp, center, xmin, xmax, basis = _preprocess(Xm, apply_pca, n_components)
+    Xp, center, xmin, xmax, basis, proj = _preprocess(Xm, apply_pca, n_components)
     dist, tree = _knn_for_sigma(Xp)
     σ = _sigma(dist)
 
@@ -377,14 +392,14 @@ function fit(
     n_MN = size(pairs.mn, 1)
     n_FP = size(pairs.fp, 1)
 
-    Y = _init_embedding(init, Xp, basis, n_components, effective_rng)
+    Y = _init_embedding(init, Xp, basis, n_components, rng)
 
     loss_history, snap_iters_final, snaps = _pacmap_run!(
         Y, pairs, n_components, n, lr, n_iters_t, backend, snapshots
     )
 
     return PaCMAP(
-        Y, Xp, center, T(xmin), T(xmax), basis, tree, σ, pairs,
+        Y, Xp, center, T(xmin), T(xmax), basis, proj, tree, σ, pairs,
         D, n_neighbors_r, n_MN, n_FP, T(MN_ratio), T(FP_ratio), T(lr), n_iters_t,
         apply_pca, loss_history, snap_iters_final, snaps
     )

@@ -79,6 +79,14 @@ using Test
         end
     end
 
+    @testset "ReferenceInit maps a constant row to 0, not NaN (sklearn zero-scale rule)" begin
+        Y0 = vcat(fill(1.0f0, 1, 20), Float32.(reshape(1:20, 1, 20)))
+        model = fit(
+            PaCMAP, X32[:, 1:20], 2; init = ReferenceInit(Y0), num_iters = (0, 0, 0))
+        @test all(iszero, model.Y[1, :])
+        @test all(isfinite, model.Y)
+    end
+
     @testset "snapshots" begin
         model = fit(PaCMAP, X32, 2; num_iters = 50, snapshots = [0, 20, 250])
         @test model.snapshot_iters == [0, 20, 250]
@@ -125,6 +133,22 @@ using Test
         @test_throws ArgumentError fit(PaCMAP, X32, 2; n_neighbors = 199, FP_ratio = 0.001)
     end
 
+    @testset "small n reduces all pair counts as the reference's decide_num_pairs does" begin
+        # n=30: (10, 5, min(20, 19)) sums to 34 ≥ 30 → int(30/3.5·(1, 0.5, 2)) = (8, 4, 17).
+        model = @test_logs (:warn, r"reducing all three pair counts") match_mode=:any fit(
+            PaCMAP, X32[:, 1:30], 2; num_iters = (0, 0, 0))
+        @test (model.n_neighbors, model.n_MN, model.n_FP) == (8, 4, 17)
+        # n=36: 34 < 36, counts unchanged.
+        model = fit(PaCMAP, X32[:, 1:36], 2; num_iters = (0, 0, 0))
+        @test (model.n_neighbors, model.n_MN, model.n_FP) == (10, 5, 20)
+    end
+
+    @testset "PaCMAPPairs rejects arrays without n columns" begin
+        nb = ones(Int32, 2, 10)
+        @test_throws DimensionMismatch PaCMAPPairs(nb, ones(Int32, 1, 9), ones(Int32, 1, 10), 10)
+        @test_throws DimensionMismatch PaCMAPPairs(ones(Int32, 2, 11), nb[1:1, :], nb, 10)
+    end
+
     @testset "n_MN=0 warns rather than silently dropping global-structure preservation" begin
         # n_neighbors=1, MN_ratio=0.01 => n_MN = round(0.01) = 0.
         @test_logs (:warn, r"n_MN=0") match_mode=:any fit(
@@ -162,8 +186,10 @@ using Test
         Xc = randn(Float64, 150, 300)
         Xc .-= mean(Xc, dims = 2)    # _svd_reduce expects already-centered input
         r = 20
-        Xp = DelayDynamics.PaCMAPs._svd_reduce(Xc, r)
+        Xp, proj = DelayDynamics.PaCMAPs._svd_reduce(Xc, r)
         @test size(Xp) == (r, 300)
+        @test size(proj) == (r, 150)
+        @test proj * Xc≈Xp atol=1e-8    # same projection `predict` applies to new points
         # Xp = Diagonal(S)*V' for Xc's top-r {values,vectors}: its own singular values must
         # equal Xc's top r exactly (V' has orthonormal rows, so left-scaling by Diagonal(S)
         # cannot change the singular values) — a sign-convention-independent identity that

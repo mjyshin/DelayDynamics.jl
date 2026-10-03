@@ -2,6 +2,7 @@ using DelayDynamics
 using DelayDynamics.PaCMAPs: PaCMAPPairs, SerialBackend,
                              _pacmap_grad!, _phase_weights, _adam_state, _adam_step!
 using DelimitedFiles
+using LinearAlgebra: norm
 using Test
 
 # Tier 1: bit-exact parity of the loss/gradient kernel and the 3-phase weight schedule
@@ -11,10 +12,9 @@ using Test
 # what proves the loss/gradient math itself is a faithful port, independent of the optimizer
 # and of the (unavoidably non-bit-portable) k-NN backend.
 #
-# The Adam STEP itself is NOT chased for bit-exact parity: PaCMAPs uses Optimisers.jl's
-# standard Adam rather than reproducing the reference's hand-rolled, Numba-specific
-# floating-point promotion pattern — see adam.jl's header comment. The trajectory test below
-# is a simple functional sanity check (loss decreases, no NaNs), not a Python-parity claim.
+# The Adam trajectory is checked to a tolerance, not bit for bit: `Optimisers.Adam` with
+# ε̂ = ε/√(1-β2^t) set by `adjust!` is the reference's algorithm, but not its Numba
+# floating-point promotion pattern.
 #
 # See fixtures/README.md for the exact regeneration recipe (pacmap 0.9.1, random_state=
 # 20260525, NUMBA_NUM_THREADS=1, first 300 rows of swissroll_x_ref.csv).
@@ -29,7 +29,7 @@ function _load_pairs_coo(path::AbstractString, n::Int, k::Int)
     return reshape(Int32.(ref[:, 2] .+ 1), k, n)
 end
 
-@testset "PaCMAPs optimizer — gradient/weight-schedule parity with reference pacmap; Adam sanity" begin
+@testset "PaCMAPs optimizer — gradient/weight-schedule/Adam parity with reference pacmap" begin
     N = 300
     n_neighbors, n_MN, n_FP = 10, 5, 20
 
@@ -38,9 +38,11 @@ end
     fp = _load_pairs_coo(joinpath(_FIXDIR, "pacmap_pair_fp_ref.csv"), N, n_FP)
     pairs = PaCMAPPairs(nbrs, mn, fp, N)
 
-    # 13 stacked N×2 blocks; block 1 (offset 0) is Y0, already 0.01-scaled.
+    # 13 stacked N×2 blocks, one per iteration in `snap_iters`; block 1 is Y0 (0.01-scaled).
+    snap_iters = [0, 10, 30, 60, 100, 120, 140, 170, 200, 250, 300, 350, 450]
     snaps_flat = readdlm(joinpath(_FIXDIR, "pacmap_snapshots_ref.csv"), ',', Float32)
-    Y0 = permutedims(snaps_flat[1:N, :])    # -> 2×N
+    snaps_ref = [permutedims(snaps_flat[((b - 1) * N + 1):(b * N), :]) for b in 1:13]
+    Y0 = snaps_ref[1]    # -> 2×N
 
     @testset "_phase_weights matches find_weight at the phase boundaries" begin
         num_iters = (100, 100, 250)
@@ -80,26 +82,24 @@ end
         end
     end
 
-    @testset "Adam trajectory — functional sanity (not a Python-parity claim)" begin
+    @testset "Adam trajectory matches the reference snapshots" begin
         num_iters = (100, 100, 250)
-        total_iters = sum(num_iters)
         Y = copy(Y0)
         state = _adam_state(Y, 1.0f0)
         grad = zeros(Float32, 2, N)
         loss = zeros(Float64, 3)
 
-        losses = Float64[]
-        for itr in 0:(total_iters - 1)
+        rel_err = Float64[]
+        for itr in 0:(sum(num_iters) - 1)
             w_NB, w_MN, w_FP = _phase_weights(itr, num_iters)
             _pacmap_grad!(grad, loss, Y, pairs, w_NB, w_MN, w_FP)
-            state = _adam_step!(Y, grad, state)
-            push!(losses, sum(loss))
+            state = _adam_step!(Y, grad, state, itr + 1)
+            b = findfirst(==(itr + 1), snap_iters)
+            isnothing(b) || push!(rel_err, norm(Y - snaps_ref[b]) / norm(snaps_ref[b]))
         end
 
-        @test all(isfinite, Y)
-        @test all(isfinite, losses)
-        # Phase 3 (local-structure refinement, w_MN=0) should end with a lower neighbor+further
-        # loss than where phase 3 started — a coarse "did this actually optimize" check.
-        @test losses[end] < losses[201]
+        @test length(rel_err) == 12
+        # Observed max ≈ 2e-4; a bare-ε `Optimisers.Adam` gives ≈ 2e-2 here.
+        @test maximum(rel_err) < 1e-3
     end
 end

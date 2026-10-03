@@ -1,7 +1,7 @@
 # Tests for the leave-one-out residual correction shared by the noise fits.
 
 using DelayDynamics
-using DelayDynamics.HeteroscedasticGPs: _hat_diag, _loo_correct_residual,
+using DelayDynamics.HeteroscedasticGPs: _hat_diag, _log_target_offset,
                                         _studentize_residual   # private; imported for testing
 using Test
 using LinearAlgebra
@@ -38,13 +38,23 @@ end
             gp = fit(AbstractHomoscedasticGP, X, y)
             R = reshape(y .- mean(gp.ρ(X)), 1, :)
             hat = reshape(_hat_diag(gp.ρ, gp.θ.ϵ^2), 1, :)
-            mse .+= [mean(abs2, R), mean(abs2, _loo_correct_residual(R, hat)),
+            mse .+= [mean(abs2, R), mean(abs2, R ./ (1 .- hat)),
                 mean(abs2, _studentize_residual(R, hat))] ./ n_draws
         end
 
         err = abs.(mse .- σ²_true)
         @test mse[1] < σ²_true < mse[2]
         @test err[3] < min(err[1], err[2])
+    end
+
+    @testset "MLHGP log-target offset κ(h)" begin
+        # κ(h) = E log(½[(1−h)U² + 1 + h]), U ~ N(0,1): κ(1) = 0 exactly, κ rises with h,
+        # and a Monte Carlo average matches the quadrature
+        @test _log_target_offset(1.0) == 0
+        @test _log_target_offset(0.0) ≈ -0.1596940007 atol = 1e-8
+        @test issorted(_log_target_offset.(0:0.1:1))
+        u = randn(MersenneTwister(1), 10^6)
+        @test mean(@. log((0.7 * u^2 + 1.3) / 2)) ≈ _log_target_offset(0.3) atol = 2e-3
     end
 
     @testset "coupled fit stays finite/PSD under near-duplicate points" begin

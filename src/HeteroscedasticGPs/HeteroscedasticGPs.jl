@@ -8,6 +8,7 @@ using JLD2
 using LinearAlgebra
 using Optim
 using ParameterHandling
+using QuadGK: quadgk
 using Random
 using SpecialFunctions
 using Statistics

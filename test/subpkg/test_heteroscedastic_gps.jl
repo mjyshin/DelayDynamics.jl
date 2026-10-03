@@ -114,11 +114,10 @@ using Distributions: Normal
         f1(x) = sin(2π * x)
 
         @testset "AbstractMLHGP: recovered noise level is close to truth" begin
-            # Averaged over many draws (a single draw is too noisy). Threshold is generous
-            # relative to the ~2% typical bias measured in §4, but tight enough to fail if either the LOO
-            # correction or the θ.ϵ/g̃² units fix (both landed together — see this
-            # function's source comment) regresses: without them, this configuration's
-            # mean relative bias is roughly -17% (LOO missing) to -50%+ (units bug alone).
+            # Averaged over many draws (a single draw is too noisy). The threshold is generous
+            # next to the ~3% bias measured in coupled_noise.md §4, but fails if the κ(H)
+            # log-target offset (about -18% without it) or the θ.ϵ/g̃² units fix (-50%+)
+            # regresses.
             N = 25
             n_draws = 20
             ϵ_hat = Vector{Float64}(undef, n_draws)
@@ -195,7 +194,7 @@ using Distributions: Normal
     @testset "fit(GaussianProcess) dispatcher" begin
         @test Heteroscedastic() === ImprovedMLHGP()
         gp_iml = fit(GaussianProcess, ColVecs(X), y; noise = ImprovedMLHGP())
-        gp_ml = fit(GaussianProcess, ColVecs(X), y; noise = MLHGP(max_iter = 3))
+        gp_ml = fit(GaussianProcess, ColVecs(X), y; noise = MLHGP(max_iter = 3, refit = 1))
         gp_hom = fit(GaussianProcess, ColVecs(X), y; noise = Homoscedastic())
 
         @test gp_iml isa AbstractImprovedMLHGP
@@ -203,6 +202,7 @@ using Distributions: Normal
         @test gp_hom isa AbstractHomoscedasticGP
 
         @test_throws TypeError fit(GaussianProcess, ColVecs(X), y; noise = :unknown)
+        @test_throws ArgumentError fit(AbstractMLHGP, ColVecs(X), y; refit = 0)
     end
 
     @testset "Raw-matrix warning" begin

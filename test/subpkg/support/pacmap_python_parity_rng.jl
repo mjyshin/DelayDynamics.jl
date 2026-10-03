@@ -5,8 +5,7 @@ if !@isdefined(NumpyLegacyMT19937)
 
     ## NumPy-legacy MT19937 ##
 
-    # Constants for the standard MT19937 generator. These are the reference algorithm's own
-    # constants (Matsumoto & Nishimura 1998), unrelated to PaCMAP itself.
+    # Standard MT19937 constants (Matsumoto & Nishimura 1998).
     const _MT_N = 624
     const _MT_M = 397
     const _MT_MATRIX_A = 0x9908b0df
@@ -16,34 +15,13 @@ if !@isdefined(NumpyLegacyMT19937)
     """
         NumpyLegacyMT19937(seed) -> NumpyLegacyMT19937
 
-    Bit-exact port of NumPy's legacy `RandomState`'s Mersenne Twister (MT19937).
-
-    Test-only — validates [`DelayDynamics.PaCMAPs`](@ref)'s pair-sampling logic against the
-    reference Python package. **Not a general-purpose RNG**: MT19937 is not a modern generator,
-    and the reseed-per-pair scheme this type exists to replicate is a Python-internal
-    reproducibility workaround, not something ordinary sampling benefits from — `PaCMAPs`' own
-    `rng=<any AbstractRNG>` is the real, shipped mechanism.
-
-    Julia's own `Random.MersenneTwister` is a different generator (dSFMT-19937) and does not
-    produce this stream — this type is a from-scratch, self-contained implementation.
-
-    # Algorithm
-    Seeding is the standard MT19937 `init_genrand` recurrence (Julia's `RandomState.seed(int)`
-    does **not** use the array/key-digest `init_by_array` path — that path fires only for
-    non-scalar or out-of-range seeds). Word generation is the standard twist-and-temper. Bounded
-    draws (`randint`) use masked rejection: build the smallest `2^k-1` mask covering the range,
-    draw-and-mask, and reject-and-redraw until the masked value fits. Numba's `@njit`-mode
-    `np.random.seed`/`np.random.randint` implement exactly this algorithm (confirmed by reading
-    `numba/_random.c` and `numba/cpython/randomimpl.py`, both carrying explicit "match np.random"
-    comments), and this port's output was checked against live `numpy.random.RandomState` output
-    across dozens of `(seed, bound)` combinations at long draw counts — see
-    `test_pacmap_rng_parity.jl`.
+    Bit-exact port of NumPy's legacy `RandomState` MT19937, as Numba's `@njit` mode runs it
+    (`numba/_random.c`). Seeding uses `init_genrand`, not `init_by_array`. Not
+    `Random.MersenneTwister`, which is dSFMT.
 
     !!! warning
-        `high == 1` is not handled specially. NumPy's `RandomState.randint(1)` draws (and
-        discards) one word; Numba's `@njit`-mode `randint(1)` returns `0` without drawing at
-        all. The reference PaCMAP package never calls with `high == 1` (its smallest bound is
-        `high = n ≥ 6`), so this divergence is asserted against in tests rather than replicated.
+        `high == 1` is not handled: NumPy's `randint(1)` draws one word, Numba's draws none.
+        The reference never calls it with `high < 6`, so [`next_bounded!`](@ref) throws.
     """
     mutable struct NumpyLegacyMT19937
         mt::Vector{UInt32}    # 624 words of state
@@ -59,13 +37,7 @@ if !@isdefined(NumpyLegacyMT19937)
     """
         _mt_seed!(r, seed) -> r
 
-    Reseed `r` in place with NumPy's legacy `RandomState.seed(seed)` algorithm (`init_genrand`).
-
-    `seed` is reduced modulo `2^32` before use, matching Numba's `unsigned int` seed parameter
-    (NumPy's own `RandomState.seed` raises for a seed outside `[0, 2^32-1]` instead — Numba's
-    wraparound is what the reference's own `random_state=`-seeded code path actually goes
-    through, since PaCMAP reseeds inside `@njit` code, so wraparound is replicated rather than
-    the error).
+    Reseed `r` as `RandomState.seed`; `seed` wraps modulo `2^32` (Numba's behavior).
     """
     function _mt_seed!(r::NumpyLegacyMT19937, seed::Integer)
         s = UInt32(mod(seed, UInt64(2)^32))
@@ -80,7 +52,7 @@ if !@isdefined(NumpyLegacyMT19937)
         return r
     end
 
-    # One MT19937 twist pass, in place. Standard algorithm; no PaCMAP-specific behavior.
+    # One MT19937 twist pass, in place.
     function _mt_twist!(mt::Vector{UInt32})
         @inbounds for i in 1:_MT_N
             y = (mt[i] & _MT_UPPER_MASK) | (mt[mod1(i + 1, _MT_N)] & _MT_LOWER_MASK)
@@ -117,10 +89,8 @@ if !@isdefined(NumpyLegacyMT19937)
     """
         next_double!(r::NumpyLegacyMT19937) -> Float64
 
-    Draw the next value in `[0, 1)`, matching `numpy.random.RandomState.random_sample`.
-
-    Consumes two 32-bit words: `((a >> 5) * 2^26 + (b >> 6)) / 2^53`, NumPy's own construction
-    for a 53-bit-mantissa double from two MT19937 words.
+    Draw the next value in `[0, 1)` as `RandomState.random_sample`, from two words:
+    `((a >> 5) * 2^26 + (b >> 6)) / 2^53`.
     """
     function next_double!(r::NumpyLegacyMT19937)
         a = next_uint32!(r) >> 5
@@ -131,14 +101,9 @@ if !@isdefined(NumpyLegacyMT19937)
     """
         next_bounded!(r::NumpyLegacyMT19937, high::Integer) -> Int
 
-    Draw a uniform integer in `[0, high)`, matching `numpy.random.RandomState.randint(high)`.
-
-    Masked rejection: build the smallest `2^k - 1 ≥ high - 1` bitmask, draw a word, mask its low
-    bits (not shift off its high bits — masking the low bits is what NumPy and Numba both do,
-    and is the detail a naive port most often gets backwards), and reject-and-redraw until the
-    masked value is `≤ high - 1`.
-
-    `high` must be `≥ 2` — see the `high == 1` warning on [`NumpyLegacyMT19937`](@ref).
+    Draw a uniform integer in `[0, high)` as `RandomState.randint(high)`: mask the low bits of
+    each word with the smallest `2^k - 1 ≥ high - 1`, and redraw until it fits. Requires
+    `high ≥ 2`.
     """
     function next_bounded!(r::NumpyLegacyMT19937, high::Integer)
         high ≥ 2 || throw(ArgumentError(
@@ -158,8 +123,7 @@ if !@isdefined(NumpyLegacyMT19937)
         end
     end
 
-    # Extends `DelayDynamics.PaCMAPs`' own (unexported) RNG dispatch seam — see that function's
-    # docstring in `src/PaCMAPs/pairs.jl` — with the one method that no longer lives in `src/`.
+    # Test seam in src/PaCMAPs/pairs.jl.
     function DelayDynamics.PaCMAPs._randint1(r::NumpyLegacyMT19937, n::Integer)
         next_bounded!(r, n) + 1
     end

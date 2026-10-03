@@ -347,6 +347,17 @@ end
     @test outdim(emb.encoder) == 4
 end
 
+@testset "PCAReducer: n_components above the numerical rank warns, returns the rank" begin
+    # Delay windows of two incommensurate sinusoids have rank 4.
+    t = 0:0.05:60
+    y_q = reshape(sin.(t) .+ 0.5 .* sin.(sqrt(2) .* t), :, 1)
+    emb = @test_logs (:warn, r"numerical rank only supports 4") match_mode=:any Embedding(
+        StateSpaceSet(y_q), 20, 1;
+        reduce_delay = PCAReducer(n_components = 10), reduce_phase = nothing)
+    @test dimension(emb.z) == 4
+    @test dimension(predict(emb.encoder, StateSpaceSet(y_q))) == 4
+end
+
 @testset "reduce_delay / reduce_phase partial reduction" begin
     Random.seed!(11)
     n_vars2, N2 = 5, 150

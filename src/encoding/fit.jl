@@ -286,10 +286,9 @@ function PaCMAPReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Re
         min_components, kwargs)
 end
 
-# PCA keyword bundle. `n_components`, when set, is authoritative (`maxoutdim`); `pratio`
-# is used only when it's not. `maxoutdim` alone isn't enough to make `n_components`
-# authoritative, since `fit(PCA, ...)` always applies some `pratio` cutoff underneath it
-# (0.99 by default) — so `pratio` is pinned to 1.0 whenever `n_components` is set.
+# PCA keyword bundle: `maxoutdim = n_components` with `pratio = 1.0` (`fit(PCA, ...)` applies
+# 0.99 otherwise), else `pratio`. `pratio = 1.0` still stops at the numerical rank;
+# `_fit_one_reducer` warns when that is below `n_components`.
 function _pca_kw(spec::Reducer)
     kw = spec.kwargs
     if spec.n_components === nothing

@@ -350,9 +350,11 @@ tolerance, large enough to mask a later regression.
 
 Validating this package's pair-sampling logic against the reference PaCMAP package's own
 (NumPy-legacy-RNG-seeded) `random_state=` runs depends on a from-scratch, bit-exact Julia
-port of NumPy's legacy `RandomState`'s Mersenne Twister — see
-`test/subpkg/support/pacmap_python_parity_rng.jl`'s header comment for what it is and why it
-lives in `test/` rather than as a shipped `random_state=` kwarg on `fit(PaCMAP, ...)`. These
+port of NumPy's legacy `RandomState`'s Mersenne Twister, in
+`test/subpkg/support/pacmap_python_parity_rng.jl`. It lives in `test/`, not as a shipped
+`random_state=` kwarg, because the reference's approximate k-NN, randomized SVD and Adam ε
+differ from this package's, so no seed could reproduce a whole Python run; the port checks
+pair sampling only. These
 fixtures are the ground truth for the port alone, checked in isolation from anything
 PaCMAP-specific (no pairs, no embedding, no k-NN) — deliberately, so a failure here can never
 be confused with a PaCMAP algorithm bug.

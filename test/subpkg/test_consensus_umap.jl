@@ -106,4 +106,14 @@ using UMAP
         push!(pts, fill(1000.0, 3))
         @test norm(spatial_median(pts)) < 1.0
     end
+
+    @testset "spatial_median reaches a fixed point on Float32 input" begin
+        Random.seed!(6)
+        pts = [randn(Float32, 3) .+ 1000.0f0 for _ in 1:20]
+        m = spatial_median(pts)
+        @test eltype(m) == Float32
+        @test spatial_median(pts; maxiter = 150) == m
+        @test spatial_median(pts; maxiter = 151) == m
+        @test m ≈ spatial_median([Float64.(p) for p in pts]) rtol = 1.0e-6
+    end
 end

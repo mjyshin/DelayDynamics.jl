@@ -45,6 +45,8 @@ calling this repeatedly on slowly-changing inputs (e.g. inside an outer fixed-po
 iteration) to converge in a handful of steps instead of restarting from scratch each time.
 
 Returns the median as a `Vector{T}` of the same length as each input vector.
+`Float16`/`Float32` input is iterated in `Float64`, so the default `tol` stays reachable
+for points far from the origin.
 """
 function spatial_median(
         pts::AbstractVector{<:AbstractVector{T}};
@@ -75,6 +77,12 @@ function spatial_median(
         M = M_new
     end
     return M
+end
+
+# Float32 spacing at |x| ≳ 100 exceeds the default `tol`, so the iterates never settle.
+function spatial_median(pts::AbstractVector{<:AbstractVector{T}};
+        init::AbstractVector{T} = mean(pts), kwargs...) where {T <: Union{Float16, Float32}}
+    return T.(spatial_median([Float64.(p) for p in pts]; init = Float64.(init), kwargs...))
 end
 
 ## Procrustes alignment ##

@@ -448,6 +448,7 @@ sol[end]                # last trajectory
 sol(t)                  # EnsembleSlice — time slice
 sol(t1:t2)              # EnsembleDelaySolution — time subset
 Array(sol.y)            # (D, n_t, n_traj) materialized
+plot(sol; var=:y)       # median, quantile ribbons, samples (needs Plots.jl; see `?RecipesBase.apply_recipe`)
 ```
 
 `length(sol)` returns the number of trajectories.

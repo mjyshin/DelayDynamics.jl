@@ -3,20 +3,9 @@
 """
     _phase_weights(itr, num_iters) -> (w_NB, w_MN, w_FP)::NTuple{3,Float32}
 
-The reference package's `find_weight`, with `itr` **0-indexed** (`0:total_iters-1`) exactly
-as the reference uses it — do not shift it to 1-indexed before calling this.
-
-`num_iters = (phase_1_iters, phase_2_iters, phase_3_iters)`. Phase 1 (`itr < phase_1_iters`)
-ramps `w_MN` from `1000` toward (but never reaching) `3`: `t = itr/phase_1_iters` ranges over
-`0, 1/phase_1_iters, …, (phase_1_iters-1)/phase_1_iters` — **`t` never equals 1**, so `w_MN`
-at the *last* phase-1 iteration is `1000·(1/phase_1_iters) + 3·(1 - 1/phase_1_iters)`, not
-`3`. At the default `phase_1_iters=100` that's `12.97`, not `3.0` — do not "simplify" this to
-a `range(1000, 3; length=phase_1_iters)`, which silently gives the wrong endpoint. `w_NB=2,
-w_FP=1` throughout phase 1. Phase 2: `w_NB=w_MN=3, w_FP=1`. Phase 3 (and beyond):
-`w_MN=0, w_NB=w_FP=1`.
-
-Verified bit-exact against the reference `pacmap_grad`'s own weight inputs (dumped at each
-phase's start) — see `test_pacmap_optimizer_parity.jl`.
+The reference's `find_weight` for 0-based `itr`. Phase 1 ramps `w_MN` from 1000 toward 3 but
+ends at 12.97 for 100 iterations, not 3; see test_pacmap_optimizer_parity.jl
+"_phase_weights matches find_weight".
 """
 function _phase_weights(itr::Int, num_iters::NTuple{3, Int})
     phase1, phase2, _ = num_iters

@@ -18,6 +18,9 @@ A fitted encoder paired with its phase-space representation
 - `encoder::Encoder{T}` — the fitted encoder pipeline
 - `z::StateSpaceSet{P, T}` — phase-space embedding (`n′` time samples in `P` dims)
 
+`plot(emb; idxs, t0, tgrad, talpha)` draws `z` against time or as a 2D/3D phase-space path
+(needs Plots.jl; see `?RecipesBase.apply_recipe`).
+
 !!! warning
     A `NaN`-containing delay point (from `missing`/`NaN` in the input) is excluded from
     `reduce_delay`/`reduce_phase` fitting, and comes out as a `NaN` phase coordinate in

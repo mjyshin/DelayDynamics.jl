@@ -48,6 +48,7 @@ Random.seed!(20260525)
         include("dynamics/test_dynsys.jl")
         include("dynamics/test_sciml.jl")
         include("dynamics/test_exogenous_yt.jl")
+        include("dynamics/test_plotting.jl")
     end
 
     @testset "Evaluation" begin

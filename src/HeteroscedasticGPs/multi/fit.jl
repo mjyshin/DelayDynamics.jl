@@ -75,7 +75,8 @@ function _fit_pc_var(n::ImprovedMLHGP, X, S; kwargs...)
     [fit(AbstractHomoscedasticGP, X, abs.(S[k, :]) .^ n.v; kwargs...) for k in axes(S, 1)]
 end
 function _fit_pc_var(n::MLHGP, X, S; kwargs...)
-    [fit(AbstractMLHGP, X, S[k, :]; n.max_iter, n.tol, kwargs...) for k in axes(S, 1)]
+    [fit(AbstractMLHGP, X, S[k, :]; n.max_iter, n.tol, n.refit, kwargs...)
+     for k in axes(S, 1)]
 end
 
 # LOO posterior mean of an SO homoscedastic GP at its own training inputs (R&W eq. 5.12)

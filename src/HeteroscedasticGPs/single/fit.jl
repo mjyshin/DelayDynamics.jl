@@ -109,7 +109,7 @@ end
 ## AbstractMLHGP training ##
 
 """
-    fit(::Type{AbstractMLHGP}, X, y; max_iter=20, tol=1e-4, θ_init=NamedTuple(),
+    fit(::Type{AbstractMLHGP}, X, y; max_iter=20, tol=1e-4, refit=2, θ_init=NamedTuple(),
         kernel=SEKernel(), δ=1e-9, δ_max=1e-3, kwargs...)
 
 Train an AbstractMLHGP (Kersting et al. 2007) using the EM-like loop in Algorithm 1.
@@ -119,23 +119,21 @@ Returns a [`SOMLHGP`](@ref).
 assumed, with an ambiguity warning).
 
 Algorithm per iteration:
-1. Get posterior mean `μ_y` and latent variance `σ²_f` from the current signal GP.
-2. LOO-correct the residual `r = y − μ_y` (see [`_hat_diag`](@ref)/
-   [`_loo_correct_residual`](@ref)): `μ_y` is the signal GP's own posterior mean at its
-   own training points, so `r` is attenuated by each point's hat-matrix leverage `H_ii`
-   before this correction. Form `g²ᵢ = ½[rᵢ² + σ²_fi + ϵ²_i]` from the corrected `r`, then
-   `zᵢ = log(max(g²ᵢ, ϵ))`.
-3. Fit a noise GP on `(X, z)`.
-4. Predict `g̃²ᵢ = max(0, exp(μ_z(xᵢ)))` at training points.
+1. Get posterior mean `μ_y`, latent variance `σ²_f` and hat diagonal `H` from the current
+   signal GP with per-point noise `D`.
+2. Form `g²ᵢ = ½[rᵢ² + σ²_fi + Dᵢ]` from the raw residual `r = y − μ_y`, then
+   `zᵢ = log(g²ᵢ) − κ(Hᵢ)` with the Jensen offset [`_log_target_offset`](@ref).
+3. Fit a noise GP on `(X, z)`. Iterations after the first `refit` keep its hyperparameters
+   and only update its posterior.
+4. Predict `g̃²ᵢ = exp(μ_z(xᵢ))` at training points.
 5. Refit the signal GP with diagonal noise `Diagonal(g̃²)`.
 6. Convergence: `‖log.(g̃²_new) − log.(g̃²_prev)‖ / (‖log.(g̃²_prev)‖ + ϵ) < tol`.
 
 Stops after `max_iter` iterations regardless of convergence.
 
-Step 2's LOO correction is not in Kersting et al. (2007). It is known to over-correct:
-`σ²_fi = Hᵢᵢ·ϵ²_i` exactly at a training point, so the raw `E[r²ᵢ + σ²_fi] = ϵ²_i`
-already. It stays because it happens to offset the separate downward (Jensen) bias of
-the log targets in step 2. See `docs/src/coupled_noise.md` §4 before changing it.
+At a training point `σ²_fi = Hᵢ·Dᵢ`, so `E[g²ᵢ] = Dᵢ` with the raw residual. The noise GP
+is fit to `log g²`, whose expectation is lower by `κ(Hᵢ)`; step 2 removes that offset. See
+`docs/src/coupled_noise.md` §4.
 
 Defaults to `SEKernel()`, like [`fit(::Type{AbstractHomoscedasticGP})`](@ref) — see
 that docstring for why the higher-level constructors default to `Matern52Kernel()` instead.
@@ -146,6 +144,7 @@ function fit(
         y::AbstractVector{<:Real};
         max_iter::Int = 20,
         tol::Real = 1.0e-4,
+        refit::Int = 2,
         θ_init::NamedTuple = NamedTuple(),
         kernel::Kernel = SEKernel(),
         δ::Real = 1.0e-9,
@@ -154,6 +153,8 @@ function fit(
 )
     max_iter ≥ 1 ||
         throw(ArgumentError("MLHGP requires max_iter ≥ 1 (got $max_iter); the EM loop must run at least once to fit the noise GP"))
+    refit ≥ 1 ||
+        throw(ArgumentError("MLHGP requires refit ≥ 1 (got $refit); the first iteration must fit the noise GP"))
     X_mat = _to_colmajor(X_raw)
     X = ColVecs(X_mat)   # wrap once; never re-wrapped inside primitives
     n = length(y)
@@ -171,12 +172,10 @@ function fit(
     gp_2 = gp_1   # placeholder; will be overwritten after first noise-GP fit
     g̃² = ϵ²
 
-    for _ in 1:max_iter
+    for iter in 1:max_iter
         g̃²_prev = g̃²
 
-        # Step 1-2: predictive variance at training points
-        # Use AbstractGPs directly for latent-only σ²_f. Then add per-point ϵ² explicitly
-        # so the formula is correct regardless of θ_f.ϵ being scalar or vector.
+        # Step 1-2: latent variance at training points, plus per-point ϵ² explicitly.
         # Use an explicit T-typed jitter. AbstractGPs' bare `gp_1.ρ(X)` defaults to a
         # hardcoded `Float64` `1e-18`, which would silently promote σ²_f (and everything
         # downstream) to Float64, even when fitting in Float32. The kernel itself can leak
@@ -185,32 +184,30 @@ function fit(
         μ_y, σ²_f = AbstractGPs.mean_and_var(gp_1.ρ(X, T(1.0e-18)))
         μ_y = _as_eltype(T, μ_y)
         σ²_f = _as_eltype(T, σ²_f)
-        σ²_y = σ²_f .+ ϵ²
+        hat = _hat_diag(gp_1.ρ, T.(gp_1.θ.ϵ) .^ 2)
 
-        # LOO-correct the residual before squaring it into g² (see this function's
-        # docstring §2, and coupled_noise.md §4): μ_y is gp_1's
-        # own posterior mean at its own training points, so `y - μ_y` is attenuated by
-        # each point's hat-matrix leverage before this correction.
-        r = T.(y .- μ_y)
-        hat = T.(_hat_diag(gp_1.ρ, T.(gp_1.θ.ϵ) .^ 2))
-        r = vec(_loo_correct_residual(reshape(r, 1, :), reshape(hat, 1, :)))
-
-        g² = @. (abs2(r) + σ²_y) / 2
-        z = log.(max.(g², eps(eltype(g²))))
+        g² = @. (abs2(y - μ_y) + σ²_f + ϵ²) / 2
+        z = @. T(log(max(g², eps(T))) - _log_target_offset(hat))
 
         # Step 3: noise GP on log noise variances
-        gp_2 = fit(AbstractHomoscedasticGP, X, z; θ_init = θ_init,
-            kernel = kernel, δ = δ, δ_max = δ_max, kwargs...)
+        if iter ≤ refit
+            gp_2 = fit(AbstractHomoscedasticGP, X, z; θ_init = θ_init,
+                kernel = kernel, δ = δ, δ_max = δ_max, kwargs...)
+        else
+            θ_z = (gp_2.θ..., m = mean(z))
+            ρ_z, δ_z = _fit_with_jitter(zero(T), δ_max) do δ_curr
+                build_post(kernel, θ_z, X, z, δ_curr)
+            end
+            δ_z > 0 && (θ_z = (θ_z..., ϵ = sqrt(θ_z.ϵ^2 + δ_z)))
+            lml_z = -loss(kernel, θ_z, X, z, 0)
+            gp_2 = SOHomoscedasticGP{T, P}(ρ_z, θ_z, T(lml_z), kernel, Matrix{T}(X_mat), z)
+        end
 
         # Step 4: most likely noise at training points
-        g̃² = _as_eltype(T, max.(0, exp.(mean(gp_2.ρ(X)))))
+        g̃² = _as_eltype(T, exp.(mean(gp_2.ρ(X))))
 
         # Step 5: refit signal with diagonal het noise. θ.ϵ is a STD everywhere else in
-        # this module (single/types.jl:7, build_het_post's θ.ϵ.^2) — g̃² is a variance,
-        # so it must be square-rooted here. (Pre-existing bug, found while validating the
-        # LOO correction above: this line previously assigned the raw variance `g̃²`
-        # directly to `ϵ`, so `build_het_post`'s `Diagonal(θ.ϵ.^2 .+ δ)` squared it a
-        # second time — every EM iteration after the first was fit against `g̃²²`.)
+        # this module (`build_het_post` squares it), and g̃² is a variance.
         θ_f = (gp_1.θ..., ϵ = sqrt.(g̃²))
         # Try δ=0 first. Only absorb jitter into ϵ if Cholesky required it.
         ρ_f, δ_used = _fit_with_jitter(zero(T), δ_max) do δ_curr
@@ -227,9 +224,7 @@ function fit(
         ϵ² = g̃²
 
         # Step 6: convergence check in log-space
-        T_elem = eltype(g̃²)
-        rel_change = norm(log.(g̃²) .- log.(g̃²_prev)) /
-                     (norm(log.(g̃²_prev)) + eps(T_elem))
+        rel_change = norm(log.(g̃²) .- log.(g̃²_prev)) / (norm(log.(g̃²_prev)) + eps(T))
         rel_change < tol && break
     end
 
@@ -334,7 +329,7 @@ function _fit_so(::Homoscedastic, X::_GPInput, y::AbstractVector{<:Real}; kwargs
     fit(AbstractHomoscedasticGP, X, y; kwargs...)
 end
 function _fit_so(s::MLHGP, X::_GPInput, y::AbstractVector{<:Real}; kwargs...)
-    fit(AbstractMLHGP, X, y; max_iter = s.max_iter, tol = s.tol, kwargs...)
+    fit(AbstractMLHGP, X, y; max_iter = s.max_iter, tol = s.tol, refit = s.refit, kwargs...)
 end
 function _fit_so(s::ImprovedMLHGP, X::_GPInput, y::AbstractVector{<:Real}; kwargs...)
     fit(AbstractImprovedMLHGP, X, y; v = s.v, loo_correct = s.loo_correct, kwargs...)

@@ -53,8 +53,8 @@ rescales each point's residual by `1/(1−H_d[i,i])`:
 > `R_corrected[i] = R[i] / (1 − H_d[i,i])`,  equivalently `α_{d,i} / [C_d⁻¹]_{ii}`
 
 where `α_d = C_d⁻¹(ỹ_d − μ_prior)` and `C_d` is the (already-computed, at fit time) Cholesky
-factor of `K_d + ϵ_d²I`. This is implemented in `src/HeteroscedasticGPs/core.jl`'s
-`_hat_diag`/`_loo_correct_residual`. The coupled models use the exact LOO residual
+factor of `K_d + ϵ_d²I`. `src/HeteroscedasticGPs/core.jl`'s `_hat_diag` computes
+`H_d[i,i]` from it. The coupled models use the exact LOO residual
 standardized by the LOO predictive standard deviation, `α_{d,i}/√[C_d⁻¹]_{ii}` (`_loo_z_and_hat`),
 and drop points whose hat value exceeds `default_loo_hat_max`. To guard against a near-interpolating
 signal GP (`H_d[i,i] → 1`, e.g. from a very small optimized noise `ϵ_d` or near-duplicate
@@ -125,13 +125,34 @@ The studentized estimate is then pulled toward the pooled `ϵ²` by about
 | 600 | LOO `1/(1−H)` | 0.97 | 0.907 |
 
 **`AbstractMLHGP`.** At a training point, `σ²_{f,i} = [K − KC⁻¹K]ᵢᵢ = Hᵢᵢ·Dᵢᵢ`. So the raw
-`E[rᵢ² + σ²_{f,i}] = Dᵢᵢ` exactly: Kersting et al.'s `g²` already corrects for leverage.
-The LOO correction applied in its EM loop over-corrects, `E[g²] ≈ D(1 + Hᵢᵢ)`. It stays
-for now, because it happens to offset a separate downward bias: the noise GP is fit to
-`log g²`, and `E[log g²] < log E[g²]` (Jensen). With it, the constant-noise test
-(`σ_true = 0.5`, `N = 30`) gives a mean noise bias of `−2.3%` (`−17.2%` without it). The
-correct fix is to remove the LOO correction and correct the log-target bias directly.
-That is future work.
+`E[rᵢ² + σ²_{f,i}] = Dᵢᵢ` exactly: Kersting et al.'s `g²` already corrects for leverage, and
+the EM loop uses the raw residual. The remaining bias is in the log target. With the raw
+residual, `g²/D = ½[(1−H)X + 1 + H]` with `X ~ χ²₁`, so `E[log g²] = log D + κ(H)` with
+`κ(H) = E log(½[(1−H)U² + 1 + H])`, `U ~ N(0,1)` (`_log_target_offset`; `κ(0) = −0.160`,
+`κ(0.5) = −0.044`, `κ(1) = 0`). The loop fits the noise GP to `log g²ᵢ − κ(Hᵢ)`. The
+noise GP's posterior mean is linear in its targets with rows that sum to 1, so the offset
+stays exact after smoothing. The loop feeds the current noise back into `g²`, which
+multiplies any one-step bias by 2–4×, so `κ` must be per point. A constant `κ(0)` leaves
+about +5% (std) bias at `N = 30`.
+
+An earlier version rescaled the residual by `1/(1−H)` (the LOO residual) instead. That
+over-corrects, `E[g²] ≈ D(1 + H)`, and only offset the Jensen bias near an average `H`
+of about 0.15. Comparison (same draws; `σ(x) = 0.05 + 0.3x` as above, `Matern52Kernel()`, 8
+draws, 2000 held-out points each; constant noise `σ = 0.5`, `N = 30`, 200 draws, `SEKernel()`):
+
+| Noise target | constant-noise std bias | `N = 100`: `z²` / cov90 | `N = 600`: `z²` / cov90 |
+|---|---|---|---|
+| LOO residual, `log g²` (old) | −3.5% | 1.42 / 0.843 | 1.45 / 0.829 |
+| raw residual, `log g²` | −18.5% | 1.74 / 0.807 | 1.50 / 0.821 |
+| raw residual, `log g² − κ(Hᵢ)` | −2.7% | 1.12 / 0.882 | 0.99 / 0.900 |
+
+The old target was overconfident, and more so as `N` grew: the leverage that drove its
+offset shrinks with `N`, but the Jensen bias does not. The last row uses `refit = 2`, the
+default: the noise GP's hyperparameters are optimized in the first two EM iterations and
+kept afterwards, so later iterations cost one Cholesky factorization each. This changed
+no result above, and it made the fit 5–7× faster on Lorenz data (`N = 150`: 2.6 s → about 0.5 s;
+`N = 600`: 35 s → 7 s). The small-`N` excess `z²` comes from neither the noise GP's own
+posterior variance (adding it changes `z²` by < 0.01) nor the offset.
 
 Validating this also found an unrelated bug in `fit(::Type{AbstractMLHGP})`'s EM loop,
 now fixed: Step 5 assigned the noise **variance** `g̃²` to `θ.ϵ`, which is a **std**

@@ -278,31 +278,28 @@ _as_eltype(::Type{T}, x) where {T} = T.(x)
 """
     default_loo_hat_max
 
-Clamp on the hat-matrix diagonal `H_ii` used by [`_loo_correct_residual`](@ref) and
-[`_studentize_residual`](@ref). A point whose signal GP nearly interpolates it
-(`H_ii → 1`, e.g. from a very small optimized noise `ϵ` or near-duplicate inputs) makes
-the factor `1/(1-H_ii)` blow up, amplifying floating-point noise in an already-tiny
-residual into a large, spurious value. Clamping `H_ii` at 0.9 caps that blow-up factor
-at 10× (`1/(1-H_ii)`) or about 3.2× (`1/√(1-H_ii)`).
+Clamp on the hat-matrix diagonal `H_ii` used by [`_studentize_residual`](@ref). A point
+whose signal GP nearly interpolates it (`H_ii → 1`, e.g. from a very small optimized noise
+`ϵ` or near-duplicate inputs) makes the factor `1/√(1-H_ii)` blow up, amplifying
+floating-point noise in an already-tiny residual into a large, spurious value. Clamping
+`H_ii` at 0.9 caps that blow-up factor at about 3.2×.
 """
 const default_loo_hat_max = 0.9
 
 """
-    _loo_correct_residual(R, hat; hat_max=default_loo_hat_max) -> Matrix
+    _log_target_offset(h) -> Float64
 
-Rescale each column of residual `R` (D×N or K×N) by `1/(1-hat[i,j])`. This gives the
-exact leave-one-out (LOO) residual of a linear smoother, `Rᵢ/(1-Hᵢᵢ) = αᵢ/[C⁻¹]ᵢᵢ`
-(Rasmussen & Williams §5.4.2). Its variance under the model is the LOO predictive
-variance `1/[C⁻¹]ᵢᵢ = ϵ²ᵢ + σ²_{f,-i}(xᵢ)`, not the noise variance, so it over-corrects
-a noise estimate. Use [`_studentize_residual`](@ref) for that. `hat` is clamped at
-`hat_max` first — see [`default_loo_hat_max`](@ref).
+Jensen offset `κ(h) = E[log g²] − log E[g²]` of the MLHGP noise target at a training point
+with hat-matrix diagonal `h`. With the raw residual, `g² = ½[r² + σ²_f + D]` is distributed
+as `D·½[(1−h)X + 1 + h]` with `X ~ χ²₁` (`σ²_f = h·D` at a training point), so
+`κ(h) = E log(½[(1−h)U² + 1 + h])` for `U ~ N(0, 1)`. Subtracting it from `log g²` makes the
+target unbiased for `log D`. `κ(0) ≈ -0.1597`; `κ(1) = 0`.
 """
-function _loo_correct_residual(
-        R::AbstractMatrix{T}, hat::AbstractMatrix{T};
-        hat_max::T = T(default_loo_hat_max)
-) where {T}
-    h = min.(hat, hat_max)
-    return R ./ (1 .- h)
+function _log_target_offset(h::Real)
+    a = (1 - clamp(h, 0, 1)) / 2
+    b = 1 - a
+    I, _ = quadgk(u -> log(a * u^2 + b) * exp(-u^2 / 2), 0, Inf)
+    return 2I / sqrt(2π)
 end
 
 """

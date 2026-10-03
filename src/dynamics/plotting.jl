@@ -15,13 +15,9 @@ plot(sol; var=:y, idxs=nothing, t0=0, sig=(0.5, 0.9), samp=false,
 - `var`: `:y` (data) or `:z` (phase).
 - `idxs`: variables to plot. Under `:y`, entries of `sol.idxs` (default all); under `:z`, phase coordinates (default all).
 - `t0`: time of the first saved step; the solution is drawn at `t0 .+ sol.t`.
-- `sig`: central interval levels drawn as nested quantile ribbons around a median line; `()` draws the median only, `false` neither.
+- `sig`: central interval levels drawn as nested quantile ribbons around a median line; `true` uses the default levels, `()` draws the median only, `false` neither.
 - `samp`: number of trajectories drawn as thin lines, taken from the start of the ensemble; `true` draws all, `false` none.
-- `transform`: elementwise map applied before drawing, e.g. an inverse data transform.
-
-!!! note
-    `transform` is applied to the median and quantiles after they are computed, so the
-    ribbons are exact only for a monotone increasing `transform`.
+- `transform`: elementwise map applied to every trajectory before the median and quantiles are taken, e.g. an inverse data transform.
 
 Each variable gets the palette colour of its index, so the same variable has the same
 colour across plots with different `idxs`. A `DiscreteDelaySolution` is drawn as a
@@ -32,6 +28,7 @@ one-trajectory ensemble.
     A, rows, names = _plot_vars(sol, var, idxs)
     t = t0 .+ sol.t
     k = _n_samp(samp, size(A, 3))
+    sig === true && (sig = (0.5, 0.9))
     L = sig === false ? Float64[] : sort!(Float64[sig...]; rev = true)
     qs = [0.5; (1 .- L) ./ 2; (1 .+ L) ./ 2]
     nL = length(L)
@@ -41,19 +38,19 @@ one-trajectory ensemble.
 
     for (r, name) in zip(rows, names)
         lab = "\$$(var)_{$name}\$"
+        Y = transform.(view(A, r, :, :))
         if k > 0
             @series begin
                 seriescolor --> name
                 linewidth --> 0.5
                 linealpha --> 1 / sqrt(k)
                 label --> (sig === false ? lab : "")
-                Y = [transform.(view(A, r, :, 1:k)); fill(NaN, 1, k)]
-                repeat([t; NaN], k), vec(Y)
+                repeat([t; NaN], k), vec([view(Y, :, 1:k); fill(NaN, 1, k)])
             end
         end
         sig === false && continue
         # n_t × length(qs); one sort per time step
-        Q = transform.(stack(quantile(view(A, r, j, :), qs) for j in axes(A, 2); dims = 1))
+        Q = stack(quantile(view(Y, j, :), qs) for j in axes(Y, 1); dims = 1)
         m = Q[:, 1]
         for i in 1:nL
             @series begin

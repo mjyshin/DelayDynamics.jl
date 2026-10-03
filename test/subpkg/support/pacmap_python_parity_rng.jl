@@ -1,31 +1,6 @@
-# Test-only: bit-exact NumPy-legacy MT19937 port + the reference PaCMAP package's own
-# per-slot-reseed mid-near/further-point samplers.
-#
-# This file used to live in `src/PaCMAPs/` (as `rng.jl` and part of `pairs.jl`), reachable
-# from ordinary use via `fit(PaCMAP, ...; random_state=...)`. It was moved here, and that
-# kwarg removed from the public API entirely, once the following became true simultaneously:
-#   (1) the samplers below were confirmed bit-exact against the installed reference package
-#       (`pacmap==0.9.1`)'s own dumped pair graphs — see the "bit-exact against the Python
-#       fixtures" testset in `test_pacmap_pairs_parity.jl`, which nothing exercised before
-#       this move — so the port's only real justification is now an asserted, not merely
-#       plausible, fact; and
-#   (2) `random_state=`'s documented promise ("reproduce a specific Python run exactly") was
-#       never actually achievable: the reference's k-NN backend (approximate, FAISS-HNSW),
-#       SVD (randomized `TruncatedSVD`), and Adam epsilon placement all differ from this
-#       package's own choices independently of pair sampling, so matching *only* the pair
-#       graph was always a narrower, easily-misread claim than the kwarg's name suggested.
-# Nothing in `src/PaCMAPs/` depends on this file. `_sample_mn_pairs`/`_sample_fp_pairs` (the
-# shipped samplers) are generic over any `rng::AbstractRNG`, validated instead by matching
-# output *distributions* against the exact combinatorial laws they should follow (see
-# `test_pacmap_pairs_parity.jl`'s and the mathematical-fidelity review's own distributional
-# checks) — a strictly more general validation than reproducing one specific draw sequence,
-# even though it doesn't happen to settle "did we get the reference's own uniqueness rule
-# right on the nose" as crisply as a bit-exact fixture match does. This file exists to keep
-# that sharper check available without paying for it in the shipped package.
-#
-# Both `test_pacmap_rng_parity.jl` and `test_pacmap_pairs_parity.jl` `include` this file, and
-# `runtests.jl` runs both in the same top-level scope — the guard below makes the second
-# `include` a no-op instead of a "redefinition of constant" error.
+# Test-only bit-exact port of NumPy's legacy MT19937, and per-slot reseeding wrappers that
+# drive the shipped PaCMAPs samplers as the reference's `random_state=` path does.
+# Included by two test files in one scope; the guard makes the second `include` a no-op.
 if !@isdefined(NumpyLegacyMT19937)
 
     ## NumPy-legacy MT19937 ##
@@ -189,80 +164,35 @@ if !@isdefined(NumpyLegacyMT19937)
         next_bounded!(r, n) + 1
     end
 
-    ## The reference's own deterministic mid-near / further-point samplers ##
+    ## Reference per-slot reseeding ##
 
-    # The reference's deterministic pair samplers reseed a fresh MT19937 per (i,j) [MN] or per i
-    # [FP] slot.
-    #
-    # The two offset formulas below (`random_state + (i-1)*n_MN + (m-1)` for MN,
-    # `random_state + (i-1)` for FP) overlap: e.g. MN slot (i=1,m=1) and FP slot i=1 reseed from
-    # the identical value `random_state`, so those two draws start from bit-identical MT19937
-    # state despite sampling logically unrelated things. This looks like a bug and is not one —
-    # it is inherited verbatim from the reference's own per-call-site reseed scheme, which these
-    # functions exist purely to reproduce bit-for-bit (confirmed: 1500/1500 exact against
-    # `pacmap_pair_mn_ref.csv`, 6000/6000 against `pacmap_pair_fp_ref.csv` — see
-    # `test_pacmap_pairs_parity.jl`). Renumbering the offsets to make the two streams disjoint
-    # would look tidier, but would draw a *different* sequence than the reference does at every
-    # slot past the first, defeating these functions' only reason to exist.
-
-    """
-        _sample_mn_pairs_deterministic(X, n_MN, random_state) -> Matrix{Int32}
-
-    The reference package's own mid-near sampling algorithm — same 6-candidates/drop-closest/
-    take-new-closest logic as `DelayDynamics.PaCMAPs`' shipped `_sample_mn_pairs`, but reseeding
-    a fresh [`NumpyLegacyMT19937`](@ref) per `(i,m)` slot instead of threading one RNG through
-    the whole loop, matching the reference's own reseed pattern bit-for-bit.
-    """
-    function _sample_mn_pairs_deterministic(X::AbstractMatrix{T}, n_MN::Int, random_state::Int) where {T}
-        n = size(X, 2)
-        out = Matrix{Int32}(undef, n_MN, n)
-        cand = Vector{Int}(undef, 6)
-        d = Vector{Float64}(undef, 6)
-        reject = Int[]
-        @inbounds for i in 1:n
-            empty!(reject)
-            for m in 1:n_MN
-                rng = NumpyLegacyMT19937(random_state + (i - 1) * n_MN + (m - 1))
-                DelayDynamics.PaCMAPs._reject_sample!(rng, cand, 6, n, i, reject)
-                for t in 1:6
-                    d[t] = 0.0
-                    for dd in axes(X, 1)
-                        d[t] += Float64(X[dd, i] - X[dd, cand[t]])^2
-                    end
-                    d[t] = sqrt(d[t])
-                end
-                closest = argmin(d)
-                deleteat!(d, closest)
-                popped = cand[closest]
-                deleteat!(cand, closest)
-                picked = cand[argmin(d)]
-                out[m, i] = Int32(picked)
-                push!(reject, picked)
-                insert!(cand, closest, popped)
-                insert!(d, closest, 0.0)
-            end
-        end
-        return out
+    # Seeds follow the reference's `sample_MN_pair_deterministic` (`random_state + i*n_MN + j`)
+    # and `sample_FP_pair_deterministic` (`random_state + i`), 0-based; MN slot (1,1) and FP
+    # slot 1 share a seed there too. `length(reject)` is the MN slot's `j` (earlier picks).
+    struct NumpyReseedMN
+        seed::Int
+        n_MN::Int
     end
 
-    """
-        _sample_fp_pairs_deterministic(neighbors, n_FP, random_state) -> Matrix{Int32}
+    struct NumpyReseedFP
+        seed::Int
+    end
 
-    The reference package's own further-point sampling algorithm — same rejection-sampling logic
-    as `DelayDynamics.PaCMAPs`' shipped `_sample_fp_pairs`, but reseeding a fresh
-    [`NumpyLegacyMT19937`](@ref) per point `i` instead of threading one RNG through the whole
-    loop, matching the reference's own reseed pattern bit-for-bit.
-    """
-    function _sample_fp_pairs_deterministic(neighbors::Matrix{Int32}, n_FP::Int, random_state::Int)
-        n = size(neighbors, 2)
-        out = Matrix{Int32}(undef, n_FP, n)
-        cand = Vector{Int}(undef, n_FP)
-        @inbounds for i in 1:n
-            rng = NumpyLegacyMT19937(random_state + (i - 1))
-            reject = view(neighbors, :, i)
-            DelayDynamics.PaCMAPs._reject_sample!(rng, cand, n_FP, n, i, reject)
-            out[:, i] .= Int32.(cand)
-        end
-        return out
+    function DelayDynamics.PaCMAPs._reject_sample!(
+            r::NumpyReseedMN, out::AbstractVector{Int}, n_samples::Int, n::Int,
+            self_idx::Int, reject
+    )
+        rng = NumpyLegacyMT19937(r.seed + (self_idx - 1) * r.n_MN + length(reject))
+        return DelayDynamics.PaCMAPs._reject_sample!(
+            rng, out, n_samples, n, self_idx, reject)
+    end
+
+    function DelayDynamics.PaCMAPs._reject_sample!(
+            r::NumpyReseedFP, out::AbstractVector{Int}, n_samples::Int, n::Int,
+            self_idx::Int, reject
+    )
+        rng = NumpyLegacyMT19937(r.seed + (self_idx - 1))
+        return DelayDynamics.PaCMAPs._reject_sample!(
+            rng, out, n_samples, n, self_idx, reject)
     end
 end    # if !@isdefined(NumpyLegacyMT19937)

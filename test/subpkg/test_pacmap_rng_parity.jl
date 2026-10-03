@@ -6,8 +6,7 @@ include(joinpath(@__DIR__, "support", "pacmap_python_parity_rng.jl"))
 
 # Numerical parity of the from-scratch NumPy-legacy MT19937 port against live
 # `numpy.random.RandomState` output. See test/subpkg/fixtures/README.md for the exact
-# regeneration recipe, and support/pacmap_python_parity_rng.jl's header comment for why this
-# port lives in test/ rather than in `src/PaCMAPs/`. This file gates every other PaCMAPs
+# regeneration recipe and for why this port lives in test/. This file gates every other PaCMAPs
 # parity test that reaches for it (test_pacmap_pairs_parity.jl): those tests assume this RNG
 # is bit-exact, and must not be trusted before this one passes.
 #

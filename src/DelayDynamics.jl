@@ -19,6 +19,7 @@ using OrdinaryDiffEq                      # provides FunctionMap solver for Disc
 using ProgressMeter
 using Random
 using Logging
+using RecipesBase
 import AbstractGPs: ColVecs, RowVecs    # import before @reexport to allow constructor extension in preproc/types.jl
 @reexport using AbstractGPs             # to expose kernel types and `Kernel`
 using SciMLBase
@@ -164,6 +165,8 @@ include("dynamics/sciml.jl")    # DelayStepParams + DiscreteProblem/EnsembleProb
 
 include("dynamics/dynsys.jl")   # DelayDynamicalSystem + trajectory()
 export DelayDynamicalSystem
+
+include("dynamics/plotting.jl")
 # `step!`/`trajectory`/etc. are already re-exported via `@reexport using
 # DynamicalSystemsBase` above; do not export them again here, or this clashes with
 # `using DynamicalSystems`.

@@ -11,38 +11,12 @@ predict(model::PaCMAP) = copy(model.Y)
     predict(model::PaCMAP, X_new::AbstractMatrix{<:Real}) -> Matrix{T}
     predict(model::PaCMAP, x::AbstractVector{<:Real}) -> Vector{T}
 
-Embed new points `X_new` (`indim(model) × n_new`) into `model`'s existing embedding space.
+Embed new points `X_new` (`indim(model) × n_new`) by optimization, as the reference's
+`transform` does: neighbor pairs to the nearest training points only, with the training
+embedding frozen. Cost does not depend on the training set size.
 
-**This is not a closed-form out-of-sample map.** Like the reference package's own
-`transform`, this re-optimizes: it builds neighbor pairs from each new point to its nearest
-*training* points only (no mid-near or further pairs — the reference's `transform` doesn't
-sample those either), and runs Adam with the training embedding **frozen** (via
-[`_pacmap_grad_transform!`](@ref), which never writes to the training side at all — see its
-docstring).
-
-Two deliberate divergences from the reference's own `transform`, both checked to be
-inconsequential rather than just assumed so:
-- **Initialization.** This method initializes each new point at the mean position of its
-  neighbors' training embedding. The reference instead initializes at `0.01 · (PCA
-  projection of the new point)` — i.e. near the origin, unrelated to where its neighbors
-  landed. Re-running this method's optimizer from the reference's own init instead gives
-  results agreeing to ~1e-6 relative (embedding-scale ~15) on held-out points, so the two
-  inits converge to the same basin here; the neighbor-mean choice is kept because it is the
-  better starting point in general (with no mid-near/further pairs the new-point objective is
-  separable and low-dimensional, so a poor init has more room to matter on harder data than
-  it happened to here).
-- **Determinism.** Unlike the reference's own `transform` (whose docstring warns repeated
-  calls can place points differently, due to Numba's unsynchronized multi-threaded gradient
-  accumulation), this is deterministic: no RNG is touched anywhere in this method, and the
-  gradient/Adam steps have a fixed, single-threaded accumulation order — calling this twice
-  on the same `model`/`X_new` returns bit-identical output.
-
-Cost is `O(n_new · n_neighbors · sum(model.num_iters))`, **independent of the training set size**
-— see [`_pacmap_grad_transform!`](@ref)'s docstring for why placing new points does not
-revisit the training graph.
-
-On the `D>100` branch, new points are centered with the training mean and projected with
-the training SVD (`model.proj`), as the reference's `preprocess_X_new` does.
+Differences from the reference: each new point starts at the mean of its neighbors'
+embeddings, not at `0.01 ×` its PCA projection, and the result is deterministic.
 """
 function predict(model::PaCMAP{T}, X_new::AbstractMatrix{<:Real}) where {T <: AbstractFloat}
     size(X_new, 1) == indim(model) || throw(DimensionMismatch(

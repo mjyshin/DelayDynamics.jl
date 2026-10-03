@@ -3,17 +3,10 @@
 """
     PaCMAPPairs(neighbors, mn, fp, n)
 
-The three graph-component index arrays PaCMAP's loss sums over: neighbor pairs, mid-near
-(MN) pairs, and further (FP) pairs. Each is stored as `k × n` `Int32` adjacency (**1-based**
-Julia indices) — column `i` holds point `i`'s `k` partners for that pair type — not as the
-reference Python package's `(n·k) × 2` coordinate-list form. This layout makes the natural
-Julia traversal order (`for i in 1:n, r in 1:k`) match the reference's own flat pair order
-exactly (`t = (i-1)*k + r`), which is what makes [`_pacmap_grad!`](@ref)'s accumulation order
-reproducible bit-for-bit against the reference given identical inputs.
-
-Passed as `pairs=` to `fit(PaCMAP, X, ...)` to bypass PaCMAPs' own graph construction and
-inject a precomputed (or reference-dumped) graph — the mechanism the parity tests use to
-isolate the optimizer from k-NN backend differences.
+Neighbor, mid-near and further pairs as `k × n` `Int32` arrays of 1-based indices: column `i`
+holds point `i`'s partners. Column-major order matches the reference's pair order, which
+[`_pacmap_grad!`](@ref) needs for bit-exact parity. Pass as `fit(PaCMAP, X; pairs=)` to skip
+graph construction.
 
 # Fields
 - `neighbors`: `n_neighbors × n`.
@@ -63,34 +56,22 @@ abstract type PaCMAPInit end
 """
     PCAInit()
 
-Initialize `Y` from the leading `n_components` columns of the preprocessed data, scaled by
-`0.01` — the reference package's default (`Yinit=None`/`Yinit="pca"`). This is the default
-`init` for `fit(PaCMAP, ...)`.
+Initialize `Y` as `0.01 ×` the PCA scores of the preprocessed data (reference default).
 """
 struct PCAInit <: PaCMAPInit end
 
 """
     RandomInit()
 
-Initialize `Y` from `N(0, 1)` samples scaled by `1e-4`, matching the reference's
-`Yinit="random"`. Draws from the same `rng=`/`Random.default_rng()` that `fit(PaCMAP, ...)`
-uses for pair sampling — passing the same `rng=` twice gives a bit-identical fit end to end,
-including this draw, not just the pair graph.
+Initialize `Y` as `1e-4 × N(0, 1)` draws from `fit`'s `rng` (reference `Yinit="random"`).
 """
 struct RandomInit <: PaCMAPInit end
 
 """
     GivenInit(Y0)
 
-Initialize `Y` from `Y0` **verbatim** — no scaling, no z-scoring. `Y0` is `n_components × n`.
-
-This is deliberately a different type from [`ReferenceInit`](@ref): the reference package's
-own `Yinit=<array>` constructor argument z-scores and rescales a user-supplied array before
-use (see [`ReferenceInit`](@ref)), but the parity tests need to inject an *already-scaled*
-embedding dumped from a Python run (e.g. its own snapshot-0 output) completely unchanged —
-running that through a second transform would silently optimize the wrong trajectory. Use
-`GivenInit` for that, and for the general "I already have the coordinates I want to start
-from" case; use `ReferenceInit` only to reproduce the reference's `Yinit=<array>` behavior.
+Initialize `Y` from `Y0` (`n_components × n`) unchanged. Use [`ReferenceInit`](@ref) to
+reproduce the reference's `Yinit=<array>`, which rescales `Y0`.
 """
 struct GivenInit{T <: AbstractFloat} <: PaCMAPInit
     Y0::Matrix{T}
@@ -99,12 +80,8 @@ end
 """
     ReferenceInit(Y0)
 
-Initialize `Y` by reproducing the reference package's `Yinit=<array>` transform: z-score
-each row of `Y0` (population standard deviation, `ddof=0` — **not** Julia's `std` default of
-`ddof=1`) via `(Y0 .- mean(Y0; dims=2)) ./ std(Y0; dims=2, corrected=false)`, then scale by
-`1e-4`. `Y0` is `n_components × n`.
-
-See [`GivenInit`](@ref) for why this is a separate type from a verbatim pass-through.
+Initialize `Y` as the reference's `Yinit=<array>` does: z-score each row of `Y0` with the
+population std (`corrected=false`), then scale by `1e-4`. A constant row becomes zeros.
 """
 struct ReferenceInit{T <: AbstractFloat} <: PaCMAPInit
     Y0::Matrix{T}
@@ -115,24 +92,15 @@ end
 """
     GradientBackend
 
-Spec selecting how `_pacmap_grad!` accumulates the gradient over pairs, passed as
-`backend=…` to `fit(PaCMAP, ...)`. [`SerialBackend`](@ref) is the only implementation and the
-default; the abstract type exists as a documented extension seam for a future threaded
-accumulator, not because a second implementation exists today — floating-point addition is
-not associative, so any such accumulator would need its own accuracy/tolerance story (see
-`SerialBackend`'s docstring) rather than being a drop-in.
+Gradient accumulation strategy, passed as `fit(PaCMAP, ...; backend=)`.
+[`SerialBackend`](@ref) is the only implementation.
 """
 abstract type GradientBackend end
 
 """
     SerialBackend()
 
-Accumulate the gradient in one pass, in the exact order the reference package uses (neighbor
-pairs, then mid-near, then further, each in column-then-row order over
-[`PaCMAPPairs`](@ref)). The default, and the only backend implemented — floating-point
-addition is not associative, so a different accumulation order cannot claim bit-parity with
-the reference regardless of correctness, which is why this one is written to match the
-reference's order exactly rather than, say, parallelizing across pairs.
+Accumulate the gradient in the reference's pair order, which bit-exact parity needs.
 """
 struct SerialBackend <: GradientBackend end
 
@@ -145,28 +113,19 @@ A fitted PaCMAP embedding — see [`fit`](@ref)`(PaCMAP, X, n_components; kwargs
 
 # Fields
 - `Y`: the embedding, `n_components × n`.
-- `X`: the *preprocessed* training data (`indim(model) × n` on the D≤100 branch; `min(100,D) × n`
-  if the D>100 branch fired — see `_preprocess`). Retained for `predict` on new points.
-- `center`, `xmin`, `xmax`: preprocessing artifacts needed to preprocess new points the same
-  way (`xmin`/`xmax` are meaningless placeholders when the D>100 branch fired).
-- `basis`: the PCA component basis (`n_components × D`) used to build `PCAInit`'s embedding
-  on the D≤100 branch, or `nothing` on the D>100 branch (`X` is already the reduced data
-  there).
-- `proj`: the D>100 branch's SVD projection (`size(X, 1) × D`), retained for `predict`, or
-  `nothing` on the D≤100 branch.
-- `tree`: the k-NN tree over `X`, retained for `predict`.
-- `σ`: per-point distance scale (`n`), the mean of each point's 4th–6th nearest-neighbor
-  distances.
-- `pairs`: the neighbor/mid-near/further-point graph actually optimized against.
-- `n_in`: the **raw** ambient dimension (`length(center)`, not `size(X,1)` — those differ
-  when the D>100 branch fired).
+- `X`: the preprocessed training data (`min(100, D) × n` on the D>100 branch).
+- `center`, `xmin`, `xmax`: preprocessing values for new points (`xmin`/`xmax` unused if D>100).
+- `basis`: the PCA init basis (`n_components × D`), or `nothing` on the D>100 branch.
+- `proj`: the SVD projection (`size(X, 1) × D`) on the D>100 branch, or `nothing`.
+- `tree`: the k-NN tree over `X`, for `predict`.
+- `σ`: per-point distance scale, the mean distance to the 4th–6th nearest neighbors.
+- `pairs`: the [`PaCMAPPairs`](@ref) graph that was optimized.
+- `n_in`: the raw input dimension `D`.
 - `n_out`: `n_components`.
-- `n_neighbors`, `n_MN`, `n_FP`: the resolved (not necessarily user-supplied) pair counts.
+- `n_neighbors`, `n_MN`, `n_FP`: the resolved pair counts.
 - `MN_ratio`, `FP_ratio`, `lr`, `num_iters`: the hyperparameters used.
-- `apply_pca`: whether the D>100 branch was allowed to fire.
-- `loss`: `3 × sum(num_iters)`, the (NB, MN, FP) loss components per iteration — always
-  `Float64` regardless of `T` (the reference's own `Float32` accumulator loses precision at
-  scale; this is diagnostic-only and never fed back into the optimization).
+- `apply_pca`: whether the D>100 branch was allowed.
+- `loss`: `3 × sum(num_iters)` (NB, MN, FP) loss per iteration, `Float64` for any `T`.
 - `snapshot_iters`, `snapshots`: embedding checkpoints, if `snapshots=` was requested.
 """
 struct PaCMAP{T <: AbstractFloat, K}

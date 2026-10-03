@@ -77,6 +77,46 @@ end
         @view(getfield(sol, :_z)[:, :, i:i]), sol.t, sol.idxs)
 end
 
+"""
+    plot(emb::Embedding; idxs=1:min(P, 3), t0=0, tgrad=false, talpha=false)
+
+Plot recipe for the phase-space embedding `emb.z`.
+
+- `idxs`: one phase coordinate draws ``z_i`` against ``t``; two or three draw a 2D or 3D phase-space path.
+- `t0`: time of the last sample, where `plot(sol; t0)` starts a forecast from it.
+- `tgrad`: colour the line by ``t``, with a colour bar; `true` uses the default gradient, or pass one such as `:viridis` or `cgrad(:viridis, rev = true)`.
+- `talpha`: fade the line from transparent to opaque as ``t`` increases.
+"""
+@recipe function f(emb::Embedding; idxs = 1:min(dimension(emb.z), 3), t0 = 0,
+        tgrad = false, talpha = false)
+    idxs = [idxs...]
+    1 ≤ length(idxs) ≤ 3 ||
+        throw(ArgumentError("idxs must name 1, 2 or 3 phase coordinates, got $idxs"))
+    guides = ["\$z_{$i}(t)\$" for i in idxs]
+    label --> ""
+    t = t0 .+ ((1 - length(emb.z)):0)
+    # Plots styles segment k (points k, k+1) by entry k; take each segment's midpoint time
+    tmid = [t[1:(end - 1)] .+ 0.5; t[end]]
+    if tgrad !== false
+        line_z --> tmid
+        clims --> (t[1], t[end])
+        tgrad === true || (seriescolor --> tgrad)
+        colorbar_title --> "\$t\$"
+    end
+    talpha && (linealpha --> (tmid .- t[1]) ./ (t[end] - t[1]))
+    if length(idxs) == 1
+        xguide --> "\$t\$"
+        yguide --> guides[1]
+        tgrad === false && (seriescolor --> idxs[1])
+        t, emb.z[:, idxs[1]]
+    else
+        xguide --> guides[1]
+        yguide --> guides[2]
+        length(idxs) == 3 && (zguide --> guides[3])
+        Tuple(emb.z[:, i] for i in idxs)
+    end
+end
+
 # Number of trajectories drawn by `samp`
 function _n_samp(samp, n::Int)
     samp isa Bool && return samp ? n : 0
@@ -89,7 +129,7 @@ end
 function _plot_vars(sol::EnsembleDelaySolution, var::Symbol, idxs)
     var in (:y, :z) || throw(ArgumentError("var must be :y or :z, got :$var"))
     if var === :y
-        names = isnothing(idxs) ? sol.idxs : vcat(idxs)
+        names = isnothing(idxs) ? sol.idxs : [idxs...]
         for i in names
             i in sol.idxs ||
                 throw(ArgumentError("idxs entry $i not in sol.idxs = $(sol.idxs)"))
@@ -97,7 +137,7 @@ function _plot_vars(sol::EnsembleDelaySolution, var::Symbol, idxs)
         return _ydata(sol), [findfirst(==(i), sol.idxs) for i in names], names
     end
     A = _zdata(sol)
-    names = isnothing(idxs) ? collect(axes(A, 1)) : vcat(idxs)
+    names = isnothing(idxs) ? collect(axes(A, 1)) : [idxs...]
     for i in names
         i in axes(A, 1) ||
             throw(ArgumentError("idxs entry $i not in phase rows 1:$(size(A, 1))"))

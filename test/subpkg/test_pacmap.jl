@@ -69,7 +69,7 @@ using Test
     end
 
     @testset "ReferenceInit z-scores then scales by 1e-4" begin
-        n_small = 15    # ≥ n_neighbors(10)+1 and ≥ n_MN(5)+6
+        n_small = 36    # smallest n with no pair-count reduction (10 + 5 + 20 < 36)
         Y0 = Float32.(reshape(1:(2 * n_small), 2, n_small))
         model = fit(
             PaCMAP, X32[:, 1:n_small], 2; init = ReferenceInit(Y0), num_iters = (0, 0, 0))
@@ -80,9 +80,9 @@ using Test
     end
 
     @testset "ReferenceInit maps a constant row to 0, not NaN (sklearn zero-scale rule)" begin
-        Y0 = vcat(fill(1.0f0, 1, 20), Float32.(reshape(1:20, 1, 20)))
+        Y0 = vcat(fill(1.0f0, 1, 36), Float32.(reshape(1:36, 1, 36)))
         model = fit(
-            PaCMAP, X32[:, 1:20], 2; init = ReferenceInit(Y0), num_iters = (0, 0, 0))
+            PaCMAP, X32[:, 1:36], 2; init = ReferenceInit(Y0), num_iters = (0, 0, 0))
         @test all(iszero, model.Y[1, :])
         @test all(isfinite, model.Y)
     end
@@ -120,17 +120,19 @@ using Test
     end
 
     @testset "n=6 (was a silent-garbage-σ bug) is now a clean error, n=7 fits fine" begin
-        @test_throws ArgumentError fit(
+        # MN_ratio=0.01 gives n_MN=0, so both calls also warn.
+        @test_logs (:warn, r"n_MN=0") match_mode=:any @test_throws ArgumentError fit(
             PaCMAP, randn(Float32, 2, 6), 2; n_neighbors = 1, MN_ratio = 0.01, FP_ratio = 0.5)
-        model = fit(PaCMAP, randn(Float32, 2, 7), 2; n_neighbors = 1, MN_ratio = 0.01,
+        model = @test_logs (:warn, r"n_MN=0") match_mode=:any fit(
+            PaCMAP, randn(Float32, 2, 7), 2; n_neighbors = 1, MN_ratio = 0.01,
             FP_ratio = 4.0, num_iters = (0, 0, 0))    # FP_ratio=4 => n_FP=round(1*4)=4 ≥ 1
         @test all(isfinite, model.Y)
     end
 
     @testset "n_FP<1 is rejected (no repulsion would collapse the embedding)" begin
-        # n_neighbors=199 of n=200: n_FP = round(199*0.001) = 0, clamped to
-        # min(0, 200-1-199)=0 either way — no room for further pairs.
-        @test_throws ArgumentError fit(PaCMAP, X32, 2; n_neighbors = 199, FP_ratio = 0.001)
+        # n=200: n_FP = round(100*0.001) = 0, and 100 + 50 + 0 < 200 skips the pair-count
+        # reduction, so the n_FP ≥ 1 check throws.
+        @test_throws ArgumentError fit(PaCMAP, X32, 2; n_neighbors = 100, FP_ratio = 0.001)
     end
 
     @testset "small n reduces all pair counts as the reference's decide_num_pairs does" begin

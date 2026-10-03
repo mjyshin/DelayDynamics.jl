@@ -28,9 +28,10 @@ implementation, is not a good trade here. Depart from the standard package
 only for a genuine mathematical reason it doesn't fit the problem
 (dimension, numeric type, an interface it lacks) — not for a performance
 guess. If a hand-rolled version is kept anyway, its docstring or adjacent
-comment should name that reason concretely, the way `adam.jl` records its
-one documented, re-derived algorithmic gap from `Optimisers.Adam` rather
-than asserting one was measured to be worth it.
+comment should name that reason concretely. When the reference algorithm
+differs from the package's default in one parameter, prefer the package's own
+interface over a custom rule: `adam.jl` keeps `Optimisers.Adam` and sets
+Kingma & Ba's ε̂ each step with `Optimisers.adjust!`, citing the paper.
 
 ## Comment and docstring conventions
 

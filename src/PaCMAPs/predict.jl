@@ -41,28 +41,21 @@ Cost is `O(n_new · n_neighbors · sum(model.num_iters))`, **independent of the 
 — see [`_pacmap_grad_transform!`](@ref)'s docstring for why placing new points does not
 revisit the training graph.
 
-Currently supported only when `model` was fit with the `D≤100` preprocessing branch (i.e.
-`apply_pca=false`, or `apply_pca=true` with `indim(model)≤100` — the common case). When the
-`D>100` branch fired during `fit`, this throws `ArgumentError`: doing so faithfully needs the
-training SVD's left singular vectors, which are not currently retained (a scoped limitation,
-not a fundamental one — see `_preprocess`'s `basis` field if extending this later).
+On the `D>100` branch, new points are centered with the training mean and projected with
+the training SVD (`model.proj`), as the reference's `preprocess_X_new` does.
 """
 function predict(model::PaCMAP{T}, X_new::AbstractMatrix{<:Real}) where {T <: AbstractFloat}
-    model.basis !== nothing || throw(ArgumentError(
-        "predict(model, X_new) is not yet supported when `model` was fit with the D>100 " *
-        "preprocessing branch (apply_pca=true and indim(model)>100) — see this method's " *
-        "docstring."
-    ))
     size(X_new, 1) == indim(model) || throw(DimensionMismatch(
         "X_new has $(size(X_new, 1)) rows, expected indim(model) = $(indim(model))"
     ))
 
     Xn = T.(X_new)
-    # Branch B preprocessing, replayed with the STORED training xmin/xmax/center — matching
-    # `_preprocess`'s three-step order exactly (global min, global max of the shifted data,
-    # then per-column center).
-    Xn = (Xn .- model.xmin) ./ model.xmax
-    Xn = Xn .- model.center
+    # Replay `_preprocess` with the STORED training artifacts, in the same step order.
+    Xn = if isnothing(model.proj)
+        (Xn .- model.xmin) ./ model.xmax .- model.center
+    else
+        model.proj * (Xn .- model.center)
+    end
 
     n_new = size(Xn, 2)
     k = model.n_neighbors
@@ -88,7 +81,7 @@ function predict(model::PaCMAP{T}, X_new::AbstractMatrix{<:Real}) where {T <: Ab
     for itr in 0:(total_iters - 1)
         w_NB, _, _ = T.(_phase_weights(itr, model.num_iters))    # w_MN/w_FP unused: no such pairs
         _pacmap_grad_transform!(grad_new, loss, Y_new, model.Y, neighbors_new, w_NB)
-        state = _adam_step!(Y_new, grad_new, state)
+        state = _adam_step!(Y_new, grad_new, state, itr + 1)
     end
 
     return Y_new

@@ -30,6 +30,9 @@ struct PaCMAPPairs
     function PaCMAPPairs(neighbors::Matrix{Int32}, mn::Matrix{Int32}, fp::Matrix{Int32}, n::Int)
         n > 0 || throw(ArgumentError("n must be positive, got $n"))
         for (name, arr) in (("neighbors", neighbors), ("mn", mn), ("fp", fp))
+            size(arr, 2) == n || throw(DimensionMismatch(
+                "$name has $(size(arr, 2)) columns, expected n=$n"
+            ))
             isempty(arr) && continue
             minimum(arr) ≥ 1 || throw(ArgumentError("$name has an index below 1"))
             maximum(arr) ≤ n ||
@@ -149,6 +152,8 @@ A fitted PaCMAP embedding — see [`fit`](@ref)`(PaCMAP, X, n_components; kwargs
 - `basis`: the PCA component basis (`n_components × D`) used to build `PCAInit`'s embedding
   on the D≤100 branch, or `nothing` on the D>100 branch (`X` is already the reduced data
   there).
+- `proj`: the D>100 branch's SVD projection (`size(X, 1) × D`), retained for `predict`, or
+  `nothing` on the D≤100 branch.
 - `tree`: the k-NN tree over `X`, retained for `predict`.
 - `σ`: per-point distance scale (`n`), the mean of each point's 4th–6th nearest-neighbor
   distances.
@@ -171,6 +176,7 @@ struct PaCMAP{T <: AbstractFloat, K}
     xmin::T
     xmax::T
     basis::Union{Nothing, Matrix{T}}
+    proj::Union{Nothing, Matrix{T}}
     tree::K
     σ::Vector{T}
     pairs::PaCMAPPairs
@@ -190,7 +196,8 @@ struct PaCMAP{T <: AbstractFloat, K}
 
     function PaCMAP{T}(
             Y::Matrix{T}, X::Matrix{T}, center::Vector{T}, xmin::T, xmax::T,
-            basis::Union{Nothing, Matrix{T}}, tree::K, σ::Vector{T}, pairs::PaCMAPPairs,
+            basis::Union{Nothing, Matrix{T}}, proj::Union{Nothing, Matrix{T}}, tree::K,
+            σ::Vector{T}, pairs::PaCMAPPairs,
             n_in::Int, n_neighbors::Int, n_MN::Int, n_FP::Int,
             MN_ratio::T, FP_ratio::T, lr::T, num_iters::NTuple{3, Int},
             apply_pca::Bool,
@@ -204,6 +211,10 @@ struct PaCMAP{T <: AbstractFloat, K}
             throw(DimensionMismatch("center has length $(length(center)) but n_in=$n_in"))
         length(σ) == n || throw(DimensionMismatch("σ has length $(length(σ)) but n=$n"))
         pairs.n == n || throw(DimensionMismatch("pairs.n=$(pairs.n) but n=$n"))
+        isnothing(proj) || size(proj) == (size(X, 1), n_in) ||
+            throw(DimensionMismatch(
+                "proj has size $(size(proj)), expected $((size(X, 1), n_in))"
+            ))
         n_out ≥ 1 || throw(ArgumentError("n_components must be ≥ 1, got $n_out"))
         n_out ≤ 100 || throw(ArgumentError("n_components must be ≤ 100, got $n_out"))
         n_neighbors ≥ 1 || throw(ArgumentError("n_neighbors must be ≥ 1, got $n_neighbors"))
@@ -222,7 +233,7 @@ struct PaCMAP{T <: AbstractFloat, K}
         length(snapshot_iters) == length(snapshots) ||
             throw(DimensionMismatch("snapshot_iters and snapshots must have equal length"))
         return new{T, K}(
-            Y, X, center, xmin, xmax, basis, tree, σ, pairs, n_in, n_out,
+            Y, X, center, xmin, xmax, basis, proj, tree, σ, pairs, n_in, n_out,
             n_neighbors, n_MN, n_FP, MN_ratio, FP_ratio, lr, num_iters,
             apply_pca, loss, snapshot_iters, snapshots
         )
@@ -231,7 +242,8 @@ end
 
 function PaCMAP(
         Y::Matrix{T}, X::Matrix{T}, center::Vector{T}, xmin::T, xmax::T,
-        basis::Union{Nothing, Matrix{T}}, tree, σ::Vector{T}, pairs::PaCMAPPairs,
+        basis::Union{Nothing, Matrix{T}}, proj::Union{Nothing, Matrix{T}}, tree,
+        σ::Vector{T}, pairs::PaCMAPPairs,
         n_in::Int, n_neighbors::Int, n_MN::Int, n_FP::Int,
         MN_ratio::T, FP_ratio::T, lr::T, num_iters::NTuple{3, Int},
         apply_pca::Bool,
@@ -239,7 +251,7 @@ function PaCMAP(
         snapshots::Vector{Matrix{T}}
 ) where {T <: AbstractFloat}
     return PaCMAP{T}(
-        Y, X, center, xmin, xmax, basis, tree, σ, pairs, n_in, n_neighbors, n_MN, n_FP,
+        Y, X, center, xmin, xmax, basis, proj, tree, σ, pairs, n_in, n_neighbors, n_MN, n_FP,
         MN_ratio, FP_ratio, lr, num_iters, apply_pca, loss, snapshot_iters,
         snapshots
     )

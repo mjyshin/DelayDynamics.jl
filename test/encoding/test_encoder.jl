@@ -154,6 +154,15 @@ end
         @test all(isfinite, z_step)
     end
 
+    @testset "PaCMAPReducer on a >100-row block (PaCMAP's D>100 branch) predicts" begin
+        y1 = randn(MersenneTwister(7), 200, 1)
+        emb = Embedding(StateSpaceSet(y1), 110, 1; reduce_delay = nothing,
+            reduce_phase = PaCMAPReducer(n_components = 2, n_neighbors = 8))
+        Z = predict(emb.encoder, StateSpaceSet(y1))
+        @test length(Z) == length(emb.z)
+        @test all(isfinite, Matrix(Z))
+    end
+
     @testset "n_neighbors=nothing defers to callee default, even on small N" begin
         @test UMAPReducer().n_neighbors === nothing
         @test DMapsReducer().n_neighbors === nothing

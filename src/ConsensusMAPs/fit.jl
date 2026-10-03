@@ -196,13 +196,13 @@ function fit(
     consensus, stability = procrustes(embeddings; metric = metric)
 
     # (3) Swap the consensus embedding into a PaCMAP (using models[1] as the carrier —
-    #     X/tree/center/xmin/xmax/basis/pairs/hyperparameters are all training-preprocessing
+    #     X/tree/center/xmin/xmax/basis/proj/pairs/hyperparameters are all training-preprocessing
     #     artifacts, unaffected by which Y is stored, so PaCMAPs.predict keeps working
     #     unmodified on the swapped struct).
     model1 = models[1]
     base = PaCMAP(
         consensus, model1.X, model1.center, model1.xmin, model1.xmax, model1.basis,
-        model1.tree, model1.σ, model1.pairs, model1.n_in, model1.n_neighbors, model1.n_MN,
+        model1.proj, model1.tree, model1.σ, model1.pairs, model1.n_in, model1.n_neighbors, model1.n_MN,
         model1.n_FP, model1.MN_ratio, model1.FP_ratio, model1.lr, model1.num_iters,
         model1.apply_pca, model1.loss, model1.snapshot_iters, model1.snapshots
     )

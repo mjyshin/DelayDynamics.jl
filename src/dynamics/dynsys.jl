@@ -41,7 +41,7 @@ struct DataICSpec{F, M <: AbstractMatrix{F}, Z <: AbstractMatrix{F}}
 end
 
 struct PhaseICSpec{F}
-    y0_raw::Vector{F}   # original y0 (NaN = resample from decoder per trajectory)
+    y0::Vector{F}   # y0 in transformed units `u` (NaN = resample from decoder per trajectory)
 end
 
 """
@@ -172,11 +172,13 @@ function _dynamics_initial_state(
         ))
         Z0 = Matrix{F}(_to_colmajor(z0))
         D = outdim(dyn.decoder)
-        y0_raw = y0 === nothing ? fill(F(NaN), D) : _normalize_phase_y0(y0, F)
-        y0_init = _resolve_phase_y0(dyn, Z0, y0_raw, rng)
+        # `y0` holds the decoded rows, `vars_decode`; map them to `u` as variables
+        y0_u = y0 === nothing ? fill(F(NaN), D) :
+               _forward_rows(dyn.transf, _normalize_phase_y0(y0, F), dyn.decoder.vars_decode)
+        y0_init = _resolve_phase_y0(dyn, Z0, y0_u, rng)
         u0 = build_initial_state(dyn, Z0, y0_init)
 
-        ic = any(isnan, y0_raw) ? PhaseICSpec(y0_raw) : NoICSpec()
+        ic = any(isnan, y0_u) ? PhaseICSpec(y0_u) : NoICSpec()
         return u0, ic
     else
         y0 === nothing && throw(ArgumentError(
@@ -185,7 +187,7 @@ function _dynamics_initial_state(
             " — the propagator conditions on real ambient data, so it needs a real history " *
             "to start from."
         ))
-        Y0 = Matrix{F}(_to_colmajor(y0))
+        Y0 = _forward(dyn.transf, Matrix{F}(_to_colmajor(y0)))   # raw y → u
         u0 = build_initial_state(dyn, Y0)
         z0_mat = _normalize_z0(dyn, z0)
         _apply_z0!(dyn, u0, z0_mat)
@@ -323,7 +325,7 @@ function _build_u_vec(ic::PhaseICSpec, u0, dyn::PhaseDynamics, n, ic_root_seed::
     return [begin
                 u_k = copy(u0)
                 # independent decoder sample, trajectory k's own rng (see `_spawn_rng`)
-                y0_k = _resolve_phase_y0(dyn, u0.Z_buf, ic.y0_raw, _spawn_rng(ic_root_seed, k))
+                y0_k = _resolve_phase_y0(dyn, u0.Z_buf, ic.y0, _spawn_rng(ic_root_seed, k))
                 u_k.y_last .= y0_k
                 u_k
             end
@@ -580,19 +582,21 @@ isdiscretetime(::DelayDynamicalSystem) = true
 # Internal: float eltype of the system
 eltype_of(dyn::Dynamics) = eltype(dyn)
 
-function _state_snapshot(::AbstractDataDynamics{F, Di, P}, u) where {F, Di, P}
+function _state_snapshot(dyn::AbstractDataDynamics{F, Di, P}, u) where {F, Di, P}
     return (
-        y = collect(u.Y_buf[:, end]),
+        y = _inverse!(collect(u.Y_buf[:, end]), dyn.transf, 1:Di),
         z = collect(u.Z_buf[(end - P + 1):end, end])
     )
 end
 # `u`'s shape (Y_buf-window vs. y_last-scalar) is fixed at construction time by
 # `filter_phase`. It does not depend on `dyn`'s type — see `PhaseDynamics`'s docstring.
-function _state_snapshot(::PhaseDynamics, u)
+function _state_snapshot(dyn::PhaseDynamics, u)
     if hasproperty(u, :Y_buf)
-        return (y = collect(u.Y_buf[:, end]), z = collect(u.Z_buf[:, end]))
+        y = _inverse!(collect(u.Y_buf[:, end]), dyn.transf, 1:size(u.Y_buf, 1))
+        return (y = y, z = collect(u.Z_buf[:, end]))
     else
-        return (y = collect(u.y_last), z = collect(u.Z_buf[:, end]))
+        y = _inverse!(collect(u.y_last), dyn.transf, dyn.decoder.vars_decode)
+        return (y = y, z = collect(u.Z_buf[:, end]))
     end
 end
 
@@ -677,6 +681,7 @@ function _rollout!(
         end
     end
 
+    _inverse!(y_arr, dynamics.transf, 1:Di)   # u → raw y, once per rollout
     return EnsembleDelaySolution(y_arr, z_arr, saveat, collect(1:Di))
 end
 
@@ -719,5 +724,6 @@ function _rollout!(
         end
     end
 
+    _inverse!(y_arr, dynamics.transf, idxs)   # u → raw y, once per rollout
     return EnsembleDelaySolution(y_arr, z_arr, saveat, idxs)
 end

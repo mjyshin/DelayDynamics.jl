@@ -36,12 +36,16 @@ using AbstractGPs: ColVecs
         # value at least once is equivalent coverage at a third of the cost.
         noises = (Homoscedastic(), MLHGP(max_iter = 3), ImprovedMLHGP())
         corrs = (nothing, ResidualCopula(), ResidualPCA())
+        # `x -> asinh(x)` has no closed-form inverse known to InverseFunctions, so this
+        # also covers the numerical inverse in Float32.
+        emb_t = Embedding(y_sss, 3; transform = x -> asinh(x), reduce_delay = nothing,
+            reduce_phase = PCAReducer(pratio = 0.99))
         for (noise, corr) in zip(noises, corrs)
             propagator = Propagator(
-                emb, y_sss; prop_mode = JointMode(), extend = true, asinh = true,
+                emb_t, y_sss; prop_mode = JointMode(), extend = true,
                 prop = 1:2, Δt = 1, noise = noise, corr = corr
             )
-            dyn = Dynamics(emb, propagator)
+            dyn = Dynamics(emb_t, propagator)
             sol = solve(DiscreteProblem(dyn, y_sss, 4))
             @test eltype(Matrix(sol.y)) == Float32
             @test all(isfinite, Matrix(sol.y))
@@ -56,7 +60,7 @@ using AbstractGPs: ColVecs
         y_sss = StateSpaceSet(Float32.(y))
         emb = Embedding(y_sss, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
 
-        dec = Decoder(emb.z, y_sss; asinh = true, decode = 1:2)
+        dec = Decoder(emb.z, y_sss; transform = asinh, decode = 1:2)
         zq = emb.z[1]
         @test eltype(eltype(mean(dec(zq)))) == Float32
         @test eltype(eltype(var(dec(zq)))) == Float32

@@ -1,7 +1,7 @@
 ## Decoder constructor ##
 
 """
-    Decoder(z, y; decode=nothing, corr=nothing, noise=ImprovedMLHGP(), asinh=false, …)
+    Decoder(z, y; decode=nothing, corr=nothing, noise=ImprovedMLHGP(), transform=nothing, …)
         -> Decoder or TransformedDecoder
 
 Train a [`Decoder`](@ref) from phase coordinates `z` to data `y` (auto-aligned).
@@ -9,12 +9,9 @@ Train a [`Decoder`](@ref) from phase coordinates `z` to data `y` (auto-aligned).
 - `decode`: the rows of `y` to decode to (`Int` or vector). Default `nothing`, all rows.
 - `corr`: which outputs to couple, and how, as for [`Propagator`](@ref): `nothing`
   (default), a [`MultiOutput`](@ref) spec (every output), rows, or `rows => spec`.
-- `asinh::Bool=false`: fit the GP against `asinh(zscore(y))` instead of raw
-  `y` — see [`Propagator`](@ref)'s `asinh` kwarg for the rationale.
-  Self-contained and independent of any `asinh` used to fit `z`'s
-  `Embedding`. Returns a [`TransformedDecoder`](@ref) instead of a
-  `Decoder`, whose predictions are reported in native `y` units automatically.
-  The z-scoring step is NaN-tolerant per row — see [`_fit_std`](@ref).
+- `transform=nothing`: a per-variable data transform, fitted on `y` with the grammar and
+  rules of [`Embedding`](@ref)'s `transform`. The GP is fit on `u = f(y / s)`. Returns a
+  [`TransformedDecoder`](@ref), whose predictions are reported in raw `y` units.
 
 !!! warning
     A `NaN`-contaminated `(z, y)` training pair (from `missing`/`NaN` in the input) is
@@ -28,7 +25,8 @@ function Decoder(
         decode::Union{Nothing, _Rows} = nothing,
         corr = nothing,
         noise::NoiseModel = ImprovedMLHGP(),
-        asinh::Bool = false,
+        transform = nothing,
+        transf::Union{Nothing, NoStage, RowTransform} = nothing,
         θ_init::NamedTuple = NamedTuple(),
         kernel::Kernel = Matern52Kernel(),
         δ::Real = 1.0e-9,
@@ -40,10 +38,10 @@ function Decoder(
         show_trace::Bool = false
 )
     Z = _to_colmajor(z)
-    Y = _align_yz(Z, _targets_to_colmajor(y))
-    resolved_vars = _resolve_vars(Y, decode)
-    Yt, std = _asinh_target(Y, asinh)
-    tr = isnothing(std) ? nothing : _slice_std(std, resolved_vars)
+    Y_raw = _targets_to_colmajor(y)
+    tr = _resolve_transf(Y_raw, transform, transf)
+    Yt = _align_yz(Z, _forward(tr, Y_raw))
+    resolved_vars = _resolve_vars(Yt, decode)
 
     vars_indep, vars_corr_v, coupling = _resolve_corr(resolved_vars, corr)
     fit_kw = (; θ_init, kernel, δ, δ_max, iterations, g_tol, show_trace)
@@ -68,21 +66,16 @@ function Decoder(
         fit(GaussianProcess, ColVecs(Zc), ColVecs(Yc); noise, multi = coupling, fit_kw...)
     end
     decoder = Decoder(gp_indep, gp_corr, vars_indep, vars_corr_v)
-    return isnothing(tr) ? decoder : TransformedDecoder(decoder, tr)
+    return tr isa NoStage ? decoder : TransformedDecoder(decoder, tr)
 end
 
 """
     Decoder(embedding::Embedding, y; decode=nothing, corr=nothing, noise=ImprovedMLHGP(),
-            asinh=nothing, …) -> Decoder or TransformedDecoder
+            …) -> Decoder or TransformedDecoder
 
-Convenience wrapper around `Decoder(embedding.z, y; ...)`. `embedding` contributes only
-`embedding.z` — nothing about how `embedding` was fit affects how the returned decoder
-standardizes or transforms `y`.
-
-`asinh::Union{Nothing,Bool}=nothing` is the one default `embedding` sets: left
-unset, it mirrors `has_asinh(embedding.encoder)`, so a decoder trained from an
-`asinh=true` embedding warps its own target too, by default. Pass `true`/`false`
-to override.
+Convenience wrapper around `Decoder(embedding.z, y; ...)`. It inherits `embedding`'s
+fitted `transform` ([`data_transform`](@ref)), so `y` is raw data, as for `Embedding`;
+passing a `transform` here throws `ArgumentError`.
 
 GP training: `noise::`[`NoiseModel`](@ref), `θ_init`, `kernel`, `δ`, `δ_max`,
 `optimizer`, `backend`, `iterations`, `g_tol`, `show_trace`.
@@ -93,7 +86,7 @@ function Decoder(
         decode::Union{Nothing, _Rows} = nothing,
         corr = nothing,
         noise::NoiseModel = ImprovedMLHGP(),
-        asinh::Union{Nothing, Bool} = nothing,
+        transform = nothing,
         θ_init::NamedTuple = NamedTuple(),
         kernel::Kernel = Matern52Kernel(),
         δ::Real = 1.0e-9,
@@ -104,8 +97,9 @@ function Decoder(
         g_tol::Union{Nothing, Real} = nothing,
         show_trace::Bool = false
 )
-    asinh_target = isnothing(asinh) ? has_asinh(embedding.encoder) : asinh
+    _check_inherited_transform(transform, "Decoder")
     gp_kw = _gp_kw(;
         θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
-    return Decoder(embedding.z, y; decode, corr, noise, asinh = asinh_target, gp_kw...)
+    return Decoder(embedding.z, y; decode, corr, noise,
+        transf = data_transform(embedding), gp_kw...)
 end

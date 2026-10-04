@@ -90,9 +90,10 @@ _exogenous_rows(dyn::Dynamics) = setdiff(1:indim(dyn.embedding.encoder), _sample
 """
     _prepare_yt(dyn, yt, filter_phase) -> Union{Nothing, Matrix}
 
-Normalize `yt` to a `dims × steps` matrix. Throw if it has the wrong row count, an infinite
-entry, or a `NaN` in a row `dyn` does not sample, or if such rows exist and `yt === nothing`,
-or if `yt` is given for the unfiltered `PhaseDynamics` rollout.
+Normalize `yt` (raw units) to a `dims × steps` matrix in transformed units `u`. Throw if
+it has the wrong row count, an infinite entry, or a `NaN` in a row `dyn` does not sample,
+or if such rows exist and `yt === nothing`, or if `yt` is given for the unfiltered
+`PhaseDynamics` rollout.
 """
 function _prepare_yt(dyn::Dynamics, yt, filter_phase::Bool)
     if _z0_is_primary(dyn, filter_phase)
@@ -117,7 +118,7 @@ function _prepare_yt(dyn::Dynamics, yt, filter_phase::Bool)
         j === nothing || throw(ArgumentError(
             "yt is NaN at row $i, step $j, but " * _exogenous_msg(exog)))
     end
-    return Yt
+    return _forward(dyn.transf, Yt)   # raw y → u, as the rollout buffers hold
 end
 
 # Throw if `yt` has too few columns for a `horizon`-step rollout that needs its exogenous rows

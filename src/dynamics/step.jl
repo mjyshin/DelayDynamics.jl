@@ -45,7 +45,8 @@ _lag_columns(n::Int, Δt::AbstractVector{Int}) = n .- Δt .+ 1
     build_initial_state(dynamics::Dynamics, Y::AbstractMatrix) -> ComponentArray
 
 Construct the initial flattened state vector for `dynamics` from the observed history
-matrix `Y` (ambient rows × time columns). The returned `ComponentArray` exposes:
+matrix `Y` (ambient rows × time columns), in transformed units `u` (see `Dynamics`).
+The returned `ComponentArray` exposes:
 
 - `Y_buf::Matrix{T}`  — recent ambient-data window for both encoding and propagation
 - `Z_buf::Matrix{T}`  — recent phase window for the propagator
@@ -110,8 +111,7 @@ function build_initial_state(dynamics::ExtendedDataDynamics{F, Di, P, Do, K},
     predict!(view(Z_buf, (Dr + 1):(Dr + P), :), enc, Y_hist)
 
     # Top 1:Dr rows: the propagator's own reduced-variable subset (`vars_extend`).
-    # Run through the *propagator's own* input transform (not the encoder's):
-    # standardized, and `asinh`-warped too if the propagator was fit that way.
+    # Run through the *propagator's own* input z-score (not the encoder's).
     _apply_input_transform!(
         view(Z_buf, 1:Dr, :), dynamics.propagator,
         view(Y_hist, vars_extend, (size(Y_hist, 2) - n_z + 1):size(Y_hist, 2))

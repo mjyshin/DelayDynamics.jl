@@ -135,17 +135,29 @@ function _build_data_propagator(
     return PropType(gps_i, gps_c, vars_indep, vars_corr_v, Δt_vec)
 end
 
+# The fitted data transform for a fit on raw targets `Y`: `transf` when it is inherited
+# (from an `Embedding`), else the `transform` spec fitted on `Y`.
+function _resolve_transf(Y::AbstractMatrix, transform, transf)
+    transf === nothing || return transf
+    return _fit_transf(Y, transform)
+end
+
+# Wrap a fully composed propagator so its public outputs are in raw `y` units
+_wrap_transf(prop, ::NoStage) = prop
+_wrap_transf(prop, tr::RowTransform) = TransformedDataPropagator(prop, tr)
+
 # Shared delta/value implementation (explicit, not a runtime @eval, so it precompiles).
-# Returns `(propagator, std)`: the plain untransformed propagator, and its sliced std
-# (`nothing` if `asinh=false`). Never wraps the result — it may still be composed
-# further (JointDataPropagator, ExtendedData*), and only a public constructor decides
-# whether to wrap the fully composed result in a TransformedDataPropagator.
+# Returns `(propagator, transf)`: the plain propagator, fit on `u = transf(y)`, and the
+# fitted transform. Never wraps the result — it may still be composed further
+# (JointDataPropagator, ExtendedData*), and only a public constructor decides whether to
+# wrap the fully composed result in a TransformedDataPropagator.
 function _data_propagator(
         ::Type{PropType}, mode::PropMode,
         z::_Input, y::_Target;
         prop::Union{Nothing, _Rows} = nothing,
         corr = nothing,
-        asinh::Bool = false,
+        transform = nothing,
+        transf::Union{Nothing, NoStage, RowTransform} = nothing,
         Δt::Union{Int, AbstractVector{Int}} = 1,
         noise::NoiseModel = ImprovedMLHGP(),
         θ_init::NamedTuple = NamedTuple(),
@@ -159,10 +171,10 @@ function _data_propagator(
         show_trace::Bool = false
 ) where {PropType}
     Z = _to_colmajor(z)
-    Y = _align_yz(Z, _targets_to_colmajor(y))
-    all_vars = _resolve_vars(Y, prop)
-    Yt, std = _asinh_target(Y, asinh)
-    tr = isnothing(std) ? nothing : _slice_std(std, all_vars)
+    Y_raw = _targets_to_colmajor(y)
+    tr = _resolve_transf(Y_raw, transform, transf)
+    Yt = _align_yz(Z, _forward(tr, Y_raw))
+    all_vars = _resolve_vars(Yt, prop)
     propagator = _build_data_propagator(PropType, mode, Z, Yt, all_vars;
         corr, Δt, noise, θ_init, kernel, δ, δ_max,
         optimizer, backend, iterations, g_tol, show_trace)
@@ -171,20 +183,20 @@ end
 
 function DataDeltaPropagator(z::_Input, y::_Target; kwargs...)
     propagator, tr = _data_propagator(DataDeltaPropagator, DeltaMode(), z, y; kwargs...)
-    return isnothing(tr) ? propagator : TransformedDataPropagator(propagator, tr)
+    return _wrap_transf(propagator, tr)
 end
 function DataValuePropagator(z::_Input, y::_Target; kwargs...)
     propagator, tr = _data_propagator(DataValuePropagator, ValueMode(), z, y; kwargs...)
-    return isnothing(tr) ? propagator : TransformedDataPropagator(propagator, tr)
+    return _wrap_transf(propagator, tr)
 end
 
-# Resolves the target transform once and fits delta/value off the same `Yt` — calling
-# `_data_propagator` twice would re-fit the ZScoreTransform independently for each.
+# Resolves the data transform once and fits delta/value off the same `Yt`.
 function JointDataPropagator(
         z::_Input, y::_Target;
         prop::Union{Nothing, _Rows} = nothing,
         corr = nothing,
-        asinh::Bool = false,
+        transform = nothing,
+        transf::Union{Nothing, NoStage, RowTransform} = nothing,
         Δt::Union{Int, AbstractVector{Int}} = 1,
         noise::NoiseModel = ImprovedMLHGP(),
         θ_init::NamedTuple = NamedTuple(),
@@ -198,10 +210,10 @@ function JointDataPropagator(
         show_trace::Bool = false
 )
     Z = _to_colmajor(z)
-    Y = _align_yz(Z, _targets_to_colmajor(y))
-    all_vars = _resolve_vars(Y, prop)
-    Yt, std = _asinh_target(Y, asinh)
-    tr = isnothing(std) ? nothing : _slice_std(std, all_vars)
+    Y_raw = _targets_to_colmajor(y)
+    tr = _resolve_transf(Y_raw, transform, transf)
+    Yt = _align_yz(Z, _forward(tr, Y_raw))
+    all_vars = _resolve_vars(Yt, prop)
     fit_kw = (; corr, Δt, noise, θ_init, kernel, δ, δ_max,
         optimizer, backend, iterations, g_tol, show_trace)
     delta = _build_data_propagator(
@@ -209,23 +221,23 @@ function JointDataPropagator(
     value = _build_data_propagator(
         DataValuePropagator, ValueMode(), Z, Yt, all_vars; fit_kw...)
     joint = JointDataPropagator(delta, value)
-    return isnothing(tr) ? joint : TransformedDataPropagator(joint, tr)
+    return _wrap_transf(joint, tr)
 end
 
 ## Extended data propagator constructors ##
-# `extend` trains the GP(s) on `vcat(Y_std, Z)`. `Y_std` is `y` standardized by
-# a `ZScoreTransform` fit fresh here, on the propagator's own (aligned) `y` — never on
-# anything belonging to an `Embedding`/`Encoder`. When `asinh=true`, that same fit also
-# backs the GP's regression-target warp (sliced via `_slice_std`): one ZScoreTransform,
-# never two. The unsliced fit travels inside the result (`.transform`, see `types.jl`), so
-# rollout can replay it (see `_apply_input_transform!`, `dynamics/step.jl`).
+# `extend` trains the GP(s) on `vcat(U_std, Z)`. `U_std` is `u = transf(y)` standardized
+# by a `ZScoreTransform` fit fresh here, on the propagator's own (aligned) `u` — never on
+# anything belonging to an `Embedding`/`Encoder`. The fit travels inside the result
+# (`.transform`, see `types.jl`), so rollout can replay it (see `_input_std`,
+# `dynamics/step.jl`), on rollout buffers that already hold `u`.
 function _extended_data_propagator(
         z::_Input, y::_Target;
         prop_mode::PropMode,
         prop::Union{Nothing, _Rows} = nothing,
         vars_extend::Union{Nothing, AbstractVector{Int}} = nothing,
         corr = nothing,
-        asinh::Bool = false,
+        transform = nothing,
+        transf::Union{Nothing, NoStage, RowTransform} = nothing,
         Δt::Union{Int, AbstractVector{Int}} = 1,
         noise::NoiseModel = ImprovedMLHGP(),
         θ_init::NamedTuple = NamedTuple(),
@@ -239,12 +251,10 @@ function _extended_data_propagator(
         show_trace::Bool = false
 )
     Z = _to_colmajor(z)
-    Y = _align_yz(Z, _targets_to_colmajor(y))
-    std, Y_std = _fit_std(Y)               # ONE fit, over ALL dim_data rows. Kept
-    # full-width so `tr` below can still slice to
-    # any `prop` rows, independent of `vars_extend`.
-    asinh && (Y_std .= Base.asinh.(Y_std)) # input block warps too, when asinh=true
-    # (`Base.` needed above: the `asinh::Bool` kwarg shadows the function in this scope.)
+    Y_raw = _targets_to_colmajor(y)
+    tr = _resolve_transf(Y_raw, transform, transf)
+    Y = _align_yz(Z, _forward(tr, Y_raw))   # `u`, aligned with `Z`
+    std, Y_std = _fit_std(Y)
 
     vars_extend = isnothing(vars_extend) ? collect(1:size(Y, 1)) :
                   sort(unique(Int.(vars_extend)))
@@ -257,8 +267,7 @@ function _extended_data_propagator(
     std_ext = _slice_std(std, vars_extend)  # what gets stored/replayed at rollout time
 
     all_vars = _resolve_vars(Y, prop)
-    Yt = asinh ? Y_std : Y                  # target reuses the exact same matrix
-    tr = asinh ? _slice_std(std, all_vars) : nothing
+    Yt = Y
     fit_kw = (; corr, Δt, noise, θ_init, kernel, δ, δ_max,
         optimizer, backend, iterations, g_tol, show_trace)
 
@@ -270,14 +279,14 @@ function _extended_data_propagator(
         joint = JointExtendedDataPropagator(
             ExtendedDataDeltaPropagator(delta, std_ext, vars_extend),
             ExtendedDataValuePropagator(value, std_ext, vars_extend))
-        return isnothing(tr) ? joint : TransformedDataPropagator(joint, tr)
+        return _wrap_transf(joint, tr)
     end
     PropType = prop_mode isa DeltaMode ? DataDeltaPropagator : DataValuePropagator
     WrapType = prop_mode isa DeltaMode ? ExtendedDataDeltaPropagator :
                ExtendedDataValuePropagator
     raw = _build_data_propagator(PropType, prop_mode, Z_ext, Yt, all_vars; fit_kw...)
     wrapped = WrapType(raw, std_ext, vars_extend)
-    return isnothing(tr) ? wrapped : TransformedDataPropagator(wrapped, tr)
+    return _wrap_transf(wrapped, tr)
 end
 
 """
@@ -370,13 +379,10 @@ Fit a propagator.
   [`JointExtendedDataPropagator`](@ref); the fitted transform travels with it
   (`.transform`), so rollout (`ExtendedDataDynamics`) can replay the same standardization.
   See the `embedding` method below for its different default.
-- `asinh::Bool=false`: fit the GP(s) against `asinh(zscore(y))` instead of
-  raw `y` — unlike `log`/Box-Cox, defined for the zero/negative values
-  `DeltaMode` increments can take (see `Decoder`'s `asinh` kwarg for the
-  full rationale). Self-contained, and independent of any `asinh` used to
-  fit `z`'s `Embedding`. Returns a [`TransformedDataPropagator`](@ref) whose predictions
-  are reported in native `y` units automatically. The z-scoring step is NaN-tolerant per
-  row — see [`_fit_std`](@ref).
+- `transform=nothing`: a per-variable data transform, fitted on `y` with the grammar and
+  rules of [`Embedding`](@ref)'s `transform`. The GP(s) are fit on `u = f(y / s)`.
+  Returns a [`TransformedDataPropagator`](@ref), which takes `y` and reports predictions
+  in raw `y` units.
 
 GP training: `noise::`[`NoiseModel`](@ref) (default
 [`Heteroscedastic`](@ref)`()`), `θ_init`, `kernel`, `δ`, `δ_max`,
@@ -384,9 +390,9 @@ GP training: `noise::`[`NoiseModel`](@ref) (default
 
 ## `Propagator(embedding::Embedding, y; ...)`
 
-Fits a data propagator on `embedding.z`. Nothing about how `embedding` was fit feeds into how the
-propagator standardizes or transforms `y`. `asinh::Union{Nothing,Bool}=nothing`, left
-unset, mirrors `has_asinh(embedding.encoder)`. `extend` defaults to `nothing` here:
+Fits a data propagator on `embedding.z`. It inherits `embedding`'s fitted `transform`
+([`data_transform`](@ref)), so `y` is raw data, as for `Embedding`; passing a `transform`
+here throws `ArgumentError`. `extend` defaults to `nothing` here:
 
 | `extend` | Rows prepended |
 |---|---|
@@ -408,7 +414,8 @@ function Propagator(
         prop::Union{Nothing, _Rows} = nothing,
         corr = nothing,
         extend::Union{Nothing, Bool, _Rows} = false,
-        asinh::Bool = false,
+        transform = nothing,
+        transf::Union{Nothing, NoStage, RowTransform} = nothing,
         Δt::Union{Int, AbstractVector{Int}} = 1,
         noise::NoiseModel = ImprovedMLHGP(),
         θ_init::NamedTuple = NamedTuple(),
@@ -423,7 +430,8 @@ function Propagator(
 )
     kw = (; prop,
         corr,
-        asinh,
+        transform,
+        transf,
         Δt,
         noise,
         _gp_kw(; θ_init, kernel, δ, δ_max, optimizer,
@@ -487,7 +495,7 @@ function Propagator(
         prop::Union{Nothing, _Rows} = nothing,
         corr = nothing,
         extend::Union{Nothing, Bool, _Rows} = nothing,
-        asinh::Union{Nothing, Bool} = nothing,
+        transform = nothing,
         Δt::Union{Int, AbstractVector{Int}} = 1,
         noise::NoiseModel = ImprovedMLHGP(),
         θ_init::NamedTuple = NamedTuple(),
@@ -500,10 +508,10 @@ function Propagator(
         g_tol::Union{Nothing, Real} = nothing,
         show_trace::Bool = false
 )
-    asinh_target = isnothing(asinh) ? has_asinh(embedding.encoder) : asinh
+    _check_inherited_transform(transform, "Propagator")
     gp_kw = _gp_kw(;
         θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
-    kw = (; prop_mode, prop, corr, asinh = asinh_target, Δt, noise, gp_kw...)
+    kw = (; prop_mode, prop, corr, transf = data_transform(embedding), Δt, noise, gp_kw...)
 
     extend === false && return Propagator(embedding.z, y; extend = false, kw...)
     if extend isa _Rows

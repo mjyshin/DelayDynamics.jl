@@ -195,13 +195,15 @@ function StatsBase.mean_and_std(fd::_PlainFiniteDecoder{T}; idxs = fd.decoder.va
     return _dec_sss(M, idx), _dec_sss(S, idx)
 end
 
-## Transformed FiniteDecoder — ζ-space predictions inverted to native y units ##
+## Transformed FiniteDecoder — u-space predictions inverted to raw y units ##
 # `rand` inverts a single exact sample (deterministic, O(1)) — the only method the
 # rollout machinery uses (src/dynamics/{dynsys,step}.jl). A warped Gaussian's mean/
 # variance has no closed form, so `mean`/`var`/`std` come from Monte Carlo over that
 # same `rand` path instead, off the rollout hot path.
 
-# The same query points on the wrapped (ζ-space) decoder, without copying `Z`
+data_transform(fd::FiniteDecoder) = data_transform(fd.decoder)
+
+# The same query points on the wrapped (u-space) decoder, without copying `Z`
 function _inner_fd(fd::_TransformedFiniteDecoder{T, P, D}) where {T, P, D}
     inner = fd.decoder.decoder
     return FiniteDecoder{T, P, D, typeof(inner)}(inner, fd.Z)
@@ -209,13 +211,13 @@ end
 
 function _dec_rand_mat(rng::Random.AbstractRNG, tfd::_TransformedFiniteDecoder, idx)
     ζ = _dec_assemble_rand(rng, _inner_fd(tfd))[idx, :]
-    return _inverse_sample(tfd.decoder.transform, ζ, idx)
+    return _inverse!(ζ, tfd.decoder.transf, tfd.decoder.vars_decode[idx])
 end
 
 """
     rand([rng,] tfd::FiniteDecoder{T,P,D,<:TransformedDecoder}; idxs=tfd.decoder.vars_decode)
 
-Sample from the posterior predictive distribution, in native `y` units.
+Sample from the posterior predictive distribution, in raw `y` units.
 """
 function Base.rand(rng::Random.AbstractRNG, tfd::_TransformedFiniteDecoder; idxs = tfd.decoder.vars_decode)
     idx = _dec_idx(tfd, idxs)
@@ -246,7 +248,7 @@ end
     mean_and_var(tfd::FiniteDecoder{T,P,D,<:TransformedDecoder}; idxs=tfd.decoder.vars_decode, n_samples=1_000,
                  rng=Random.default_rng())
 
-Monte Carlo mean/variance in native `y` units. Increase `n_samples` for a
+Monte Carlo mean/variance in raw `y` units. Increase `n_samples` for a
 tighter estimate; pass `rng` for a reproducible draw.
 """
 function StatsBase.mean_and_var(

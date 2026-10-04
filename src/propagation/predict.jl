@@ -894,8 +894,8 @@ function StatsBase.mean_and_std(
     return μ, StateSpaceSet(sqrt.(Matrix(σ²)); warn = false)
 end
 
-## TransformedDataPropagator / FiniteDataPropagator — ζ-space predictions inverted to
-## native y units ##
+## TransformedDataPropagator / FiniteDataPropagator — u-space predictions inverted to
+## raw y units ##
 #
 # Same rationale as decoding/predict.jl's transformed `FiniteDecoder` section. `rand` inverts
 # a single exact sample — a deterministic map: exact, O(1), and the only method the
@@ -915,6 +915,8 @@ end
 const _TransformedFDP{T, P, D, K} = FiniteDataPropagator{
     T, P, D, K, <:TransformedDataPropagator{T, P, D, K}}
 
+data_transform(fp::FiniteDataPropagator) = data_transform(fp.propagator)
+
 _inner_fp(fp::_TransformedFDP) = FiniteDataPropagator(fp.propagator.propagator, fp.Z)
 
 # Forward-transform the `y` history argument once. This is where the "raw AbstractMatrix
@@ -927,10 +929,10 @@ _inner_fp(fp::_TransformedFDP) = FiniteDataPropagator(fp.propagator.propagator, 
 # warning on every draw.
 _forward_y(fp::_TransformedFDP, ::Nothing) = nothing
 function _forward_y(fp::_TransformedFDP, y::_Input)
-    ColVecs(_apply_target_transform(fp.propagator.transform, _to_colmajor(y), fp.propagator.vars_prop))
+    ColVecs(_forward(fp.propagator.transf, _to_colmajor(y)))
 end
 
-# One exact ζ-space sample, inverted to native y units, as a plain Vector (the shared
+# One exact u-space sample, inverted to raw y units, as a plain Vector (the shared
 # primitive `rand`/`mean`/`var` all build on). Takes the *already forward-transformed*
 # `yζ` (see `_forward_y`), not raw `y`.
 function _prop_rand_vec(
@@ -938,10 +940,9 @@ function _prop_rand_vec(
         yζ, idxs::Union{Int, AbstractVector{Int}},
         aggregator::AbstractAggregator
 )
-    tr = fp.propagator.transform
     ζ = rand(rng, _inner_fp(fp), yζ; idxs, aggregator)
-    _, sel_idx = _resolve_sel(fp.propagator.vars_prop, idxs)
-    return _inverse_sample(tr, vec(_to_colmajor(ζ)), sel_idx)
+    sel, _ = _resolve_sel(fp.propagator.vars_prop, idxs)
+    return _inverse!(collect(vec(_to_colmajor(ζ))), fp.propagator.transf, sel)
 end
 
 """

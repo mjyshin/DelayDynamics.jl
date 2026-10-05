@@ -251,10 +251,7 @@ function _extended_data_propagator(
     Y = _align_yz(Z, _forward(tr, Y_raw))   # `u`, aligned with `Z`
     std, Y_std = _fit_std(Y)
 
-    vars_extended = isnothing(vars_extended) ? collect(1:size(Y, 1)) :
-                    sort(unique(Int.(vars_extended)))
-    issubset(vars_extended, 1:size(Y, 1)) || throw(ArgumentError(
-        "vars_extended must be a subset of 1:$(size(Y, 1)), got $vars_extended"))
+    vars_extended = _parse_vars(vars_extended, axes(Y, 1), "extend_phase", "the rows of y")
     isempty(vars_extended) && throw(ArgumentError(
         "vars_extended must be non-empty — an ExtendedData*Propagator always prepends at " *
         "least one raw variable; use extend_phase=false for a plain propagator"))

@@ -76,5 +76,7 @@ using Test
         @test_throws ArgumentError Decoder(gp_i, nothing, [0, 1], Int[])   # non-positive
         @test_throws ArgumentError Decoder(gp_i, nothing, [2, 1], Int[])   # unsorted
         @test_throws DimensionMismatch Decoder(gp_i, nothing, [1], Int[])   # length mismatch
+        @test_throws "decode must be a subset of the rows of y, got [5]" Decoder(
+            z, Yt; decode = 5, noise = Homoscedastic(), iterations = 5)
     end
 end

@@ -332,8 +332,8 @@ using Test
 
         @test_throws "propagate must be a subset of the rows of y, got [5]" DataDeltaPropagator(
             z_sss, y_sss; Δt, propagate = 5, noise = Homoscedastic(), iterations = 5)
-        @test_throws "decode must be a subset of the rows of y, got [5]" Decoder(
-            z_sss, y_sss; decode = 5, noise = Homoscedastic(), iterations = 5)
+        @test_throws "extend_phase must be a subset of the rows of y, got [9]" Propagator(
+            z_sss, y_sss; extend_phase = 9, noise = Homoscedastic(), iterations = 5)
     end
 
     @testset "PhaseDeltaPropagator — pure indep" begin

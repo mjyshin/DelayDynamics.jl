@@ -8,7 +8,7 @@ const _TransformedFiniteDecoder{T, P, D} = FiniteDecoder{T, P, D, <:TransformedD
 # _dec_fgp_*: extract a D_gp×N Float matrix from it. _dec_fill!: scatter those rows into
 # the right rows of the full D×N matrix. _dec_assemble_*: combine gp_independent + gp_correlated.
 
-function _dec_idx(fd::FiniteDecoder, idxs::Union{Int, AbstractVector{<:Int}})
+function _dec_pos(fd::FiniteDecoder, idxs::Union{Int, AbstractVector{<:Int}})
     vars_query = idxs isa Int ? [idxs] : collect(Int, idxs)
     vars_decoded = fd.decoder.vars_decoded
     vars_selected = intersect(vars_decoded, vars_query)
@@ -169,15 +169,15 @@ function _dec_assemble_ms(fd::_PlainFiniteDecoder{T}) where {T}
 end
 
 function Statistics.mean(fd::_PlainFiniteDecoder{T}; idxs = fd.decoder.vars_decoded) where {T}
-    _dec_sss(_dec_assemble_mean(fd), _dec_idx(fd, idxs))
+    _dec_sss(_dec_assemble_mean(fd), _dec_pos(fd, idxs))
 end
 
 function Statistics.var(fd::_PlainFiniteDecoder{T}; idxs = fd.decoder.vars_decoded) where {T}
-    _dec_sss(_dec_assemble_var(fd), _dec_idx(fd, idxs))
+    _dec_sss(_dec_assemble_var(fd), _dec_pos(fd, idxs))
 end
 
 function Statistics.std(fd::_PlainFiniteDecoder{T}; idxs = fd.decoder.vars_decoded) where {T}
-    _dec_sss(_dec_assemble_std(fd), _dec_idx(fd, idxs))
+    _dec_sss(_dec_assemble_std(fd), _dec_pos(fd, idxs))
 end
 
 """
@@ -187,19 +187,19 @@ Sample from the posterior predictive distribution of `fd`.
 """
 function Base.rand(rng::Random.AbstractRNG, fd::_PlainFiniteDecoder{T};
         idxs = fd.decoder.vars_decoded) where {T}
-    _dec_sss(_dec_assemble_rand(rng, fd), _dec_idx(fd, idxs))
+    _dec_sss(_dec_assemble_rand(rng, fd), _dec_pos(fd, idxs))
 end
 Base.rand(fd::_PlainFiniteDecoder; kwargs...) = rand(Random.default_rng(), fd; kwargs...)
 
 function StatsBase.mean_and_var(fd::_PlainFiniteDecoder{T}; idxs = fd.decoder.vars_decoded) where {T}
     M, V = _dec_assemble_mv(fd)
-    idx = _dec_idx(fd, idxs)
+    idx = _dec_pos(fd, idxs)
     return _dec_sss(M, idx), _dec_sss(V, idx)
 end
 
 function StatsBase.mean_and_std(fd::_PlainFiniteDecoder{T}; idxs = fd.decoder.vars_decoded) where {T}
     M, S = _dec_assemble_ms(fd)
-    idx = _dec_idx(fd, idxs)
+    idx = _dec_pos(fd, idxs)
     return _dec_sss(M, idx), _dec_sss(S, idx)
 end
 
@@ -227,7 +227,7 @@ end
 Sample from the posterior predictive distribution, in raw `y` units.
 """
 function Base.rand(rng::Random.AbstractRNG, tfd::_TransformedFiniteDecoder; idxs = tfd.decoder.vars_decoded)
-    idx = _dec_idx(tfd, idxs)
+    idx = _dec_pos(tfd, idxs)
     return StateSpaceSet(Matrix{eltype(tfd)}(_dec_rand_mat(rng, tfd, idx)'); warn = false)
 end
 function Base.rand(tfd::_TransformedFiniteDecoder; kwargs...)
@@ -259,7 +259,7 @@ function StatsBase.mean_and_var(
         tfd::_TransformedFiniteDecoder; idxs = tfd.decoder.vars_decoded,
         n_samples::Int = _TRANSFORMED_MC_SAMPLES, rng::Random.AbstractRNG = Random.default_rng()
 )
-    idx = _dec_idx(tfd, idxs)
+    idx = _dec_pos(tfd, idxs)
     μ, σ² = _dec_mc_mean_var(rng, tfd, idx, n_samples)
     T = eltype(tfd)
     return StateSpaceSet(Matrix{T}(μ'); warn = false),

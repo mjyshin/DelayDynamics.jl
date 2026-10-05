@@ -410,7 +410,7 @@ end
         @test length(only(pr.pos_reduced_phase)) > 1
 
         step_cache = make_step_cache(emb.encoder)
-        @test length(step_cache.z_phase_sel) > 0   # gather buffer actually sized
+        @test length(step_cache.z_gather) > 0   # gather buffer actually sized
 
         Z = predict(emb.encoder, StateSpaceSet(y2))
         @test maximum(abs.(Matrix(Z) .- Matrix(emb.z))) < 1.0e-8
@@ -435,7 +435,7 @@ end
         @test length(pr.pos_passthrough) == 2    # {1} and {3,4,5} (contiguous) → 2 runs
 
         step_cache = make_step_cache(emb.encoder)
-        @test length(step_cache.z_phase_sel) == 0   # no gather buffer needed
+        @test length(step_cache.z_gather) == 0   # no gather buffer needed
     end
 
     @testset "reduce_delay + reduce_phase interaction" begin

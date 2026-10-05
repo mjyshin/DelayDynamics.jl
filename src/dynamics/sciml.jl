@@ -118,6 +118,7 @@ function _prepare_yt(dyn::Dynamics, yt, filter_phase::Bool)
         j === nothing || throw(ArgumentError(
             "yt is NaN at row $i, step $j, but " * _exogenous_msg(exog)))
     end
+    _check_bound(Yt, dyn.transform, 1:Di, "yt")
     return _forward(dyn.transform, Yt)   # raw y → u, as the rollout buffers hold
 end
 

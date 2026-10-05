@@ -150,6 +150,7 @@ function _data_propagator(
         prop::Union{Nothing, _Rows} = nothing,
         corr = nothing,
         transform = nothing,
+        bound = nothing,
         Δt::Union{Int, AbstractVector{Int}} = 1,
         noise::NoiseModel = ImprovedMLHGP(),
         θ_init::NamedTuple = NamedTuple(),
@@ -164,7 +165,7 @@ function _data_propagator(
 ) where {PropType}
     Z = _to_colmajor(z)
     Y_raw = _targets_to_colmajor(y)
-    tr = _fit_transf(Y_raw, transform)
+    tr = _fit_transf(Y_raw, transform; bound)
     Yt = _align_yz(Z, _forward(tr, Y_raw))
     all_vars = _resolve_vars(Yt, prop)
     propagator = _build_data_propagator(PropType, mode, Z, Yt, all_vars;
@@ -188,6 +189,7 @@ function JointDataPropagator(
         prop::Union{Nothing, _Rows} = nothing,
         corr = nothing,
         transform = nothing,
+        bound = nothing,
         Δt::Union{Int, AbstractVector{Int}} = 1,
         noise::NoiseModel = ImprovedMLHGP(),
         θ_init::NamedTuple = NamedTuple(),
@@ -202,7 +204,7 @@ function JointDataPropagator(
 )
     Z = _to_colmajor(z)
     Y_raw = _targets_to_colmajor(y)
-    tr = _fit_transf(Y_raw, transform)
+    tr = _fit_transf(Y_raw, transform; bound)
     Yt = _align_yz(Z, _forward(tr, Y_raw))
     all_vars = _resolve_vars(Yt, prop)
     fit_kw = (; corr, Δt, noise, θ_init, kernel, δ, δ_max,
@@ -228,6 +230,7 @@ function _extended_data_propagator(
         vars_extend::Union{Nothing, AbstractVector{Int}} = nothing,
         corr = nothing,
         transform = nothing,
+        bound = nothing,
         Δt::Union{Int, AbstractVector{Int}} = 1,
         noise::NoiseModel = ImprovedMLHGP(),
         θ_init::NamedTuple = NamedTuple(),
@@ -242,7 +245,7 @@ function _extended_data_propagator(
 )
     Z = _to_colmajor(z)
     Y_raw = _targets_to_colmajor(y)
-    tr = _fit_transf(Y_raw, transform)
+    tr = _fit_transf(Y_raw, transform; bound)
     Y = _align_yz(Z, _forward(tr, Y_raw))   # `u`, aligned with `Z`
     std, Y_std = _fit_std(Y)
 
@@ -373,6 +376,7 @@ Fit a propagator.
   is fitted on `y`; a fitted one, e.g. `emb.encoder.transform`, is reused as is, so a
   `Dynamics` built with `emb` accepts the result. The GP(s) are fit on `u = f(y / s)`.
   Returns a [`TransformedDataPropagator`](@ref), with predictions in raw `y` units.
+- `bound=nothing`: per-variable data bounds, as for `Embedding`, fitted with `transform`.
 
 GP training: `noise::`[`NoiseModel`](@ref) (default
 [`Heteroscedastic`](@ref)`()`), `θ_init`, `kernel`, `δ`, `δ_max`,
@@ -405,6 +409,7 @@ function Propagator(
         corr = nothing,
         extend::Union{Nothing, Bool, _Rows} = false,
         transform = nothing,
+        bound = nothing,
         Δt::Union{Int, AbstractVector{Int}} = 1,
         noise::NoiseModel = ImprovedMLHGP(),
         θ_init::NamedTuple = NamedTuple(),
@@ -420,6 +425,7 @@ function Propagator(
     kw = (; prop,
         corr,
         transform,
+        bound,
         Δt,
         noise,
         _gp_kw(; θ_init, kernel, δ, δ_max, optimizer,

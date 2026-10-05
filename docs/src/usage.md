@@ -77,6 +77,20 @@ invert it, the package uses the inverse that
 such as `x -> asinh(10x)`, it finds the inverse numerically. A forecast value outside the
 range of the function becomes `NaN`, with a warning.
 
+Use `bound` for data with known limits, such as counts (`≥ 0`) or proportions (`0` to `1`):
+
+```julia
+emb = Embedding(y, d; transform = asinh, bound = 0)            # every variable ≥ 0
+emb = Embedding(y, d; bound = [1:3 => 0, 4 => (0, 1)])          # no transform needed
+```
+
+A number is a lower bound and `(lo, hi)` gives both. Every forecast sample is clamped to
+the bounds inside the rollout, so a bounded variable never goes past them. This is
+censoring: the probability past a bound becomes a point mass at it. Quantiles, the median
+and `wis` stay exact. Training data, `y0` and `yt` outside a bound throw an error. A
+`transform` also clamps at the edge of its own domain (for example `sqrt` at 0), so a
+forecast stays where it can be mapped back to raw units.
+
 ## Training the encoder
 
 ```julia

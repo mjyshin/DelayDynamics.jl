@@ -66,32 +66,42 @@ end
 
 A fitted per-variable data transform: row `rows[k]` maps as `y ↦ fs[k](y / s[k])`
 ([`_transf_scale`](@ref)); other rows pass through. `inverse(fs[k])` inverts it, in closed
-form or numerically ([`_NumInverse`](@ref)). `==` compares rows, functions (`===`), scales.
+form or numerically ([`_NumInverse`](@ref)). Transformed values are clamped to
+`[ulo[k], uhi[k]]` (the `bound`, and `f`'s monotone domain); `ylo`/`yhi` are the raw
+`bound`. `==` compares every field, functions by `===`.
 """
 struct RowTransform{T <: AbstractFloat, Fs <: Tuple}
     rows::Vector{Int}
     fs::Fs
     s::Vector{T}
+    ulo::Vector{T}
+    uhi::Vector{T}
+    ylo::Vector{T}
+    yhi::Vector{T}
 end
 
 function Base.:(==)(a::RowTransform, b::RowTransform)
-    a.rows == b.rows && a.s == b.s && length(a.fs) == length(b.fs) &&
+    a.rows == b.rows && a.s == b.s && a.ulo == b.ulo && a.uhi == b.uhi &&
+        a.ylo == b.ylo && a.yhi == b.yhi && length(a.fs) == length(b.fs) &&
         all(k -> a.fs[k].f === b.fs[k].f, eachindex(a.fs))
 end
-Base.hash(t::RowTransform, h::UInt) = hash(t.rows, hash(t.s, h))
+Base.hash(t::RowTransform, h::UInt) = hash(t.rows, h)   # `==` treats 0.0 and -0.0 alike
 
 """
     _NumInverse{F, T}
 
 Numerical inverse of a monotone scalar `f` (`incr`: increasing), for a `f` that
-`InverseFunctions.inverse` cannot invert (for example a plain lambda). `(lo, hi)` is the
-training range of `f`'s argument, where the bracket search starts. A value outside the
-image of `f` gives `NaN`. This runs only on output, never in the rollout loop.
+`InverseFunctions.inverse` cannot invert (for example a plain lambda). The bracket search
+starts at the training range `(lo, hi)` of `f`'s argument and stays inside the monotone
+domain `[xmin, xmax]` ([`_monotone_edge`](@ref)). A value outside the image of `f` there
+gives `NaN`. This runs only on output, never in the rollout loop.
 """
 struct _NumInverse{F, T <: AbstractFloat}
     f::F
     lo::T
     hi::T
+    xmin::T
+    xmax::T
     incr::Bool
 end
 
@@ -112,21 +122,17 @@ function (g::_NumInverse{F, T})(u::Real) where {F, T}
     lo, hi = g.lo, g.hi
     hlo, hhi = _numinv_gap(g.f, lo, u), _numinv_gap(g.f, hi, u)
     w = max(hi - lo, eps(max(abs(lo), abs(hi), one(T))))
-    edge = T(NaN)   # nearest known point outside `f`'s domain, on the side searched
-    # Widen [lo, hi] until `f - u` changes sign: double the step, or, once a step has
-    # left `f`'s domain, bisect toward that edge (e.g. `log`'s 0). No sign change within
-    # the evaluation budget means `u` is outside `f`'s image.
+    # Widen [lo, hi], doubling the step but never past the monotone domain, until `f - u`
+    # changes sign. Reaching the domain's edge with no sign change means `u` is outside
+    # `f`'s image.
     for _ in 1:_NUMINV_MAXEVAL
         (iszero(hlo) || iszero(hhi) || signbit(hlo) != signbit(hhi)) && break
         below = g.incr == (hlo > 0)   # the root lies below `lo`
         from = below ? lo : hi
-        x = isnan(edge) ? (below ? lo - w : hi + w) : (from + edge) / 2
-        (x == from || x == edge) && return T(NaN)
+        x = below ? max(lo - w, g.xmin) : min(hi + w, g.xmax)
+        x == from && return T(NaN)
         h = _numinv_gap(g.f, x, u)
-        if isnan(h)
-            edge = x
-            continue
-        end
+        isnan(h) && return T(NaN)
         below ? (lo = x; hlo = h) : (hi = x; hhi = h)
         w *= 2
     end
@@ -140,7 +146,50 @@ function (g::_NumInverse{F, T})(u::Real) where {F, T}
     return SciMLBase.successful_retcode(sol) ? T(sol.u) : T(NaN)
 end
 
-const _NUMINV_MAXEVAL = 2_000
+const _NUMINV_MAXEVAL = 2_100   # doubling reaches floatmax(Float64) in about 2_050 steps
+
+"""
+    _monotone_edge(f, x0, dir, incr) -> x
+
+Return the point beyond which `f` stops being finite and monotone (in direction `incr`),
+searched outward from `x0` in direction `dir = ±1`: where `f` throws, is not finite, or
+turns back (e.g. `x -> x^2` at 0). Return `±Inf` if there is none within floating-point
+range. Ties (rounding) do not end the domain. The search samples at doubling steps, so a
+fold that lies wholly between two samples (an oscillating `f`) can be missed.
+"""
+function _monotone_edge(f, x0::T, dir::Int, incr::Bool) where {T}
+    sgn = incr == (dir > 0) ? 1 : -1   # sign of the change of `f` going outward
+    good, fgood = x0, T(f(x0))
+    w = max(abs(x0), one(T))
+    bad = good
+    for _ in 1:_NUMINV_MAXEVAL
+        x = good + dir * w
+        isfinite(x) || return T(dir * Inf)
+        if _outward_ok(f, x, fgood, sgn, dir)
+            good, fgood = x, T(f(x))
+            w *= 2
+        else
+            bad = x
+            break
+        end
+    end
+    bad == good && return T(dir * Inf)
+    for _ in 1:_NUMINV_MAXEVAL   # bisect to the edge
+        mid = (good + bad) / 2
+        (mid == good || mid == bad) && break
+        _outward_ok(f, mid, fgood, sgn, dir) ? (good = mid; fgood = T(f(mid))) : (bad = mid)
+    end
+    return good
+end
+
+# `f(x)` is finite, no less outward than `fref`, and not turning back just inward of `x`
+function _outward_ok(f, x::T, fref::T, sgn::Int, dir::Int) where {T}
+    v = _numinv_gap(f, x, zero(T))
+    isfinite(v) && sgn * (v - fref) >= 0 || return false
+    xin = x - dir * sqrt(eps(T)) * max(abs(x), sqrt(eps(T)))
+    vin = _numinv_gap(f, xin, zero(T))
+    return isfinite(vin) && sgn * (v - vin) >= 0
+end
 
 ## Fitting ##
 
@@ -153,17 +202,25 @@ before its transform: the sample standard deviation.
 _transf_scale(x::AbstractVector{T}) where {T} = T(std(x))
 
 """
-    _fit_transf(Y, spec) -> NoStage or RowTransform
+    _fit_transf(Y, spec; bound=nothing) -> NoStage or RowTransform
 
-Fit the `transform` keyword's `spec` ([`_parse_rowspec`](@ref)) on raw training data `Y`
-(`dims × samples`, `NaN` = missing). Throw `ArgumentError`, naming the row, unless each
-transformed row has a nonzero scale, and its function is finite, monotone and
-(if given) correctly inverted on the training data.
+Fit the `transform` keyword's `spec` and the `bound` keyword ([`_parse_rowspec`](@ref)) on
+raw training data `Y` (`dims × samples`, `NaN` = missing). A fitted `RowTransform` (e.g.
+`emb.encoder.transform`) is reused as is. Throw `ArgumentError`, naming the row, unless
+each transformed row has a nonzero scale, its function is finite, monotone and (if given)
+correctly inverted on the training data, and the training data satisfy its `bound`.
 """
-_fit_transf(::AbstractMatrix, ::Union{Nothing, NoStage}) = _NO
-# An already-fitted transform (e.g. `emb.encoder.transform`) is reused as is, never refit
-_fit_transf(Y::AbstractMatrix, tr::RowTransform) = _check_rows(tr, size(Y, 1))
-_fit_transf(Y::AbstractMatrix, spec) = _fit_new_transf(float.(Y), spec)
+function _fit_transf(Y::AbstractMatrix, spec; bound = nothing)
+    if spec isa RowTransform
+        bound === nothing || throw(ArgumentError(
+            "bound: a fitted transform already carries its bounds; pass `bound` where " *
+            "the transform is fitted (`Embedding`)"))
+        return _check_rows(spec, size(Y, 1))
+    end
+    spec isa NoStage && (spec = nothing)
+    spec === nothing && bound === nothing && return _NO
+    return _fit_new_transf(float.(Y), spec, bound)
+end
 
 function _check_rows(tr::RowTransform, D::Int)
     all(≤(D), tr.rows) || throw(ArgumentError(
@@ -171,28 +228,49 @@ function _check_rows(tr::RowTransform, D::Int)
     return tr
 end
 
-function _fit_new_transf(Y::AbstractMatrix{T}, spec) where {T <: AbstractFloat}
-    vals, rows = _parse_rowspec(spec, Function, "transform", "function", nothing,
-        "transform takes a flat list of rows; write `[rows => f, …]`")
-    vals === nothing && return _NO   # an empty spec, e.g. `Int[]`
-    D = size(Y, 1)
+# `row => value` for a `transform`/`bound` spec over `D` rows (empty for `nothing`/`[]`)
+function _rowspec_map(spec, ::Type{V}, name, what, D::Int) where {V}
+    vals, rows = _parse_rowspec(spec, V, name, what, nothing,
+        "$name takes a flat list of rows; write `[rows => $what, …]`")
+    vals === nothing && return Dict{Int, V}()
     rows = rows === nothing ? collect(1:D) : rows isa Int ? [rows] : collect(Int, rows)
     all(r -> 1 ≤ r ≤ D, rows) || throw(ArgumentError(
-        "transform rows must be in 1:$D, got $rows"))
-    fs = vals isa AbstractVector ? vals : fill(vals, length(rows))
-    keep = findall(f -> f !== identity, fs)
-    isempty(keep) && return _NO
-    rows, fs = rows[keep], fs[keep]
-    s = Vector{T}(undef, length(rows))
-    fws = Vector{Any}(undef, length(rows))
-    for k in eachindex(rows)
-        s[k], fws[k] = _fit_transf_row(view(Y, rows[k], :), fs[k], rows[k])
-    end
-    return RowTransform{T, typeof(Tuple(fws))}(rows, Tuple(fws), s)
+        "$name rows must be in 1:$D, got $rows"))
+    vs = vals isa AbstractVector ? vals : fill(vals, length(rows))
+    return Dict{Int, V}(zip(rows, vs))
 end
 
-function _fit_transf_row(y::AbstractVector{T}, f, row::Int) where {T}
+# A `bound` value as `(lo, hi)`: a number is a lower bound
+function _bound_pair(b, ::Type{T}, row) where {T}
+    lo, hi = b === nothing ? (-Inf, Inf) : b isa Real ? (b, Inf) : b
+    lo < hi || throw(ArgumentError("bound: row $row has lower bound $lo ≥ upper bound $hi"))
+    return T(lo), T(hi)
+end
+
+function _fit_new_transf(Y::AbstractMatrix{T}, spec, bound) where {T <: AbstractFloat}
+    D = size(Y, 1)
+    fmap = _rowspec_map(spec, Function, "transform", "function", D)
+    bmap = _rowspec_map(bound, Union{Real, Tuple{Real, Real}}, "bound", "bound", D)
+    rows = sort!(union([r for (r, f) in fmap if f !== identity], keys(bmap)))
+    isempty(rows) && return _NO
+    K = length(rows)
+    s, ulo, uhi, ylo, yhi = (Vector{T}(undef, K) for _ in 1:5)
+    fws = Vector{Any}(undef, K)
+    for (k, r) in enumerate(rows)
+        ylo[k], yhi[k] = _bound_pair(get(bmap, r, nothing), T, r)
+        s[k], fws[k], ulo[k], uhi[k] = _fit_transf_row(
+            view(Y, r, :), get(fmap, r, identity), r, ylo[k], yhi[k])
+    end
+    return RowTransform{T, typeof(Tuple(fws))}(rows, Tuple(fws), s, ulo, uhi, ylo, yhi)
+end
+
+function _fit_transf_row(y::AbstractVector{T}, f, row::Int, ylo::T, yhi::T) where {T}
     yf = filter(isfinite, y)
+    all(v -> ylo ≤ v ≤ yhi, yf) || throw(ArgumentError(
+        "bound: the training data of row $row lie outside its bound [$ylo, $yhi]"))
+    if f === identity   # a bound only
+        return one(T), InverseFunctions.setinverse(identity, identity), ylo, yhi
+    end
     length(yf) ≥ 2 || throw(ArgumentError(
         "transform: row $row has fewer than 2 finite training values"))
     s = _transf_scale(yf)
@@ -220,6 +298,12 @@ function _fit_transf_row(y::AbstractVector{T}, f, row::Int) where {T}
         throw(ArgumentError(
             "transform: the function for row $row is not monotone on the training data " *
             "(it folds or is constant there), so it cannot be inverted"))
+    # The monotone domain around the training data, narrowed by the bound
+    xl = max(_monotone_edge(f, first(x), -1, incr), ylo / s)
+    xh = min(_monotone_edge(f, last(x), 1, incr), yhi / s)
+    fl = _edge_value(f, xl, T(incr ? -Inf : Inf))
+    fh = _edge_value(f, xh, T(incr ? Inf : -Inf))
+    ulo, uhi = incr ? (fl, fh) : (fh, fl)
     finv = try
         InverseFunctions.inverse(f)
     catch err
@@ -227,14 +311,23 @@ function _fit_transf_row(y::AbstractVector{T}, f, row::Int) where {T}
         InverseFunctions.NoInverse(f)
     end
     if finv isa InverseFunctions.NoInverse
-        return s, InverseFunctions.setinverse(f, _NumInverse(f, first(x), last(x), incr))
+        fw = InverseFunctions.setinverse(f, _NumInverse(f, first(x), last(x), xl, xh, incr))
+        return s, fw, ulo, uhi
     end
     tol = sqrt(eps(T))
     all(i -> isapprox(T(finv(u[i])), x[i]; rtol = tol, atol = tol), eachindex(x)) ||
         throw(ArgumentError(
             "transform: the inverse of the function for row $row does not undo it on " *
             "the training data; check the inverse given to `setinverse`"))
-    return s, InverseFunctions.setinverse(f, finv)
+    return s, InverseFunctions.setinverse(f, finv), ulo, uhi
+end
+
+# `f` at a domain edge `x`, or `inf` (no clamp) where the edge is infinite or `f` is not
+# finite there (e.g. `log` at 0)
+function _edge_value(f, x::T, inf::T) where {T}
+    isfinite(x) || return inf
+    v = _numinv_gap(f, x, zero(T))
+    return isfinite(v) ? v : inf
 end
 
 ## Forward map (raw y → u) ##
@@ -307,11 +400,13 @@ end
 ## Inverse map (u → raw y) ##
 
 # Function barrier, as `_transf_row!`. Returns how many finite `u` mapped to `NaN`.
-function _untransf_row!(v::AbstractArray{T}, finv, s::T) where {T}
+function _untransf_row!(v::AbstractArray{T}, finv, s::T, ulo::T, uhi::T, ylo::T,
+        yhi::T) where {T}
     n_out = 0
     @inbounds for j in eachindex(v)
         u = v[j]
         isnan(u) && continue
+        u = clamp(u, ulo, uhi)
         y = try
             T(finv(u)) * s
         catch err   # a closed-form inverse can throw outside `f`'s image (`square` of u < 0)
@@ -319,7 +414,7 @@ function _untransf_row!(v::AbstractArray{T}, finv, s::T) where {T}
             T(NaN)
         end
         n_out += isnan(y)
-        v[j] = y
+        v[j] = clamp(y, ylo, yhi)   # the round trip can miss a raw bound by 1 ulp
     end
     return n_out
 end
@@ -327,9 +422,10 @@ end
 """
     _inverse!(A, transform, vars) -> A
 
-Apply the inverse map, `u` → raw `y`, in place; row `r` of `A` is variable `vars[r]`. A
-finite `u` outside the image of a function becomes `NaN`, with one `@warn` per call
-(`warn = false`: none, for a caller that counts them itself).
+Apply the inverse map, `u` → raw `y`, in place; row `r` of `A` is variable `vars[r]`.
+`u` is first clamped to its bounds ([`_bound!`](@ref)). A finite `u` still outside the
+image of a function becomes `NaN`, with one `@warn` per call (`warn = false`: none, for a
+caller that counts them itself).
 """
 _inverse!(A::AbstractArray, ::NoStage, vars; warn::Bool = true) = A
 function _inverse!(A::AbstractArray, tr::RowTransform, vars::AbstractVector{Int};
@@ -338,16 +434,53 @@ function _inverse!(A::AbstractArray, tr::RowTransform, vars::AbstractVector{Int}
     for k in eachindex(tr.rows)
         r = findfirst(==(tr.rows[k]), vars)
         r === nothing && continue
-        n_out += _untransf_row!(
-            selectdim(A, 1, r), InverseFunctions.inverse(tr.fs[k]), tr.s[k])
+        n_out += _untransf_row!(selectdim(A, 1, r), InverseFunctions.inverse(tr.fs[k]),
+            tr.s[k], tr.ulo[k], tr.uhi[k], tr.ylo[k], tr.yhi[k])
     end
     warn && n_out > 0 && _warn_outside_image(n_out)
     return A
 end
 
+"""
+    _bound!(A, transform, vars) -> A
+
+Clamp transformed values `u` in place to each row's `[ulo, uhi]`: the `bound`, and the
+edge of `f`'s monotone domain. Row `r` of `A` is variable `vars[r]`. `NaN` stays `NaN`.
+Applied to every new sample in the rollout, so a bounded variable never re-enters the
+delay window outside its bound.
+"""
+_bound!(A::AbstractArray, ::NoStage, vars) = A
+function _bound!(A::AbstractArray, tr::RowTransform, vars::AbstractVector{Int})
+    for k in eachindex(tr.rows)
+        lo, hi = tr.ulo[k], tr.uhi[k]
+        isinf(lo) && isinf(hi) && continue
+        r = findfirst(==(tr.rows[k]), vars)
+        r === nothing && continue
+        v = selectdim(A, 1, r)
+        @inbounds for j in eachindex(v)
+            v[j] = clamp(v[j], lo, hi)
+        end
+    end
+    return A
+end
+
+# Throw if raw observed data `Y` (row `r` = variable `vars[r]`) break a `bound`
+_check_bound(::AbstractArray, ::NoStage, vars, what) = nothing
+function _check_bound(Y::AbstractArray, tr::RowTransform, vars, what::String)
+    for k in eachindex(tr.rows)
+        r = findfirst(==(tr.rows[k]), vars)
+        r === nothing && continue
+        lo, hi = tr.ylo[k], tr.yhi[k]
+        all(v -> isnan(v) || lo ≤ v ≤ hi, selectdim(Y, 1, r)) || throw(ArgumentError(
+            "bound: $what has a value of row $(tr.rows[k]) outside its bound [$lo, $hi]"))
+    end
+    return nothing
+end
+
 function _warn_outside_image(n::Integer)
     @warn "$n value(s) fell outside the image of a `transform` function and could not " *
-          "be mapped back to raw units; they are NaN."
+          "be mapped back to raw units; they are NaN. Set a `bound` on `Embedding` if the " *
+          "data have one."
 end
 
 # `Propagator(embedding, y)`/`Decoder(embedding, y)` inherit the embedding's transform

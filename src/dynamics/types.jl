@@ -277,7 +277,7 @@ DataDynamics(emb::Embedding, p::ExtendedDataValuePropagator) = ExtendedDataDynam
 """
     DataDynamics(y, d, τ=1; delay=1:dimension(y), reduce_delay=PCAReducer(),
                  reduce_phase=nothing, prop_mode=JointMode(), prop=nothing, corr=nothing,
-                 extend=nothing, transform=nothing, Δt=1, noise=ImprovedMLHGP(), θ_init=NamedTuple(),
+                 extend=nothing, transform=nothing, bound=nothing, Δt=1, noise=ImprovedMLHGP(), θ_init=NamedTuple(),
                  kernel=Matern52Kernel(), δ=1e-9, δ_max=1e-3, optimizer=nothing, backend=nothing,
                  iterations=1_000, g_tol=nothing, show_trace=false)
 
@@ -293,7 +293,7 @@ Every keyword passes through directly to the call it feeds:
   `kernel`, `δ`, `δ_max`, `optimizer`, `backend`, `iterations`, `g_tol`, `show_trace` →
   `Propagator(emb, y; ...)`.
 
-`transform` → `Embedding(y, d, τ; ...)`; the propagator inherits the fitted transform, so
+`transform`, `bound` → `Embedding(y, d, τ; ...)`; the propagator inherits them, so
 `y` is raw data and the dynamics returns raw data.
 """
 function DataDynamics(
@@ -308,6 +308,7 @@ function DataDynamics(
         corr = nothing,
         extend::Union{Nothing, Bool, _Rows} = nothing,
         transform = nothing,
+        bound = nothing,
         Δt::Union{Int, AbstractVector{Int}} = 1,
         noise::NoiseModel = ImprovedMLHGP(),
         θ_init::NamedTuple = NamedTuple(),
@@ -321,7 +322,7 @@ function DataDynamics(
         show_trace::Bool = false
 )
     emb = Embedding(
-        y, d, τ; delay, transform, reduce_delay, reduce_phase)
+        y, d, τ; delay, transform, bound, reduce_delay, reduce_phase)
     propagator = Propagator(emb, y; prop_mode, prop, corr, extend,
         Δt, noise, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
     return Dynamics(emb, propagator)
@@ -330,7 +331,7 @@ end
 """
     PhaseDynamics(y, d, τ=1; delay=1:dimension(y), reduce_delay=PCAReducer(),
                   reduce_phase=nothing, prop_mode=JointMode(),
-                  prop_space=PhaseSpace(), decode=nothing, corr=nothing, transform=nothing, Δt=1, noise=ImprovedMLHGP(), θ_init=NamedTuple(),
+                  prop_space=PhaseSpace(), decode=nothing, corr=nothing, transform=nothing, bound=nothing, Δt=1, noise=ImprovedMLHGP(), θ_init=NamedTuple(),
                   kernel=Matern52Kernel(), δ=1e-9, δ_max=1e-3, optimizer=nothing, backend=nothing,
                   iterations=1_000, g_tol=nothing, show_trace=false)
 
@@ -353,7 +354,7 @@ and a [`Decoder`](@ref), and composes them into a [`PhaseDynamics`](@ref).
   `Embedding`/`Propagator`/`Decoder` separately if these need to differ
   between the two fits.
 
-`transform` → `Embedding(y, d, τ; ...)`; the decoder inherits the fitted transform, as in
+`transform`, `bound` → `Embedding(y, d, τ; ...)`; the decoder inherits them, as in
 [`DataDynamics`](@ref).
 """
 function PhaseDynamics(
@@ -368,6 +369,7 @@ function PhaseDynamics(
         decode::Union{Nothing, _Rows} = nothing,
         corr = nothing,
         transform = nothing,
+        bound = nothing,
         Δt::Union{Int, AbstractVector{Int}} = 1,
         noise::NoiseModel = ImprovedMLHGP(),
         θ_init::NamedTuple = NamedTuple(),
@@ -381,7 +383,7 @@ function PhaseDynamics(
         show_trace::Bool = false
 )
     emb = Embedding(
-        y, d, τ; delay, transform, reduce_delay, reduce_phase)
+        y, d, τ; delay, transform, bound, reduce_delay, reduce_phase)
     propagator = Propagator(emb; prop_mode, corr = prop_space.corr,
         Δt, noise, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
     decoder = Decoder(emb, y; decode, corr, noise, θ_init, kernel, δ, δ_max,
@@ -392,7 +394,7 @@ end
 """
     Dynamics(y, d, τ=1; prop_space=DataSpace(), delay=1:dimension(y), reduce_delay=PCAReducer(),
              reduce_phase=nothing, prop_mode=JointMode(), prop=nothing, corr=nothing,
-             transform=nothing, Δt=1, noise=ImprovedMLHGP(), θ_init=NamedTuple(),
+             transform=nothing, bound=nothing, Δt=1, noise=ImprovedMLHGP(), θ_init=NamedTuple(),
              kernel=Matern52Kernel(), δ=1e-9, δ_max=1e-3, optimizer=nothing, backend=nothing,
              iterations=1_000, g_tol=nothing, show_trace=false)
 
@@ -419,6 +421,7 @@ function Dynamics(
         prop::Union{Nothing, _Rows} = nothing,
         corr = nothing,
         transform = nothing,
+        bound = nothing,
         Δt::Union{Int, AbstractVector{Int}} = 1,
         noise::NoiseModel = ImprovedMLHGP(),
         θ_init::NamedTuple = NamedTuple(),
@@ -433,13 +436,13 @@ function Dynamics(
 )
     if prop_space isa DataSpace
         return DataDynamics(y, d, τ; delay, reduce_delay, reduce_phase,
-            prop_mode, extend = prop_space.extend, prop, corr, transform, Δt,
+            prop_mode, extend = prop_space.extend, prop, corr, transform, bound, Δt,
             noise, θ_init, kernel, δ, δ_max, optimizer, backend,
             iterations, g_tol, show_trace)
     else
         return PhaseDynamics(y, d, τ; delay, reduce_delay, reduce_phase,
             prop_mode, prop_space = prop_space::PhaseSpace, decode = prop, corr,
-            transform, Δt, noise, θ_init, kernel, δ, δ_max, optimizer, backend,
+            transform, bound, Δt, noise, θ_init, kernel, δ, δ_max, optimizer, backend,
             iterations, g_tol, show_trace)
     end
 end

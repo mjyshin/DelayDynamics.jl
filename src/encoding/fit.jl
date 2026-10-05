@@ -683,7 +683,7 @@ end
 ## Core fit entry point ##
 
 """
-    _fit_embedding(Y, d, τ=1; delay=1:size(Y,1), transform=nothing,
+    _fit_embedding(Y, d, τ=1; delay=1:size(Y,1), transform=nothing, bound=nothing,
                    reduce_delay=PCAReducer(), reduce_phase=nothing) -> Embedding{T}
 
 Fit the encoding pipeline on training data `Y` (`dim_data × N`) and return an
@@ -738,13 +738,19 @@ dropped with a `@warn`.
   and every `Dynamics` inherit it (`emb.encoder.transform`) and return raw units. The
   inverse comes from `InverseFunctions.inverse` (or `setinverse(f, finv)`), else it is
   numerical (see the warning below).
+- `bound=nothing`: per-variable bounds on the data, with the grammar of `transform`: a
+  number is a lower bound, `(lo, hi)` both, e.g. `bound = [1:3 => 0, 4 => (0, 1)]`. Every
+  forecast sample is clamped to them inside the rollout (censoring: a point mass at the
+  bound, not truncation), and training data, `y0` and `yt` outside them throw. Works with
+  or without `transform`. A `transform` also clamps at the edge of its own monotone domain
+  (e.g. `sqrt` at 0), so a forecast never leaves the range where it can be inverted.
 - `reduce_delay=PCAReducer()`: per-variable reduction of each delay block.
 - `reduce_phase=nothing`: pooled reduction into phase space.
 
 !!! warning
-    A forecast value outside the image of a numerically inverted `transform` function (for
-    example a negative `u` for `x -> exp(x)`) cannot be mapped back to raw units. It becomes
-    `NaN`, with a `@warn` naming the count.
+    A forecast value outside the image of a `transform` function where that image has no
+    finite edge (for example a negative `u` for `x -> exp(x)`) cannot be mapped back to raw
+    units. It becomes `NaN`, with a `@warn` naming the count.
 """
 function _fit_embedding(
         Y::AbstractMatrix{T},
@@ -752,6 +758,7 @@ function _fit_embedding(
         τ::Union{Int, AbstractVector{Int}} = 1;
         delay::Union{Nothing, Int, AbstractVector{Int}} = 1:size(Y, 1),
         transform = nothing,
+        bound = nothing,
         reduce_delay = PCAReducer(),
         reduce_phase = nothing
 ) where {T <: AbstractFloat}
@@ -776,7 +783,7 @@ function _fit_embedding(
     delay_vec, d_vec, τ_vec, vars_delay_vec, specs_delay = _drop_unit_windows(
         delay_vec, d_vec, τ_vec, vars_delay_vec, specs_delay)
 
-    a0 = _fit_transf(Y, transform)
+    a0 = _fit_transf(Y, transform; bound)
     s0, Y_std = _fit_std(_forward(a0, Y))
 
     drows = delay_rows(dim_data, delay_vec, d_vec)

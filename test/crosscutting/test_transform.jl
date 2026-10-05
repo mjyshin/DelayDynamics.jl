@@ -87,11 +87,19 @@ const DD = DelayDynamics
         # bisection toward a domain edge: the root of log(x) = -300 is representable
         tr = DD._fit_transf(D2, x -> log(x))
         @test DD.InverseFunctions.inverse(tr.fs[1])(-300.0) ≈ exp(-300.0) rtol = 1.0e-10
-        # a closed-form inverse that throws outside the image (`square` for `sqrt`) gives NaN
+        # `sqrt` is clamped at the edge of its domain: u < 0 maps to y = 0, with no warning
         tr = DD._fit_transf(D2, sqrt)
-        B = [-0.5 1.0; 2.0 3.0]
-        B = @test_logs (:warn, r"outside the image") DD._inverse!(B, tr, 1:2)
-        @test isnan(B[1, 1]) && all(isfinite, B[[2, 3, 4]])
+        @test tr.ulo == [0.0, 0.0]
+        B = @test_logs DD._inverse!([-0.5 1.0; 2.0 3.0], tr, 1:2)
+        @test B[1, 1] == 0 && all(>(0), B[[2, 3, 4]])
+        # a lambda that folds outside the training range (x^2 at 0) is inverted on the
+        # right branch, and clamped at the fold
+        Ypos = permutedims(collect(range(1.0, 10.0, length = 50)))
+        tr = DD._fit_transf(Ypos, x -> x^2)
+        g = DD.InverseFunctions.inverse(tr.fs[1])
+        x_in = 0.5 / tr.s[1]          # below the training range, inside the image
+        @test g(x_in^2) ≈ x_in rtol = 1.0e-8
+        @test abs(only(DD._inverse!([-1.0;;], tr, 1:1))) < 1.0e-12
         # a value outside the image of `exp` maps to NaN, with one warning
         tr = DD._fit_transf(D2, x -> exp(x))
         A = [-1.0 1.0; 2.0 3.0]
@@ -223,6 +231,57 @@ const DD = DelayDynamics
         yt[2, :] = range(2.5, 3.5, length = h)
         sol = trajectory(DynamicalSystem(dyn, y; yt = ColVecs(yt), trajectories = 2), h)
         @test Array(sol.y)[2, 2:end, 1] ≈ yt[2, :]
+    end
+
+    @testset "bound" begin
+        D2 = permutedims(Y)
+        tr = DD._fit_transf(D2, nothing; bound = 0)      # bound only, no transform
+        @test tr.rows == [1, 2] && tr.s == [1.0, 1.0] && tr.ulo == [0.0, 0.0]
+        @test all(f -> f.f === identity, tr.fs)
+        tr = DD._fit_transf(D2, 1 => asinh; bound = [2 => (0, 10)])
+        @test tr.rows == [1, 2] && tr.uhi == [Inf, 10.0]
+        @test DD._inverse!([-1.0; 12.0;;], tr, 1:2) ≈ [sinh(-1.0) * tr.s[1]; 10.0;;]   # row 1 unbounded
+        @test_throws "lower bound 1 ≥ upper bound 0" DD._fit_transf(
+            D2, nothing; bound = (1, 0))
+        # raw outputs never miss a bound by rounding in the round trip through `f`
+        @test all(range(0.01, 10, length = 500)) do b
+            trb = DD._fit_transf(reshape([b, b + 1, b + 3], 1, :), log; bound = b)
+            only(DD._inverse!(fill(-50.0, 1, 1), trb, [1])) ≥ b
+        end
+        t0 = DD._fit_transf(D2, nothing; bound = 0.0)
+        t1 = DD._fit_transf(D2, nothing; bound = -0.0)
+        @test t0 == t1 && hash(t0) == hash(t1)
+        @test_throws "outside its bound" DD._fit_transf(D2, nothing; bound = 2 => (0, 1))
+        emb = Embedding(y, 3; transform = asinh, bound = 0, emb_kw...)
+        @test_throws "already carries its bounds" Propagator(
+            emb.z, y; transform = emb.encoder.transform, bound = 0, gp_kw...)
+        # parts must share the bounds too
+        @test_throws "different `transform`s" Dynamics(
+            emb, Propagator(emb.z, y; transform = asinh, gp_kw...))
+
+        # censoring inside the rollout: a series near 0 with no transform goes negative
+        # unbounded, never with `bound = 0`
+        Random.seed!(3)
+        Z0 = StateSpaceSet(hcat(max.(0, sin.(t)) .+ 0.02 .* rand(N), Y[:, 2]))
+        kw = (; prop_mode = DeltaMode(), extend = false, emb_kw..., gp_kw...)
+        A0 = Array(trajectory(
+            DynamicalSystem(DataDynamics(Z0, 3; kw...), Z0;
+                trajectories = 50, rng = MersenneTwister(1)),
+            30).y)
+        A1 = Array(trajectory(
+            DynamicalSystem(DataDynamics(Z0, 3; bound = 1 => 0, kw...),
+                Z0; trajectories = 50, rng = MersenneTwister(1)),
+            30).y)
+        @test minimum(A0[1, :, :]) < 0
+        @test minimum(A1[1, :, :]) == 0
+        # observed data outside a bound throw
+        dyn = DataDynamics(Z0, 3; bound = 1 => 0, kw...)
+        Zneg = Matrix(Z0)
+        Zneg[end, 1] = -1.0
+        @test_throws "y0 has a value of row 1" DynamicalSystem(dyn, StateSpaceSet(Zneg))
+        yt = fill(NaN, 2, 3)
+        yt[1, 2] = -1.0
+        @test_throws "yt has a value of row 1" DynamicalSystem(dyn, Z0; yt = ColVecs(yt))
     end
 
     @testset "Monte Carlo mean/var in raw units are accurate in Float32" begin

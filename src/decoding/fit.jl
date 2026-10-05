@@ -12,6 +12,7 @@ Train a [`Decoder`](@ref) from phase coordinates `z` to data `y` (auto-aligned).
 - `transform=nothing`: a per-variable data transform, as for [`Propagator`](@ref): a spec
   is fitted on `y`, a fitted one (`emb.encoder.transform`) is reused as is. Returns a
   [`TransformedDecoder`](@ref), whose predictions are reported in raw `y` units.
+- `bound=nothing`: per-variable data bounds, as for `Embedding`, fitted with `transform`.
 
 !!! warning
     A `NaN`-contaminated `(z, y)` training pair (from `missing`/`NaN` in the input) is
@@ -26,6 +27,7 @@ function Decoder(
         corr = nothing,
         noise::NoiseModel = ImprovedMLHGP(),
         transform = nothing,
+        bound = nothing,
         θ_init::NamedTuple = NamedTuple(),
         kernel::Kernel = Matern52Kernel(),
         δ::Real = 1.0e-9,
@@ -38,7 +40,7 @@ function Decoder(
 )
     Z = _to_colmajor(z)
     Y_raw = _targets_to_colmajor(y)
-    tr = _fit_transf(Y_raw, transform)
+    tr = _fit_transf(Y_raw, transform; bound)
     Yt = _align_yz(Z, _forward(tr, Y_raw))
     resolved_vars = _resolve_vars(Yt, decode)
 

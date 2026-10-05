@@ -173,8 +173,9 @@ function _dynamics_initial_state(
         Z0 = Matrix{F}(_to_colmajor(z0))
         D = outdim(dyn.decoder)
         # `y0` holds the decoded rows, `vars_decode`; map them to `u` as variables
-        y0_u = y0 === nothing ? fill(F(NaN), D) :
-               _forward_rows(dyn.transform, _normalize_phase_y0(y0, F), dyn.decoder.vars_decode)
+        y0_raw = y0 === nothing ? fill(F(NaN), D) : _normalize_phase_y0(y0, F)
+        _check_bound(y0_raw, dyn.transform, dyn.decoder.vars_decode, "y0")
+        y0_u = _forward_rows(dyn.transform, y0_raw, dyn.decoder.vars_decode)
         y0_init = _resolve_phase_y0(dyn, Z0, y0_u, rng)
         u0 = build_initial_state(dyn, Z0, y0_init)
 
@@ -187,7 +188,9 @@ function _dynamics_initial_state(
             " — the propagator conditions on real ambient data, so it needs a real history " *
             "to start from."
         ))
-        Y0 = _forward(dyn.transform, Matrix{F}(_to_colmajor(y0)))   # raw y → u
+        Y0 = Matrix{F}(_to_colmajor(y0))
+        _check_bound(Y0, dyn.transform, axes(Y0, 1), "y0")
+        Y0 = _forward(dyn.transform, Y0)   # raw y → u
         u0 = build_initial_state(dyn, Y0)
         z0_mat = _normalize_z0(dyn, z0)
         _apply_z0!(dyn, u0, z0_mat)

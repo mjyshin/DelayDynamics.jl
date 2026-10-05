@@ -9,8 +9,8 @@ Train a [`Decoder`](@ref) from phase coordinates `z` to data `y` (auto-aligned).
 - `decode`: the rows of `y` to decode to (`Int` or vector). Default `nothing`, all rows.
 - `corr`: which outputs to couple, and how, as for [`Propagator`](@ref): `nothing`
   (default), a [`MultiOutput`](@ref) spec (every output), rows, or `rows => spec`.
-- `transform=nothing`: a per-variable data transform, fitted on `y` with the grammar and
-  rules of [`Embedding`](@ref)'s `transform`. The GP is fit on `u = f(y / s)`. Returns a
+- `transform=nothing`: a per-variable data transform, as for [`Propagator`](@ref): a spec
+  is fitted on `y`, a fitted one (`emb.encoder.transform`) is reused as is. Returns a
   [`TransformedDecoder`](@ref), whose predictions are reported in raw `y` units.
 
 !!! warning
@@ -26,7 +26,6 @@ function Decoder(
         corr = nothing,
         noise::NoiseModel = ImprovedMLHGP(),
         transform = nothing,
-        transf::Union{Nothing, NoStage, RowTransform} = nothing,
         θ_init::NamedTuple = NamedTuple(),
         kernel::Kernel = Matern52Kernel(),
         δ::Real = 1.0e-9,
@@ -39,7 +38,7 @@ function Decoder(
 )
     Z = _to_colmajor(z)
     Y_raw = _targets_to_colmajor(y)
-    tr = _resolve_transf(Y_raw, transform, transf)
+    tr = _fit_transf(Y_raw, transform)
     Yt = _align_yz(Z, _forward(tr, Y_raw))
     resolved_vars = _resolve_vars(Yt, decode)
 
@@ -74,7 +73,7 @@ end
             …) -> Decoder or TransformedDecoder
 
 Convenience wrapper around `Decoder(embedding.z, y; ...)`. It inherits `embedding`'s
-fitted `transform` ([`data_transform`](@ref)), so `y` is raw data, as for `Embedding`;
+fitted `transform` (`embedding.encoder.transform`), so `y` is raw data, as for `Embedding`;
 passing a `transform` here throws `ArgumentError`.
 
 GP training: `noise::`[`NoiseModel`](@ref), `θ_init`, `kernel`, `δ`, `δ_max`,
@@ -101,5 +100,5 @@ function Decoder(
     gp_kw = _gp_kw(;
         θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
     return Decoder(embedding.z, y; decode, corr, noise,
-        transf = data_transform(embedding), gp_kw...)
+        transform = embedding.encoder.transform, gp_kw...)
 end

@@ -201,8 +201,6 @@ end
 # variance has no closed form, so `mean`/`var`/`std` come from Monte Carlo over that
 # same `rand` path instead, off the rollout hot path.
 
-data_transform(fd::FiniteDecoder) = data_transform(fd.decoder)
-
 # The same query points on the wrapped (u-space) decoder, without copying `Z`
 function _inner_fd(fd::_TransformedFiniteDecoder{T, P, D}) where {T, P, D}
     inner = fd.decoder.decoder
@@ -211,7 +209,7 @@ end
 
 function _dec_rand_mat(rng::Random.AbstractRNG, tfd::_TransformedFiniteDecoder, idx)
     ζ = _dec_assemble_rand(rng, _inner_fd(tfd))[idx, :]
-    return _inverse!(ζ, tfd.decoder.transf, tfd.decoder.vars_decode[idx])
+    return _inverse!(ζ, tfd.decoder.transform, tfd.decoder.vars_decode[idx])
 end
 
 """

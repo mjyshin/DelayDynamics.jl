@@ -915,8 +915,6 @@ end
 const _TransformedFDP{T, P, D, K} = FiniteDataPropagator{
     T, P, D, K, <:TransformedDataPropagator{T, P, D, K}}
 
-data_transform(fp::FiniteDataPropagator) = data_transform(fp.propagator)
-
 _inner_fp(fp::_TransformedFDP) = FiniteDataPropagator(fp.propagator.propagator, fp.Z)
 
 # Forward-transform the `y` history argument once. This is where the "raw AbstractMatrix
@@ -929,7 +927,7 @@ _inner_fp(fp::_TransformedFDP) = FiniteDataPropagator(fp.propagator.propagator, 
 # warning on every draw.
 _forward_y(fp::_TransformedFDP, ::Nothing) = nothing
 function _forward_y(fp::_TransformedFDP, y::_Input)
-    ColVecs(_forward(fp.propagator.transf, _to_colmajor(y)))
+    ColVecs(_forward(fp.propagator.transform, _to_colmajor(y)))
 end
 
 # One exact u-space sample, inverted to raw y units, as a plain Vector (the shared
@@ -942,7 +940,7 @@ function _prop_rand_vec(
 )
     ζ = rand(rng, _inner_fp(fp), yζ; idxs, aggregator)
     sel, _ = _resolve_sel(fp.propagator.vars_prop, idxs)
-    return _inverse!(collect(vec(_to_colmajor(ζ))), fp.propagator.transf, sel)
+    return _inverse!(collect(vec(_to_colmajor(ζ))), fp.propagator.transform, sel)
 end
 
 """

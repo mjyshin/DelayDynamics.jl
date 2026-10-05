@@ -105,7 +105,7 @@ _reducer_outdim(model::PaCMAP) = outdim(model)
 A typed pipeline of encoding stages, from `dim_data`-dimensional raw data to
 a phase-space representation:
 
-    Y ─ transf ─ std_data ─ delay-embed ─ reducer_delay ─ reducer_phase ─ std_phase ─→ Z
+    Y ─ transform ─ std_data ─ delay-embed ─ reducer_delay ─ reducer_phase ─ std_phase ─→ Z
 
 `std_data`/`std_phase` are always active. Every other stage is `NoStage` when
 absent, so `predict!` specializes to the exact pipeline at compile time.
@@ -121,7 +121,7 @@ absent, so `predict!` specializes to the exact pipeline at compile time.
 - `dim_data`: ambient input dimension (rows of `Y`)
 - `delay`: which rows get delay-embedded; the rest pass through as 1×n′
 - `dim_phase`: cached output dimension of `predict`
-- `transf`, `std_data`, `reducer_delay`, `std_delay`, `reducer_phase`,
+- `transform`, `std_data`, `reducer_delay`, `std_delay`, `reducer_phase`,
   `std_phase`: the stages. `std_delay` is fit only when a `reducer_delay` ran
   *and* a `reducer_phase` follows.
 """
@@ -132,7 +132,7 @@ struct Encoder{T <: AbstractFloat, A0, R0, S1, R1}
     vars_delay::Vector{Int}
     dim_phase::Int
 
-    transf::A0
+    transform::A0
     std_data::ZScoreTransform{T, Vector{T}}
     reducer_delay::R0
     std_delay::S1
@@ -145,7 +145,7 @@ struct Encoder{T <: AbstractFloat, A0, R0, S1, R1}
             dim_data::Int,
             delay::Vector{Int},
             dim_phase::Int,
-            transf::A0,
+            transform::A0,
             std_data::ZScoreTransform{T, Vector{T}},
             reducer_delay::R0,
             std_delay::S1,
@@ -167,19 +167,10 @@ struct Encoder{T <: AbstractFloat, A0, R0, S1, R1}
 
         return new{T, A0, R0, S1, R1}(
             d, τ, dim_data, delay, dim_phase,
-            transf, std_data, reducer_delay, std_delay, reducer_phase, std_phase
+            transform, std_data, reducer_delay, std_delay, reducer_phase, std_phase
         )
     end
 end
-
-"""
-    data_transform(enc::Encoder) -> RowTransform or NoStage
-
-The fitted per-variable data transform of `enc` (the `transform` keyword of
-[`Embedding`](@ref)), or `NoStage()` if there is none. Also defined for an `Embedding`,
-a transformed propagator or decoder, and a `Dynamics`.
-"""
-data_transform(enc::Encoder) = enc.transf
 
 # `enc` with its data transform removed: it encodes data that is already in transformed
 # units (`u`), as the rollout's buffers are. See `Dynamics`.

@@ -64,7 +64,9 @@ such as `asinh`, at the scale of the data, in any units. It changes nothing for 
 power. For data with zeros, use `asinh`, not `log`.
 
 `Propagator(emb, y)` and `Decoder(emb, y)` use the transform of `emb`. A `Dynamics` built
-from them takes raw `y0` and `yt`, and returns forecasts in raw units. Quantiles, the
+from them takes raw `y0` and `yt`, and returns forecasts in raw units. To fit a decoder, or a
+propagator on a contiguous series, from your own `(z, y)`, pass `transform = emb.encoder.transform`: the
+fit reuses that transform, and a `Dynamics` with `emb` accepts it. Quantiles, the
 median and `wis` of a raw forecast are exact. Compute a raw mean or variance from the
 samples, not by mapping a transformed mean back.
 

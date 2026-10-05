@@ -103,7 +103,7 @@ export quietly, @quietly
 include("encoding/types.jl")
 export Encoder
 export Embedding
-export delay_window, uses_umap, data_transform
+export delay_window, uses_umap
 
 # Needs `NoStage` from encoding/types.jl; the encoder, propagators and decoders all use it.
 include("preproc/transform.jl")

@@ -94,7 +94,7 @@ const DD = DelayDynamics
 
     @testset "Embedding: unit-free, stored, predict symmetric" begin
         emb = Embedding(y, 3; transform = asinh, emb_kw...)
-        @test data_transform(emb) isa DD.RowTransform
+        @test emb.encoder.transform isa DD.RowTransform
         @test Matrix(predict(emb.encoder, y)) ≈ Matrix(emb.z) atol = 1.0e-10
         # dividing by s makes the result independent of the data's units
         emb1000 = Embedding(StateSpaceSet(1000 .* Y), 3; transform = asinh, emb_kw...)
@@ -110,10 +110,10 @@ const DD = DelayDynamics
         prop_e = Propagator(emb, y; gp_kw...)
         prop_z = Propagator(emb.z, y; transform = log, gp_kw...)
         @test prop_e isa TransformedDataPropagator
-        @test data_transform(prop_e) == data_transform(prop_z) == data_transform(emb)
+        @test prop_e.transform == prop_z.transform == emb.encoder.transform
         @test_throws "inherits the embedding" Propagator(emb, y; transform = log, gp_kw...)
         @test_throws "inherits the embedding" Decoder(emb, y; transform = log, gp_kw...)
-        @test_throws TypeError Decoder(emb.z, y; transf = log, gp_kw...)   # internal keyword
+        @test_throws MethodError Decoder(emb.z, y; transf = log, gp_kw...)   # no such keyword
 
         # A Dynamics refuses components fit with different transforms...
         prop_raw = Propagator(emb.z, y; gp_kw...)
@@ -122,10 +122,29 @@ const DD = DelayDynamics
         @test_throws "different `transform`s" Dynamics(emb, Propagator(emb; gp_kw...), dec_raw)
         # ...and stores only untransformed parts, plus the one transform
         dyn = Dynamics(emb, prop_e)
-        @test data_transform(dyn) == data_transform(emb)
-        @test data_transform(dyn.embedding) isa DD.NoStage
+        @test dyn.transform == emb.encoder.transform
+        @test dyn.embedding.encoder.transform isa DD.NoStage
         @test !(dyn.propagator isa TransformedDataPropagator)
         @test Dynamics(emb, prop_z) isa DataDynamics      # same f and s: accepted
+
+        # A fitted transform is reused as is, never refit: a truncated y or a lambda
+        # embedding still gives a part that a Dynamics with `emb` accepts
+        n = length(emb.z)
+        y_al = StateSpaceSet(Y[(end - n + 1):end, :])
+        prop_f = Propagator(emb.z, y_al; transform = emb.encoder.transform, gp_kw...)
+        @test prop_f.transform === emb.encoder.transform
+        @test Dynamics(emb, prop_f) isa DataDynamics
+        @test_throws "different `transform`s" Dynamics(
+            emb, Propagator(emb.z, y_al; transform = log, gp_kw...))   # refit on fewer points
+        emb_l = Embedding(y, 3; transform = x -> log(x), emb_kw...)
+        dec_f = Decoder(emb_l.z, y; transform = emb_l.encoder.transform, gp_kw...)
+        @test Dynamics(emb_l, Propagator(emb_l; gp_kw...), dec_f) isa PhaseDynamics
+        # no transform (`NoStage`) passes through as no transform
+        emb_0 = Embedding(y, 3; emb_kw...)
+        @test !(Propagator(emb_0.z, y; transform = emb_0.encoder.transform, gp_kw...) isa
+                TransformedDataPropagator)
+        @test_throws "only 1 rows" Decoder(emb.z, StateSpaceSet(Y[:, 1:1]);
+            transform = emb.encoder.transform, gp_kw...)
     end
 
     # A transformed rollout must equal the untransformed rollout of hand-transformed data,
@@ -169,8 +188,8 @@ const DD = DelayDynamics
 
     @testset "PhaseDynamics rollouts in raw units" begin
         dyn = PhaseDynamics(y, 3; transform = log, emb_kw..., gp_kw...)
-        @test data_transform(dyn) ==
-              data_transform(Embedding(y, 3; transform = log, emb_kw...))
+        @test dyn.transform ==
+              Embedding(y, 3; transform = log, emb_kw...).encoder.transform
         A = Array(trajectory(DynamicalSystem(dyn, y; trajectories = 3), 5).y)
         @test size(A, 1) == 2 && all(>(0), A)
         dyn = PhaseDynamics(y, 3; transform = log, decode = [2], emb_kw..., gp_kw...)

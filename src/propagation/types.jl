@@ -238,7 +238,7 @@ input `vcat(Y_std, Z)` (size `Pe = length(vars_extend) + P`). Uses
 independent GPs by default; pass `corr=true`/`vars_corr` to couple some or
 all of the extended output variables instead.
 
-`transform` is the propagator's own `ZScoreTransform`, fit on its own data (in
+`std_extend` is the propagator's own `ZScoreTransform`, fit on its own data (in
 transformed units `u` if it has a `transform`; sliced to `vars_extend`) — not the
 `Embedding`'s — so this type has no dependency on any `Embedding`/`Encoder`.
 
@@ -250,7 +250,7 @@ nothing to prepend.
 struct ExtendedDataDeltaPropagator{T <: AbstractFloat, Pe, Do, K} <:
        AbstractDataPropagator{T, Pe, Do, K}
     propagator::DataDeltaPropagator{T, Pe, Do, K}
-    transform::ZScoreTransform{T, Vector{T}}
+    std_extend::ZScoreTransform{T, Vector{T}}
     vars_extend::Vector{Int}
 
     function ExtendedDataDeltaPropagator{T, Pe, Do, K}(
@@ -277,7 +277,7 @@ Value-mode analogue of [`ExtendedDataDeltaPropagator`](@ref).
 struct ExtendedDataValuePropagator{T <: AbstractFloat, Pe, Do, K} <:
        AbstractDataPropagator{T, Pe, Do, K}
     propagator::DataValuePropagator{T, Pe, Do, K}
-    transform::ZScoreTransform{T, Vector{T}}
+    std_extend::ZScoreTransform{T, Vector{T}}
     vars_extend::Vector{Int}
 
     function ExtendedDataValuePropagator{T, Pe, Do, K}(
@@ -315,11 +315,11 @@ function _check_vars_extend(
 end
 
 function Base.getproperty(p::ExtendedDataDeltaPropagator, s::Symbol)
-    s === :propagator || s === :transform || s === :vars_extend ? getfield(p, s) :
+    s === :propagator || s === :std_extend || s === :vars_extend ? getfield(p, s) :
     getproperty(getfield(p, :propagator), s)
 end
 function Base.getproperty(p::ExtendedDataValuePropagator, s::Symbol)
-    s === :propagator || s === :transform || s === :vars_extend ? getfield(p, s) :
+    s === :propagator || s === :std_extend || s === :vars_extend ? getfield(p, s) :
     getproperty(getfield(p, :propagator), s)
 end
 
@@ -329,8 +329,8 @@ end
 The propagator-owned z-score transform used to build an extended
 propagator's `Y_std` input block, at both training and rollout time.
 """
-_input_std(p::ExtendedDataDeltaPropagator) = p.transform
-_input_std(p::ExtendedDataValuePropagator) = p.transform
+_input_std(p::ExtendedDataDeltaPropagator) = p.std_extend
+_input_std(p::ExtendedDataValuePropagator) = p.std_extend
 
 """
     _vars_extend(p) -> Union{Nothing, Vector{Int}}
@@ -380,7 +380,7 @@ function JointExtendedDataPropagator(delta::ExtendedDataDeltaPropagator, value::
     )
 end
 
-_input_std(p::JointExtendedDataPropagator) = p.delta.transform
+_input_std(p::JointExtendedDataPropagator) = p.delta.std_extend
 _vars_extend(p::JointExtendedDataPropagator) = p.delta.vars_extend
 
 ## TransformedDataPropagator ##
@@ -391,21 +391,21 @@ _vars_extend(p::JointExtendedDataPropagator) = p.delta.vars_extend
 An [`AbstractDataPropagator`](@ref) fit on transformed data `u = f(y / s)`
 (`Propagator(...; transform=…)`, or `Propagator(embedding, y)` for an `embedding` with a
 `transform`), generic over the wrapped propagator `Prop` (delta/value/joint, extended or
-not). `propagator` is fit exactly as it would be on raw data, just on `u`. `transf` is the
+not). `propagator` is fit exactly as it would be on raw data, just on `u`. `transform` is the
 fitted [`RowTransform`](@ref): its public methods take a raw `y` history and report
 predictions in raw `y` units. A `Dynamics` stores the unwrapped `propagator` and runs in
-`u`. Fields other than `propagator`/`transf` delegate to the wrapped propagator.
+`u`. Fields other than `propagator`/`transform` delegate to the wrapped propagator.
 """
 struct TransformedDataPropagator{
     T <: AbstractFloat, P, D, K,
     Prop <: AbstractDataPropagator{T, P, D, K}, Tr <: RowTransform{T}
 } <: AbstractDataPropagator{T, P, D, K}
     propagator::Prop
-    transf::Tr
+    transform::Tr
 end
 
 function Base.getproperty(tp::TransformedDataPropagator, s::Symbol)
-    (s === :propagator || s === :transf) && return getfield(tp, s)
+    (s === :propagator || s === :transform) && return getfield(tp, s)
     return getproperty(getfield(tp, :propagator), s)
 end
 
@@ -413,9 +413,6 @@ Base.size(tp::TransformedDataPropagator) = size(tp.propagator)
 
 _input_std(p::TransformedDataPropagator) = _input_std(p.propagator)
 _vars_extend(p::TransformedDataPropagator) = _vars_extend(p.propagator)
-
-data_transform(::AbstractDataPropagator) = _NO
-data_transform(p::TransformedDataPropagator) = p.transf
 
 # The propagator that runs on transformed data `u` (what a `Dynamics` stores)
 _untransformed(p::AbstractDataPropagator) = p

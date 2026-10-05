@@ -127,25 +127,22 @@ end
     TransformedDecoder{T, P, D, Dec, Tr} <: AbstractDecoder{T, P, D}
 
 A [`Decoder`](@ref) fit on transformed data `u = f(y / s)` (`Decoder(z, y; transform=…)`,
-or `Decoder(embedding, y)` for an `embedding` with a `transform`). `transf` is the fitted
+or `Decoder(embedding, y)` for an `embedding` with a `transform`). `transform` is the fitted
 [`RowTransform`](@ref): public predictions are reported in raw `y` units. A `Dynamics`
-stores the unwrapped `decoder` and runs in `u`. Fields other than `decoder`/`transf`
+stores the unwrapped `decoder` and runs in `u`. Fields other than `decoder`/`transform`
 delegate to the wrapped `Decoder`.
 """
 struct TransformedDecoder{
     T <: AbstractFloat, P, D, Dec <: Decoder{T, P, D}, Tr <: RowTransform{T}} <:
        AbstractDecoder{T, P, D}
     decoder::Dec
-    transf::Tr
+    transform::Tr
 end
 
 function Base.getproperty(tdec::TransformedDecoder, s::Symbol)
-    (s === :decoder || s === :transf) && return getfield(tdec, s)
+    (s === :decoder || s === :transform) && return getfield(tdec, s)
     return getproperty(getfield(tdec, :decoder), s)
 end
-
-data_transform(::Decoder) = _NO
-data_transform(tdec::TransformedDecoder) = tdec.transf
 
 # The decoder that runs on transformed data `u` (what a `Dynamics` stores)
 _untransformed(dec::Decoder) = dec

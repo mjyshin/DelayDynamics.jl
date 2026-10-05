@@ -162,6 +162,19 @@ transformed row has a nonzero scale, and its function is finite, strictly monoto
 """
 _fit_transf(::AbstractMatrix, ::Nothing) = _NO
 _fit_transf(::AbstractMatrix{<:AbstractFloat}, ::Nothing) = _NO
+# An already-fitted transform (e.g. `emb.encoder.transform`) is reused as is, never refit
+_fit_transf(::AbstractMatrix, ::NoStage) = _NO
+_fit_transf(::AbstractMatrix{<:AbstractFloat}, ::NoStage) = _NO
+_fit_transf(Y::AbstractMatrix, tr::RowTransform) = _check_rows(tr, size(Y, 1))
+function _fit_transf(Y::AbstractMatrix{<:AbstractFloat}, tr::RowTransform)
+    _check_rows(tr, size(Y, 1))
+end
+
+function _check_rows(tr::RowTransform, D::Int)
+    all(≤(D), tr.rows) || throw(ArgumentError(
+        "transform: the fitted transform has rows $(tr.rows), but y has only $D rows"))
+    return tr
+end
 _fit_transf(Y::AbstractMatrix, spec) = _fit_transf(float.(Y), spec)
 function _fit_transf(Y::AbstractMatrix{T}, spec) where {T <: AbstractFloat}
     vals, rows = _parse_rowspec(spec, Function, "transform", "function", nothing,
@@ -271,7 +284,7 @@ function apply_step!(out::AbstractVector, tr::RowTransform, src::AbstractVector)
 end
 
 """
-    _forward(transf, Y) -> U
+    _forward(transform, Y) -> U
 
 Apply the forward map out of place to a raw `dims × samples` matrix (or one
 `dims`-vector). `NoStage` returns `Y` itself.
@@ -310,7 +323,7 @@ function _untransf_row!(v::AbstractArray{T}, finv, s::T) where {T}
 end
 
 """
-    _inverse!(A, transf, vars) -> A
+    _inverse!(A, transform, vars) -> A
 
 Apply the inverse map, `u` → raw `y`, in place; row `r` of `A` is variable `vars[r]`. A
 finite `u` outside the image of a numerically inverted function becomes `NaN`, with one
@@ -334,6 +347,6 @@ end
 function _check_inherited_transform(transform, name::String)
     transform === nothing || throw(ArgumentError(
         "$name(embedding, y) inherits the embedding's fitted `transform` (see " *
-        "`data_transform`); set `transform` on `Embedding` instead"))
+        "`embedding.encoder.transform`); set `transform` on `Embedding` instead"))
     return nothing
 end

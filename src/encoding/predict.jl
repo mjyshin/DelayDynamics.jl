@@ -104,7 +104,7 @@ end
 Encode `Y` (`dim_data × N`) into the pre-allocated phase matrix `Z`
 (`dim_phase × n`) using the supplied cache.
 
-    Y → transf → std_data → delay-embed → reducer_delay → reducer_phase → std_phase → Z
+    Y → transform → std_data → delay-embed → reducer_delay → reducer_phase → std_phase → Z
 
 For repeated calls in a sampling loop, allocate the cache once with
 [`make_cache`](@ref) and pass it in.
@@ -144,8 +144,8 @@ function predict!(
     Z_delay = view(cache.Z_delay, :, 1:n)
     Z_phase_sel = view(cache.Z_phase_sel, :, 1:n)
 
-    # (0) transf: raw y → u (NoStage → plain copy)
-    apply!(Y_std, enc.transf, Y)
+    # (0) transform: raw y → u (NoStage → plain copy)
+    apply!(Y_std, enc.transform, Y)
 
     # (1) std_data (in-place)
     apply!(Y_std, enc.std_data, Y_std)
@@ -234,8 +234,8 @@ function predict_step!(
     )
     )
 
-    # (0) transf on the window: raw y → u (NoStage → plain copy)
-    apply!(cache.Y_std_window, enc.transf, Y_window)
+    # (0) transform on the window: raw y → u (NoStage → plain copy)
+    apply!(cache.Y_std_window, enc.transform, Y_window)
 
     # (1) std_data (in-place)
     apply!(cache.Y_std_window, enc.std_data, cache.Y_std_window)

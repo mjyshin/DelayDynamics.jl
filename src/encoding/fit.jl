@@ -691,7 +691,7 @@ Fit the encoding pipeline on training data `Y` (`dim_data × N`) and return an
 representation `z`.
 
 The pipeline:
-1. `transf` (optional) — the per-variable `transform`, `y ↦ f(y / s)`.
+1. `transform` (optional) — the per-variable data transform, `y ↦ f(y / s)`.
 2. `std_data` — z-score each input variable.
 3. Delay-embed the selected `delay` rows into `d`-step windows.
 4. `reduce_delay` — per-variable reduction across the delay window.
@@ -735,7 +735,7 @@ dropped with a `@warn`.
   `[[1, 3] => asinh, 2 => log]`). Row `i` becomes `f(y / sᵢ)`, `sᵢ` the standard deviation
   of its training data; `f` must be finite and strictly monotone there (use `asinh`, not
   `log`, for data with zeros). [`Propagator`](@ref)`(emb, y)`, [`Decoder`](@ref)`(emb, y)`
-  and every `Dynamics` inherit it ([`data_transform`](@ref)) and return raw units. The
+  and every `Dynamics` inherit it (`emb.encoder.transform`) and return raw units. The
   inverse comes from `InverseFunctions.inverse` (or `setinverse(f, finv)`), else it is
   numerical (see the warning below).
 - `reduce_delay=PCAReducer()`: per-variable reduction of each delay block.
@@ -818,5 +818,3 @@ predict(emb::Embedding, y::_Input) = predict(emb.encoder, y)
 function predict(emb::Embedding, y::AbstractVector{<:Union{Missing, Real}})
     predict(emb.encoder, y)
 end
-
-data_transform(emb::Embedding) = data_transform(emb.encoder)

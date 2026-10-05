@@ -65,7 +65,7 @@ Accepts either an [`AbstractDataPropagator`](@ref) or a [`JointDataPropagator`](
 
 Every `Dynamics` runs in transformed units `u` (see [`Embedding`](@ref)'s `transform`).
 Its constructor checks that the embedding and the propagator (or decoder) share one fitted
-transform, stores both without it, and keeps it in `transf` ([`data_transform`](@ref)).
+transform, stores both without it, and keeps it in `transform`.
 Raw data enter at `DynamicalSystem`/`DiscreteProblem` (`y0`, `yt`) and leave at solutions
 and `current_state`.
 
@@ -77,7 +77,7 @@ struct DataDynamics{F <: AbstractFloat, Di, P, Do, K} <:
        AbstractDataDynamics{F, Di, P, Do, K}
     embedding::Embedding{F, Di, P}
     propagator::AbstractDataPropagator{F, P, Do, K}
-    transf::Union{NoStage, RowTransform{F}}
+    transform::Union{NoStage, RowTransform{F}}
 
     function DataDynamics(
             embedding::Embedding{F, Di, P},
@@ -115,7 +115,7 @@ struct ExtendedDataDynamics{F <: AbstractFloat, Di, P, Do, K} <:
        AbstractDataDynamics{F, Di, P, Do, K}
     embedding::Embedding{F, Di, P}
     propagator::AbstractDataPropagator{F, Pe, Do, K} where {Pe}
-    transf::Union{NoStage, RowTransform{F}}
+    transform::Union{NoStage, RowTransform{F}}
 
     function ExtendedDataDynamics(
             embedding::Embedding{F, Di, P},
@@ -174,7 +174,7 @@ struct PhaseDynamics{F <: AbstractFloat, Di, P, D, K} <: Dynamics{F, P, K}
     embedding::Embedding{F, Di, P}
     propagator::AbstractPhasePropagator{F, P, K}
     decoder::AbstractDecoder{F, P, D}
-    transf::Union{NoStage, RowTransform{F}}
+    transform::Union{NoStage, RowTransform{F}}
 
     function PhaseDynamics(
             embedding::Embedding{F, Di, P},
@@ -204,15 +204,18 @@ into `Z_buf`.
 const _NonExtendedDynamics{F, Di, P, Do, K} = Union{
     DataDynamics{F, Di, P, Do, K}, PhaseDynamics{F, Di, P, Do, K}}
 
-data_transform(dyn::Dynamics) = dyn.transf
+# The fitted transform a component carries (`NoStage()` if none)
+_transform_of(emb::Embedding) = emb.encoder.transform
+_transform_of(p::Union{TransformedDataPropagator, TransformedDecoder}) = p.transform
+_transform_of(::Any) = _NO
 
 _untransformed(emb::Embedding) = Embedding(_untransformed(emb.encoder), emb.z)
 
 # The one fitted transform that `embedding` and `part` (the propagator or decoder) share.
 # They must agree: the rollout feeds `part`'s output straight back into the encoder.
 function _shared_transf(embedding::Embedding, part, name::String)
-    tr = data_transform(embedding)
-    tr == data_transform(part) || throw(ArgumentError(
+    tr = _transform_of(embedding)
+    tr == _transform_of(part) || throw(ArgumentError(
         "the embedding and the $name were fit with different `transform`s. Build the " *
         "$name from the embedding (`$(name == "decoder" ? "Decoder" : "Propagator")" *
         "(embedding, y)`), so it inherits the embedding's transform."))

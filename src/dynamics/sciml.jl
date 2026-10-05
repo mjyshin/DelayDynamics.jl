@@ -118,7 +118,7 @@ function _prepare_yt(dyn::Dynamics, yt, filter_phase::Bool)
         j === nothing || throw(ArgumentError(
             "yt is NaN at row $i, step $j, but " * _exogenous_msg(exog)))
     end
-    return _forward(dyn.transf, Yt)   # raw y → u, as the rollout buffers hold
+    return _forward(dyn.transform, Yt)   # raw y → u, as the rollout buffers hold
 end
 
 # Throw if `yt` has too few columns for a `horizon`-step rollout that needs its exogenous rows

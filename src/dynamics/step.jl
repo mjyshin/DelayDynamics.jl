@@ -62,7 +62,7 @@ function build_initial_state(
         "Y has $(size(Y, 1)) rows, expected indim(enc) = $Di"
     )
     )
-    enc = dynamics.embedding.encoder
+    enc = dynamics.rollout_encoder   # u-space: the buffers hold transformed data
     Δt_max = maximum(dynamics.propagator.Δt)
     n_y = max(Δt_max, delay_window(enc.d, enc.τ))
     n_z = Δt_max
@@ -89,7 +89,7 @@ function build_initial_state(dynamics::ExtendedDataDynamics{F, Di, P, Do, K},
         "Y has $(size(Y, 1)) rows, expected indim(enc) = $Di"
     )
     )
-    enc = dynamics.embedding.encoder
+    enc = dynamics.rollout_encoder   # u-space: the buffers hold transformed data
     Δt_max = maximum(dynamics.propagator.Δt)
     n_y = max(Δt_max, delay_window(enc.d, enc.τ))
     n_z = Δt_max
@@ -151,8 +151,8 @@ In-place discrete-time step for [`DataDynamics`](@ref). Shifts the rolling
 `Y_buf`/`Z_buf` left and writes the new `y′` / `z′` to the last column of each.
 """
 function simple_data_step!(du, u, p, t)
-    prop = p.dynamics.propagator
-    enc = p.dynamics.embedding.encoder
+    prop = _untransformed(p.dynamics.propagator)   # samples in u, as the buffers hold
+    enc = p.dynamics.rollout_encoder
     cache = p.cache
     Δt = prop.Δt
 
@@ -193,8 +193,8 @@ propagator's own `vars_extend` subset, run through the propagator's own
 input transform (`_apply_input_transform!`), not the encoder's.
 """
 function extended_data_step!(du, u, p, t)
-    prop = p.dynamics.propagator
-    enc = p.dynamics.embedding.encoder
+    prop = _untransformed(p.dynamics.propagator)   # samples in u, as the buffers hold
+    enc = p.dynamics.rollout_encoder
     cache = p.cache
     Δt = prop.Δt
     vars_extend = _vars_extend(prop)
@@ -240,7 +240,7 @@ via the shared `_shift_write_y!`/`_shift_write_z!` helpers, as in
 """
 function phase_step!(du, u, p, t)
     prop = p.dynamics.propagator
-    dec = p.dynamics.decoder
+    dec = _untransformed(p.dynamics.decoder)
     Δt = prop.Δt
 
     n_z = size(u.Z_buf, 2)
@@ -256,7 +256,7 @@ function phase_step!(du, u, p, t)
            only(rand(p.rng, dec(z_prop)))
 
     if p.filter_phase
-        enc = p.dynamics.embedding.encoder
+        enc = p.dynamics.rollout_encoder
         cache = p.cache
 
         _shift_write_y!(du, u, p, t, dec.vars_decode, y_sv)

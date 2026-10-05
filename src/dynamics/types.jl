@@ -63,21 +63,19 @@ encoded into a phase point.
 
 Accepts either an [`AbstractDataPropagator`](@ref) or a [`JointDataPropagator`](@ref).
 
-Every `Dynamics` runs in transformed units `u` (see [`Embedding`](@ref)'s `transform`).
 Its constructor checks that the embedding and the propagator (or decoder) share one fitted
-transform, stores both without it, and keeps it in `transform`.
-Raw data enter at `DynamicalSystem`/`DiscreteProblem` (`y0`, `yt`) and leave at solutions
-and `current_state`.
-
-!!! warning
-    `dyn.embedding`, `dyn.propagator` and `dyn.decoder` work in `u`, not raw units. Call
-    `predict`, or build a new `Dynamics`, with the original `Embedding`.
+`transform` (see [`Embedding`](@ref)), and keeps it in `transform`. `embedding`,
+`propagator` and `decoder` are stored as given, in raw units. The rollout runs in
+transformed units `u`, through `rollout_encoder` (the encoder without its transform) and
+the unwrapped propagator and decoder: raw data enter at `DynamicalSystem`/`DiscreteProblem`
+(`y0`, `yt`) and leave at solutions and `current_state`.
 """
 struct DataDynamics{F <: AbstractFloat, Di, P, Do, K} <:
        AbstractDataDynamics{F, Di, P, Do, K}
     embedding::Embedding{F, Di, P}
     propagator::AbstractDataPropagator{F, P, Do, K}
     transform::Union{NoStage, RowTransform{F}}
+    rollout_encoder::Encoder{F}
 
     function DataDynamics(
             embedding::Embedding{F, Di, P},
@@ -89,7 +87,7 @@ struct DataDynamics{F <: AbstractFloat, Di, P, Do, K} <:
             throw(ArgumentError("propagator vars_prop exceed indim(embedding.encoder)=$Di"))
         tr = _shared_transf(embedding, propagator, "propagator")
         return new{F, Di, P, Do, K}(
-            _untransformed(embedding), _untransformed(propagator), tr)
+            embedding, propagator, tr, _untransformed(embedding.encoder))
     end
 end
 
@@ -116,6 +114,7 @@ struct ExtendedDataDynamics{F <: AbstractFloat, Di, P, Do, K} <:
     embedding::Embedding{F, Di, P}
     propagator::AbstractDataPropagator{F, Pe, Do, K} where {Pe}
     transform::Union{NoStage, RowTransform{F}}
+    rollout_encoder::Encoder{F}
 
     function ExtendedDataDynamics(
             embedding::Embedding{F, Di, P},
@@ -141,7 +140,7 @@ struct ExtendedDataDynamics{F <: AbstractFloat, Di, P, Do, K} <:
             throw(ArgumentError("propagator vars_prop exceed indim(embedding.encoder)=$Di"))
         tr = _shared_transf(embedding, propagator, "propagator")
         return new{F, Di, P, Do, K}(
-            _untransformed(embedding), _untransformed(propagator), tr)
+            embedding, propagator, tr, _untransformed(embedding.encoder))
     end
 end
 
@@ -175,6 +174,7 @@ struct PhaseDynamics{F <: AbstractFloat, Di, P, D, K} <: Dynamics{F, P, K}
     propagator::AbstractPhasePropagator{F, P, K}
     decoder::AbstractDecoder{F, P, D}
     transform::Union{NoStage, RowTransform{F}}
+    rollout_encoder::Encoder{F}
 
     function PhaseDynamics(
             embedding::Embedding{F, Di, P},
@@ -185,7 +185,7 @@ struct PhaseDynamics{F <: AbstractFloat, Di, P, D, K} <: Dynamics{F, P, K}
             throw(ArgumentError("decoder vars_decode exceed indim(embedding.encoder)=$Di"))
         tr = _shared_transf(embedding, decoder, "decoder")
         return new{F, Di, P, D, K}(
-            _untransformed(embedding), propagator, _untransformed(decoder), tr)
+            embedding, propagator, decoder, tr, _untransformed(embedding.encoder))
     end
 end
 
@@ -208,8 +208,6 @@ const _NonExtendedDynamics{F, Di, P, Do, K} = Union{
 _transform_of(emb::Embedding) = emb.encoder.transform
 _transform_of(p::Union{TransformedDataPropagator, TransformedDecoder}) = p.transform
 _transform_of(::Any) = _NO
-
-_untransformed(emb::Embedding) = Embedding(_untransformed(emb.encoder), emb.z)
 
 # The one fitted transform that `embedding` and `part` (the propagator or decoder) share.
 # They must agree: the rollout feeds `part`'s output straight back into the encoder.

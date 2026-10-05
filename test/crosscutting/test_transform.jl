@@ -138,11 +138,14 @@ const DD = DelayDynamics
         @test_throws "different `transform`s" Dynamics(emb, prop_raw)
         dec_raw = Decoder(emb.z, y; gp_kw...)
         @test_throws "different `transform`s" Dynamics(emb, Propagator(emb; gp_kw...), dec_raw)
-        # ...and stores only untransformed parts, plus the one transform
+        # ...and stores the one shared transform
         dyn = Dynamics(emb, prop_e)
         @test dyn.transform == emb.encoder.transform
-        @test dyn.embedding.encoder.transform isa DD.NoStage
-        @test !(dyn.propagator isa TransformedDataPropagator)
+        # ...and keeps the parts as given, in raw units; only the rollout runs in u
+        @test dyn.embedding === emb && dyn.propagator === prop_e
+        @test dyn.embedding.encoder.transform == emb.encoder.transform
+        @test dyn.rollout_encoder.transform isa DD.NoStage
+        @test Matrix(predict(dyn.embedding, y)) ≈ Matrix(dyn.embedding.z) atol = 1.0e-10
         @test Dynamics(emb, prop_z) isa DataDynamics      # same f and s: accepted
 
         # A fitted transform is reused as is, never refit: a truncated y or a lambda
@@ -178,6 +181,9 @@ const DD = DelayDynamics
         dyn = DataDynamics(y, 3; transform = log, extend, kw..., gp_kw...)
         dyn_u = DataDynamics(yu, 3; extend, kw..., gp_kw...)
         @test (dyn isa ExtendedDataDynamics) == extend
+        # the user's case: the stored embedding keeps its transform and maps raw data
+        @test dyn.embedding.encoder.transform isa DD.RowTransform
+        @test Matrix(predict(dyn.embedding, y)) ≈ Matrix(dyn.embedding.z) atol = 1.0e-10
         A = Array(trajectory(
             DynamicalSystem(dyn, y; trajectories = 4,
                 rng = MersenneTwister(1)), 6).y)

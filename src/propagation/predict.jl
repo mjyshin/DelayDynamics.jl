@@ -894,8 +894,8 @@ function StatsBase.mean_and_std(
     return μ, StateSpaceSet(sqrt.(Matrix(σ²)); warn = false)
 end
 
-## TransformedDataPropagator / FiniteDataPropagator — ζ-space predictions inverted to
-## native y units ##
+## TransformedDataPropagator / FiniteDataPropagator — u-space predictions inverted to
+## raw y units ##
 #
 # Same rationale as decoding/predict.jl's transformed `FiniteDecoder` section. `rand` inverts
 # a single exact sample — a deterministic map: exact, O(1), and the only method the
@@ -927,21 +927,20 @@ _inner_fp(fp::_TransformedFDP) = FiniteDataPropagator(fp.propagator.propagator, 
 # warning on every draw.
 _forward_y(fp::_TransformedFDP, ::Nothing) = nothing
 function _forward_y(fp::_TransformedFDP, y::_Input)
-    ColVecs(_apply_target_transform(fp.propagator.transform, _to_colmajor(y), fp.propagator.vars_prop))
+    ColVecs(_forward(fp.propagator.transform, _to_colmajor(y)))
 end
 
-# One exact ζ-space sample, inverted to native y units, as a plain Vector (the shared
+# One exact u-space sample, inverted to raw y units, as a plain Vector (the shared
 # primitive `rand`/`mean`/`var` all build on). Takes the *already forward-transformed*
 # `yζ` (see `_forward_y`), not raw `y`.
 function _prop_rand_vec(
         rng::Random.AbstractRNG, fp::_TransformedFDP,
         yζ, idxs::Union{Int, AbstractVector{Int}},
-        aggregator::AbstractAggregator
+        aggregator::AbstractAggregator; warn::Bool = true
 )
-    tr = fp.propagator.transform
     ζ = rand(rng, _inner_fp(fp), yζ; idxs, aggregator)
-    _, sel_idx = _resolve_sel(fp.propagator.vars_prop, idxs)
-    return _inverse_sample(tr, vec(_to_colmajor(ζ)), sel_idx)
+    sel, _ = _resolve_sel(fp.propagator.vars_prop, idxs)
+    return _inverse!(collect(vec(_to_colmajor(ζ))), fp.propagator.transform, sel; warn)
 end
 
 """
@@ -973,17 +972,15 @@ function _prop_mc_mean_var(
         aggregator::AbstractAggregator, n_samples::Int
 )
     yζ = _forward_y(fp, y)   # once — not per draw, else this warns/reallocates n_samples times
+    # Two-pass over stored draws: a one-pass `E[y²] - E[y]²` cancels catastrophically in
+    # Float32 when the variance is small relative to the mean.
     return _with_point_cache() do
-        v1 = _prop_rand_vec(rng, fp, yζ, idxs, aggregator)
-        s1 = copy(v1)
-        s2 = v1 .^ 2
-        for _ in 2:n_samples
-            v = _prop_rand_vec(rng, fp, yζ, idxs, aggregator)
-            s1 .+= v
-            s2 .+= v .^ 2
-        end
-        μ = s1 ./ n_samples
-        (μ, s2 ./ n_samples .- μ .^ 2)
+        S = stack(_prop_rand_vec(rng, fp, yζ, idxs, aggregator; warn = false)
+        for _ in 1:n_samples)
+        n_out = count(isnan, S)
+        n_out > 0 && _warn_outside_image(n_out)
+        μ = vec(mean(S; dims = 2))
+        (μ, vec(var(S; dims = 2, mean = μ, corrected = false)))
     end
 end
 

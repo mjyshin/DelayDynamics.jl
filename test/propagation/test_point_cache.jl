@@ -90,7 +90,7 @@ const DD = DelayDynamics
         Yt = StateSpaceSet(y[(end - length(z) + 1):end, :])
         zs = ColVecs(Matrix(z)[end:end, :]')
         y_hist = Matrix(Yt)'[:, end:end]
-        fps = Dict(corr => Propagator(z, Yt; prop_mode = DeltaMode(), asinh = true,
+        fps = Dict(corr => Propagator(z, Yt; prop_mode = DeltaMode(), transform = asinh,
                        corr = corr)(zs) for corr in (nothing, ResidualCopula()))
         for corr in (nothing, ResidualCopula())
             fp = fps[corr]
@@ -115,7 +115,7 @@ const DD = DelayDynamics
                   0.1 .* vec(std(V; dims = 2)))
         @test vec(Matrix(v))≈vec(var(V; dims = 2)) rtol=0.25 atol=atol
 
-        dec = Decoder(z, Yt; asinh = true, corr = ResidualCopula())
+        dec = Decoder(z, Yt; transform = asinh, corr = ResidualCopula())
         fd = dec(ColVecs(Matrix(Matrix(z)[(end - 2):end, :]')))
         idx = DD._dec_idx(fd, fd.decoder.vars_decode)
         M = [DD._dec_rand_mat(rng, fd, idx) for _ in 1:4000]

@@ -74,7 +74,7 @@ outdim(::AbstractDecoder{T, P, D}) where {T, P, D} = D
 
 A decoder `Dec <: AbstractDecoder` pinned at `N` phase points (`Z`, a `P×N` matrix).
 Created by calling a decoder: `dec(z)`. `mean`/`var`/`std`/`rand` return `N`-point
-`StateSpaceSet`s, in native `y` units for a [`TransformedDecoder`](@ref).
+`StateSpaceSet`s, in raw `y` units for a [`TransformedDecoder`](@ref).
 """
 struct FiniteDecoder{T <: AbstractFloat, P, D, Dec <: AbstractDecoder{T, P, D}}
     decoder::Dec
@@ -124,24 +124,26 @@ end
 ## TransformedDecoder ##
 
 """
-    TransformedDecoder{T, P, D, Dec} <: AbstractDecoder{T, P, D}
+    TransformedDecoder{T, P, D, Dec, Tr} <: AbstractDecoder{T, P, D}
 
-A [`Decoder`](@ref) fit against an `asinh`-warped target (`Decoder(z, y; asinh=true)`).
-`transform` is the `ZScoreTransform` that maps predictions back to native `y` units.
-Fields other than `decoder`/`transform` delegate to the wrapped `Decoder`.
+A [`Decoder`](@ref) fit on transformed data `u = f(y / s)` (`Decoder(z, y; transform=…)`,
+or `Decoder(embedding, y)` for an `embedding` with a `transform`). `transform` is the fitted
+[`RowTransform`](@ref): public predictions are reported in raw `y` units. A `Dynamics`
+stores the unwrapped `decoder` and runs in `u`. Fields other than `decoder`/`transform`
+delegate to the wrapped `Decoder`.
 """
-struct TransformedDecoder{T <: AbstractFloat, P, D, Dec <: Decoder{T, P, D}} <:
+struct TransformedDecoder{
+    T <: AbstractFloat, P, D, Dec <: Decoder{T, P, D}, Tr <: RowTransform{T}} <:
        AbstractDecoder{T, P, D}
     decoder::Dec
-    transform::ZScoreTransform{T, Vector{T}}
-end
-
-function TransformedDecoder(
-        decoder::Decoder{T, P, D}, transform::ZScoreTransform{T, Vector{T}}) where {T, P, D}
-    TransformedDecoder{T, P, D, typeof(decoder)}(decoder, transform)
+    transform::Tr
 end
 
 function Base.getproperty(tdec::TransformedDecoder, s::Symbol)
     (s === :decoder || s === :transform) && return getfield(tdec, s)
     return getproperty(getfield(tdec, :decoder), s)
 end
+
+# The decoder that runs on transformed data `u` (what a `Dynamics` stores)
+_untransformed(dec::Decoder) = dec
+_untransformed(tdec::TransformedDecoder) = tdec.decoder

@@ -36,7 +36,7 @@ using Test
 
     @testset "mean/var/std/mean_and_var/mean_and_std on a plain (non-transformed) FiniteDecoder" begin
         # `rand` is exercised above; the direct-computation moment accessors (as opposed
-        # to the transformed `FiniteDecoder`'s Monte-Carlo path, covered in test_asinh.jl) are
+        # to the transformed `FiniteDecoder`'s Monte-Carlo path, covered in test_transform.jl) are
         # otherwise never called on a base Decoder anywhere in the suite.
         Z_batch = ColVecs(transpose(Matrix(z)[(end - 2):end, :]))
         fd = dec(Z_batch)

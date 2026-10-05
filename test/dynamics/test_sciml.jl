@@ -150,7 +150,7 @@ end
         @test all(isfinite, Matrix(sol2.y))
     end
 
-    # The extend=true + asinh=true rollout is covered in test_asinh.jl
+    # The extend=true + transform rollout is covered in test_transform.jl
     # ("extend's input transform …") and test_float32.jl ("round trip").
 end
 

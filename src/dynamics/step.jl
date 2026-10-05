@@ -45,7 +45,8 @@ _lag_columns(n::Int, Δt::AbstractVector{Int}) = n .- Δt .+ 1
     build_initial_state(dynamics::Dynamics, Y::AbstractMatrix) -> ComponentArray
 
 Construct the initial flattened state vector for `dynamics` from the observed history
-matrix `Y` (ambient rows × time columns). The returned `ComponentArray` exposes:
+matrix `Y` (ambient rows × time columns), in transformed units `u` (see `Dynamics`).
+The returned `ComponentArray` exposes:
 
 - `Y_buf::Matrix{T}`  — recent ambient-data window for both encoding and propagation
 - `Z_buf::Matrix{T}`  — recent phase window for the propagator
@@ -61,7 +62,7 @@ function build_initial_state(
         "Y has $(size(Y, 1)) rows, expected indim(enc) = $Di"
     )
     )
-    enc = dynamics.embedding.encoder
+    enc = dynamics.rollout_encoder   # u-space: the buffers hold transformed data
     Δt_max = maximum(dynamics.propagator.Δt)
     n_y = max(Δt_max, delay_window(enc.d, enc.τ))
     n_z = Δt_max
@@ -88,7 +89,7 @@ function build_initial_state(dynamics::ExtendedDataDynamics{F, Di, P, Do, K},
         "Y has $(size(Y, 1)) rows, expected indim(enc) = $Di"
     )
     )
-    enc = dynamics.embedding.encoder
+    enc = dynamics.rollout_encoder   # u-space: the buffers hold transformed data
     Δt_max = maximum(dynamics.propagator.Δt)
     n_y = max(Δt_max, delay_window(enc.d, enc.τ))
     n_z = Δt_max
@@ -110,8 +111,7 @@ function build_initial_state(dynamics::ExtendedDataDynamics{F, Di, P, Do, K},
     predict!(view(Z_buf, (Dr + 1):(Dr + P), :), enc, Y_hist)
 
     # Top 1:Dr rows: the propagator's own reduced-variable subset (`vars_extend`).
-    # Run through the *propagator's own* input transform (not the encoder's):
-    # standardized, and `asinh`-warped too if the propagator was fit that way.
+    # Run through the *propagator's own* input z-score (not the encoder's).
     _apply_input_transform!(
         view(Z_buf, 1:Dr, :), dynamics.propagator,
         view(Y_hist, vars_extend, (size(Y_hist, 2) - n_z + 1):size(Y_hist, 2))
@@ -151,8 +151,8 @@ In-place discrete-time step for [`DataDynamics`](@ref). Shifts the rolling
 `Y_buf`/`Z_buf` left and writes the new `y′` / `z′` to the last column of each.
 """
 function simple_data_step!(du, u, p, t)
-    prop = p.dynamics.propagator
-    enc = p.dynamics.embedding.encoder
+    prop = _untransformed(p.dynamics.propagator)   # samples in u, as the buffers hold
+    enc = p.dynamics.rollout_encoder
     cache = p.cache
     Δt = prop.Δt
 
@@ -193,8 +193,8 @@ propagator's own `vars_extend` subset, run through the propagator's own
 input transform (`_apply_input_transform!`), not the encoder's.
 """
 function extended_data_step!(du, u, p, t)
-    prop = p.dynamics.propagator
-    enc = p.dynamics.embedding.encoder
+    prop = _untransformed(p.dynamics.propagator)   # samples in u, as the buffers hold
+    enc = p.dynamics.rollout_encoder
     cache = p.cache
     Δt = prop.Δt
     vars_extend = _vars_extend(prop)
@@ -240,7 +240,7 @@ via the shared `_shift_write_y!`/`_shift_write_z!` helpers, as in
 """
 function phase_step!(du, u, p, t)
     prop = p.dynamics.propagator
-    dec = p.dynamics.decoder
+    dec = _untransformed(p.dynamics.decoder)
     Δt = prop.Δt
 
     n_z = size(u.Z_buf, 2)
@@ -256,7 +256,7 @@ function phase_step!(du, u, p, t)
            only(rand(p.rng, dec(z_prop)))
 
     if p.filter_phase
-        enc = p.dynamics.embedding.encoder
+        enc = p.dynamics.rollout_encoder
         cache = p.cache
 
         _shift_write_y!(du, u, p, t, dec.vars_decode, y_sv)
@@ -274,6 +274,7 @@ function phase_step!(du, u, p, t)
         @views du.Z_buf[:, 1:(end - 1)] .= u.Z_buf[:, 2:end]
         du.Z_buf[:, end] .= z_prop
         du.y_last .= y_sv
+        _bound!(du.y_last, p.dynamics.transform, dec.vars_decode)
     end
 
     return du
@@ -327,8 +328,9 @@ end
     _shift_write_y!(du, u, p, t, vars, y_sv)
 
 Shift `Y_buf` left by one column. Fill the new last column with `NaN`, write `y_sv` into
-rows `vars`, and apply any `yt` overlay. Then throw if a row `vars` is still NaN (see
-[`_check_informative`](@ref)), or if any other row is (`yt` gave no value for it).
+rows `vars`, clamp them to the data bounds ([`_bound!`](@ref)), and apply any `yt`
+overlay. Then throw if a row `vars` is still NaN (see [`_check_informative`](@ref)), or if
+any other row is (`yt` gave no value for it).
 
 Shared tail of every step function that produces a new ambient-data sample each
 tick.
@@ -338,6 +340,7 @@ function _shift_write_y!(du, u, p, t, vars, y_sv)
     y_new = view(du.Y_buf, :, lastindex(du.Y_buf, 2))
     fill!(y_new, NaN)
     y_new[vars] .= y_sv
+    _bound!(y_new, p.dynamics.transform, 1:length(y_new))   # censor at the data bounds
     _overlay_yt!(du.Y_buf, p.Yt, t)
     _check_informative(view(y_new, vars), t, p.dynamics.propagator.Δt, vars)
     _check_exogenous(y_new, t)

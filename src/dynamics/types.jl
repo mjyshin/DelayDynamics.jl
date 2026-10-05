@@ -62,11 +62,20 @@ of the propagator, `K` = number of time-step lags. Carries the full
 encoded into a phase point.
 
 Accepts either an [`AbstractDataPropagator`](@ref) or a [`JointDataPropagator`](@ref).
+
+Its constructor checks that the embedding and the propagator (or decoder) share one fitted
+`transform` (see [`Embedding`](@ref)), and keeps it in `transform`. `embedding`,
+`propagator` and `decoder` are stored as given, in raw units. The rollout runs in
+transformed units `u`, through `rollout_encoder` (the encoder without its transform) and
+the unwrapped propagator and decoder: raw data enter at `DynamicalSystem`/`DiscreteProblem`
+(`y0`, `yt`) and leave at solutions and `current_state`.
 """
 struct DataDynamics{F <: AbstractFloat, Di, P, Do, K} <:
        AbstractDataDynamics{F, Di, P, Do, K}
     embedding::Embedding{F, Di, P}
     propagator::AbstractDataPropagator{F, P, Do, K}
+    transform::Union{NoStage, RowTransform{F}}
+    rollout_encoder::Encoder{F}
 
     function DataDynamics(
             embedding::Embedding{F, Di, P},
@@ -76,7 +85,9 @@ struct DataDynamics{F <: AbstractFloat, Di, P, Do, K} <:
             throw(ArgumentError("indim(embedding.encoder)=$Di must be ≥ propagator output Do=$Do"))
         all(propagator.vars_prop .≤ Di) ||
             throw(ArgumentError("propagator vars_prop exceed indim(embedding.encoder)=$Di"))
-        return new{F, Di, P, Do, K}(embedding, propagator)
+        tr = _shared_transf(embedding, propagator, "propagator")
+        return new{F, Di, P, Do, K}(
+            embedding, propagator, tr, _untransformed(embedding.encoder))
     end
 end
 
@@ -89,10 +100,9 @@ length(vars_extend) + P`. `vars_extend` is always non-empty — the subset of
 `1:Di` original variables the propagator was fit to prepend (see
 [`_vars_extend`](@ref)).
 
-The propagator's own fitted transform builds the standardized-data half
-(`_apply_input_transform!`/`_input_std`), also `asinh`-warped if the
-propagator was fit with `asinh=true`; the embedding's encoder only produces
-the phase (`Z`) half.
+The propagator's own fitted z-score builds the standardized-data half
+(`_apply_input_transform!`/`_input_std`) from the transformed data `u`; the embedding's
+encoder only produces the phase (`Z`) half.
 
 Build a compatible propagator with `Propagator(z, y; extend=true)` or
 the `Propagator(emb, y; extend=true)` wrapper — the latter can return
@@ -103,6 +113,8 @@ struct ExtendedDataDynamics{F <: AbstractFloat, Di, P, Do, K} <:
        AbstractDataDynamics{F, Di, P, Do, K}
     embedding::Embedding{F, Di, P}
     propagator::AbstractDataPropagator{F, Pe, Do, K} where {Pe}
+    transform::Union{NoStage, RowTransform{F}}
+    rollout_encoder::Encoder{F}
 
     function ExtendedDataDynamics(
             embedding::Embedding{F, Di, P},
@@ -126,7 +138,9 @@ struct ExtendedDataDynamics{F <: AbstractFloat, Di, P, Do, K} <:
             throw(ArgumentError("propagator output Do=$Do must be ≤ indim(embedding.encoder)=$Di"))
         all(propagator.vars_prop .≤ Di) ||
             throw(ArgumentError("propagator vars_prop exceed indim(embedding.encoder)=$Di"))
-        return new{F, Di, P, Do, K}(embedding, propagator)
+        tr = _shared_transf(embedding, propagator, "propagator")
+        return new{F, Di, P, Do, K}(
+            embedding, propagator, tr, _untransformed(embedding.encoder))
     end
 end
 
@@ -159,6 +173,8 @@ struct PhaseDynamics{F <: AbstractFloat, Di, P, D, K} <: Dynamics{F, P, K}
     embedding::Embedding{F, Di, P}
     propagator::AbstractPhasePropagator{F, P, K}
     decoder::AbstractDecoder{F, P, D}
+    transform::Union{NoStage, RowTransform{F}}
+    rollout_encoder::Encoder{F}
 
     function PhaseDynamics(
             embedding::Embedding{F, Di, P},
@@ -167,7 +183,9 @@ struct PhaseDynamics{F <: AbstractFloat, Di, P, D, K} <: Dynamics{F, P, K}
     ) where {F, Di, P, D, K}
         all(decoder.vars_decode .≤ Di) ||
             throw(ArgumentError("decoder vars_decode exceed indim(embedding.encoder)=$Di"))
-        return new{F, Di, P, D, K}(embedding, propagator, decoder)
+        tr = _shared_transf(embedding, decoder, "decoder")
+        return new{F, Di, P, D, K}(
+            embedding, propagator, decoder, tr, _untransformed(embedding.encoder))
     end
 end
 
@@ -185,6 +203,22 @@ into `Z_buf`.
 """
 const _NonExtendedDynamics{F, Di, P, Do, K} = Union{
     DataDynamics{F, Di, P, Do, K}, PhaseDynamics{F, Di, P, Do, K}}
+
+# The fitted transform a component carries (`NoStage()` if none)
+_transform_of(emb::Embedding) = emb.encoder.transform
+_transform_of(p::Union{TransformedDataPropagator, TransformedDecoder}) = p.transform
+_transform_of(::Any) = _NO
+
+# The one fitted transform that `embedding` and `part` (the propagator or decoder) share.
+# They must agree: the rollout feeds `part`'s output straight back into the encoder.
+function _shared_transf(embedding::Embedding, part, name::String)
+    tr = _transform_of(embedding)
+    tr == _transform_of(part) || throw(ArgumentError(
+        "the embedding and the $name were fit with different `transform`s. Build the " *
+        "$name from the embedding (`$(name == "decoder" ? "Decoder" : "Propagator")" *
+        "(embedding, y)`), so it inherits the embedding's transform."))
+    return tr
+end
 
 ## Dynamics constructors ##
 
@@ -212,7 +246,7 @@ function Dynamics(embedding::Embedding, propagator::ExtendedDataValuePropagator)
     ExtendedDataDynamics(embedding, propagator)
 end
 
-# `TransformedDataPropagator` (from `Propagator(...; asinh=true)`) is generic over its
+# `TransformedDataPropagator` (from a `transform`) is generic over its
 # inner propagator. We cannot dispatch on it like the three concrete Extended* types
 # above. Check the wrapped propagator instead.
 function Dynamics(embedding::Embedding, propagator::TransformedDataPropagator)
@@ -241,7 +275,7 @@ DataDynamics(emb::Embedding, p::ExtendedDataValuePropagator) = ExtendedDataDynam
 """
     DataDynamics(y, d, τ=1; delay=1:dimension(y), reduce_delay=PCAReducer(),
                  reduce_phase=nothing, prop_mode=JointMode(), prop=nothing, corr=nothing,
-                 extend=nothing, asinh=false, Δt=1, noise=ImprovedMLHGP(), θ_init=NamedTuple(),
+                 extend=nothing, transform=nothing, bound=nothing, Δt=1, noise=ImprovedMLHGP(), θ_init=NamedTuple(),
                  kernel=Matern52Kernel(), δ=1e-9, δ_max=1e-3, optimizer=nothing, backend=nothing,
                  iterations=1_000, g_tol=nothing, show_trace=false)
 
@@ -257,11 +291,8 @@ Every keyword passes through directly to the call it feeds:
   `kernel`, `δ`, `δ_max`, `optimizer`, `backend`, `iterations`, `g_tol`, `show_trace` →
   `Propagator(emb, y; ...)`.
 
-`asinh::Bool=false` is the one keyword name `Embedding` and `Propagator`
-share (like `kernel`/`noise` between `Propagator` and `Decoder`): one flat
-value forwarded to both fits identically. They remain independently
-fitted, merely defaulting to the same value — fit `Embedding` and
-`Propagator` separately by hand if they need to differ.
+`transform`, `bound` → `Embedding(y, d, τ; ...)`; the propagator inherits them, so
+`y` is raw data and the dynamics returns raw data.
 """
 function DataDynamics(
         y::_Target,
@@ -274,7 +305,8 @@ function DataDynamics(
         prop::Union{Nothing, _Rows} = nothing,
         corr = nothing,
         extend::Union{Nothing, Bool, _Rows} = nothing,
-        asinh::Bool = false,
+        transform = nothing,
+        bound = nothing,
         Δt::Union{Int, AbstractVector{Int}} = 1,
         noise::NoiseModel = ImprovedMLHGP(),
         θ_init::NamedTuple = NamedTuple(),
@@ -288,8 +320,8 @@ function DataDynamics(
         show_trace::Bool = false
 )
     emb = Embedding(
-        y, d, τ; delay, asinh, reduce_delay, reduce_phase)
-    propagator = Propagator(emb, y; prop_mode, prop, corr, extend, asinh,
+        y, d, τ; delay, transform, bound, reduce_delay, reduce_phase)
+    propagator = Propagator(emb, y; prop_mode, prop, corr, extend,
         Δt, noise, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
     return Dynamics(emb, propagator)
 end
@@ -297,7 +329,7 @@ end
 """
     PhaseDynamics(y, d, τ=1; delay=1:dimension(y), reduce_delay=PCAReducer(),
                   reduce_phase=nothing, prop_mode=JointMode(),
-                  prop_space=PhaseSpace(), decode=nothing, corr=nothing, asinh=false, Δt=1, noise=ImprovedMLHGP(), θ_init=NamedTuple(),
+                  prop_space=PhaseSpace(), decode=nothing, corr=nothing, transform=nothing, bound=nothing, Δt=1, noise=ImprovedMLHGP(), θ_init=NamedTuple(),
                   kernel=Matern52Kernel(), δ=1e-9, δ_max=1e-3, optimizer=nothing, backend=nothing,
                   iterations=1_000, g_tol=nothing, show_trace=false)
 
@@ -320,8 +352,8 @@ and a [`Decoder`](@ref), and composes them into a [`PhaseDynamics`](@ref).
   `Embedding`/`Propagator`/`Decoder` separately if these need to differ
   between the two fits.
 
-`asinh::Bool=false` is shared, verbatim, between `Embedding` and `Decoder`
-— the same relationship as [`DataDynamics`](@ref)'s `asinh`.
+`transform`, `bound` → `Embedding(y, d, τ; ...)`; the decoder inherits them, as in
+[`DataDynamics`](@ref).
 """
 function PhaseDynamics(
         y::_Target,
@@ -334,7 +366,8 @@ function PhaseDynamics(
         prop_space::PhaseSpace = PhaseSpace(),
         decode::Union{Nothing, _Rows} = nothing,
         corr = nothing,
-        asinh::Bool = false,
+        transform = nothing,
+        bound = nothing,
         Δt::Union{Int, AbstractVector{Int}} = 1,
         noise::NoiseModel = ImprovedMLHGP(),
         θ_init::NamedTuple = NamedTuple(),
@@ -348,10 +381,10 @@ function PhaseDynamics(
         show_trace::Bool = false
 )
     emb = Embedding(
-        y, d, τ; delay, asinh, reduce_delay, reduce_phase)
+        y, d, τ; delay, transform, bound, reduce_delay, reduce_phase)
     propagator = Propagator(emb; prop_mode, corr = prop_space.corr,
         Δt, noise, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
-    decoder = Decoder(emb, y; decode, corr, noise, asinh, θ_init, kernel, δ, δ_max,
+    decoder = Decoder(emb, y; decode, corr, noise, θ_init, kernel, δ, δ_max,
         optimizer, backend, iterations, g_tol, show_trace)
     return Dynamics(emb, propagator, decoder)
 end
@@ -359,7 +392,7 @@ end
 """
     Dynamics(y, d, τ=1; prop_space=DataSpace(), delay=1:dimension(y), reduce_delay=PCAReducer(),
              reduce_phase=nothing, prop_mode=JointMode(), prop=nothing, corr=nothing,
-             asinh=false, Δt=1, noise=ImprovedMLHGP(), θ_init=NamedTuple(),
+             transform=nothing, bound=nothing, Δt=1, noise=ImprovedMLHGP(), θ_init=NamedTuple(),
              kernel=Matern52Kernel(), δ=1e-9, δ_max=1e-3, optimizer=nothing, backend=nothing,
              iterations=1_000, g_tol=nothing, show_trace=false)
 
@@ -385,7 +418,8 @@ function Dynamics(
         prop_mode::PropMode = JointMode(),
         prop::Union{Nothing, _Rows} = nothing,
         corr = nothing,
-        asinh::Bool = false,
+        transform = nothing,
+        bound = nothing,
         Δt::Union{Int, AbstractVector{Int}} = 1,
         noise::NoiseModel = ImprovedMLHGP(),
         θ_init::NamedTuple = NamedTuple(),
@@ -400,13 +434,13 @@ function Dynamics(
 )
     if prop_space isa DataSpace
         return DataDynamics(y, d, τ; delay, reduce_delay, reduce_phase,
-            prop_mode, extend = prop_space.extend, prop, corr, asinh, Δt,
+            prop_mode, extend = prop_space.extend, prop, corr, transform, bound, Δt,
             noise, θ_init, kernel, δ, δ_max, optimizer, backend,
             iterations, g_tol, show_trace)
     else
         return PhaseDynamics(y, d, τ; delay, reduce_delay, reduce_phase,
             prop_mode, prop_space = prop_space::PhaseSpace, decode = prop, corr,
-            asinh, Δt, noise, θ_init, kernel, δ, δ_max, optimizer, backend,
+            transform, bound, Δt, noise, θ_init, kernel, δ, δ_max, optimizer, backend,
             iterations, g_tol, show_trace)
     end
 end

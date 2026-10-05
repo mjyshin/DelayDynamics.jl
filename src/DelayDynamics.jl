@@ -23,6 +23,10 @@ using RecipesBase
 import AbstractGPs: ColVecs, RowVecs    # import before @reexport to allow constructor extension in preproc/types.jl
 @reexport using AbstractGPs             # to expose kernel types and `Kernel`
 using SciMLBase
+import BracketingNonlinearSolve          # ITP root finder for `transform`'s numerical inverse
+import InverseFunctions                  # `inverse`/`setinverse` for `transform`
+using InverseFunctions: setinverse
+export setinverse
 # Re-export SciML problem types under DelayDynamics.
 # We extend `DiscreteProblem` and `solve` with qualified `SciMLBase.foo(...)`
 # definitions in dynamics/sciml.jl. We do not use `import`. `using` already
@@ -99,7 +103,10 @@ export quietly, @quietly
 include("encoding/types.jl")
 export Encoder
 export Embedding
-export delay_window, uses_umap, has_asinh
+export delay_window, uses_umap
+
+# Needs `NoStage` from encoding/types.jl; the encoder, propagators and decoders all use it.
+include("preproc/transform.jl")
 
 include("encoding/apply.jl")     # shared stage-application primitives (used by both fit and predict below)
 include("encoding/predict.jl")

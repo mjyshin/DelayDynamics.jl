@@ -64,20 +64,6 @@ function apply_step!(out::AbstractVector, ::NoStage, src::AbstractVector)
     (out === src || copyto!(out, src); out)
 end
 
-## Asinh stage ##
-
-function apply!(out::AbstractMatrix{T}, ::AsinhStage, src::AbstractMatrix) where {T}
-    out === src || copyto!(out, src)
-    out .= asinh.(out)
-    return out
-end
-
-function apply_step!(out::AbstractVector{T}, ::AsinhStage, src::AbstractVector) where {T}
-    out === src || copyto!(out, src)
-    out .= asinh.(out)
-    return out
-end
-
 ## Delay embedding (in-place) ##
 
 """

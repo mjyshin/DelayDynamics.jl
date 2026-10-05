@@ -47,6 +47,50 @@ state itself). A sensor that drops out specifically during extreme excursions vi
 that assumption — the reducer and GP fits then never see that region of phase space, and
 the heteroscedastic noise model can under-report predictive uncertainty there.
 
+## Data transforms
+
+Give the raw data to every constructor. Use the `transform` keyword of `Embedding` (or of
+`Dynamics`, `DataDynamics`, `PhaseDynamics`) to choose a transform for each variable:
+
+```julia
+emb = Embedding(y, d; transform = log)                        # every variable
+emb = Embedding(y, d; transform = 2 => log)                   # variable 2 only
+emb = Embedding(y, d; transform = [[1, 3] => asinh, 2 => log])
+```
+
+The grammar is the same as for `reduce_delay`. Variable `i` becomes `f(y / sᵢ)`, where `sᵢ`
+is the standard deviation of its training data. This puts a transform with its own scale,
+such as `asinh`, at the scale of the data, in any units. It changes nothing for `log` or a
+power. For data with zeros, use `asinh`, not `log`.
+
+`Propagator(emb, y)` and `Decoder(emb, y)` use the transform of `emb`. A `Dynamics` built
+from them takes raw `y0` and `yt`, and returns forecasts in raw units. To fit a decoder, or a
+propagator on a contiguous series, from your own `(z, y)`, pass `transform = emb.encoder.transform`: the
+fit reuses that transform, and a `Dynamics` with `emb` accepts it. Quantiles, the
+median and `wis` of a raw forecast are exact. Compute a raw mean or variance from the
+samples, not by mapping a transformed mean back.
+
+A function must be finite and increasing or decreasing on the training data. To
+invert it, the package uses the inverse that
+[InverseFunctions.jl](https://github.com/JuliaMath/InverseFunctions.jl) knows (for `log`,
+`asinh`, `sqrt`, …), or one you give with `setinverse(f, finv)`. For any other function,
+such as `x -> asinh(10x)`, it finds the inverse numerically. A forecast value outside the
+range of the function becomes `NaN`, with a warning.
+
+Use `bound` for data with known limits, such as counts (`≥ 0`) or proportions (`0` to `1`):
+
+```julia
+emb = Embedding(y, d; transform = asinh, bound = 0)            # every variable ≥ 0
+emb = Embedding(y, d; bound = [1:3 => 0, 4 => (0, 1)])          # no transform needed
+```
+
+A number is a lower bound and `(lo, hi)` gives both. Every forecast sample is clamped to
+the bounds inside the rollout, so a bounded variable never goes past them. This is
+censoring: the probability past a bound becomes a point mass at it. Quantiles, the median
+and `wis` stay exact. Training data, `y0` and `yt` outside a bound throw an error. A
+`transform` also clamps at the edge of its own domain (for example `sqrt` at 0), so a
+forecast stays where it can be mapped back to raw units.
+
 ## Training the encoder
 
 ```julia

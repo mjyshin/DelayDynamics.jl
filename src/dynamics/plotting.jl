@@ -17,7 +17,7 @@ plot(sol; var=:y, idxs=nothing, t0=0, sig=(0.5, 0.9), samp=false,
 - `t0`: time of the first saved step; the solution is drawn at `t0 .+ sol.t`.
 - `sig`: central interval levels drawn as nested quantile ribbons around a median line; `true` uses the default levels, `()` draws the median only, `false` neither.
 - `samp`: number of trajectories drawn as thin lines, taken from the start of the ensemble; `true` draws all, `false` none.
-- `transform`: elementwise map applied to every trajectory before the median and quantiles are taken, e.g. an inverse data transform.
+- `transform`: elementwise map applied to every trajectory before the median and quantiles are taken. Solutions are already in raw units (see `Embedding`'s `transform`), so this is for display only, e.g. `log10`.
 
 Each variable gets the palette colour of its index, so the same variable has the same
 colour across plots with different `idxs`. A `DiscreteDelaySolution` is drawn as a

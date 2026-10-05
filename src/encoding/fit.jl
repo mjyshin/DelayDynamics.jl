@@ -644,37 +644,10 @@ end
 # `reduce_delay`/`reduce_phase` are parsed into the `(reducer, rows)` pairs the fit
 # helpers below take.
 
-_parse_reduce_delay(::Nothing) = (nothing, nothing)
-_parse_reduce_delay(r::Reducer) = (r, nothing)
-_parse_reduce_delay(rows::_Rows) = isempty(rows) ? (nothing, nothing) : (PCAReducer(), rows)
-_parse_reduce_delay(p::Pair{<:_Rows, <:Reducer}) = (p.second, p.first)
-function _parse_reduce_delay(v::AbstractVector)
-    isempty(v) && return (nothing, nothing)
-    rows, reducers = Int[], Reducer[]
-    for e in v
-        if e isa Int
-            push!(rows, e)
-            push!(reducers, PCAReducer())
-        elseif e isa Pair{<:_Rows, <:Reducer}
-            for r in e.first
-                push!(rows, r)
-                push!(reducers, e.second)
-            end
-        elseif e isa AbstractVector
-            throw(ArgumentError("reduce_delay reduces each delayed row on its own, so it " *
-                                "takes a flat list of rows; to pool rows, use `reduce_phase`"))
-        else
-            throw(ArgumentError("a reduce_delay entry must be an `Int` row or a " *
-                                "`rows => reducer` pair, got $(repr(e))"))
-        end
-    end
-    allunique(rows) || throw(ArgumentError("reduce_delay names a row twice: $rows"))
-    perm = sortperm(rows)
-    return (reducers[perm], rows[perm])
-end
 function _parse_reduce_delay(x)
-    throw(ArgumentError("reduce_delay takes `nothing`, a reducer, rows, a `rows => " *
-                        "reducer` pair, or a vector of rows and pairs; got $(repr(x))"))
+    _parse_rowspec(x, Reducer, "reduce_delay", "reducer", PCAReducer(),
+        "reduce_delay reduces each delayed row on its own, so it takes a flat list of " *
+        "rows; to pool rows, use `reduce_phase`")
 end
 
 _parse_reduce_phase(::Nothing) = (nothing, nothing)
@@ -710,16 +683,16 @@ end
 ## Core fit entry point ##
 
 """
-    _fit_embedding(Y, d, τ=1; delay=1:size(Y,1), asinh=false, reduce_delay=PCAReducer(),
-                   reduce_phase=nothing) -> Embedding{T}
+    _fit_embedding(Y, d, τ=1; delay=1:size(Y,1), transform=nothing, bound=nothing,
+                   reduce_delay=PCAReducer(), reduce_phase=nothing) -> Embedding{T}
 
 Fit the encoding pipeline on training data `Y` (`dim_data × N`) and return an
 [`Embedding`](@ref) holding the fitted [`Encoder`](@ref) and its phase-space
 representation `z`.
 
 The pipeline:
-1. `std_data` — z-score each input variable.
-2. `asinh_data` (optional) — elementwise `asinh`.
+1. `transform` (optional) — the per-variable data transform, `y ↦ f(y / s)`.
+2. `std_data` — z-score each input variable.
 3. Delay-embed the selected `delay` rows into `d`-step windows.
 4. `reduce_delay` — per-variable reduction across the delay window.
 5. `std_delay` (conditional) — z-score between the two reducers, only when
@@ -757,18 +730,35 @@ dropped with a `@warn`.
 
 - `delay`: which rows to delay-embed. `nothing`/`[]` skips it entirely. A variable
   with `d = 1` is dropped from the stored `vars_delay`, `d`, and `τ`.
-- `asinh::Bool=false`: apply `asinh` to the z-scored data before delay
-  embedding, to stabilize variance ahead of the reduction stages.
-  Independent of any `asinh` on [`Decoder`](@ref)/[`Propagator`](@ref) targets.
+- `transform=nothing`: per-variable data transform, with the grammar of `reduce_delay`:
+  one function for every row, `rows => f`, or a vector of such pairs (e.g.
+  `[[1, 3] => asinh, 2 => log]`). Row `i` becomes `f(y / sᵢ)`, `sᵢ` the standard deviation
+  of its training data; `f` must be finite and monotone there (use `asinh`, not
+  `log`, for data with zeros). [`Propagator`](@ref)`(emb, y)`, [`Decoder`](@ref)`(emb, y)`
+  and every `Dynamics` inherit it (`emb.encoder.transform`) and return raw units. The
+  inverse comes from `InverseFunctions.inverse` (or `setinverse(f, finv)`), else it is
+  numerical (see the warning below).
+- `bound=nothing`: per-variable bounds on the data, with the grammar of `transform`: a
+  number is a lower bound, `(lo, hi)` both, e.g. `bound = [1:3 => 0, 4 => (0, 1)]`. Every
+  forecast sample is clamped to them inside the rollout (censoring: a point mass at the
+  bound, not truncation), and training data, `y0` and `yt` outside them throw. Works with
+  or without `transform`. A `transform` also clamps at the edge of its own monotone domain
+  (e.g. `sqrt` at 0), so a forecast never leaves the range where it can be inverted.
 - `reduce_delay=PCAReducer()`: per-variable reduction of each delay block.
 - `reduce_phase=nothing`: pooled reduction into phase space.
+
+!!! warning
+    A forecast value outside the image of a `transform` function where that image has no
+    finite edge (for example a negative `u` for `x -> exp(x)`) cannot be mapped back to raw
+    units. It becomes `NaN`, with a `@warn` naming the count.
 """
 function _fit_embedding(
         Y::AbstractMatrix{T},
         d::Union{Int, AbstractVector{Int}},
         τ::Union{Int, AbstractVector{Int}} = 1;
         delay::Union{Nothing, Int, AbstractVector{Int}} = 1:size(Y, 1),
-        asinh::Bool = false,
+        transform = nothing,
+        bound = nothing,
         reduce_delay = PCAReducer(),
         reduce_phase = nothing
 ) where {T <: AbstractFloat}
@@ -793,9 +783,8 @@ function _fit_embedding(
     delay_vec, d_vec, τ_vec, vars_delay_vec, specs_delay = _drop_unit_windows(
         delay_vec, d_vec, τ_vec, vars_delay_vec, specs_delay)
 
-    s0, Y_std = _fit_std(Y)
-    a0 = asinh ? _ASINH : _NO
-    apply!(Y_std, a0, Y_std)
+    a0 = _fit_transf(Y, transform; bound)
+    s0, Y_std = _fit_std(_forward(a0, Y))
 
     drows = delay_rows(dim_data, delay_vec, d_vec)
     X = Matrix{T}(undef, drows, n)
@@ -827,7 +816,7 @@ function _fit_embedding(
     s2, Z_final = _fit_std(Z_phase)
 
     dim_phase = size(Z_final, 1)
-    enc = Encoder{T}(d_vec, τ_vec, dim_data, delay_vec, dim_phase, s0, a0, r0, s1, r1, s2)
+    enc = Encoder{T}(d_vec, τ_vec, dim_data, delay_vec, dim_phase, a0, s0, r0, s1, r1, s2)
 
     return Embedding(enc, StateSpaceSet(Matrix{T}(transpose(Z_final))))
 end

@@ -195,27 +195,28 @@ function StatsBase.mean_and_std(fd::_PlainFiniteDecoder{T}; idxs = fd.decoder.va
     return _dec_sss(M, idx), _dec_sss(S, idx)
 end
 
-## Transformed FiniteDecoder — ζ-space predictions inverted to native y units ##
+## Transformed FiniteDecoder — u-space predictions inverted to raw y units ##
 # `rand` inverts a single exact sample (deterministic, O(1)) — the only method the
 # rollout machinery uses (src/dynamics/{dynsys,step}.jl). A warped Gaussian's mean/
 # variance has no closed form, so `mean`/`var`/`std` come from Monte Carlo over that
 # same `rand` path instead, off the rollout hot path.
 
-# The same query points on the wrapped (ζ-space) decoder, without copying `Z`
+# The same query points on the wrapped (u-space) decoder, without copying `Z`
 function _inner_fd(fd::_TransformedFiniteDecoder{T, P, D}) where {T, P, D}
     inner = fd.decoder.decoder
     return FiniteDecoder{T, P, D, typeof(inner)}(inner, fd.Z)
 end
 
-function _dec_rand_mat(rng::Random.AbstractRNG, tfd::_TransformedFiniteDecoder, idx)
+function _dec_rand_mat(rng::Random.AbstractRNG, tfd::_TransformedFiniteDecoder, idx;
+        warn::Bool = true)
     ζ = _dec_assemble_rand(rng, _inner_fd(tfd))[idx, :]
-    return _inverse_sample(tfd.decoder.transform, ζ, idx)
+    return _inverse!(ζ, tfd.decoder.transform, tfd.decoder.vars_decode[idx]; warn)
 end
 
 """
     rand([rng,] tfd::FiniteDecoder{T,P,D,<:TransformedDecoder}; idxs=tfd.decoder.vars_decode)
 
-Sample from the posterior predictive distribution, in native `y` units.
+Sample from the posterior predictive distribution, in raw `y` units.
 """
 function Base.rand(rng::Random.AbstractRNG, tfd::_TransformedFiniteDecoder; idxs = tfd.decoder.vars_decode)
     idx = _dec_idx(tfd, idxs)
@@ -227,26 +228,23 @@ end
 
 const _TRANSFORMED_MC_SAMPLES = 1_000
 
+# Two-pass over stored draws: a one-pass `E[y²] - E[y]²` cancels catastrophically in
+# Float32 when the variance is small relative to the mean.
 function _dec_mc_mean_var(rng::Random.AbstractRNG, tfd::_TransformedFiniteDecoder, idx, n_samples::Int)
-    T = eltype(tfd)
-    s1 = zeros(T, length(idx), size(tfd.Z, 2))
-    s2 = zeros(T, length(idx), size(tfd.Z, 2))
-    _with_point_cache() do
-        for _ in 1:n_samples
-            M = _dec_rand_mat(rng, tfd, idx)
-            s1 .+= M
-            s2 .+= M .^ 2
-        end
+    S = _with_point_cache() do
+        stack(_dec_rand_mat(rng, tfd, idx; warn = false) for _ in 1:n_samples)
     end
-    μ = s1 ./ n_samples
-    return μ, s2 ./ n_samples .- μ .^ 2
+    n_out = count(isnan, S)
+    n_out > 0 && _warn_outside_image(n_out)
+    μ = dropdims(mean(S; dims = 3); dims = 3)
+    return μ, dropdims(var(S; dims = 3, mean = μ, corrected = false); dims = 3)
 end
 
 """
     mean_and_var(tfd::FiniteDecoder{T,P,D,<:TransformedDecoder}; idxs=tfd.decoder.vars_decode, n_samples=1_000,
                  rng=Random.default_rng())
 
-Monte Carlo mean/variance in native `y` units. Increase `n_samples` for a
+Monte Carlo mean/variance in raw `y` units. Increase `n_samples` for a
 tighter estimate; pass `rng` for a reproducible draw.
 """
 function StatsBase.mean_and_var(

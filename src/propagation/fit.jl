@@ -80,11 +80,13 @@ function _build_gp_vectors(
 )
     gp_kw = (;
         noise, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
-    gps_i = isempty(vars_independent) ? nothing :
-            _fit_data_gps(mode, Z, Y, vars_independent, Δt; multi = Independent(), gp_kw...)
-    gps_c = isempty(vars_correlated) ? nothing :
-            _fit_data_gps(mode, Z, Y, vars_correlated, Δt; multi = coupling, gp_kw...)
-    return gps_i, gps_c
+    gps_independent = isempty(vars_independent) ? nothing :
+                      _fit_data_gps(
+        mode, Z, Y, vars_independent, Δt; multi = Independent(), gp_kw...)
+    gps_correlated = isempty(vars_correlated) ? nothing :
+                     _fit_data_gps(
+        mode, Z, Y, vars_correlated, Δt; multi = coupling, gp_kw...)
+    return gps_independent, gps_correlated
 end
 
 function _build_phase_gp_vectors(
@@ -95,19 +97,16 @@ function _build_phase_gp_vectors(
 )
     gp_kw = (;
         noise, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
-    gps_i = isempty(vars_independent) ? nothing :
-            _fit_phase_gps(mode, Z, vars_independent, Δt; multi = Independent(), gp_kw...)
-    gps_c = isempty(vars_correlated) ? nothing :
-            _fit_phase_gps(mode, Z, vars_correlated, Δt; multi = coupling, gp_kw...)
-    return gps_i, gps_c
+    gps_independent = isempty(vars_independent) ? nothing :
+                      _fit_phase_gps(
+        mode, Z, vars_independent, Δt; multi = Independent(), gp_kw...)
+    gps_correlated = isempty(vars_correlated) ? nothing :
+                     _fit_phase_gps(
+        mode, Z, vars_correlated, Δt; multi = coupling, gp_kw...)
+    return gps_independent, gps_correlated
 end
 
 ## Data propagator constructors ##
-
-# Same expression every `vars_propagated`-resolving constructor below needs.
-function _parse_vars(Y::AbstractMatrix, vars)
-    isnothing(vars) ? collect(1:size(Y, 1)) : sort(unique(collect(Int, vars)))
-end
 
 # Pure GP-fitting tail (resolves Δt/correlate, runs the fit, no transform decisions), shared
 # by every data-propagator constructor after it resolves `Yt`/`vars_propagated`.
@@ -130,11 +129,12 @@ function _build_data_propagator(
     Δt_vec = Δt isa Int ? [Δt] : sort(unique(collect(Int, Δt)))
     vars_independent, vars_correlated, coupling = _parse_correlate(
         vars_propagated, correlate, "data propagator rows")
-    gps_i, gps_c = _build_gp_vectors(
+    gps_independent, gps_correlated = _build_gp_vectors(
         mode, Z, Yt, vars_independent, vars_correlated, coupling, Δt_vec;
         noise, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace
     )
-    return PropType(gps_i, gps_c, vars_independent, vars_correlated, Δt_vec)
+    return PropType(
+        gps_independent, gps_correlated, vars_independent, vars_correlated, Δt_vec)
 end
 
 # Wrap a fully composed propagator so its public outputs are in raw `y` units
@@ -169,7 +169,7 @@ function _data_propagator(
     Y_raw = _targets_to_colmajor(y)
     tr = _fit_transf(Y_raw, transform; bound)
     Yt = _align_yz(Z, _forward(tr, Y_raw))
-    vars_propagated = _parse_vars(Yt, propagate)
+    vars_propagated = _parse_vars(propagate, axes(Yt, 1), "propagate", "the rows of y")
     propagator = _build_data_propagator(PropType, mode, Z, Yt, vars_propagated;
         correlate, Δt, noise, θ_init, kernel, δ, δ_max,
         optimizer, backend, iterations, g_tol, show_trace)
@@ -208,7 +208,7 @@ function JointDataPropagator(
     Y_raw = _targets_to_colmajor(y)
     tr = _fit_transf(Y_raw, transform; bound)
     Yt = _align_yz(Z, _forward(tr, Y_raw))
-    vars_propagated = _parse_vars(Yt, propagate)
+    vars_propagated = _parse_vars(propagate, axes(Yt, 1), "propagate", "the rows of y")
     fit_kw = (; correlate, Δt, noise, θ_init, kernel, δ, δ_max,
         optimizer, backend, iterations, g_tol, show_trace)
     delta = _build_data_propagator(
@@ -223,7 +223,7 @@ end
 # `extend_phase` trains the GP(s) on `vcat(U_std, Z)`. `U_std` is `u = tr(y)` standardized
 # by a `ZScoreTransform` fit fresh here, on the propagator's own (aligned) `u` — never on
 # anything belonging to an `Embedding`/`Encoder`. The fit travels inside the result
-# (`.std_extend`, see `types.jl`), so rollout can replay it (see `_input_std`,
+# (`.std_extended`, see `types.jl`), so rollout can replay it (see `_input_std`,
 # `dynamics/step.jl`), on rollout buffers that already hold `u`.
 function _extended_data_propagator(
         z::_Input, y::_Target;
@@ -259,9 +259,9 @@ function _extended_data_propagator(
         "vars_extended must be non-empty — an ExtendedData*Propagator always prepends at " *
         "least one raw variable; use extend_phase=false for a plain propagator"))
     Z_ext = vcat(view(Y_std, vars_extended, :), Z)
-    std_ext = _slice_std(std, vars_extended)  # what gets stored/replayed at rollout time
+    std_extended = _slice_std(std, vars_extended)  # what gets stored/replayed at rollout time
 
-    vars_propagated = _parse_vars(Y, propagate)
+    vars_propagated = _parse_vars(propagate, axes(Y, 1), "propagate", "the rows of y")
     Yt = Y
     fit_kw = (; correlate, Δt, noise, θ_init, kernel, δ, δ_max,
         optimizer, backend, iterations, g_tol, show_trace)
@@ -272,15 +272,15 @@ function _extended_data_propagator(
         value = _build_data_propagator(
             DataValuePropagator, ValueMode(), Z_ext, Yt, vars_propagated; fit_kw...)
         joint = JointExtendedDataPropagator(
-            ExtendedDataDeltaPropagator(delta, std_ext, vars_extended),
-            ExtendedDataValuePropagator(value, std_ext, vars_extended))
+            ExtendedDataDeltaPropagator(delta, std_extended, vars_extended),
+            ExtendedDataValuePropagator(value, std_extended, vars_extended))
         return _wrap_transf(joint, tr)
     end
     PropType = prop_mode isa DeltaMode ? DataDeltaPropagator : DataValuePropagator
     WrapType = prop_mode isa DeltaMode ? ExtendedDataDeltaPropagator :
                ExtendedDataValuePropagator
     raw = _build_data_propagator(PropType, prop_mode, Z_ext, Yt, vars_propagated; fit_kw...)
-    wrapped = WrapType(raw, std_ext, vars_extended)
+    wrapped = WrapType(raw, std_extended, vars_extended)
     return _wrap_transf(wrapped, tr)
 end
 
@@ -325,11 +325,12 @@ function _phase_propagator(
     Δt_vec = Δt isa Int ? [Δt] : sort(unique(collect(Int, Δt)))
     vars_independent, vars_correlated, coupling = _parse_correlate(
         vars_out, correlate, "phase propagator coordinates")
-    gps_i, gps_c = _build_phase_gp_vectors(
+    gps_independent, gps_correlated = _build_phase_gp_vectors(
         mode, Z, vars_independent, vars_correlated, coupling, Δt_vec;
         noise, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace
     )
-    return PropType(gps_i, gps_c, vars_independent, vars_correlated, Δt_vec)
+    return PropType(
+        gps_independent, gps_correlated, vars_independent, vars_correlated, Δt_vec)
 end
 
 function PhaseDeltaPropagator(z::_Input; kwargs...)
@@ -373,7 +374,7 @@ Fit a propagator.
   `Y_std` is `y` standardized by a `ZScoreTransform` fit here, from `y` alone. Returns an
   [`ExtendedDataDeltaPropagator`](@ref)/[`ExtendedDataValuePropagator`](@ref)/
   [`JointExtendedDataPropagator`](@ref); the fitted transform travels with it
-  (`.std_extend`), so rollout (`ExtendedDataDynamics`) can replay the same standardization.
+  (`.std_extended`), so rollout (`ExtendedDataDynamics`) can replay the same standardization.
   See the `embedding` method below for its different default.
 - `transform=nothing`: a per-variable data transform. A spec (as for [`Embedding`](@ref))
   is fitted on `y`; a fitted one, e.g. `emb.encoder.transform`, is reused as is, so a

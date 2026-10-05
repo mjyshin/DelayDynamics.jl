@@ -26,7 +26,7 @@ using Test
         @test prop.vars_correlated == [1, 2, 3]
         @test size(prop) == (2, 3, 1)
 
-        @test prop.gps_corr[1] isa ResidualCopulaGP
+        @test prop.gps_correlated[1] isa ResidualCopulaGP
 
         fp = prop(z_raw[:, end])
         @test size(fp) == (2, 3, 1)
@@ -84,7 +84,7 @@ using Test
     @testset "pratio < 1 — dropped components kept" begin
         prop = DataValuePropagator(z_sss, y_sss;
             Δt = 1, correlate = ResidualPCA(pratio = 0.8), noise = Homoscedastic(), iterations = 5)
-        gp = prop.gps_corr[1]
+        gp = prop.gps_correlated[1]
         @test size(gp.W, 2) < 3
         @test size(gp.W_res, 2) == 3 - size(gp.W, 2)
 

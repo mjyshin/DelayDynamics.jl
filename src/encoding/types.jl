@@ -269,7 +269,7 @@ end
     _merge_var_ranges(spans, var_idxs) -> Vector{UnitRange{Int}}
 
 Fold `spans[var_idxs]` into maximal contiguous row ranges. `var_idxs` must be
-sorted and unique (as produced by `_normalise_vars`).
+sorted and unique (as produced by `_parse_vars`).
 """
 function _merge_var_ranges(spans::Vector{UnitRange{Int}}, var_idxs::Vector{Int})
     isempty(var_idxs) && return UnitRange{Int}[]

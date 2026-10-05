@@ -61,8 +61,8 @@ abstract type AbstractPhasePropagator{T <: AbstractFloat, P, K} <: Propagator{T,
     DataDeltaPropagator{T, P, D, K, GI, GP} <: AbstractDataPropagator{T, P, D, K}
 
 Propagates `D` data variables forward via `K` GPs per lag in delta (increment) mode.
-`gps_indep` is a length-K `Vector{GI}` of independent MO/SO GPs for `vars_independent`,
-or `nothing` when all variables are correlated. `gps_corr` is a length-K `Vector{GP}`
+`gps_independent` is a length-K `Vector{GI}` of independent MO/SO GPs for `vars_independent`,
+or `nothing` when all variables are correlated. `gps_correlated` is a length-K `Vector{GP}`
 of correlated MO GPs for `vars_correlated`, or `nothing` when all variables use independent GPs.
 """
 struct DataDeltaPropagator{
@@ -70,35 +70,35 @@ struct DataDeltaPropagator{
     GI <: GaussianProcess{T},
     GP <: GaussianProcess{T}
 } <: AbstractDataPropagator{T, P, D, K}
-    gps_indep::Union{Nothing, Vector{GI}}
-    gps_corr::Union{Nothing, Vector{GP}}
+    gps_independent::Union{Nothing, Vector{GI}}
+    gps_correlated::Union{Nothing, Vector{GP}}
     vars_independent::Vector{Int}
     vars_correlated::Vector{Int}
     vars_propagated::Vector{Int}
     Δt::Vector{Int}
 
     function DataDeltaPropagator{T, P, D, K, GI, GP}(
-            gps_indep::Union{Nothing, Vector{GI}},
-            gps_corr::Union{Nothing, Vector{GP}},
+            gps_independent::Union{Nothing, Vector{GI}},
+            gps_correlated::Union{Nothing, Vector{GP}},
             vars_independent::AbstractVector{Int}, vars_correlated::AbstractVector{Int},
             vars::AbstractVector{Int}, Δt::AbstractVector{Int}
     ) where {T, P, D, K, GI, GP}
-        (isnothing(gps_indep) && isnothing(gps_corr)) &&
-            throw(ArgumentError("At least one of gps_indep, gps_corr must be non-nothing"))
-        if !isnothing(gps_indep)
-            length(gps_indep) == K ||
-                throw(DimensionMismatch("Expected $K gps_indep, got $(length(gps_indep))"))
+        (isnothing(gps_independent) && isnothing(gps_correlated)) &&
+            throw(ArgumentError("At least one of gps_independent, gps_correlated must be non-nothing"))
+        if !isnothing(gps_independent)
+            length(gps_independent) == K ||
+                throw(DimensionMismatch("Expected $K gps_independent, got $(length(gps_independent))"))
         end
-        if !isnothing(gps_corr)
-            length(gps_corr) == K ||
-                throw(DimensionMismatch("Expected $K gps_corr, got $(length(gps_corr))"))
+        if !isnothing(gps_correlated)
+            length(gps_correlated) == K ||
+                throw(DimensionMismatch("Expected $K gps_correlated, got $(length(gps_correlated))"))
         end
         _check_propagator_vars(vars, D)
         _check_propagator_Δt(Δt, K)
         isempty(intersect(vars_independent, vars_correlated)) ||
             throw(ArgumentError("vars_independent and vars_correlated must be disjoint"))
         return new{T, P, D, K, GI, GP}(
-            gps_indep, gps_corr,
+            gps_independent, gps_correlated,
             Vector{Int}(vars_independent), Vector{Int}(vars_correlated),
             Vector{Int}(vars), Vector{Int}(Δt)
         )
@@ -106,23 +106,23 @@ struct DataDeltaPropagator{
 end
 
 function DataDeltaPropagator(
-        gps_indep::Union{Nothing, Vector{<:GaussianProcess}},
-        gps_corr::Union{Nothing, Vector{<:GaussianProcess}},
+        gps_independent::Union{Nothing, Vector{<:GaussianProcess}},
+        gps_correlated::Union{Nothing, Vector{<:GaussianProcess}},
         vars_independent::AbstractVector{Int}, vars_correlated::AbstractVector{Int},
         Δt::AbstractVector{Int}
 )
-    (isnothing(gps_indep) && isnothing(gps_corr)) &&
-        throw(ArgumentError("At least one of gps_indep, gps_corr must be non-nothing"))
-    ref_gp = isnothing(gps_indep) ? first(gps_corr) : first(gps_indep)
+    (isnothing(gps_independent) && isnothing(gps_correlated)) &&
+        throw(ArgumentError("At least one of gps_independent, gps_correlated must be non-nothing"))
+    ref_gp = isnothing(gps_independent) ? first(gps_correlated) : first(gps_independent)
     T = eltype(ref_gp)
     P = indim(ref_gp)
     K = length(Δt)
     vars = sort(union(vars_independent, vars_correlated))
     D = length(vars)
-    GI = isnothing(gps_indep) ? typeof(ref_gp) : eltype(gps_indep)
-    GP = isnothing(gps_corr) ? typeof(ref_gp) : eltype(gps_corr)
+    GI = isnothing(gps_independent) ? typeof(ref_gp) : eltype(gps_independent)
+    GP = isnothing(gps_correlated) ? typeof(ref_gp) : eltype(gps_correlated)
     DataDeltaPropagator{T, P, D, K, GI, GP}(
-        gps_indep, gps_corr, vars_independent, vars_correlated, vars, Δt)
+        gps_independent, gps_correlated, vars_independent, vars_correlated, vars, Δt)
 end
 
 """
@@ -135,35 +135,35 @@ struct DataValuePropagator{
     GI <: GaussianProcess{T},
     GP <: GaussianProcess{T}
 } <: AbstractDataPropagator{T, P, D, K}
-    gps_indep::Union{Nothing, Vector{GI}}
-    gps_corr::Union{Nothing, Vector{GP}}
+    gps_independent::Union{Nothing, Vector{GI}}
+    gps_correlated::Union{Nothing, Vector{GP}}
     vars_independent::Vector{Int}
     vars_correlated::Vector{Int}
     vars_propagated::Vector{Int}
     Δt::Vector{Int}
 
     function DataValuePropagator{T, P, D, K, GI, GP}(
-            gps_indep::Union{Nothing, Vector{GI}},
-            gps_corr::Union{Nothing, Vector{GP}},
+            gps_independent::Union{Nothing, Vector{GI}},
+            gps_correlated::Union{Nothing, Vector{GP}},
             vars_independent::AbstractVector{Int}, vars_correlated::AbstractVector{Int},
             vars::AbstractVector{Int}, Δt::AbstractVector{Int}
     ) where {T, P, D, K, GI, GP}
-        (isnothing(gps_indep) && isnothing(gps_corr)) &&
-            throw(ArgumentError("At least one of gps_indep, gps_corr must be non-nothing"))
-        if !isnothing(gps_indep)
-            length(gps_indep) == K ||
-                throw(DimensionMismatch("Expected $K gps_indep, got $(length(gps_indep))"))
+        (isnothing(gps_independent) && isnothing(gps_correlated)) &&
+            throw(ArgumentError("At least one of gps_independent, gps_correlated must be non-nothing"))
+        if !isnothing(gps_independent)
+            length(gps_independent) == K ||
+                throw(DimensionMismatch("Expected $K gps_independent, got $(length(gps_independent))"))
         end
-        if !isnothing(gps_corr)
-            length(gps_corr) == K ||
-                throw(DimensionMismatch("Expected $K gps_corr, got $(length(gps_corr))"))
+        if !isnothing(gps_correlated)
+            length(gps_correlated) == K ||
+                throw(DimensionMismatch("Expected $K gps_correlated, got $(length(gps_correlated))"))
         end
         _check_propagator_vars(vars, D)
         _check_propagator_Δt(Δt, K)
         isempty(intersect(vars_independent, vars_correlated)) ||
             throw(ArgumentError("vars_independent and vars_correlated must be disjoint"))
         return new{T, P, D, K, GI, GP}(
-            gps_indep, gps_corr,
+            gps_independent, gps_correlated,
             Vector{Int}(vars_independent), Vector{Int}(vars_correlated),
             Vector{Int}(vars), Vector{Int}(Δt)
         )
@@ -171,23 +171,23 @@ struct DataValuePropagator{
 end
 
 function DataValuePropagator(
-        gps_indep::Union{Nothing, Vector{<:GaussianProcess}},
-        gps_corr::Union{Nothing, Vector{<:GaussianProcess}},
+        gps_independent::Union{Nothing, Vector{<:GaussianProcess}},
+        gps_correlated::Union{Nothing, Vector{<:GaussianProcess}},
         vars_independent::AbstractVector{Int}, vars_correlated::AbstractVector{Int},
         Δt::AbstractVector{Int}
 )
-    (isnothing(gps_indep) && isnothing(gps_corr)) &&
-        throw(ArgumentError("At least one of gps_indep, gps_corr must be non-nothing"))
-    ref_gp = isnothing(gps_indep) ? first(gps_corr) : first(gps_indep)
+    (isnothing(gps_independent) && isnothing(gps_correlated)) &&
+        throw(ArgumentError("At least one of gps_independent, gps_correlated must be non-nothing"))
+    ref_gp = isnothing(gps_independent) ? first(gps_correlated) : first(gps_independent)
     T = eltype(ref_gp)
     P = indim(ref_gp)
     K = length(Δt)
     vars = sort(union(vars_independent, vars_correlated))
     D = length(vars)
-    GI = isnothing(gps_indep) ? typeof(ref_gp) : eltype(gps_indep)
-    GP = isnothing(gps_corr) ? typeof(ref_gp) : eltype(gps_corr)
+    GI = isnothing(gps_independent) ? typeof(ref_gp) : eltype(gps_independent)
+    GP = isnothing(gps_correlated) ? typeof(ref_gp) : eltype(gps_correlated)
     DataValuePropagator{T, P, D, K, GI, GP}(
-        gps_indep, gps_corr, vars_independent, vars_correlated, vars, Δt)
+        gps_independent, gps_correlated, vars_independent, vars_correlated, vars, Δt)
 end
 
 ## Joint data propagator ##
@@ -238,7 +238,7 @@ input `vcat(Y_std, Z)` (size `Pe = length(vars_extended) + P`). Uses
 independent GPs by default; pass `correlate` to couple some or
 all of the extended output variables instead.
 
-`std_extend` is the propagator's own `ZScoreTransform`, fit on its own data (in
+`std_extended` is the propagator's own `ZScoreTransform`, fit on its own data (in
 transformed units `u` if it has a `transform`; sliced to `vars_extended`) — not the
 `Embedding`'s — so this type has no dependency on any `Embedding`/`Encoder`.
 
@@ -250,7 +250,7 @@ nothing to prepend.
 struct ExtendedDataDeltaPropagator{T <: AbstractFloat, Pe, Do, K} <:
        AbstractDataPropagator{T, Pe, Do, K}
     propagator::DataDeltaPropagator{T, Pe, Do, K}
-    std_extend::ZScoreTransform{T, Vector{T}}
+    std_extended::ZScoreTransform{T, Vector{T}}
     vars_extended::Vector{Int}
 
     function ExtendedDataDeltaPropagator{T, Pe, Do, K}(
@@ -277,7 +277,7 @@ Value-mode analogue of [`ExtendedDataDeltaPropagator`](@ref).
 struct ExtendedDataValuePropagator{T <: AbstractFloat, Pe, Do, K} <:
        AbstractDataPropagator{T, Pe, Do, K}
     propagator::DataValuePropagator{T, Pe, Do, K}
-    std_extend::ZScoreTransform{T, Vector{T}}
+    std_extended::ZScoreTransform{T, Vector{T}}
     vars_extended::Vector{Int}
 
     function ExtendedDataValuePropagator{T, Pe, Do, K}(
@@ -315,11 +315,11 @@ function _check_vars_extended(
 end
 
 function Base.getproperty(p::ExtendedDataDeltaPropagator, s::Symbol)
-    s === :propagator || s === :std_extend || s === :vars_extended ? getfield(p, s) :
+    s === :propagator || s === :std_extended || s === :vars_extended ? getfield(p, s) :
     getproperty(getfield(p, :propagator), s)
 end
 function Base.getproperty(p::ExtendedDataValuePropagator, s::Symbol)
-    s === :propagator || s === :std_extend || s === :vars_extended ? getfield(p, s) :
+    s === :propagator || s === :std_extended || s === :vars_extended ? getfield(p, s) :
     getproperty(getfield(p, :propagator), s)
 end
 
@@ -329,8 +329,8 @@ end
 The propagator-owned z-score transform used to build an extended
 propagator's `Y_std` input block, at both training and rollout time.
 """
-_input_std(p::ExtendedDataDeltaPropagator) = p.std_extend
-_input_std(p::ExtendedDataValuePropagator) = p.std_extend
+_input_std(p::ExtendedDataDeltaPropagator) = p.std_extended
+_input_std(p::ExtendedDataValuePropagator) = p.std_extended
 
 """
     _vars_extended(p) -> Union{Nothing, Vector{Int}}
@@ -380,7 +380,7 @@ function JointExtendedDataPropagator(delta::ExtendedDataDeltaPropagator, value::
     )
 end
 
-_input_std(p::JointExtendedDataPropagator) = p.delta.std_extend
+_input_std(p::JointExtendedDataPropagator) = p.delta.std_extended
 _vars_extended(p::JointExtendedDataPropagator) = p.delta.vars_extended
 
 ## TransformedDataPropagator ##
@@ -438,8 +438,8 @@ end
     PhaseDeltaPropagator{T, P, K, GI, GP} <: AbstractPhasePropagator{T, P, K}
 
 Propagates phase-space coordinates via `K` GPs per lag in delta mode.
-`gps_indep` is a length-K `Vector{GI}` of independent MO/SO GPs for `vars_independent`,
-or `nothing`. `gps_corr` is a length-K `Vector{GP}` of correlated MO GPs for
+`gps_independent` is a length-K `Vector{GI}` of independent MO/SO GPs for `vars_independent`,
+or `nothing`. `gps_correlated` is a length-K `Vector{GP}` of correlated MO GPs for
 `vars_correlated`, or `nothing`. `vars_independent` and `vars_correlated` partition `1:P`.
 """
 struct PhaseDeltaPropagator{
@@ -447,31 +447,31 @@ struct PhaseDeltaPropagator{
     GI <: GaussianProcess{T},
     GP <: GaussianProcess{T}
 } <: AbstractPhasePropagator{T, P, K}
-    gps_indep::Union{Nothing, Vector{GI}}
-    gps_corr::Union{Nothing, Vector{GP}}
+    gps_independent::Union{Nothing, Vector{GI}}
+    gps_correlated::Union{Nothing, Vector{GP}}
     vars_independent::Vector{Int}
     vars_correlated::Vector{Int}
     Δt::Vector{Int}
 
     function PhaseDeltaPropagator{T, P, K, GI, GP}(
-            gps_indep::Union{Nothing, Vector{GI}},
-            gps_corr::Union{Nothing, Vector{GP}},
+            gps_independent::Union{Nothing, Vector{GI}},
+            gps_correlated::Union{Nothing, Vector{GP}},
             vars_independent::AbstractVector{Int}, vars_correlated::AbstractVector{Int},
             Δt::AbstractVector{Int}
     ) where {T, P, K, GI, GP}
-        (isnothing(gps_indep) && isnothing(gps_corr)) &&
-            throw(ArgumentError("At least one of gps_indep, gps_corr must be non-nothing"))
-        if !isnothing(gps_indep)
-            length(gps_indep) == K ||
-                throw(DimensionMismatch("Expected $K gps_indep, got $(length(gps_indep))"))
+        (isnothing(gps_independent) && isnothing(gps_correlated)) &&
+            throw(ArgumentError("At least one of gps_independent, gps_correlated must be non-nothing"))
+        if !isnothing(gps_independent)
+            length(gps_independent) == K ||
+                throw(DimensionMismatch("Expected $K gps_independent, got $(length(gps_independent))"))
         end
-        if !isnothing(gps_corr)
-            length(gps_corr) == K ||
-                throw(DimensionMismatch("Expected $K gps_corr, got $(length(gps_corr))"))
+        if !isnothing(gps_correlated)
+            length(gps_correlated) == K ||
+                throw(DimensionMismatch("Expected $K gps_correlated, got $(length(gps_correlated))"))
         end
         _check_propagator_Δt(Δt, K)
         return new{T, P, K, GI, GP}(
-            gps_indep, gps_corr,
+            gps_independent, gps_correlated,
             Vector{Int}(vars_independent), Vector{Int}(vars_correlated),
             Vector{Int}(Δt)
         )
@@ -479,21 +479,21 @@ struct PhaseDeltaPropagator{
 end
 
 function PhaseDeltaPropagator(
-        gps_indep::Union{Nothing, Vector{<:GaussianProcess}},
-        gps_corr::Union{Nothing, Vector{<:GaussianProcess}},
+        gps_independent::Union{Nothing, Vector{<:GaussianProcess}},
+        gps_correlated::Union{Nothing, Vector{<:GaussianProcess}},
         vars_independent::AbstractVector{Int}, vars_correlated::AbstractVector{Int},
         Δt::AbstractVector{Int}
 )
-    (isnothing(gps_indep) && isnothing(gps_corr)) &&
-        throw(ArgumentError("At least one of gps_indep, gps_corr must be non-nothing"))
-    ref_gp = isnothing(gps_indep) ? first(gps_corr) : first(gps_indep)
+    (isnothing(gps_independent) && isnothing(gps_correlated)) &&
+        throw(ArgumentError("At least one of gps_independent, gps_correlated must be non-nothing"))
+    ref_gp = isnothing(gps_independent) ? first(gps_correlated) : first(gps_independent)
     T = eltype(ref_gp)
     P = indim(ref_gp)
     K = length(Δt)
-    GI = isnothing(gps_indep) ? typeof(ref_gp) : eltype(gps_indep)
-    GP = isnothing(gps_corr) ? typeof(ref_gp) : eltype(gps_corr)
+    GI = isnothing(gps_independent) ? typeof(ref_gp) : eltype(gps_independent)
+    GP = isnothing(gps_correlated) ? typeof(ref_gp) : eltype(gps_correlated)
     PhaseDeltaPropagator{T, P, K, GI, GP}(
-        gps_indep, gps_corr, vars_independent, vars_correlated, Δt)
+        gps_independent, gps_correlated, vars_independent, vars_correlated, Δt)
 end
 
 """
@@ -506,31 +506,31 @@ struct PhaseValuePropagator{
     GI <: GaussianProcess{T},
     GP <: GaussianProcess{T}
 } <: AbstractPhasePropagator{T, P, K}
-    gps_indep::Union{Nothing, Vector{GI}}
-    gps_corr::Union{Nothing, Vector{GP}}
+    gps_independent::Union{Nothing, Vector{GI}}
+    gps_correlated::Union{Nothing, Vector{GP}}
     vars_independent::Vector{Int}
     vars_correlated::Vector{Int}
     Δt::Vector{Int}
 
     function PhaseValuePropagator{T, P, K, GI, GP}(
-            gps_indep::Union{Nothing, Vector{GI}},
-            gps_corr::Union{Nothing, Vector{GP}},
+            gps_independent::Union{Nothing, Vector{GI}},
+            gps_correlated::Union{Nothing, Vector{GP}},
             vars_independent::AbstractVector{Int}, vars_correlated::AbstractVector{Int},
             Δt::AbstractVector{Int}
     ) where {T, P, K, GI, GP}
-        (isnothing(gps_indep) && isnothing(gps_corr)) &&
-            throw(ArgumentError("At least one of gps_indep, gps_corr must be non-nothing"))
-        if !isnothing(gps_indep)
-            length(gps_indep) == K ||
-                throw(DimensionMismatch("Expected $K gps_indep, got $(length(gps_indep))"))
+        (isnothing(gps_independent) && isnothing(gps_correlated)) &&
+            throw(ArgumentError("At least one of gps_independent, gps_correlated must be non-nothing"))
+        if !isnothing(gps_independent)
+            length(gps_independent) == K ||
+                throw(DimensionMismatch("Expected $K gps_independent, got $(length(gps_independent))"))
         end
-        if !isnothing(gps_corr)
-            length(gps_corr) == K ||
-                throw(DimensionMismatch("Expected $K gps_corr, got $(length(gps_corr))"))
+        if !isnothing(gps_correlated)
+            length(gps_correlated) == K ||
+                throw(DimensionMismatch("Expected $K gps_correlated, got $(length(gps_correlated))"))
         end
         _check_propagator_Δt(Δt, K)
         return new{T, P, K, GI, GP}(
-            gps_indep, gps_corr,
+            gps_independent, gps_correlated,
             Vector{Int}(vars_independent), Vector{Int}(vars_correlated),
             Vector{Int}(Δt)
         )
@@ -538,21 +538,21 @@ struct PhaseValuePropagator{
 end
 
 function PhaseValuePropagator(
-        gps_indep::Union{Nothing, Vector{<:GaussianProcess}},
-        gps_corr::Union{Nothing, Vector{<:GaussianProcess}},
+        gps_independent::Union{Nothing, Vector{<:GaussianProcess}},
+        gps_correlated::Union{Nothing, Vector{<:GaussianProcess}},
         vars_independent::AbstractVector{Int}, vars_correlated::AbstractVector{Int},
         Δt::AbstractVector{Int}
 )
-    (isnothing(gps_indep) && isnothing(gps_corr)) &&
-        throw(ArgumentError("At least one of gps_indep, gps_corr must be non-nothing"))
-    ref_gp = isnothing(gps_indep) ? first(gps_corr) : first(gps_indep)
+    (isnothing(gps_independent) && isnothing(gps_correlated)) &&
+        throw(ArgumentError("At least one of gps_independent, gps_correlated must be non-nothing"))
+    ref_gp = isnothing(gps_independent) ? first(gps_correlated) : first(gps_independent)
     T = eltype(ref_gp)
     P = indim(ref_gp)
     K = length(Δt)
-    GI = isnothing(gps_indep) ? typeof(ref_gp) : eltype(gps_indep)
-    GP = isnothing(gps_corr) ? typeof(ref_gp) : eltype(gps_corr)
+    GI = isnothing(gps_independent) ? typeof(ref_gp) : eltype(gps_independent)
+    GP = isnothing(gps_correlated) ? typeof(ref_gp) : eltype(gps_correlated)
     PhaseValuePropagator{T, P, K, GI, GP}(
-        gps_indep, gps_corr, vars_independent, vars_correlated, Δt)
+        gps_independent, gps_correlated, vars_independent, vars_correlated, Δt)
 end
 
 ## Joint phase propagator ##

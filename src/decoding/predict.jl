@@ -6,7 +6,7 @@ const _TransformedFiniteDecoder{T, P, D} = FiniteDecoder{T, P, D, <:TransformedD
 
 # _dec_finite_gp: evaluate one GP at a P×N matrix Z, giving a pinned finite GP.
 # _dec_fgp_*: extract a D_gp×N Float matrix from it. _dec_fill!: scatter those rows into
-# the right rows of the full D×N matrix. _dec_assemble_*: combine gp_indep + gp_corr.
+# the right rows of the full D×N matrix. _dec_assemble_*: combine gp_independent + gp_correlated.
 
 function _dec_idx(fd::FiniteDecoder, idxs::Union{Int, AbstractVector{<:Int}})
     vars_query = idxs isa Int ? [idxs] : collect(Int, idxs)
@@ -82,52 +82,52 @@ end
 
 function _dec_assemble_mean(fd::_PlainFiniteDecoder{T}) where {T}
     M = Matrix{T}(undef, outdim(fd), size(fd.Z, 2))
-    if !isnothing(fd.decoder.gp_indep)
+    if !isnothing(fd.decoder.gp_independent)
         _dec_fill!(M, fd.decoder.vars_independent, fd.decoder.vars_decoded,
-            _dec_gp_mean(fd.decoder.gp_indep, fd.Z))
+            _dec_gp_mean(fd.decoder.gp_independent, fd.Z))
     end
-    if !isnothing(fd.decoder.gp_corr)
+    if !isnothing(fd.decoder.gp_correlated)
         _dec_fill!(M, fd.decoder.vars_correlated, fd.decoder.vars_decoded,
-            _dec_gp_mean(fd.decoder.gp_corr, fd.Z))
+            _dec_gp_mean(fd.decoder.gp_correlated, fd.Z))
     end
     return M
 end
 
 function _dec_assemble_var(fd::_PlainFiniteDecoder{T}) where {T}
     M = Matrix{T}(undef, outdim(fd), size(fd.Z, 2))
-    if !isnothing(fd.decoder.gp_indep)
+    if !isnothing(fd.decoder.gp_independent)
         _dec_fill!(M, fd.decoder.vars_independent, fd.decoder.vars_decoded,
-            _dec_gp_var(fd.decoder.gp_indep, fd.Z))
+            _dec_gp_var(fd.decoder.gp_independent, fd.Z))
     end
-    if !isnothing(fd.decoder.gp_corr)
+    if !isnothing(fd.decoder.gp_correlated)
         _dec_fill!(M, fd.decoder.vars_correlated, fd.decoder.vars_decoded,
-            _dec_gp_var(fd.decoder.gp_corr, fd.Z))
+            _dec_gp_var(fd.decoder.gp_correlated, fd.Z))
     end
     return M
 end
 
 function _dec_assemble_std(fd::_PlainFiniteDecoder{T}) where {T}
     M = Matrix{T}(undef, outdim(fd), size(fd.Z, 2))
-    if !isnothing(fd.decoder.gp_indep)
+    if !isnothing(fd.decoder.gp_independent)
         _dec_fill!(M, fd.decoder.vars_independent, fd.decoder.vars_decoded,
-            _dec_gp_std(fd.decoder.gp_indep, fd.Z))
+            _dec_gp_std(fd.decoder.gp_independent, fd.Z))
     end
-    if !isnothing(fd.decoder.gp_corr)
+    if !isnothing(fd.decoder.gp_correlated)
         _dec_fill!(M, fd.decoder.vars_correlated, fd.decoder.vars_decoded,
-            _dec_gp_std(fd.decoder.gp_corr, fd.Z))
+            _dec_gp_std(fd.decoder.gp_correlated, fd.Z))
     end
     return M
 end
 
 function _dec_assemble_rand(rng, fd::_PlainFiniteDecoder{T}) where {T}
     M = Matrix{T}(undef, outdim(fd), size(fd.Z, 2))
-    if !isnothing(fd.decoder.gp_indep)
+    if !isnothing(fd.decoder.gp_independent)
         _dec_fill!(M, fd.decoder.vars_independent, fd.decoder.vars_decoded,
-            _dec_gp_rand(rng, fd.decoder.gp_indep, fd.Z))
+            _dec_gp_rand(rng, fd.decoder.gp_independent, fd.Z))
     end
-    if !isnothing(fd.decoder.gp_corr)
+    if !isnothing(fd.decoder.gp_correlated)
         _dec_fill!(M, fd.decoder.vars_correlated, fd.decoder.vars_decoded,
-            _dec_gp_rand(rng, fd.decoder.gp_corr, fd.Z))
+            _dec_gp_rand(rng, fd.decoder.gp_correlated, fd.Z))
     end
     return M
 end
@@ -137,13 +137,13 @@ function _dec_assemble_mv(fd::_PlainFiniteDecoder{T}) where {T}
     N = size(fd.Z, 2)
     M = Matrix{T}(undef, D, N)
     V = Matrix{T}(undef, D, N)
-    if !isnothing(fd.decoder.gp_indep)
-        fgp = _dec_finite_gp(fd.decoder.gp_indep, fd.Z)
+    if !isnothing(fd.decoder.gp_independent)
+        fgp = _dec_finite_gp(fd.decoder.gp_independent, fd.Z)
         _dec_fill!(M, fd.decoder.vars_independent, fd.decoder.vars_decoded, _dec_fgp_mean(fgp))
         _dec_fill!(V, fd.decoder.vars_independent, fd.decoder.vars_decoded, _dec_fgp_var(fgp))
     end
-    if !isnothing(fd.decoder.gp_corr)
-        fgp = _dec_finite_gp(fd.decoder.gp_corr, fd.Z)
+    if !isnothing(fd.decoder.gp_correlated)
+        fgp = _dec_finite_gp(fd.decoder.gp_correlated, fd.Z)
         _dec_fill!(M, fd.decoder.vars_correlated, fd.decoder.vars_decoded, _dec_fgp_mean(fgp))
         _dec_fill!(V, fd.decoder.vars_correlated, fd.decoder.vars_decoded, _dec_fgp_var(fgp))
     end
@@ -155,13 +155,13 @@ function _dec_assemble_ms(fd::_PlainFiniteDecoder{T}) where {T}
     N = size(fd.Z, 2)
     M = Matrix{T}(undef, D, N)
     S = Matrix{T}(undef, D, N)
-    if !isnothing(fd.decoder.gp_indep)
-        fgp = _dec_finite_gp(fd.decoder.gp_indep, fd.Z)
+    if !isnothing(fd.decoder.gp_independent)
+        fgp = _dec_finite_gp(fd.decoder.gp_independent, fd.Z)
         _dec_fill!(M, fd.decoder.vars_independent, fd.decoder.vars_decoded, _dec_fgp_mean(fgp))
         _dec_fill!(S, fd.decoder.vars_independent, fd.decoder.vars_decoded, _dec_fgp_std(fgp))
     end
-    if !isnothing(fd.decoder.gp_corr)
-        fgp = _dec_finite_gp(fd.decoder.gp_corr, fd.Z)
+    if !isnothing(fd.decoder.gp_correlated)
+        fgp = _dec_finite_gp(fd.decoder.gp_correlated, fd.Z)
         _dec_fill!(M, fd.decoder.vars_correlated, fd.decoder.vars_decoded, _dec_fgp_mean(fgp))
         _dec_fill!(S, fd.decoder.vars_correlated, fd.decoder.vars_decoded, _dec_fgp_std(fgp))
     end

@@ -552,23 +552,6 @@ function _normalise_delay_dτ(x, n::Int, paramname::AbstractString)
 end
 
 """
-    _normalise_vars(vars, base_vec, var_name, base_name) -> Vector{Int}
-
-Normalize a `reduce_delay`/`reduce_phase` row selector. `nothing` means "everything
-in `base_vec`"; otherwise sorts and dedupes, and requires a subset of
-`base_vec`.
-"""
-function _normalise_vars(
-        vars, base_vec::Vector{Int}, var_name::AbstractString, base_name::AbstractString
-)
-    isnothing(vars) && return copy(base_vec)
-    v = vars isa Int ? [vars] : sort(unique(Int.(vars)))
-    issubset(v, base_vec) ||
-        throw(ArgumentError("$var_name must be a subset of $base_name, got $v"))
-    return v
-end
-
-"""
     _is_multi_group(sel_reduce_phase) -> Bool
 
 The parsed `reduce_phase` rows specify multiple independent groups when it's a vector
@@ -590,7 +573,7 @@ groups; bare integers among them become singleton groups (`5` → `[5]`).
 """
 function _normalise_phase_groups(sel_reduce_phase, dim_data::Int)
     if !_is_multi_group(sel_reduce_phase)
-        return [_normalise_vars(sel_reduce_phase, collect(1:dim_data), "reduce_phase", "1:dim_data")]
+        return [_parse_vars(sel_reduce_phase, 1:dim_data, "reduce_phase", "1:dim_data")]
     end
     groups = Vector{Int}[]
     for g in sel_reduce_phase
@@ -777,7 +760,7 @@ function _fit_embedding(
     n > 0 || throw(ArgumentError("Y must have more than delay_window(d,τ)-1 = " *
                         "$(delay_window(d_vec, τ_vec) - 1) columns"))
 
-    vars_sel = _normalise_vars(sel_reduce_delay, delay_vec, "reduce_delay rows", "delay")
+    vars_sel = _parse_vars(sel_reduce_delay, delay_vec, "reduce_delay rows", "delay")
     specs_delay = isnothing(reducer_delay) ? nothing :
                   _normalise_delay_reducers(reducer_delay, length(vars_sel))
     delay_vec, d_vec, τ_vec, vars_reduced_delay, specs_delay = _drop_unit_windows(

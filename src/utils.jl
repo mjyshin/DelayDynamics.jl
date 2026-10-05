@@ -28,6 +28,23 @@ function Base.copy(bc::Broadcast.Broadcasted{StateSpaceSetStyle})
     StateSpaceSet(copy(_unwrap_ssset(bc)))
 end
 
+## Row selection ##
+
+"""
+    _parse_vars(sel, base, name, base_name) -> Vector{Int}
+
+Normalize a row selector (`propagate`, `decode`, `reduce_delay`, `reduce_phase`): `nothing`
+means every row of `base`; otherwise sort and dedupe, and require a subset of `base`.
+"""
+function _parse_vars(sel, base::AbstractVector{Int}, name::AbstractString,
+        base_name::AbstractString)
+    isnothing(sel) && return collect(Int, base)
+    vars = sel isa Int ? [sel] : sort(unique(collect(Int, sel)))
+    issubset(vars, base) ||
+        throw(ArgumentError("$name must be a subset of $base_name, got $vars"))
+    return vars
+end
+
 ## Output-coupling group resolution ##
 # NOTE: loads after HeteroscedasticGPs (see DelayDynamics.jl) — the MultiOutput specs
 # below need to already be in scope.

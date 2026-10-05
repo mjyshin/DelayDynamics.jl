@@ -42,16 +42,16 @@ function Decoder(
     Y_raw = _targets_to_colmajor(y)
     tr = _fit_transf(Y_raw, transform; bound)
     Yt = _align_yz(Z, _forward(tr, Y_raw))
-    vars_decoded = _parse_vars(Yt, decode)
+    vars_decoded = _parse_vars(decode, axes(Yt, 1), "decode", "the rows of y")
 
     vars_independent, vars_correlated, coupling = _parse_correlate(vars_decoded, correlate, "decoder rows")
     fit_kw = (; θ_init, kernel, δ, δ_max, iterations, g_tol, show_trace)
     isnothing(optimizer) || (fit_kw = merge(fit_kw, (; optimizer)))
     isnothing(backend) || (fit_kw = merge(fit_kw, (; backend)))
-    # Masked per group (not jointly): gp_indep and gp_corr are fit and queried
+    # Masked per group (not jointly): gp_independent and gp_correlated are fit and queried
     # independently, so there's no correctness reason to force them onto identical
     # training columns — doing so would only discard usable data.
-    gp_indep = if isempty(vars_independent)
+    gp_independent = if isempty(vars_independent)
         nothing
     else
         Zi, Yi = _drop_nan_pairs(
@@ -60,14 +60,14 @@ function Decoder(
         fit(GaussianProcess, ColVecs(Zi), ColVecs(Yi);
             noise, multi = Independent(), fit_kw...)
     end
-    gp_corr = if isempty(vars_correlated)
+    gp_correlated = if isempty(vars_correlated)
         nothing
     else
         Zc, Yc = _drop_nan_pairs(
             Z, view(Yt, vars_correlated, :), "the (z, y) training pairs (correlated outputs)")
         fit(GaussianProcess, ColVecs(Zc), ColVecs(Yc); noise, multi = coupling, fit_kw...)
     end
-    decoder = Decoder(gp_indep, gp_corr, vars_independent, vars_correlated)
+    decoder = Decoder(gp_independent, gp_correlated, vars_independent, vars_correlated)
     return tr isa NoStage ? decoder : TransformedDecoder(decoder, tr)
 end
 

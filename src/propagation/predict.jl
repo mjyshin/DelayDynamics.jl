@@ -117,13 +117,13 @@ function _collect_normals(
     out = Matrix{Normal{T}}(undef, D, length(lags))
     @inbounds for (j, k) in enumerate(lags)
         z = view(Z, :, k)
-        if !isnothing(prop.gps_indep)
+        if !isnothing(prop.gps_independent)
             _fill_normals!(
-                out, j, prop.gps_indep[k], z, prop.vars_independent, prop.vars_propagated)
+                out, j, prop.gps_independent[k], z, prop.vars_independent, prop.vars_propagated)
         end
-        if !isnothing(prop.gps_corr)
+        if !isnothing(prop.gps_correlated)
             _fill_normals!(
-                out, j, prop.gps_corr[k], z, prop.vars_correlated, prop.vars_propagated)
+                out, j, prop.gps_correlated[k], z, prop.vars_correlated, prop.vars_propagated)
         end
     end
     return out
@@ -138,11 +138,13 @@ function _collect_normals(
     out = Matrix{Normal{T}}(undef, D, length(lags))
     @inbounds for (j, k) in enumerate(lags)
         z = view(Z, :, k)
-        if !isnothing(prop.gps_indep)
-            _fill_normals!(out, j, prop.gps_indep[k], z, prop.vars_independent, vars_out)
+        if !isnothing(prop.gps_independent)
+            _fill_normals!(
+                out, j, prop.gps_independent[k], z, prop.vars_independent, vars_out)
         end
-        if !isnothing(prop.gps_corr)
-            _fill_normals!(out, j, prop.gps_corr[k], z, prop.vars_correlated, vars_out)
+        if !isnothing(prop.gps_correlated)
+            _fill_normals!(
+                out, j, prop.gps_correlated[k], z, prop.vars_correlated, vars_out)
         end
     end
     return out
@@ -200,14 +202,14 @@ function _sample_at_lag(rng, prop, Z::AbstractMatrix, k::Int)
     z = view(Z, :, k)
     T = eltype(Z)
     y_out = Vector{T}(undef, D)
-    if !isnothing(prop.gps_indep)
-        samp = _gp_sample(rng, prop.gps_indep[k], z)
+    if !isnothing(prop.gps_independent)
+        samp = _gp_sample(rng, prop.gps_independent[k], z)
         @inbounds for (j, v) in enumerate(prop.vars_independent)
             y_out[searchsortedfirst(prop.vars_propagated, v)] = samp[j]
         end
     end
-    if !isnothing(prop.gps_corr)
-        samp = _gp_sample(rng, prop.gps_corr[k], z)
+    if !isnothing(prop.gps_correlated)
+        samp = _gp_sample(rng, prop.gps_correlated[k], z)
         @inbounds for (j, v) in enumerate(prop.vars_correlated)
             y_out[searchsortedfirst(prop.vars_propagated, v)] = samp[j]
         end
@@ -221,14 +223,14 @@ function _phase_sample_at_lag(rng, prop, Z::AbstractMatrix, k::Int)
     z = view(Z, :, k)
     T = eltype(Z)
     z_out = Vector{T}(undef, P)
-    if !isnothing(prop.gps_indep)
-        samp = _gp_sample(rng, prop.gps_indep[k], z)
+    if !isnothing(prop.gps_independent)
+        samp = _gp_sample(rng, prop.gps_independent[k], z)
         @inbounds for (j, v) in enumerate(prop.vars_independent)
             z_out[searchsortedfirst(vars_out, v)] = samp[j]
         end
     end
-    if !isnothing(prop.gps_corr)
-        samp = _gp_sample(rng, prop.gps_corr[k], z)
+    if !isnothing(prop.gps_correlated)
+        samp = _gp_sample(rng, prop.gps_correlated[k], z)
         @inbounds for (j, v) in enumerate(prop.vars_correlated)
             z_out[searchsortedfirst(vars_out, v)] = samp[j]
         end
@@ -533,7 +535,7 @@ end
 
 ## FiniteDataPropagator — JointExtendedDataPropagator ##
 #
-# ExtendedData* wrappers delegate gps_indep/gps_corr/vars_* via getproperty to their
+# ExtendedData* wrappers delegate gps_independent/gps_correlated/vars_* via getproperty to their
 # inner DataDelta/ValuePropagator. So _sample_at_lag and _collect_normals work on the
 # ExtendedData sub-propagators without special-casing.
 

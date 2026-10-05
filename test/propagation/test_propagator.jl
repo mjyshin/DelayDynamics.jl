@@ -177,7 +177,7 @@ using Test
             extend_phase = true, noise = Homoscedastic(), iterations = 5)
         @test p_joint isa JointExtendedDataPropagator
         # delta/value share exactly the same fitted input transform
-        @test p_joint.delta.std_extend === p_joint.value.std_extend
+        @test p_joint.delta.std_extended === p_joint.value.std_extended
 
         p_conv = JointExtendedDataPropagator(z_sss, y_sss; noise = Homoscedastic(), iterations = 5)
         @test p_conv isa JointExtendedDataPropagator
@@ -329,6 +329,11 @@ using Test
         out = rand(fp, ColVecs(randn(D, length(Δt))); idxs = 1)
         @test length(out) == 1
         @test dimension(out) == 1
+
+        @test_throws "propagate must be a subset of the rows of y, got [5]" DataDeltaPropagator(
+            z_sss, y_sss; Δt, propagate = 5, noise = Homoscedastic(), iterations = 5)
+        @test_throws "decode must be a subset of the rows of y, got [5]" Decoder(
+            z_sss, y_sss; decode = 5, noise = Homoscedastic(), iterations = 5)
     end
 
     @testset "PhaseDeltaPropagator — pure indep" begin
@@ -451,14 +456,14 @@ using Test
         pd_c1 = DataDeltaPropagator(
             z_sss, y_sss; Δt = [1], correlate = ResidualCopula(),
             noise = Homoscedastic(), iterations = 5)
-        gi1, gc1 = pd1.gps_indep, pd_c1.gps_corr   # length-1 (K=1)
-        gi2 = pd2.gps_indep                        # length-2 (K=2)
+        gi1, gc1 = pd1.gps_independent, pd_c1.gps_correlated   # length-1 (K=1)
+        gi2 = pd2.gps_independent                        # length-2 (K=2)
 
         @test_throws ArgumentError DataDeltaPropagator(nothing, nothing, Int[], Int[], [1])
         @test_throws ArgumentError DataDeltaPropagator(
             gi1, gc1, [1, 2], [2, 3, 4], [1])              # vars_independent/vars_correlated overlap
         @test_throws DimensionMismatch DataDeltaPropagator(
-            gi1, nothing, collect(1:D), Int[], [1, 2])     # K=2 but only 1 gps_indep
+            gi1, nothing, collect(1:D), Int[], [1, 2])     # K=2 but only 1 gps_independent
         @test_throws ArgumentError DataDeltaPropagator(
             gi2, nothing, collect(1:D), Int[], [2, 1])     # unsorted Δt
         @test_throws ArgumentError DataDeltaPropagator(

@@ -53,8 +53,8 @@ end
 
 Dimensionality reduction applied to one or more disjoint, independently-pooled
 row groups of the post-delay-reduction matrix. `vars_reduced_phase[k]` is group `k`'s data
-variables (groups left with fewer than 2 pooled rows are dropped), and `sel_ranges[k]` gives
-the rows pooled into `reducers[k]`; `rest_ranges` gives the rows that pass through
+variables (groups left with fewer than 2 pooled rows are dropped), and `pos_reduced_phase[k]` gives
+the rows pooled into `reducers[k]`; `pos_passthrough` gives the rows that pass through
 unchanged. Output layout: `vcat(predict(reducers[1], ...), ...,
 predict(reducers[end], ...), passthrough rows)` — see
 [`apply_phase_reducer!`](@ref).
@@ -65,28 +65,29 @@ these `Int` fields instead of `size(predict(...), 1)`.
 """
 struct PhaseReducer{T <: AbstractFloat, R}
     vars_reduced_phase::Vector{Vector{Int}}
-    sel_ranges::Vector{Vector{UnitRange{Int}}}
+    pos_reduced_phase::Vector{Vector{UnitRange{Int}}}
     reducers::Vector{R}
     outdims::Vector{Int}
-    rest_ranges::Vector{UnitRange{Int}}
+    pos_passthrough::Vector{UnitRange{Int}}
     outdim::Int
 
     function PhaseReducer{T, R}(
             vars_reduced_phase::Vector{Vector{Int}},
-            sel_ranges::Vector{Vector{UnitRange{Int}}}, reducers::Vector{R},
-            rest_ranges::Vector{UnitRange{Int}}) where {T, R}
-        length(vars_reduced_phase) == length(sel_ranges) == length(reducers) ||
+            pos_reduced_phase::Vector{Vector{UnitRange{Int}}}, reducers::Vector{R},
+            pos_passthrough::Vector{UnitRange{Int}}) where {T, R}
+        length(vars_reduced_phase) == length(pos_reduced_phase) == length(reducers) ||
             throw(DimensionMismatch(
-                "vars_reduced_phase, sel_ranges and reducers must have equal length"))
+                "vars_reduced_phase, pos_reduced_phase and reducers must have equal length"))
         outdims = Int[_reducer_outdim(r) for r in reducers]
-        outdim = sum(outdims; init = 0) + sum(length, rest_ranges; init = 0)
-        new{T, R}(vars_reduced_phase, sel_ranges, reducers, outdims, rest_ranges, outdim)
+        outdim = sum(outdims; init = 0) + sum(length, pos_passthrough; init = 0)
+        new{T, R}(vars_reduced_phase, pos_reduced_phase,
+            reducers, outdims, pos_passthrough, outdim)
     end
 end
 function PhaseReducer(::Type{T}, vars_reduced_phase::Vector{Vector{Int}},
-        sel_ranges::Vector{Vector{UnitRange{Int}}}, reducers::Vector{R},
-        rest_ranges::Vector{UnitRange{Int}}) where {T <: AbstractFloat, R}
-    PhaseReducer{T, R}(vars_reduced_phase, sel_ranges, reducers, rest_ranges)
+        pos_reduced_phase::Vector{Vector{UnitRange{Int}}}, reducers::Vector{R},
+        pos_passthrough::Vector{UnitRange{Int}}) where {T <: AbstractFloat, R}
+    PhaseReducer{T, R}(vars_reduced_phase, pos_reduced_phase, reducers, pos_passthrough)
 end
 
 ## Reducer outdim ##
@@ -298,7 +299,7 @@ _outdims_reduced_delay(dr::DelayReducer) = dr.outdims
 
 _span_unreduced(::NoStage, ::UnitRange{Int}) = true
 function _span_unreduced(pr::PhaseReducer, span::UnitRange{Int})
-    any(r -> span.start ≥ r.start && span.stop ≤ r.stop, pr.rest_ranges)
+    any(r -> span.start ≥ r.start && span.stop ≤ r.stop, pr.pos_passthrough)
 end
 
 """

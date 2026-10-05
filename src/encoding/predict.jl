@@ -16,7 +16,7 @@ mutable struct EncoderCache{T <: AbstractFloat}
     X::Matrix{T}            # delay_rows × n′
     Z_delay::Matrix{T}      # n_after_reducer × n′
     Z_phase_sel::Matrix{T}  # phase_gather_width × n′ (0 rows unless reducer_phase's
-    #                         sel_ranges is fragmented across >1 run. The common
+    #                         pos_reduced_phase is fragmented across >1 run. The common
     #                         contiguous case, including "reduce everything", needs none.)
 
     # Step buffers (fixed width = delay_window(d,τ))
@@ -90,8 +90,8 @@ end
 _phase_gather_width(::NoStage) = 0
 function _phase_gather_width(pr::PhaseReducer)
     w = 0
-    for sr in pr.sel_ranges
-        length(sr) > 1 && (w += sum(length, sr; init = 0))
+    for pos in pr.pos_reduced_phase
+        length(pos) > 1 && (w += sum(length, pos; init = 0))
     end
     return w
 end

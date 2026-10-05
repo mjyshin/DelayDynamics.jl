@@ -238,7 +238,7 @@ input `vcat(Y_std, Z)` (size `Pe = length(vars_extended) + P`). Uses
 independent GPs by default; pass `correlate` to couple some or
 all of the extended output variables instead.
 
-`std_extended` is the propagator's own `ZScoreTransform`, fit on its own data (in
+`std_extend` is the propagator's own `ZScoreTransform`, fit on its own data (in
 transformed units `u` if it has a `transform`; sliced to `vars_extended`) — not the
 `Embedding`'s — so this type has no dependency on any `Embedding`/`Encoder`.
 
@@ -250,7 +250,7 @@ nothing to prepend.
 struct ExtendedDataDeltaPropagator{T <: AbstractFloat, Pe, Do, K} <:
        AbstractDataPropagator{T, Pe, Do, K}
     propagator::DataDeltaPropagator{T, Pe, Do, K}
-    std_extended::ZScoreTransform{T, Vector{T}}
+    std_extend::ZScoreTransform{T, Vector{T}}
     vars_extended::Vector{Int}
 
     function ExtendedDataDeltaPropagator{T, Pe, Do, K}(
@@ -277,7 +277,7 @@ Value-mode analogue of [`ExtendedDataDeltaPropagator`](@ref).
 struct ExtendedDataValuePropagator{T <: AbstractFloat, Pe, Do, K} <:
        AbstractDataPropagator{T, Pe, Do, K}
     propagator::DataValuePropagator{T, Pe, Do, K}
-    std_extended::ZScoreTransform{T, Vector{T}}
+    std_extend::ZScoreTransform{T, Vector{T}}
     vars_extended::Vector{Int}
 
     function ExtendedDataValuePropagator{T, Pe, Do, K}(
@@ -315,11 +315,11 @@ function _check_vars_extended(
 end
 
 function Base.getproperty(p::ExtendedDataDeltaPropagator, s::Symbol)
-    s === :propagator || s === :std_extended || s === :vars_extended ? getfield(p, s) :
+    s === :propagator || s === :std_extend || s === :vars_extended ? getfield(p, s) :
     getproperty(getfield(p, :propagator), s)
 end
 function Base.getproperty(p::ExtendedDataValuePropagator, s::Symbol)
-    s === :propagator || s === :std_extended || s === :vars_extended ? getfield(p, s) :
+    s === :propagator || s === :std_extend || s === :vars_extended ? getfield(p, s) :
     getproperty(getfield(p, :propagator), s)
 end
 
@@ -329,8 +329,8 @@ end
 The propagator-owned z-score transform used to build an extended
 propagator's `Y_std` input block, at both training and rollout time.
 """
-_input_std(p::ExtendedDataDeltaPropagator) = p.std_extended
-_input_std(p::ExtendedDataValuePropagator) = p.std_extended
+_input_std(p::ExtendedDataDeltaPropagator) = p.std_extend
+_input_std(p::ExtendedDataValuePropagator) = p.std_extend
 
 """
     _vars_extended(p) -> Union{Nothing, Vector{Int}}
@@ -380,7 +380,7 @@ function JointExtendedDataPropagator(delta::ExtendedDataDeltaPropagator, value::
     )
 end
 
-_input_std(p::JointExtendedDataPropagator) = p.delta.std_extended
+_input_std(p::JointExtendedDataPropagator) = p.delta.std_extend
 _vars_extended(p::JointExtendedDataPropagator) = p.delta.vars_extended
 
 ## TransformedDataPropagator ##

@@ -177,7 +177,7 @@ using Test
             extend_phase = true, noise = Homoscedastic(), iterations = 5)
         @test p_joint isa JointExtendedDataPropagator
         # delta/value share exactly the same fitted input transform
-        @test p_joint.delta.std_extended === p_joint.value.std_extended
+        @test p_joint.delta.std_extend === p_joint.value.std_extend
 
         p_conv = JointExtendedDataPropagator(z_sss, y_sss; noise = Homoscedastic(), iterations = 5)
         @test p_conv isa JointExtendedDataPropagator
@@ -253,9 +253,9 @@ using Test
             @test DelayDynamics._vars_reduced(enc) == [1, 3]
         end
 
-        @testset "_vars_unreduced / _vars_reduced — reduce_phase rest_ranges subset" begin
+        @testset "_vars_unreduced / _vars_reduced — reduce_phase pos_passthrough subset" begin
             # No reducer_delay at all; reducer_phase only pools vars 1 and 3 — var 2 (in
-            # delay but unreduced) and vars 4/5 (never delayed) fall to rest_ranges.
+            # delay but unreduced) and vars 4/5 (never delayed) fall to pos_passthrough.
             emb_phase = Embedding(StateSpaceSet(y3), d3, 1;
                 delay = 1:3, reduce_delay = nothing, reduce_phase = [1, 3] =>
                     PCAReducer(pratio = 0.5))

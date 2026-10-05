@@ -223,7 +223,7 @@ end
 # `extend_phase` trains the GP(s) on `vcat(U_std, Z)`. `U_std` is `u = tr(y)` standardized
 # by a `ZScoreTransform` fit fresh here, on the propagator's own (aligned) `u` — never on
 # anything belonging to an `Embedding`/`Encoder`. The fit travels inside the result
-# (`.std_extended`, see `types.jl`), so rollout can replay it (see `_input_std`,
+# (`.std_extend`, see `types.jl`), so rollout can replay it (see `_input_std`,
 # `dynamics/step.jl`), on rollout buffers that already hold `u`.
 function _extended_data_propagator(
         z::_Input, y::_Target;
@@ -256,7 +256,7 @@ function _extended_data_propagator(
         "vars_extended must be non-empty — an ExtendedData*Propagator always prepends at " *
         "least one raw variable; use extend_phase=false for a plain propagator"))
     Z_ext = vcat(view(Y_std, vars_extended, :), Z)
-    std_extended = _slice_std(std, vars_extended)  # what gets stored/replayed at rollout time
+    std_extend = _slice_std(std, vars_extended)  # what gets stored/replayed at rollout time
 
     vars_propagated = _parse_vars(propagate, axes(Y, 1), "propagate", "the rows of y")
     Yt = Y
@@ -269,15 +269,15 @@ function _extended_data_propagator(
         value = _build_data_propagator(
             DataValuePropagator, ValueMode(), Z_ext, Yt, vars_propagated; fit_kw...)
         joint = JointExtendedDataPropagator(
-            ExtendedDataDeltaPropagator(delta, std_extended, vars_extended),
-            ExtendedDataValuePropagator(value, std_extended, vars_extended))
+            ExtendedDataDeltaPropagator(delta, std_extend, vars_extended),
+            ExtendedDataValuePropagator(value, std_extend, vars_extended))
         return _wrap_transf(joint, tr)
     end
     PropType = prop_mode isa DeltaMode ? DataDeltaPropagator : DataValuePropagator
     WrapType = prop_mode isa DeltaMode ? ExtendedDataDeltaPropagator :
                ExtendedDataValuePropagator
     raw = _build_data_propagator(PropType, prop_mode, Z_ext, Yt, vars_propagated; fit_kw...)
-    wrapped = WrapType(raw, std_extended, vars_extended)
+    wrapped = WrapType(raw, std_extend, vars_extended)
     return _wrap_transf(wrapped, tr)
 end
 
@@ -371,7 +371,7 @@ Fit a propagator.
   `Y_std` is `y` standardized by a `ZScoreTransform` fit here, from `y` alone. Returns an
   [`ExtendedDataDeltaPropagator`](@ref)/[`ExtendedDataValuePropagator`](@ref)/
   [`JointExtendedDataPropagator`](@ref); the fitted transform travels with it
-  (`.std_extended`), so rollout (`ExtendedDataDynamics`) can replay the same standardization.
+  (`.std_extend`), so rollout (`ExtendedDataDynamics`) can replay the same standardization.
   See the `embedding` method below for its different default.
 - `transform=nothing`: a per-variable data transform. A spec (as for [`Embedding`](@ref))
   is fitted on `y`; a fitted one, e.g. `emb.encoder.transform`, is reused as is, so a

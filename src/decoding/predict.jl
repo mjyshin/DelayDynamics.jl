@@ -11,8 +11,8 @@ const _TransformedFiniteDecoder{T, P, D} = FiniteDecoder{T, P, D, <:TransformedD
 function _dec_idx(fd::FiniteDecoder, idxs::Union{Int, AbstractVector{<:Int}})
     vars_query = idxs isa Int ? [idxs] : collect(Int, idxs)
     vars_decoded = fd.decoder.vars_decoded
-    sel = intersect(vars_decoded, vars_query)
-    return [findfirst(==(v), vars_decoded) for v in sel]
+    vars_selected = intersect(vars_decoded, vars_query)
+    return [findfirst(==(v), vars_decoded) for v in vars_selected]
 end
 
 function _dec_sss(M::AbstractMatrix{T}, idx) where {T}

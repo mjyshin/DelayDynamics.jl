@@ -99,7 +99,7 @@ end
 end
 
 @testset "ExtendedDataDynamics rollout" begin
-    # extend's input block is standardized by the propagator's own fitted
+    # extend_phase's input block is standardized by the propagator's own fitted
     # transform (not the encoder's) at both build_initial_state and each step — this
     # exercises that path end-to-end and would surface a train/inference mismatch as
     # non-finite or wildly-scaled output.
@@ -150,12 +150,12 @@ end
         @test all(isfinite, Matrix(sol2.y))
     end
 
-    # The extend=true + transform rollout is covered in test_transform.jl
-    # ("extend's input transform …") and test_float32.jl ("round trip").
+    # The extend_phase=true + transform rollout is covered in test_transform.jl
+    # ("extend_phase's input transform …") and test_float32.jl ("round trip").
 end
 
 @testset "ExtendedDataDynamics rollout — partially-reduced embedding (vars_extended fix)" begin
-    # Regression test for the extend duplication fix: only var 1 is reduced by
+    # Regression test for the extend_phase duplication fix: only var 1 is reduced by
     # reducer_delay (var 2 stays as raw, delayed-but-unreduced) — vars_extended must be [1],
     # not [1,2], and the whole rollout stack (build_initial_state/extended_data_step!/
     # _make_cache) must agree on that width end-to-end (mismatched sizing would surface as
@@ -191,7 +191,7 @@ end
     @test_throws ArgumentError ExtendedDataDynamics(emb, plain_prop)
 end
 
-@testset "extend default — extend when the encoder reduced something" begin
+@testset "extend_phase default — extend when the encoder reduced something" begin
     Random.seed!(20260525)
     t = range(0, 4π, length = 80)
     y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(80), cos.(t) .+ 0.05randn(80)))
@@ -369,7 +369,8 @@ end
         P = size(Matrix(dyn_p.embedding.z), 2)
         @test dyn_p.decoder.vars_decoded == [2]
         @test isempty(dyn_p.decoder.vars_correlated)
-        @test dyn_p.propagator.vars_correlated == (P ≥ 2 ? collect(1:P) : Int[])
+        @test P ≥ 2
+        @test dyn_p.propagator.vars_correlated == collect(1:P)
         dyn_c = Dynamics(
             y, 3, 1; prop_space = PhaseSpace(; correlate_dec = ResidualCopula()),
             kw...)
@@ -381,6 +382,8 @@ end
             y, 3, 1; prop_space = PhaseSpace(; correlate_dec = [1, 9]), kw...)
         @test_throws "not among the phase propagator coordinates" Dynamics(
             y, 3, 1; prop_space = PhaseSpace(), correlate_prop = [1, 99], kw...)
+        @test_throws "not among the data propagator rows" Dynamics(
+            y, 3, 1; correlate_prop = [1, 99], kw...)
     end
 end
 

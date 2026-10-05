@@ -40,7 +40,7 @@ Random.seed!(20260525)
 
     @testset "Propagation" begin
         include("propagation/test_propagator.jl")
-        include("propagation/test_propagator_corr.jl")
+        include("propagation/test_propagator_correlate.jl")
         include("propagation/test_point_cache.jl")
     end
 

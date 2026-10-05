@@ -36,7 +36,7 @@ keywords pass to the [`Decoder`](@ref):
 
 - `decode`: the rows of `y` to forecast (decode). Default `nothing`, all rows.
 - `correlate_dec`: which decoder outputs to couple, with the values of
-  `Decoder(emb, y; correlate)`.
+  `Decoder(emb, y; correlate)`. Default `nothing`, independent GPs.
 """
 struct PhaseSpace{C} <: PropSpace
     decode::Union{Nothing, Vector{Int}}
@@ -46,6 +46,7 @@ function PhaseSpace(; decode::Union{Nothing, _Rows} = nothing, correlate_dec = n
     PhaseSpace(_collect_vars(decode), correlate_dec)
 end
 
+# Store a row selection as `Vector{Int}`; pass `nothing` and `Bool` through
 _collect_vars(x) = x
 _collect_vars(x::_Rows) = x isa Int ? [x] : collect(Int, x)
 

@@ -84,7 +84,7 @@ using Test
     end
 
     # "DataDeltaPropagator — corr=ResidualCopula()" (types/shapes/finiteness) lives in
-    # test_propagator_corr.jl's "JointDataPropagator corr=ResidualCopula() — types and shapes".
+    # test_propagator_correlate.jl's "JointDataPropagator corr=ResidualCopula() — types and shapes".
 
     @testset "DataDeltaPropagator — mixed indep+PCA" begin
         corr_sel = [1, 2]
@@ -345,7 +345,7 @@ using Test
         @test all(isfinite, z_new[1])
     end
 
-    # "PhaseValuePropagator — corr=ResidualCopula()" lives in test_propagator_corr.jl's
+    # "PhaseValuePropagator — corr=ResidualCopula()" lives in test_propagator_correlate.jl's
     # "JointPhasePropagator corr=ResidualCopula()".
 
     @testset "JointPhasePropagator" begin

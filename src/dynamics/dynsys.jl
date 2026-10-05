@@ -565,7 +565,9 @@ current_time(sys::DelayDynamicalSystem) = sys.t
 """
     initial_state(sys::DelayDynamicalSystem)
 
-The IC `u0` (a `ComponentArray`). Common across all trajectories.
+The IC `u0` (a `ComponentArray`). Common across all trajectories. It is the internal state,
+so its data rows are in transformed units `u` (see `Embedding`'s `transform`); use
+[`current_state`](@ref) for raw units.
 """
 initial_state(sys::DelayDynamicalSystem) = sys.u0
 

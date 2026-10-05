@@ -70,7 +70,7 @@ fit reuses that transform, and a `Dynamics` with `emb` accepts it. Quantiles, th
 median and `wis` of a raw forecast are exact. Compute a raw mean or variance from the
 samples, not by mapping a transformed mean back.
 
-A function must be finite and strictly increasing or decreasing on the training data. To
+A function must be finite and increasing or decreasing on the training data. To
 invert it, the package uses the inverse that
 [InverseFunctions.jl](https://github.com/JuliaMath/InverseFunctions.jl) knows (for `log`,
 `asinh`, `sqrt`, …), or one you give with `setinverse(f, finv)`. For any other function,

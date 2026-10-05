@@ -733,7 +733,7 @@ dropped with a `@warn`.
 - `transform=nothing`: per-variable data transform, with the grammar of `reduce_delay`:
   one function for every row, `rows => f`, or a vector of such pairs (e.g.
   `[[1, 3] => asinh, 2 => log]`). Row `i` becomes `f(y / sᵢ)`, `sᵢ` the standard deviation
-  of its training data; `f` must be finite and strictly monotone there (use `asinh`, not
+  of its training data; `f` must be finite and monotone there (use `asinh`, not
   `log`, for data with zeros). [`Propagator`](@ref)`(emb, y)`, [`Decoder`](@ref)`(emb, y)`
   and every `Dynamics` inherit it (`emb.encoder.transform`) and return raw units. The
   inverse comes from `InverseFunctions.inverse` (or `setinverse(f, finv)`), else it is

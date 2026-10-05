@@ -936,11 +936,11 @@ end
 function _prop_rand_vec(
         rng::Random.AbstractRNG, fp::_TransformedFDP,
         yζ, idxs::Union{Int, AbstractVector{Int}},
-        aggregator::AbstractAggregator
+        aggregator::AbstractAggregator; warn::Bool = true
 )
     ζ = rand(rng, _inner_fp(fp), yζ; idxs, aggregator)
     sel, _ = _resolve_sel(fp.propagator.vars_prop, idxs)
-    return _inverse!(collect(vec(_to_colmajor(ζ))), fp.propagator.transform, sel)
+    return _inverse!(collect(vec(_to_colmajor(ζ))), fp.propagator.transform, sel; warn)
 end
 
 """
@@ -972,17 +972,15 @@ function _prop_mc_mean_var(
         aggregator::AbstractAggregator, n_samples::Int
 )
     yζ = _forward_y(fp, y)   # once — not per draw, else this warns/reallocates n_samples times
+    # Two-pass over stored draws: a one-pass `E[y²] - E[y]²` cancels catastrophically in
+    # Float32 when the variance is small relative to the mean.
     return _with_point_cache() do
-        v1 = _prop_rand_vec(rng, fp, yζ, idxs, aggregator)
-        s1 = copy(v1)
-        s2 = v1 .^ 2
-        for _ in 2:n_samples
-            v = _prop_rand_vec(rng, fp, yζ, idxs, aggregator)
-            s1 .+= v
-            s2 .+= v .^ 2
-        end
-        μ = s1 ./ n_samples
-        (μ, s2 ./ n_samples .- μ .^ 2)
+        S = stack(_prop_rand_vec(rng, fp, yζ, idxs, aggregator; warn = false)
+        for _ in 1:n_samples)
+        n_out = count(isnan, S)
+        n_out > 0 && _warn_outside_image(n_out)
+        μ = vec(mean(S; dims = 2))
+        (μ, vec(var(S; dims = 2, mean = μ, corrected = false)))
     end
 end
 

@@ -83,7 +83,7 @@ Base.hash(t::RowTransform, h::UInt) = hash(t.rows, hash(t.s, h))
 """
     _NumInverse{F, T}
 
-Numerical inverse of a strictly monotone scalar `f` (`incr`: increasing), for a `f` that
+Numerical inverse of a monotone scalar `f` (`incr`: increasing), for a `f` that
 `InverseFunctions.inverse` cannot invert (for example a plain lambda). `(lo, hi)` is the
 training range of `f`'s argument, where the bracket search starts. A value outside the
 image of `f` gives `NaN`. This runs only on output, never in the rollout loop.
@@ -157,30 +157,26 @@ _transf_scale(x::AbstractVector{T}) where {T} = T(std(x))
 
 Fit the `transform` keyword's `spec` ([`_parse_rowspec`](@ref)) on raw training data `Y`
 (`dims × samples`, `NaN` = missing). Throw `ArgumentError`, naming the row, unless each
-transformed row has a nonzero scale, and its function is finite, strictly monotone and
+transformed row has a nonzero scale, and its function is finite, monotone and
 (if given) correctly inverted on the training data.
 """
-_fit_transf(::AbstractMatrix, ::Nothing) = _NO
-_fit_transf(::AbstractMatrix{<:AbstractFloat}, ::Nothing) = _NO
+_fit_transf(::AbstractMatrix, ::Union{Nothing, NoStage}) = _NO
 # An already-fitted transform (e.g. `emb.encoder.transform`) is reused as is, never refit
-_fit_transf(::AbstractMatrix, ::NoStage) = _NO
-_fit_transf(::AbstractMatrix{<:AbstractFloat}, ::NoStage) = _NO
 _fit_transf(Y::AbstractMatrix, tr::RowTransform) = _check_rows(tr, size(Y, 1))
-function _fit_transf(Y::AbstractMatrix{<:AbstractFloat}, tr::RowTransform)
-    _check_rows(tr, size(Y, 1))
-end
+_fit_transf(Y::AbstractMatrix, spec) = _fit_new_transf(float.(Y), spec)
 
 function _check_rows(tr::RowTransform, D::Int)
     all(≤(D), tr.rows) || throw(ArgumentError(
         "transform: the fitted transform has rows $(tr.rows), but y has only $D rows"))
     return tr
 end
-_fit_transf(Y::AbstractMatrix, spec) = _fit_transf(float.(Y), spec)
-function _fit_transf(Y::AbstractMatrix{T}, spec) where {T <: AbstractFloat}
+
+function _fit_new_transf(Y::AbstractMatrix{T}, spec) where {T <: AbstractFloat}
     vals, rows = _parse_rowspec(spec, Function, "transform", "function", nothing,
         "transform takes a flat list of rows; write `[rows => f, …]`")
+    vals === nothing && return _NO   # an empty spec, e.g. `Int[]`
     D = size(Y, 1)
-    rows = rows === nothing ? collect(1:D) : collect(Int, rows)
+    rows = rows === nothing ? collect(1:D) : rows isa Int ? [rows] : collect(Int, rows)
     all(r -> 1 ≤ r ≤ D, rows) || throw(ArgumentError(
         "transform rows must be in 1:$D, got $rows"))
     fs = vals isa AbstractVector ? vals : fill(vals, length(rows))
@@ -217,12 +213,13 @@ function _fit_transf_row(y::AbstractVector{T}, f, row::Int) where {T}
             "data with zeros, use asinh instead of log."))
         T(v)
     end
+    # Ties are allowed: distinct `x` can round to one `u` (e.g. Float32 `log` near 1e4)
     du = diff(u)
-    incr = all(>(0), du)
-    incr || all(<(0), du) ||
+    incr = all(>=(0), du) && any(>(0), du)
+    incr || (all(<=(0), du) && any(<(0), du)) ||
         throw(ArgumentError(
-            "transform: the function for row $row is not strictly monotone on the training " *
-            "data (it folds or saturates there), so it cannot be inverted"))
+            "transform: the function for row $row is not monotone on the training data " *
+            "(it folds or is constant there), so it cannot be inverted"))
     finv = try
         InverseFunctions.inverse(f)
     catch err
@@ -315,7 +312,12 @@ function _untransf_row!(v::AbstractArray{T}, finv, s::T) where {T}
     @inbounds for j in eachindex(v)
         u = v[j]
         isnan(u) && continue
-        y = T(finv(u)) * s
+        y = try
+            T(finv(u)) * s
+        catch err   # a closed-form inverse can throw outside `f`'s image (`square` of u < 0)
+            err isa DomainError || rethrow()
+            T(NaN)
+        end
         n_out += isnan(y)
         v[j] = y
     end
@@ -326,11 +328,12 @@ end
     _inverse!(A, transform, vars) -> A
 
 Apply the inverse map, `u` → raw `y`, in place; row `r` of `A` is variable `vars[r]`. A
-finite `u` outside the image of a numerically inverted function becomes `NaN`, with one
-`@warn` per call.
+finite `u` outside the image of a function becomes `NaN`, with one `@warn` per call
+(`warn = false`: none, for a caller that counts them itself).
 """
-_inverse!(A::AbstractArray, ::NoStage, vars) = A
-function _inverse!(A::AbstractArray, tr::RowTransform, vars::AbstractVector{Int})
+_inverse!(A::AbstractArray, ::NoStage, vars; warn::Bool = true) = A
+function _inverse!(A::AbstractArray, tr::RowTransform, vars::AbstractVector{Int};
+        warn::Bool = true)
     n_out = 0
     for k in eachindex(tr.rows)
         r = findfirst(==(tr.rows[k]), vars)
@@ -338,9 +341,13 @@ function _inverse!(A::AbstractArray, tr::RowTransform, vars::AbstractVector{Int}
         n_out += _untransf_row!(
             selectdim(A, 1, r), InverseFunctions.inverse(tr.fs[k]), tr.s[k])
     end
-    n_out > 0 && @warn "$n_out value(s) fell outside the image of a `transform` " *
-          "function and could not be mapped back to raw units; they are NaN."
+    warn && n_out > 0 && _warn_outside_image(n_out)
     return A
+end
+
+function _warn_outside_image(n::Integer)
+    @warn "$n value(s) fell outside the image of a `transform` function and could not " *
+          "be mapped back to raw units; they are NaN."
 end
 
 # `Propagator(embedding, y)`/`Decoder(embedding, y)` inherit the embedding's transform

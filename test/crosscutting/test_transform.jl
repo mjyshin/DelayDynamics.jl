@@ -40,6 +40,8 @@ const DD = DelayDynamics
         @test_throws "flat list of rows" DD._fit_transf(D2, [[1 => log]])
         @test_throws "must be in 1:2" DD._fit_transf(D2, 3 => log)
         @test_throws "takes `nothing`" DD._fit_transf(D2, "log")
+        @test DD._fit_transf(D2, Int[]) isa DD.NoStage        # empty spec, like reduce_delay
+        @test_throws "got [3]" DD._fit_transf(D2, 3 => log)
     end
 
     @testset "fit-time checks" begin
@@ -47,13 +49,16 @@ const DD = DelayDynamics
         Z[1, 7] = 0.0
         @test_throws "use asinh instead of log" DD._fit_transf(Z, 1 => log)
         @test_throws "not defined" DD._fit_transf(Z, 2 => log)       # log of a negative
-        @test_throws "not strictly monotone" DD._fit_transf(Z, 2 => x -> x^2)
-        @test_throws "not strictly monotone" DD._fit_transf(Z, 2 =>
+        @test_throws "not monotone" DD._fit_transf(Z, 2 => x -> x^2)
+        @test_throws "not monotone" DD._fit_transf(Z, 2 =>
             setinverse(x -> x^2, sqrt))
         @test_throws "does not undo it" DD._fit_transf(Z, 2 =>
             setinverse(x -> 2x, identity))
         @test_throws "is constant" DD._fit_transf(fill(2.0, 1, 10), asinh)
         @test_throws "fewer than 2" DD._fit_transf([1.0 NaN NaN], asinh)
+        # Float32 rounding ties (distinct y, equal log(y/s)) are not folds
+        x32 = Float32.(1.0e4 .+ 0.5 .* randn(MersenneTwister(2), 150))
+        @test DD._fit_transf(permutedims(x32), log) isa DD.RowTransform{Float32}
         # NaN (missing) entries are skipped by the fit and stay NaN through the map
         W = permutedims(Y)
         W[1, 5] = NaN
@@ -82,6 +87,11 @@ const DD = DelayDynamics
         # bisection toward a domain edge: the root of log(x) = -300 is representable
         tr = DD._fit_transf(D2, x -> log(x))
         @test DD.InverseFunctions.inverse(tr.fs[1])(-300.0) ≈ exp(-300.0) rtol = 1.0e-10
+        # a closed-form inverse that throws outside the image (`square` for `sqrt`) gives NaN
+        tr = DD._fit_transf(D2, sqrt)
+        B = [-0.5 1.0; 2.0 3.0]
+        B = @test_logs (:warn, r"outside the image") DD._inverse!(B, tr, 1:2)
+        @test isnan(B[1, 1]) && all(isfinite, B[[2, 3, 4]])
         # a value outside the image of `exp` maps to NaN, with one warning
         tr = DD._fit_transf(D2, x -> exp(x))
         A = [-1.0 1.0; 2.0 3.0]
@@ -213,6 +223,26 @@ const DD = DelayDynamics
         yt[2, :] = range(2.5, 3.5, length = h)
         sol = trajectory(DynamicalSystem(dyn, y; yt = ColVecs(yt), trajectories = 2), h)
         @test Array(sol.y)[2, 2:end, 1] ≈ yt[2, :]
+    end
+
+    @testset "Monte Carlo mean/var in raw units are accurate in Float32" begin
+        # one-pass E[y²] - E[y]² cancelled here: a tiny variance on a mean near 1e4
+        Random.seed!(1)
+        n = 150
+        τ = range(0, 8π, length = n)
+        Y32 = Float32.(hcat(1.0e4 .+ 2 .* sin.(τ) .+ 0.5 .* randn(n), 50 .+ cos.(τ) .+
+                                                                      0.2 .* randn(n)))
+        y32 = StateSpaceSet(Y32)
+        emb = Embedding(y32, 3; transform = 2 => log)
+        fd = Decoder(emb, y32; gp_kw...)(emb.z[end:end])
+        _, v = mean_and_var(fd; rng = MersenneTwister(1), n_samples = 1000)
+        S = reduce(hcat, [Vector(rand(MersenneTwister(k), fd)[1]) for k in 1:1000])
+        @test Vector(v[1]) ≈ vec(var(Float64.(S); dims = 2)) rtol = 0.2
+        fp = Propagator(emb, y32; prop_mode = ValueMode(), extend = false, gp_kw...)(
+            emb.z[end:end])
+        _, vp = mean_and_var(fp, y32; rng = MersenneTwister(1), n_samples = 1000)
+        Sp = reduce(hcat, [Vector(rand(MersenneTwister(k), fp, y32)[1]) for k in 1:1000])
+        @test Vector(vp[1]) ≈ vec(var(Float64.(Sp); dims = 2)) rtol = 0.2
     end
 
     @testset "public propagator/decoder outputs are raw" begin

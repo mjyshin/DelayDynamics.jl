@@ -16,14 +16,14 @@ using Test
     y_sss = StateSpaceSet(y_raw')
     # Full iterations: the aggregator-flip test needs a well-fitted correlation
     prop_v = DataValuePropagator(
-        z_sss, y_sss; Δt = 1, corr = ResidualCopula(), noise = Homoscedastic())
+        z_sss, y_sss; Δt = 1, correlate = ResidualCopula(), noise = Homoscedastic())
 
-    @testset "DataValuePropagator corr=ResidualCopula() — types and shapes" begin
+    @testset "DataValuePropagator correlate=ResidualCopula() — types and shapes" begin
         prop = prop_v
         @test prop isa DataValuePropagator
         @test prop isa AbstractDataPropagator
-        @test isempty(prop.vars_indep)
-        @test prop.vars_corr == [1, 2, 3]
+        @test isempty(prop.vars_independent)
+        @test prop.vars_correlated == [1, 2, 3]
         @test size(prop) == (2, 3, 1)
 
         @test prop.gps_corr[1] isa ResidualCopulaGP
@@ -45,14 +45,14 @@ using Test
         @test all(σ2[1] .> 0)
     end
 
-    @testset "JointDataPropagator corr=ResidualCopula() — types and shapes" begin
+    @testset "JointDataPropagator correlate=ResidualCopula() — types and shapes" begin
         prop = JointDataPropagator(
-            z_sss, y_sss; Δt = 1, corr = ResidualCopula(),
+            z_sss, y_sss; Δt = 1, correlate = ResidualCopula(),
             noise = Homoscedastic(), iterations = 5)
         @test prop isa JointDataPropagator
         @test size(prop) == (2, 3, 1)
         @test prop.delta isa DataDeltaPropagator
-        @test isempty(prop.delta.vars_indep)
+        @test isempty(prop.delta.vars_independent)
         @test size(prop.delta) == (2, 3, 1)
 
         y0 = StateSpaceSet(y_raw[:, end]')
@@ -63,27 +63,27 @@ using Test
         end
     end
 
-    @testset "corr=ResidualCopula() routes to the coupled GP via Propagator dispatcher" begin
+    @testset "correlate=ResidualCopula() routes to the coupled GP via Propagator dispatcher" begin
         prop = Propagator(z_sss, y_sss;
-            corr = ResidualCopula(), prop_mode = ValueMode(),
+            correlate = ResidualCopula(), prop_mode = ValueMode(),
             Δt = 1, noise = Homoscedastic(), iterations = 5)
         @test prop isa DataValuePropagator
-        @test isempty(prop.vars_indep)
+        @test isempty(prop.vars_independent)
         @test size(prop) == (2, 3, 1)
     end
 
-    @testset "corr=nothing routes to indep via Propagator dispatcher" begin
+    @testset "correlate=nothing routes to indep via Propagator dispatcher" begin
         prop = Propagator(z_sss, y_sss;
-            corr = nothing, prop_mode = ValueMode(),
+            correlate = nothing, prop_mode = ValueMode(),
             Δt = 1, noise = Homoscedastic(), iterations = 5)
         @test prop isa DataValuePropagator
-        @test isempty(prop.vars_corr)
-        @test !isempty(prop.vars_indep)
+        @test isempty(prop.vars_correlated)
+        @test !isempty(prop.vars_independent)
     end
 
     @testset "pratio < 1 — dropped components kept" begin
         prop = DataValuePropagator(z_sss, y_sss;
-            Δt = 1, corr = ResidualPCA(pratio = 0.8), noise = Homoscedastic(), iterations = 5)
+            Δt = 1, correlate = ResidualPCA(pratio = 0.8), noise = Homoscedastic(), iterations = 5)
         gp = prop.gps_corr[1]
         @test size(gp.W, 2) < 3
         @test size(gp.W_res, 2) == 3 - size(gp.W, 2)
@@ -148,16 +148,16 @@ using Test
         @test !isapprox(cov_default, cov_mm; rtol = 0.2)
     end
 
-    @testset "JointPhasePropagator corr=ResidualCopula()" begin
+    @testset "JointPhasePropagator correlate=ResidualCopula()" begin
         prop = JointPhasePropagator(
-            z_sss; Δt = 1, corr = ResidualCopula(), noise = Homoscedastic(), iterations = 5)
+            z_sss; Δt = 1, correlate = ResidualCopula(), noise = Homoscedastic(), iterations = 5)
         @test prop isa JointPhasePropagator
         @test prop isa AbstractPhasePropagator
         @test size(prop) == (2, 2, 1)
         @test prop.value isa PhaseValuePropagator
         @test prop.delta isa PhaseDeltaPropagator
-        @test isempty(prop.value.vars_indep)
-        @test isempty(prop.delta.vars_indep)
+        @test isempty(prop.value.vars_independent)
+        @test isempty(prop.delta.vars_independent)
 
         for fp in (prop(z_raw[:, end]), prop.value(z_raw[:, end]),
             prop.delta(z_raw[:, end]))

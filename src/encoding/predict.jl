@@ -42,19 +42,19 @@ function make_cache(enc::Encoder{T}, N::Int = 0) where {T}
         "output columns, got N=$N"
     )
     )
-    drows = delay_rows(dim_data, enc.vars_delay, d)
-    rrows = _after_reducer_rows(enc)
-    prows = _phase_gather_width(enc.reducer_phase)
+    n_x = delay_rows(dim_data, enc.vars_delayed, d)
+    n_z_delay = _n_z_delay(enc)
+    n_phase_sel = _phase_gather_width(enc.reducer_phase)
     w = delay_window(d, τ)
     return EncoderCache{T}(
         Matrix{T}(undef, dim_data, N),
-        Matrix{T}(undef, drows, n),
-        Matrix{T}(undef, rrows, n),
-        Matrix{T}(undef, prows, n),
+        Matrix{T}(undef, n_x, n),
+        Matrix{T}(undef, n_z_delay, n),
+        Matrix{T}(undef, n_phase_sel, n),
         Matrix{T}(undef, dim_data, w),
-        Vector{T}(undef, drows),
-        Vector{T}(undef, rrows),
-        Vector{T}(undef, prows)
+        Vector{T}(undef, n_x),
+        Vector{T}(undef, n_z_delay),
+        Vector{T}(undef, n_phase_sel)
     )
 end
 
@@ -62,26 +62,26 @@ end
 make_step_cache(enc::Encoder) = make_cache(enc, 0)
 
 # Compute the number of rows after `reducer_delay` (used by cache sizing)
-function _after_reducer_rows(enc::Encoder)
-    _after_reducer_rows(enc.reducer_delay, enc.dim_data, enc.vars_delay, enc.d)
+function _n_z_delay(enc::Encoder)
+    _n_z_delay(enc.reducer_delay, enc.dim_data, enc.vars_delayed, enc.d)
 end
 
-# `delay` is ignored: `dr.vars_delay`/`dr.vars_reduce_delay` are self-contained.
-function _after_reducer_rows(dr::DelayReducer, dim_data::Int, ::Vector{Int}, d::Vector{Int})
+# `delay` is ignored: `dr.vars_delayed`/`dr.vars_reduced_delay` are self-contained.
+function _n_z_delay(dr::DelayReducer, dim_data::Int, ::Vector{Int}, d::Vector{Int})
     unreduced = 0
     ri = 1
-    @inbounds for vi in eachindex(dr.vars_delay)
-        if ri ≤ length(dr.vars_reduce_delay) &&
-           dr.vars_reduce_delay[ri] == dr.vars_delay[vi]
+    @inbounds for vi in eachindex(dr.vars_delayed)
+        if ri ≤ length(dr.vars_reduced_delay) &&
+           dr.vars_reduced_delay[ri] == dr.vars_delayed[vi]
             ri += 1
         else
             unreduced += d[vi]
         end
     end
-    sum(dr.outdims; init = 0) + unreduced + (dim_data - length(dr.vars_delay))
+    sum(dr.outdims; init = 0) + unreduced + (dim_data - length(dr.vars_delayed))
 end
 
-function _after_reducer_rows(::NoStage, dim_data::Int, delay::Vector{Int}, d::Vector{Int})
+function _n_z_delay(::NoStage, dim_data::Int, delay::Vector{Int}, d::Vector{Int})
     delay_rows(dim_data, delay, d)
 end
 
@@ -151,7 +151,7 @@ function predict!(
     apply!(Y_std, enc.std_data, Y_std)
 
     # (2) delay embed
-    delay_embed!(X, Y_std, enc.d, enc.τ, enc.vars_delay)
+    delay_embed!(X, Y_std, enc.d, enc.τ, enc.vars_delayed)
 
     # (3) reducer_delay
     apply_delay_reducer!(Z_delay, enc.reducer_delay, X, enc.d, enc.dim_data)
@@ -241,7 +241,7 @@ function predict_step!(
     apply!(cache.Y_std_window, enc.std_data, cache.Y_std_window)
 
     # (2) delay embed → single column
-    delay_embed_step!(cache.x, cache.Y_std_window, enc.d, enc.τ, enc.vars_delay)
+    delay_embed_step!(cache.x, cache.Y_std_window, enc.d, enc.τ, enc.vars_delayed)
 
     # (3) reducer_delay
     apply_delay_reducer_step!(
@@ -285,21 +285,21 @@ end
 function _ensure_batch_cache!(
         cache::EncoderCache{T}, enc::Encoder{T}, N::Int, n::Int
 ) where {T}
-    drows = delay_rows(enc.dim_data, enc.vars_delay, enc.d)
-    rrows = _after_reducer_rows(enc)
-    prows = _phase_gather_width(enc.reducer_phase)
+    n_x = delay_rows(enc.dim_data, enc.vars_delayed, enc.d)
+    n_z_delay = _n_z_delay(enc)
+    n_phase_sel = _phase_gather_width(enc.reducer_phase)
 
     if size(cache.Y_std, 2) < N || size(cache.Y_std, 1) != enc.dim_data
         cache.Y_std = Matrix{T}(undef, enc.dim_data, N)
     end
-    if size(cache.X, 2) < n || size(cache.X, 1) != drows
-        cache.X = Matrix{T}(undef, drows, n)
+    if size(cache.X, 2) < n || size(cache.X, 1) != n_x
+        cache.X = Matrix{T}(undef, n_x, n)
     end
-    if size(cache.Z_delay, 2) < n || size(cache.Z_delay, 1) != rrows
-        cache.Z_delay = Matrix{T}(undef, rrows, n)
+    if size(cache.Z_delay, 2) < n || size(cache.Z_delay, 1) != n_z_delay
+        cache.Z_delay = Matrix{T}(undef, n_z_delay, n)
     end
-    if size(cache.Z_phase_sel, 2) < n || size(cache.Z_phase_sel, 1) != prows
-        cache.Z_phase_sel = Matrix{T}(undef, prows, n)
+    if size(cache.Z_phase_sel, 2) < n || size(cache.Z_phase_sel, 1) != n_phase_sel
+        cache.Z_phase_sel = Matrix{T}(undef, n_phase_sel, n)
     end
     return cache
 end

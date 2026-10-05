@@ -64,14 +64,14 @@ end
 """
     RowTransform{T, Fs}
 
-A fitted per-variable data transform: row `rows[k]` maps as `y ↦ fs[k](y / s[k])`
+A fitted per-variable data transform: row `vars_transformed[k]` maps as `y ↦ fs[k](y / s[k])`
 ([`_transf_scale`](@ref)); other rows pass through. `inverse(fs[k])` inverts it, in closed
 form or numerically ([`_NumInverse`](@ref)). Transformed values are clamped to
 `[ulo[k], uhi[k]]` (the `bound`, and `f`'s monotone domain); `ylo`/`yhi` are the raw
 `bound`. `==` compares every field, functions by `===`.
 """
 struct RowTransform{T <: AbstractFloat, Fs <: Tuple}
-    rows::Vector{Int}
+    vars_transformed::Vector{Int}
     fs::Fs
     s::Vector{T}
     ulo::Vector{T}
@@ -81,11 +81,12 @@ struct RowTransform{T <: AbstractFloat, Fs <: Tuple}
 end
 
 function Base.:(==)(a::RowTransform, b::RowTransform)
-    a.rows == b.rows && a.s == b.s && a.ulo == b.ulo && a.uhi == b.uhi &&
+    a.vars_transformed == b.vars_transformed && a.s == b.s && a.ulo == b.ulo &&
+        a.uhi == b.uhi &&
         a.ylo == b.ylo && a.yhi == b.yhi && length(a.fs) == length(b.fs) &&
         all(k -> a.fs[k].f === b.fs[k].f, eachindex(a.fs))
 end
-Base.hash(t::RowTransform, h::UInt) = hash(t.rows, h)   # `==` treats 0.0 and -0.0 alike
+Base.hash(t::RowTransform, h::UInt) = hash(t.vars_transformed, h)   # `==` treats 0.0 and -0.0 alike
 
 """
     _NumInverse{F, T}
@@ -215,16 +216,16 @@ function _fit_transf(Y::AbstractMatrix, spec; bound = nothing)
         bound === nothing || throw(ArgumentError(
             "bound: a fitted transform already carries its bounds; pass `bound` where " *
             "the transform is fitted (`Embedding`)"))
-        return _check_rows(spec, size(Y, 1))
+        return _check_vars_transformed(spec, size(Y, 1))
     end
     spec isa NoStage && (spec = nothing)
     spec === nothing && bound === nothing && return _NO
     return _fit_new_transf(float.(Y), spec, bound)
 end
 
-function _check_rows(tr::RowTransform, D::Int)
-    all(≤(D), tr.rows) || throw(ArgumentError(
-        "transform: the fitted transform has rows $(tr.rows), but y has only $D rows"))
+function _check_vars_transformed(tr::RowTransform, D::Int)
+    all(≤(D), tr.vars_transformed) || throw(ArgumentError(
+        "transform: the fitted transform has rows $(tr.vars_transformed), but y has only $D rows"))
     return tr
 end
 
@@ -251,17 +252,18 @@ function _fit_new_transf(Y::AbstractMatrix{T}, spec, bound) where {T <: Abstract
     D = size(Y, 1)
     fmap = _rowspec_map(spec, Function, "transform", "function", D)
     bmap = _rowspec_map(bound, Union{Real, Tuple{Real, Real}}, "bound", "bound", D)
-    rows = sort!(union([r for (r, f) in fmap if f !== identity], keys(bmap)))
-    isempty(rows) && return _NO
-    K = length(rows)
+    vars_transformed = sort!(union([r for (r, f) in fmap if f !== identity], keys(bmap)))
+    isempty(vars_transformed) && return _NO
+    K = length(vars_transformed)
     s, ulo, uhi, ylo, yhi = (Vector{T}(undef, K) for _ in 1:5)
     fws = Vector{Any}(undef, K)
-    for (k, r) in enumerate(rows)
+    for (k, r) in enumerate(vars_transformed)
         ylo[k], yhi[k] = _bound_pair(get(bmap, r, nothing), T, r)
         s[k], fws[k], ulo[k], uhi[k] = _fit_transf_row(
             view(Y, r, :), get(fmap, r, identity), r, ylo[k], yhi[k])
     end
-    return RowTransform{T, typeof(Tuple(fws))}(rows, Tuple(fws), s, ulo, uhi, ylo, yhi)
+    return RowTransform{T, typeof(Tuple(fws))}(
+        vars_transformed, Tuple(fws), s, ulo, uhi, ylo, yhi)
 end
 
 function _fit_transf_row(y::AbstractVector{T}, f, row::Int, ylo::T, yhi::T) where {T}
@@ -354,21 +356,22 @@ end
 """
     apply!(out::AbstractMatrix, tr::RowTransform, src::AbstractMatrix) -> out
 
-Apply the forward map, raw `y` → `u`: row `tr.rows[k]` of `src` becomes `fs[k](y / s[k])`
+Apply the forward map, raw `y` → `u`: row `tr.vars_transformed[k]` of `src` becomes `fs[k](y / s[k])`
 in `out`; other rows are copied. `NaN` (missing) entries stay `NaN`.
 """
 function apply!(out::AbstractMatrix, tr::RowTransform, src::AbstractMatrix)
     out === src || copyto!(out, src)
-    for k in eachindex(tr.rows)
-        _transf_row!(view(out, tr.rows[k], :), tr.fs[k], tr.s[k], tr.rows[k])
+    for k in eachindex(tr.vars_transformed)
+        _transf_row!(view(out, tr.vars_transformed[k], :), tr.fs[k], tr.s[k], tr.vars_transformed[k])
     end
     return out
 end
 
 function apply_step!(out::AbstractVector, tr::RowTransform, src::AbstractVector)
     out === src || copyto!(out, src)
-    for k in eachindex(tr.rows)
-        _transf_row!(view(out, tr.rows[k]:tr.rows[k]), tr.fs[k], tr.s[k], tr.rows[k])
+    for k in eachindex(tr.vars_transformed)
+        _transf_row!(view(out, tr.vars_transformed[k]:tr.vars_transformed[k]),
+            tr.fs[k], tr.s[k], tr.vars_transformed[k])
     end
     return out
 end
@@ -390,9 +393,10 @@ end
 _forward_rows(::NoStage, y::AbstractVector, vars) = y
 function _forward_rows(tr::RowTransform{T}, y::AbstractVector, vars) where {T}
     u = Vector{T}(y)
-    for k in eachindex(tr.rows)
-        r = findfirst(==(tr.rows[k]), vars)
-        r === nothing || _transf_row!(view(u, r:r), tr.fs[k], tr.s[k], tr.rows[k])
+    for k in eachindex(tr.vars_transformed)
+        r = findfirst(==(tr.vars_transformed[k]), vars)
+        r === nothing ||
+            _transf_row!(view(u, r:r), tr.fs[k], tr.s[k], tr.vars_transformed[k])
     end
     return u
 end
@@ -431,8 +435,8 @@ _inverse!(A::AbstractArray, ::NoStage, vars; warn::Bool = true) = A
 function _inverse!(A::AbstractArray, tr::RowTransform, vars::AbstractVector{Int};
         warn::Bool = true)
     n_out = 0
-    for k in eachindex(tr.rows)
-        r = findfirst(==(tr.rows[k]), vars)
+    for k in eachindex(tr.vars_transformed)
+        r = findfirst(==(tr.vars_transformed[k]), vars)
         r === nothing && continue
         n_out += _untransf_row!(selectdim(A, 1, r), InverseFunctions.inverse(tr.fs[k]),
             tr.s[k], tr.ulo[k], tr.uhi[k], tr.ylo[k], tr.yhi[k])
@@ -451,10 +455,10 @@ delay window outside its bound.
 """
 _bound!(A::AbstractArray, ::NoStage, vars) = A
 function _bound!(A::AbstractArray, tr::RowTransform, vars::AbstractVector{Int})
-    for k in eachindex(tr.rows)
+    for k in eachindex(tr.vars_transformed)
         lo, hi = tr.ulo[k], tr.uhi[k]
         isinf(lo) && isinf(hi) && continue
-        r = findfirst(==(tr.rows[k]), vars)
+        r = findfirst(==(tr.vars_transformed[k]), vars)
         r === nothing && continue
         v = selectdim(A, 1, r)
         @inbounds for j in eachindex(v)
@@ -467,12 +471,12 @@ end
 # Throw if raw observed data `Y` (row `r` = variable `vars[r]`) break a `bound`
 _check_bound(::AbstractArray, ::NoStage, vars, what) = nothing
 function _check_bound(Y::AbstractArray, tr::RowTransform, vars, what::String)
-    for k in eachindex(tr.rows)
-        r = findfirst(==(tr.rows[k]), vars)
+    for k in eachindex(tr.vars_transformed)
+        r = findfirst(==(tr.vars_transformed[k]), vars)
         r === nothing && continue
         lo, hi = tr.ylo[k], tr.yhi[k]
         all(v -> isnan(v) || lo ≤ v ≤ hi, selectdim(Y, 1, r)) || throw(ArgumentError(
-            "bound: $what has a value of row $(tr.rows[k]) outside its bound [$lo, $hi]"))
+            "bound: $what has a value of row $(tr.vars_transformed[k]) outside its bound [$lo, $hi]"))
     end
     return nothing
 end

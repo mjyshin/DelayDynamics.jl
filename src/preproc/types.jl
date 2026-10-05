@@ -31,7 +31,7 @@ const _Input = Union{
 # `_Input`, or a plain target vector
 const _Target = Union{_Input, AbstractVector{<:Union{Missing, Real}}}
 
-# Row selectors in keywords (`reduce_delay`, `prop`, `corr`, ...). `Int`, not `Integer`, so a
+# Row selectors in keywords (`reduce_delay`, `propagate`, `correlate`, ...). `Int`, not `Integer`, so a
 # `Bool` never reads as a row.
 const _Rows = Union{Int, AbstractVector{Int}}
 

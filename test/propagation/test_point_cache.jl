@@ -42,7 +42,7 @@ const DD = DelayDynamics
         y = StateSpaceSet(hcat(sin.(t), cos.(t), sin.(2t)) .+ 0.05 .* randn(rng, 120, 3))
         kw = (; reduce_phase = PCAReducer(pratio = 0.99), Δt = [1, 2],
             noise = Homoscedastic(), iterations = 5)
-        dyn_data = Dynamics(y, 3, 1; corr = ResidualCopula(), kw...)          # Joint propagator
+        dyn_data = Dynamics(y, 3, 1; correlate_prop = ResidualCopula(), kw...)          # Joint propagator
         dyn_phase = Dynamics(y, 3, 1; prop_space = PhaseSpace(), kw...)
         y0 = y[(end - 10):end]
         y0_gap = Matrix{Union{Missing, Float64}}(Matrix(y0))
@@ -91,12 +91,12 @@ const DD = DelayDynamics
         zs = ColVecs(Matrix(z)[end:end, :]')
         y_hist = Matrix(Yt)'[:, end:end]
         fps = Dict(corr => Propagator(z, Yt; prop_mode = DeltaMode(), transform = asinh,
-                       corr = corr)(zs) for corr in (nothing, ResidualCopula()))
+                       correlate = corr)(zs) for corr in (nothing, ResidualCopula()))
         for corr in (nothing, ResidualCopula())
             fp = fps[corr]
             yζ = DD._forward_y(fp, y_hist)
             V = reduce(hcat,
-                [DD._prop_rand_vec(rng, fp, yζ, fp.propagator.vars_prop, Mixture())
+                [DD._prop_rand_vec(rng, fp, yζ, fp.propagator.vars_propagated, Mixture())
                  for _ in 1:4000])
             m, v = mean_and_var(fp, y_hist; n_samples = 4000, rng = rng)
             @test all(abs.(vec(Matrix(m)) .- vec(mean(V; dims = 2))) .<
@@ -107,7 +107,8 @@ const DD = DelayDynamics
         fp = fps[ResidualCopula()]
         yζ = DD._forward_y(fp, y_hist)
         V = reduce(hcat,
-            [DD._prop_rand_vec(rng, fp, yζ, fp.propagator.vars_prop, MomentMatching())
+            [DD._prop_rand_vec(
+                 rng, fp, yζ, fp.propagator.vars_propagated, MomentMatching())
              for _ in 1:4000])
         m, v = mean_and_var(fp, y_hist; aggregator = MomentMatching(), n_samples = 4000,
             rng = rng)
@@ -115,9 +116,9 @@ const DD = DelayDynamics
                   0.1 .* vec(std(V; dims = 2)))
         @test vec(Matrix(v))≈vec(var(V; dims = 2)) rtol=0.25 atol=atol
 
-        dec = Decoder(z, Yt; transform = asinh, corr = ResidualCopula())
+        dec = Decoder(z, Yt; transform = asinh, correlate = ResidualCopula())
         fd = dec(ColVecs(Matrix(Matrix(z)[(end - 2):end, :]')))
-        idx = DD._dec_idx(fd, fd.decoder.vars_decode)
+        idx = DD._dec_idx(fd, fd.decoder.vars_decoded)
         M = [DD._dec_rand_mat(rng, fd, idx) for _ in 1:4000]
         m, v = mean_and_var(fd; n_samples = 4000, rng = rng)
         @test all(abs.(Matrix(m)' .- mean(M)) .< 0.1 .* sqrt.(var(M)))

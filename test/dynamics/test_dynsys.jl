@@ -17,7 +17,7 @@ using Test
         y_sss = StateSpaceSet(y)
         emb = Embedding(y_sss, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
         prop = Propagator(
-            emb.z, y_sss; prop_mode, prop = 1:2, Δt = 1, noise = Homoscedastic())
+            emb.z, y_sss; prop_mode, propagate = 1:2, Δt = 1, noise = Homoscedastic())
         dyn = Dynamics(emb, prop)
         return y_sss, emb, prop, dyn
     end
@@ -183,7 +183,7 @@ using Test
         t = range(0, 4π, length = 100)
         y = StateSpaceSet(hcat(sin.(t), cos.(t)) .+ 0.05 .* randn(Xoshiro(1), 100, 2))
         dyn = Dynamics(y, 3, 1; reduce_phase = PCAReducer(pratio = 0.99), Δt = 1,
-            corr = ResidualCopula(), noise = Homoscedastic(), iterations = 5)
+            correlate_prop = ResidualCopula(), noise = Homoscedastic(), iterations = 5)
         dyn_p = Dynamics(y, 3, 1; reduce_phase = PCAReducer(pratio = 0.99), Δt = 1,
             prop_space = PhaseSpace(), noise = Homoscedastic(), iterations = 5)
         same = map((dyn, dyn_p)) do d

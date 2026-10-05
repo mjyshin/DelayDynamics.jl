@@ -91,7 +91,7 @@ export MultiOutput, Independent, ResidualPCA, ResidualCopula
 export GaussianCopula, TCopula
 export save_gp, load_gp
 
-# utils.jl needs the MultiOutput specs above in scope (for `_resolve_corr`).
+# utils.jl needs the MultiOutput specs above in scope (for `_parse_correlate`).
 # The HeteroscedasticGPs submodule above is self-contained. It does not need utils.jl.
 include("utils.jl")
 

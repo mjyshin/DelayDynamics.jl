@@ -20,7 +20,7 @@ using AbstractGPs: ColVecs
         @test eltype(gp_m) == Float32
     end
 
-    @testset "Propagator/Dynamics/solve round trip in Float32 across noise × corr" begin
+    @testset "Propagator/Dynamics/solve round trip in Float32 across noise × correlate" begin
         N = 60
         t = range(0.0f0, 4.0f0 * Float32(pi), length = N)
         y = hcat(sin.(t) .+ 0.05f0 .* randn(Float32, N), cos.(t) .+
@@ -42,8 +42,8 @@ using AbstractGPs: ColVecs
             reduce_phase = PCAReducer(pratio = 0.99))
         for (noise, corr) in zip(noises, corrs)
             propagator = Propagator(
-                emb_t, y_sss; prop_mode = JointMode(), extend = true,
-                prop = 1:2, Δt = 1, noise = noise, corr = corr
+                emb_t, y_sss; prop_mode = JointMode(), extend_phase = true,
+                propagate = 1:2, Δt = 1, noise = noise, correlate = corr
             )
             dyn = Dynamics(emb_t, propagator)
             sol = solve(DiscreteProblem(dyn, y_sss, 4))

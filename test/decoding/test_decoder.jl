@@ -63,11 +63,11 @@ using Test
     end
 
     @testset "constructor validation" begin
-        # Decoder(z, y; ...) always derives disjoint/sorted/positive vars_indep/vars_corr
+        # Decoder(z, y; ...) always derives disjoint/sorted/positive vars_independent/vars_correlated
         # internally, so these invariants can only be violated by calling the low-level
-        # positional Decoder(gp_indep, gp_corr, vars_indep, vars_corr) constructor
+        # positional Decoder(gp_indep, gp_corr, vars_independent, vars_correlated) constructor
         # directly — still worth guarding since it's public API.
-        dec_corr = Decoder(z, Yt; noise = Homoscedastic(), corr = ResidualCopula())
+        dec_corr = Decoder(z, Yt; noise = Homoscedastic(), correlate = ResidualCopula())
         @test dec_corr.gp_corr !== nothing
         gp_i, gp_c = dec.gp_indep, dec_corr.gp_corr   # both outdim == n_vars == 2
 

@@ -36,10 +36,10 @@ simultaneously stuck, since a non-default aggregator (`MomentMatching`/`Wasserst
 degrade one output independently of the others. A `yt` override supplying real data for
 that step avoids the throw.
 
-A variable left out of the propagator's `prop` rows (the decoder's `decode` rows, for
+A variable left out of the propagator's `propagate` rows (the decoder's `decode` rows, for
 `PhaseDynamics`) is not forecast. Its future values come from `yt` only, so `yt` must give a
 finite value for it at every forecast step, or the forecast throws. If such a variable can be
-unknown at some future step, keep it in `prop` (or `decode`), and give its known values in
+unknown at some future step, keep it in `propagate` (or `decode`), and give its known values in
 `yt`; the model samples the rest.
 
 This complete-case handling assumes gaps are ignorable (not systematically tied to the
@@ -49,8 +49,8 @@ the heteroscedastic noise model can under-report predictive uncertainty there.
 
 ## Data transforms
 
-Give the raw data to every constructor. Use the `transform` keyword of `Embedding` (or of
-`Dynamics`, `DataDynamics`, `PhaseDynamics`) to choose a transform for each variable:
+Give the raw data to every constructor. Use the `transform` keyword of `Embedding` (or of the
+from-data `Dynamics`) to choose a transform for each variable:
 
 ```julia
 emb = Embedding(y, d; transform = log)                        # every variable

@@ -179,8 +179,8 @@ end
     apply_delay_reducer!(Z_out, dr, Z_in, d, dim_data_total)
 
 Apply per-variable reduction to the delay-embedded matrix `Z_in`. A `d[vi]`-row
-block reduces through its reducer if that variable is in `dr.vars_reduce_delay`, otherwise
-passes through unchanged. Rows outside `dr.vars_delay` pass through as one row.
+block reduces through its reducer if that variable is in `dr.vars_reduced_delay`, otherwise
+passes through unchanged. Rows outside `dr.vars_delayed` pass through as one row.
 
 Layout (`Z_in`):  `[var₁'s d[1] rows] [pass-through rows] [var₂'s d[2] rows] …`
 Layout (`Z_out`): `[var₁'s outdim₁-or-d[1] rows] [pass-through rows] …`
@@ -197,10 +197,10 @@ function apply_delay_reducer!(
     vi = 1
     ri = 1
     @inbounds for i in 1:dim_data_total
-        if vi ≤ length(dr.vars_delay) && dr.vars_delay[vi] == i
+        if vi ≤ length(dr.vars_delayed) && dr.vars_delayed[vi] == i
             di = d[vi]
             d_block = view(Z_in, in_row:(in_row + di - 1), :)
-            if ri ≤ length(dr.vars_reduce_delay) && dr.vars_reduce_delay[ri] == i
+            if ri ≤ length(dr.vars_reduced_delay) && dr.vars_reduced_delay[ri] == i
                 outdim_k = dr.outdims[ri]
                 reduced = _predict_masked(dr.reducers[ri], d_block)
                 copyto!(view(Z_out, out_row:(out_row + outdim_k - 1), :), reduced)
@@ -243,10 +243,10 @@ function apply_delay_reducer_step!(
     vi = 1
     ri = 1
     @inbounds for i in 1:dim_data_total
-        if vi ≤ length(dr.vars_delay) && dr.vars_delay[vi] == i
+        if vi ≤ length(dr.vars_delayed) && dr.vars_delayed[vi] == i
             di = d[vi]
             block = view(z_in, in_row:(in_row + di - 1))     # length d[vi]
-            if ri ≤ length(dr.vars_reduce_delay) && dr.vars_reduce_delay[ri] == i
+            if ri ≤ length(dr.vars_reduced_delay) && dr.vars_reduced_delay[ri] == i
                 outdim_k = dr.outdims[ri]
                 reduced = _predict_masked(dr.reducers[ri], block)
                 copyto!(view(z_out, out_row:(out_row + outdim_k - 1)), reduced)

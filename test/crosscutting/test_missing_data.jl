@@ -159,9 +159,9 @@ using AbstractGPs: ColVecs, RowVecs
         zsss = StateSpaceSet(permutedims(z))
 
         prop_full = Propagator(zsss; prop_mode = ValueMode(), Δt = [1, 2, 3],
-            corr = nothing, noise = Homoscedastic(), iterations = 5)
+            correlate = nothing, noise = Homoscedastic(), iterations = 5)
         prop_sub = Propagator(zsss; prop_mode = ValueMode(), Δt = [1, 3],
-            corr = nothing, noise = Homoscedastic(), iterations = 5)
+            correlate = nothing, noise = Homoscedastic(), iterations = 5)
 
         ic_col = z[:, 20]
         zs_full_nan = hcat(ic_col, fill(NaN, P), ic_col)
@@ -232,7 +232,7 @@ using AbstractGPs: ColVecs, RowVecs
         Y_dead2[2, :] .= NaN   # dimension 2's offset is permanently unavailable
 
         rng = Random.default_rng()
-        D_out = length(fp.propagator.vars_prop)
+        D_out = length(fp.propagator.vars_propagated)
 
         samp_mix = DelayDynamics._rand_single(
             rng, fp.propagator, fp.Z, DeltaMode, ColVecs(Y_dead2), D_out, Mixture())
@@ -304,9 +304,9 @@ using AbstractGPs: ColVecs, RowVecs
         y_gap[1, [3, 17]] .= missing   # gaps only in an independent output (var 1)
 
         dec_gap = Decoder(StateSpaceSet(permutedims(z)), RowVecs(permutedims(y_gap));
-            corr = [3, 4], noise = Homoscedastic(), iterations = 5)
+            correlate = [3, 4], noise = Homoscedastic(), iterations = 5)
         dec_clean = Decoder(StateSpaceSet(permutedims(z)), RowVecs(permutedims(y));
-            decode = [3, 4], corr = [3, 4], noise = Homoscedastic(), iterations = 5)
+            decode = [3, 4], correlate = [3, 4], noise = Homoscedastic(), iterations = 5)
 
         zq = z[:, 1]
         @test Matrix(mean(dec_gap(zq); idxs = [3, 4])) ≈ Matrix(mean(dec_clean(zq))) atol=1.0e-6

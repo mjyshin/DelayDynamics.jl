@@ -172,10 +172,10 @@ function _dynamics_initial_state(
         ))
         Z0 = Matrix{F}(_to_colmajor(z0))
         D = outdim(dyn.decoder)
-        # `y0` holds the decoded rows, `vars_decode`; map them to `u` as variables
+        # `y0` holds the decoded rows, `vars_decoded`; map them to `u` as variables
         y0_raw = y0 === nothing ? fill(F(NaN), D) : _normalize_phase_y0(y0, F)
-        _check_bound(y0_raw, dyn.transform, dyn.decoder.vars_decode, "y0")
-        y0_u = _forward_rows(dyn.transform, y0_raw, dyn.decoder.vars_decode)
+        _check_bound(y0_raw, dyn.transform, dyn.decoder.vars_decoded, "y0")
+        y0_u = _forward_rows(dyn.transform, y0_raw, dyn.decoder.vars_decoded)
         y0_init = _resolve_phase_y0(dyn, Z0, y0_u, rng)
         u0 = build_initial_state(dyn, Z0, y0_init)
 
@@ -343,7 +343,7 @@ function _resolve_phase_y0(dyn::PhaseDynamics, Z, y0, rng::Random.AbstractRNG)
         resample = findall(isnan, y0)
         z_last = Vector{F}(view(Z, :, size(Z, 2)))
         fd = _untransformed(dyn.decoder)(z_last)   # a sample in u, as `y_last` holds
-        y_sample = only(rand(rng, fd; idxs = fd.decoder.vars_decode[resample]))
+        y_sample = only(rand(rng, fd; idxs = fd.decoder.vars_decoded[resample]))
         y0_resolved = Vector{F}(y0)
         y0_resolved[resample] .= y_sample
         return y0_resolved
@@ -600,7 +600,7 @@ function _state_snapshot(dyn::PhaseDynamics, u)
         y = _inverse!(collect(u.Y_buf[:, end]), dyn.transform, 1:size(u.Y_buf, 1))
         return (y = y, z = collect(u.Z_buf[:, end]))
     else
-        y = _inverse!(collect(u.y_last), dyn.transform, dyn.decoder.vars_decode)
+        y = _inverse!(collect(u.y_last), dyn.transform, dyn.decoder.vars_decoded)
         return (y = y, z = collect(u.Z_buf[:, end]))
     end
 end
@@ -707,7 +707,7 @@ function _rollout!(
 
     y_arr = Array{F, 3}(undef, filtered ? Di : D, n_save, n_traj)
     z_arr = Array{F, 3}(undef, P, n_save, n_traj)
-    idxs = filtered ? collect(1:Di) : collect(dynamics.decoder.vars_decode)
+    idxs = filtered ? collect(1:Di) : collect(dynamics.decoder.vars_decoded)
 
     save_idx = 0
     if 0 ∈ saveset

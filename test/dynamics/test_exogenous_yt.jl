@@ -12,7 +12,8 @@ const DD = DelayDynamics
     emb = Embedding(y, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
     gp_kw = (; noise = Homoscedastic(), iterations = 5)
     prop = Propagator(
-        emb, y; prop_mode = DeltaMode(), extend = false, prop = [1], Δt = 1, gp_kw...)
+        emb, y; prop_mode = DeltaMode(), extend_phase = false,
+        propagate = [1], Δt = 1, gp_kw...)
     dyn = Dynamics(emb, prop)
     @test dyn isa DataDynamics
 
@@ -101,20 +102,20 @@ const DD = DelayDynamics
     end
 
     @testset "ExtendedDataDynamics: an exogenous row feeds the extended phase" begin
-        prop_ext = Propagator(emb, y; prop_mode = DeltaMode(), extend = true,
-            prop = [1], Δt = 1, gp_kw...)
+        prop_ext = Propagator(emb, y; prop_mode = DeltaMode(), extend_phase = true,
+            propagate = [1], Δt = 1, gp_kw...)
         dyn_ext = Dynamics(emb, prop_ext)
         @test dyn_ext isa ExtendedDataDynamics
         @test_throws "row(s) [2] are not modelled" DynamicalSystem(dyn_ext, y)
         sys = DynamicalSystem(dyn_ext, y; yt = ColVecs(yt_ok))
-        Dr = length(DD._vars_extend(prop_ext))
+        Dr = length(DD._vars_extended(prop_ext))
         for j in 1:h
             step!(sys)
             u = only(sys.u)
             @test u.Y_buf[2, end] == yt_ok[2, j]
             z_top = similar(u.Z_buf, Dr)
             DD._apply_input_transform!(
-                z_top, prop_ext, view(u.Y_buf, DD._vars_extend(prop_ext), size(u.Y_buf, 2)))
+                z_top, prop_ext, view(u.Y_buf, DD._vars_extended(prop_ext), size(u.Y_buf, 2)))
             @test u.Z_buf[1:Dr, end] ≈ z_top
         end
     end
@@ -137,8 +138,8 @@ const DD = DelayDynamics
     end
 
     @testset "fully modelled rows: yt stays optional and may be short" begin
-        prop_all = Propagator(emb, y; prop_mode = DeltaMode(), extend = false,
-            prop = 1:2, Δt = 1, gp_kw...)
+        prop_all = Propagator(emb, y; prop_mode = DeltaMode(), extend_phase = false,
+            propagate = 1:2, Δt = 1, gp_kw...)
         dyn_all = Dynamics(emb, prop_all)
         yt_short = fill(NaN, 2, 1)
         yt_short[2, 1] = 0.3

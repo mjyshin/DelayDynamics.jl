@@ -63,18 +63,20 @@ using Test
     end
 
     @testset "constructor validation" begin
-        # Decoder(z, y; ...) always derives disjoint/sorted/positive vars_indep/vars_corr
+        # Decoder(z, y; ...) always derives disjoint/sorted/positive vars_independent/vars_correlated
         # internally, so these invariants can only be violated by calling the low-level
-        # positional Decoder(gp_indep, gp_corr, vars_indep, vars_corr) constructor
+        # positional Decoder(gp_independent, gp_correlated, vars_independent, vars_correlated) constructor
         # directly — still worth guarding since it's public API.
-        dec_corr = Decoder(z, Yt; noise = Homoscedastic(), corr = ResidualCopula())
-        @test dec_corr.gp_corr !== nothing
-        gp_i, gp_c = dec.gp_indep, dec_corr.gp_corr   # both outdim == n_vars == 2
+        dec_corr = Decoder(z, Yt; noise = Homoscedastic(), correlate = ResidualCopula())
+        @test dec_corr.gp_correlated !== nothing
+        gp_i, gp_c = dec.gp_independent, dec_corr.gp_correlated   # both outdim == n_vars == 2
 
         @test_throws ArgumentError Decoder(nothing, nothing, Int[], Int[])
         @test_throws ArgumentError Decoder(gp_i, gp_c, [1, 2], [2, 3])   # not disjoint
         @test_throws ArgumentError Decoder(gp_i, nothing, [0, 1], Int[])   # non-positive
         @test_throws ArgumentError Decoder(gp_i, nothing, [2, 1], Int[])   # unsorted
         @test_throws DimensionMismatch Decoder(gp_i, nothing, [1], Int[])   # length mismatch
+        @test_throws "decode must be a subset of the rows of y, got [5]" Decoder(
+            z, Yt; decode = 5, noise = Homoscedastic(), iterations = 5)
     end
 end

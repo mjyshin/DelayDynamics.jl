@@ -74,46 +74,46 @@ end
 function _build_gp_vectors(
         mode::PropMode,
         Z::AbstractMatrix, Y::AbstractMatrix,
-        vars_indep::Vector{Int}, vars_corr::Vector{Int}, coupling::MultiOutput,
+        vars_independent::Vector{Int}, vars_correlated::Vector{Int}, coupling::MultiOutput,
         Δt::Vector{Int};
         noise::NoiseModel, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace
 )
     gp_kw = (;
         noise, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
-    gps_i = isempty(vars_indep) ? nothing :
-            _fit_data_gps(mode, Z, Y, vars_indep, Δt; multi = Independent(), gp_kw...)
-    gps_c = isempty(vars_corr) ? nothing :
-            _fit_data_gps(mode, Z, Y, vars_corr, Δt; multi = coupling, gp_kw...)
-    return gps_i, gps_c
+    gps_independent = isempty(vars_independent) ? nothing :
+                      _fit_data_gps(
+        mode, Z, Y, vars_independent, Δt; multi = Independent(), gp_kw...)
+    gps_correlated = isempty(vars_correlated) ? nothing :
+                     _fit_data_gps(
+        mode, Z, Y, vars_correlated, Δt; multi = coupling, gp_kw...)
+    return gps_independent, gps_correlated
 end
 
 function _build_phase_gp_vectors(
         mode::PropMode, Z::AbstractMatrix,
-        vars_indep::Vector{Int}, vars_corr::Vector{Int}, coupling::MultiOutput,
+        vars_independent::Vector{Int}, vars_correlated::Vector{Int}, coupling::MultiOutput,
         Δt::Vector{Int};
         noise::NoiseModel, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace
 )
     gp_kw = (;
         noise, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
-    gps_i = isempty(vars_indep) ? nothing :
-            _fit_phase_gps(mode, Z, vars_indep, Δt; multi = Independent(), gp_kw...)
-    gps_c = isempty(vars_corr) ? nothing :
-            _fit_phase_gps(mode, Z, vars_corr, Δt; multi = coupling, gp_kw...)
-    return gps_i, gps_c
+    gps_independent = isempty(vars_independent) ? nothing :
+                      _fit_phase_gps(
+        mode, Z, vars_independent, Δt; multi = Independent(), gp_kw...)
+    gps_correlated = isempty(vars_correlated) ? nothing :
+                     _fit_phase_gps(
+        mode, Z, vars_correlated, Δt; multi = coupling, gp_kw...)
+    return gps_independent, gps_correlated
 end
 
 ## Data propagator constructors ##
 
-# Same expression every `all_vars`-resolving constructor below needs.
-function _resolve_vars(Y::AbstractMatrix, vars)
-    isnothing(vars) ? collect(1:size(Y, 1)) : sort(unique(collect(Int, vars)))
-end
-
-# Pure GP-fitting tail (resolves Δt/corr, runs the fit, no transform decisions), shared
-# by every data-propagator constructor after it resolves `Yt`/`all_vars`.
+# Pure GP-fitting tail (resolves Δt/correlate, runs the fit, no transform decisions), shared
+# by every data-propagator constructor after it resolves `Yt`/`vars_propagated`.
 function _build_data_propagator(
-        ::Type{PropType}, mode::PropMode, Z::AbstractMatrix, Yt::AbstractMatrix, all_vars::Vector{Int};
-        corr,
+        ::Type{PropType}, mode::PropMode, Z::AbstractMatrix,
+        Yt::AbstractMatrix, vars_propagated::Vector{Int};
+        correlate,
         Δt::Union{Int, AbstractVector{Int}},
         noise::NoiseModel,
         θ_init::NamedTuple,
@@ -127,12 +127,14 @@ function _build_data_propagator(
         show_trace::Bool
 ) where {PropType}
     Δt_vec = Δt isa Int ? [Δt] : sort(unique(collect(Int, Δt)))
-    vars_indep, vars_corr_v, coupling = _resolve_corr(all_vars, corr)
-    gps_i, gps_c = _build_gp_vectors(
-        mode, Z, Yt, vars_indep, vars_corr_v, coupling, Δt_vec;
+    vars_independent, vars_correlated, coupling = _parse_correlate(
+        vars_propagated, correlate, "data propagator rows")
+    gps_independent, gps_correlated = _build_gp_vectors(
+        mode, Z, Yt, vars_independent, vars_correlated, coupling, Δt_vec;
         noise, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace
     )
-    return PropType(gps_i, gps_c, vars_indep, vars_corr_v, Δt_vec)
+    return PropType(
+        gps_independent, gps_correlated, vars_independent, vars_correlated, Δt_vec)
 end
 
 # Wrap a fully composed propagator so its public outputs are in raw `y` units
@@ -147,8 +149,8 @@ _wrap_transf(prop, tr::RowTransform) = TransformedDataPropagator(prop, tr)
 function _data_propagator(
         ::Type{PropType}, mode::PropMode,
         z::_Input, y::_Target;
-        prop::Union{Nothing, _Rows} = nothing,
-        corr = nothing,
+        propagate::Union{Nothing, _Rows} = nothing,
+        correlate = nothing,
         transform = nothing,
         bound = nothing,
         Δt::Union{Int, AbstractVector{Int}} = 1,
@@ -167,9 +169,9 @@ function _data_propagator(
     Y_raw = _targets_to_colmajor(y)
     tr = _fit_transf(Y_raw, transform; bound)
     Yt = _align_yz(Z, _forward(tr, Y_raw))
-    all_vars = _resolve_vars(Yt, prop)
-    propagator = _build_data_propagator(PropType, mode, Z, Yt, all_vars;
-        corr, Δt, noise, θ_init, kernel, δ, δ_max,
+    vars_propagated = _parse_vars(propagate, axes(Yt, 1), "propagate", "the rows of y")
+    propagator = _build_data_propagator(PropType, mode, Z, Yt, vars_propagated;
+        correlate, Δt, noise, θ_init, kernel, δ, δ_max,
         optimizer, backend, iterations, g_tol, show_trace)
     return propagator, tr
 end
@@ -186,8 +188,8 @@ end
 # Resolves the data transform once and fits delta/value off the same `Yt`.
 function JointDataPropagator(
         z::_Input, y::_Target;
-        prop::Union{Nothing, _Rows} = nothing,
-        corr = nothing,
+        propagate::Union{Nothing, _Rows} = nothing,
+        correlate = nothing,
         transform = nothing,
         bound = nothing,
         Δt::Union{Int, AbstractVector{Int}} = 1,
@@ -206,19 +208,19 @@ function JointDataPropagator(
     Y_raw = _targets_to_colmajor(y)
     tr = _fit_transf(Y_raw, transform; bound)
     Yt = _align_yz(Z, _forward(tr, Y_raw))
-    all_vars = _resolve_vars(Yt, prop)
-    fit_kw = (; corr, Δt, noise, θ_init, kernel, δ, δ_max,
+    vars_propagated = _parse_vars(propagate, axes(Yt, 1), "propagate", "the rows of y")
+    fit_kw = (; correlate, Δt, noise, θ_init, kernel, δ, δ_max,
         optimizer, backend, iterations, g_tol, show_trace)
     delta = _build_data_propagator(
-        DataDeltaPropagator, DeltaMode(), Z, Yt, all_vars; fit_kw...)
+        DataDeltaPropagator, DeltaMode(), Z, Yt, vars_propagated; fit_kw...)
     value = _build_data_propagator(
-        DataValuePropagator, ValueMode(), Z, Yt, all_vars; fit_kw...)
+        DataValuePropagator, ValueMode(), Z, Yt, vars_propagated; fit_kw...)
     joint = JointDataPropagator(delta, value)
     return _wrap_transf(joint, tr)
 end
 
 ## Extended data propagator constructors ##
-# `extend` trains the GP(s) on `vcat(U_std, Z)`. `U_std` is `u = tr(y)` standardized
+# `extend_phase` trains the GP(s) on `vcat(U_std, Z)`. `U_std` is `u = tr(y)` standardized
 # by a `ZScoreTransform` fit fresh here, on the propagator's own (aligned) `u` — never on
 # anything belonging to an `Embedding`/`Encoder`. The fit travels inside the result
 # (`.std_extend`, see `types.jl`), so rollout can replay it (see `_input_std`,
@@ -226,9 +228,9 @@ end
 function _extended_data_propagator(
         z::_Input, y::_Target;
         prop_mode::PropMode,
-        prop::Union{Nothing, _Rows} = nothing,
-        vars_extend::Union{Nothing, AbstractVector{Int}} = nothing,
-        corr = nothing,
+        propagate::Union{Nothing, _Rows} = nothing,
+        vars_extended::Union{Nothing, AbstractVector{Int}} = nothing,
+        correlate = nothing,
         transform = nothing,
         bound = nothing,
         Δt::Union{Int, AbstractVector{Int}} = 1,
@@ -249,36 +251,33 @@ function _extended_data_propagator(
     Y = _align_yz(Z, _forward(tr, Y_raw))   # `u`, aligned with `Z`
     std, Y_std = _fit_std(Y)
 
-    vars_extend = isnothing(vars_extend) ? collect(1:size(Y, 1)) :
-                  sort(unique(Int.(vars_extend)))
-    issubset(vars_extend, 1:size(Y, 1)) || throw(ArgumentError(
-        "vars_extend must be a subset of 1:$(size(Y, 1)), got $vars_extend"))
-    isempty(vars_extend) && throw(ArgumentError(
-        "vars_extend must be non-empty — an ExtendedData*Propagator always prepends at " *
-        "least one raw variable; use extend=false for a plain propagator"))
-    Z_ext = vcat(view(Y_std, vars_extend, :), Z)
-    std_ext = _slice_std(std, vars_extend)  # what gets stored/replayed at rollout time
+    vars_extended = _parse_vars(vars_extended, axes(Y, 1), "extend_phase", "the rows of y")
+    isempty(vars_extended) && throw(ArgumentError(
+        "vars_extended must be non-empty — an ExtendedData*Propagator always prepends at " *
+        "least one raw variable; use extend_phase=false for a plain propagator"))
+    Z_ext = vcat(view(Y_std, vars_extended, :), Z)
+    std_extend = _slice_std(std, vars_extended)  # what gets stored/replayed at rollout time
 
-    all_vars = _resolve_vars(Y, prop)
+    vars_propagated = _parse_vars(propagate, axes(Y, 1), "propagate", "the rows of y")
     Yt = Y
-    fit_kw = (; corr, Δt, noise, θ_init, kernel, δ, δ_max,
+    fit_kw = (; correlate, Δt, noise, θ_init, kernel, δ, δ_max,
         optimizer, backend, iterations, g_tol, show_trace)
 
     if prop_mode isa JointMode
         delta = _build_data_propagator(
-            DataDeltaPropagator, DeltaMode(), Z_ext, Yt, all_vars; fit_kw...)
+            DataDeltaPropagator, DeltaMode(), Z_ext, Yt, vars_propagated; fit_kw...)
         value = _build_data_propagator(
-            DataValuePropagator, ValueMode(), Z_ext, Yt, all_vars; fit_kw...)
+            DataValuePropagator, ValueMode(), Z_ext, Yt, vars_propagated; fit_kw...)
         joint = JointExtendedDataPropagator(
-            ExtendedDataDeltaPropagator(delta, std_ext, vars_extend),
-            ExtendedDataValuePropagator(value, std_ext, vars_extend))
+            ExtendedDataDeltaPropagator(delta, std_extend, vars_extended),
+            ExtendedDataValuePropagator(value, std_extend, vars_extended))
         return _wrap_transf(joint, tr)
     end
     PropType = prop_mode isa DeltaMode ? DataDeltaPropagator : DataValuePropagator
     WrapType = prop_mode isa DeltaMode ? ExtendedDataDeltaPropagator :
                ExtendedDataValuePropagator
-    raw = _build_data_propagator(PropType, prop_mode, Z_ext, Yt, all_vars; fit_kw...)
-    wrapped = WrapType(raw, std_ext, vars_extend)
+    raw = _build_data_propagator(PropType, prop_mode, Z_ext, Yt, vars_propagated; fit_kw...)
+    wrapped = WrapType(raw, std_extend, vars_extended)
     return _wrap_transf(wrapped, tr)
 end
 
@@ -286,8 +285,8 @@ end
     JointExtendedDataPropagator(z, y; kwargs...)
 
 Standalone convenience constructor. It is equivalent to `Propagator(z, y;
-prop_mode=JointMode(), extend=true, kwargs...)`. See [`Propagator`](@ref) for the
-`extend` mechanism.
+prop_mode=JointMode(), extend_phase=true, kwargs...)`. See [`Propagator`](@ref) for the
+`extend_phase` mechanism.
 
 Note: the `Propagator(embedding::Embedding, y; ...)` method of the same name/family
 (`JointExtendedDataPropagator(embedding, y; ...)`, `propagation/fit.jl`) can return a plain
@@ -296,7 +295,7 @@ method has no such downgrade: it has no `Embedding` in scope to check against, s
 always returns a genuinely extended propagator.
 """
 function JointExtendedDataPropagator(z::_Input, y::_Target; kwargs...)
-    Propagator(z, y; prop_mode = JointMode(), extend = true, kwargs...)
+    Propagator(z, y; prop_mode = JointMode(), extend_phase = true, kwargs...)
 end
 
 ## Phase propagator constructors ##
@@ -304,7 +303,7 @@ end
 function _phase_propagator(
         ::Type{PropType}, mode::PropMode,
         z::_Input;
-        corr = nothing,
+        correlate = nothing,
         Δt::Union{Int, AbstractVector{Int}} = 1,
         noise::NoiseModel = ImprovedMLHGP(),
         θ_init::NamedTuple = NamedTuple(),
@@ -319,14 +318,16 @@ function _phase_propagator(
 ) where {PropType}
     Z = _to_colmajor(z)
     P = size(Z, 1)
-    all_vars = collect(1:P)
+    vars_out = collect(1:P)
     Δt_vec = Δt isa Int ? [Δt] : sort(unique(collect(Int, Δt)))
-    vars_indep, vars_corr_v, coupling = _resolve_corr(all_vars, corr)
-    gps_i, gps_c = _build_phase_gp_vectors(
-        mode, Z, vars_indep, vars_corr_v, coupling, Δt_vec;
+    vars_independent, vars_correlated, coupling = _parse_correlate(
+        vars_out, correlate, "phase propagator coordinates")
+    gps_independent, gps_correlated = _build_phase_gp_vectors(
+        mode, Z, vars_independent, vars_correlated, coupling, Δt_vec;
         noise, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace
     )
-    return PropType(gps_i, gps_c, vars_indep, vars_corr_v, Δt_vec)
+    return PropType(
+        gps_independent, gps_correlated, vars_independent, vars_correlated, Δt_vec)
 end
 
 function PhaseDeltaPropagator(z::_Input; kwargs...)
@@ -352,20 +353,20 @@ function _gp_kw(;
 end
 
 """
-    Propagator(z, y; prop_mode=JointMode(), prop=nothing, corr=nothing, extend=false, …)
-    Propagator(z;    prop_mode=JointMode(), corr=nothing, …)
-    Propagator(embedding, y; prop_mode=JointMode(), prop=nothing, corr=nothing, extend=nothing, …)
+    Propagator(z, y; prop_mode=JointMode(), propagate=nothing, correlate=nothing, extend_phase=false, …)
+    Propagator(z;    prop_mode=JointMode(), correlate=nothing, …)
+    Propagator(embedding, y; prop_mode=JointMode(), propagate=nothing, correlate=nothing, extend_phase=nothing, …)
 
 Fit a propagator.
 
 - `prop_mode::`[`PropMode`](@ref): rollout rule ([`DeltaMode`](@ref) /
   [`ValueMode`](@ref) / [`JointMode`](@ref)).
-- `prop`: the rows of `y` to propagate (`Int` or vector). Default `nothing`, all rows.
-- `corr`: which outputs to couple, and how. `nothing` (default) trains independent GPs. A
+- `propagate`: the rows of `y` to propagate (`Int` or vector). Default `nothing`, all rows.
+- `correlate`: which outputs to couple, and how. `nothing` (default) trains independent GPs. A
   [`MultiOutput`](@ref) spec ([`ResidualCopula`](@ref)`()`, [`ResidualPCA`](@ref)`()`)
   couples every output; rows (at least 2) couple those rows with `ResidualCopula()`;
   `rows => spec` couples those rows with `spec`. The other outputs use independent GPs.
-- `extend`: train the GP(s) on `vcat(Y_std, z)` instead of just `z`. `false` (default)
+- `extend_phase`: train the GP(s) on `vcat(Y_std, z)` instead of just `z`. `false` (default)
   does not extend, `true` extends with every row of `y`, and rows extend with those rows.
   `Y_std` is `y` standardized by a `ZScoreTransform` fit here, from `y` alone. Returns an
   [`ExtendedDataDeltaPropagator`](@ref)/[`ExtendedDataValuePropagator`](@ref)/
@@ -386,9 +387,9 @@ GP training: `noise::`[`NoiseModel`](@ref) (default
 
 Fits a data propagator on `embedding.z`. It inherits `embedding`'s fitted `transform`
 (`embedding.encoder.transform`), so `y` is raw data, as for `Embedding`; passing a `transform`
-here throws `ArgumentError`. `extend` defaults to `nothing` here:
+here throws `ArgumentError`. `extend_phase` defaults to `nothing` here:
 
-| `extend` | Rows prepended |
+| `extend_phase` | Rows prepended |
 |---|---|
 | `nothing` (default) | the variables `embedding.encoder` reduced; none (plain propagator) if it reduced nothing |
 | `true` | the same, but with a `@warn` if `embedding.encoder` reduced nothing |
@@ -405,9 +406,9 @@ function Propagator(
         z::_Input,
         y::_Target;
         prop_mode::PropMode = JointMode(),
-        prop::Union{Nothing, _Rows} = nothing,
-        corr = nothing,
-        extend::Union{Nothing, Bool, _Rows} = false,
+        propagate::Union{Nothing, _Rows} = nothing,
+        correlate = nothing,
+        extend_phase::Union{Nothing, Bool, _Rows} = false,
         transform = nothing,
         bound = nothing,
         Δt::Union{Int, AbstractVector{Int}} = 1,
@@ -422,19 +423,19 @@ function Propagator(
         g_tol::Union{Nothing, Real} = nothing,
         show_trace::Bool = false
 )
-    kw = (; prop,
-        corr,
+    kw = (; propagate,
+        correlate,
         transform,
         bound,
         Δt,
         noise,
         _gp_kw(; θ_init, kernel, δ, δ_max, optimizer,
             backend, iterations, g_tol, show_trace)...)
-    if extend isa _Rows
+    if extend_phase isa _Rows
         return _extended_data_propagator(
-            z, y; prop_mode, vars_extend = _extend_rows(extend), kw...)
+            z, y; prop_mode, vars_extended = _parse_extend_phase(extend_phase), kw...)
     end
-    extend === true && return _extended_data_propagator(z, y; prop_mode, kw...)
+    extend_phase === true && return _extended_data_propagator(z, y; prop_mode, kw...)
     if prop_mode isa DeltaMode
         return DataDeltaPropagator(z, y; kw...)
     elseif prop_mode isa ValueMode
@@ -444,18 +445,19 @@ function Propagator(
     end
 end
 
-# Normalize explicit `extend` rows; an empty selection is `extend = false`
-function _extend_rows(extend::_Rows)
-    rows = extend isa Int ? [extend] : sort(unique(collect(Int, extend)))
-    isempty(rows) && throw(ArgumentError(
-        "extend = [] prepends nothing; use extend = false for a plain propagator"))
-    return rows
+# Normalize explicit `extend_phase` rows; an empty selection is `extend_phase = false`
+function _parse_extend_phase(extend_phase::_Rows)
+    vars_extended = extend_phase isa Int ? [extend_phase] :
+                    sort(unique(collect(Int, extend_phase)))
+    isempty(vars_extended) && throw(ArgumentError(
+        "extend_phase = [] prepends nothing; use extend_phase = false for a plain propagator"))
+    return vars_extended
 end
 
 function Propagator(
         z::_Input;
         prop_mode::PropMode = JointMode(),
-        corr = nothing,
+        correlate = nothing,
         Δt::Union{Int, AbstractVector{Int}} = 1,
         noise::NoiseModel = ImprovedMLHGP(),
         θ_init::NamedTuple = NamedTuple(),
@@ -468,7 +470,7 @@ function Propagator(
         g_tol::Union{Nothing, Real} = nothing,
         show_trace::Bool = false
 )
-    kw = (; corr,
+    kw = (; correlate,
         Δt,
         noise,
         _gp_kw(; θ_init, kernel, δ, δ_max, optimizer,
@@ -486,9 +488,9 @@ function Propagator(
         embedding::Embedding,
         y::_Target;
         prop_mode::PropMode = JointMode(),
-        prop::Union{Nothing, _Rows} = nothing,
-        corr = nothing,
-        extend::Union{Nothing, Bool, _Rows} = nothing,
+        propagate::Union{Nothing, _Rows} = nothing,
+        correlate = nothing,
+        extend_phase::Union{Nothing, Bool, _Rows} = nothing,
         transform = nothing,
         Δt::Union{Int, AbstractVector{Int}} = 1,
         noise::NoiseModel = ImprovedMLHGP(),
@@ -505,32 +507,34 @@ function Propagator(
     _check_inherited_transform(transform, "Propagator")
     gp_kw = _gp_kw(;
         θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
-    kw = (; prop_mode, prop, corr, transform = embedding.encoder.transform, Δt, noise,
+    kw = (; prop_mode, propagate, correlate,
+        transform = embedding.encoder.transform, Δt, noise,
         gp_kw...)
 
-    extend === false && return Propagator(embedding.z, y; extend = false, kw...)
-    if extend isa _Rows
-        rows = _extend_rows(extend)
-        raw = setdiff(rows, _reduced_vars(embedding.encoder))
-        isempty(raw) || @warn "extend rows $raw already appear unreduced in the phase " *
-              "representation `embedding.z`; they are prepended again."
-        return _extended_data_propagator(embedding.z, y; vars_extend = rows, kw...)
+    extend_phase === false && return Propagator(embedding.z, y; extend_phase = false, kw...)
+    if extend_phase isa _Rows
+        vars_extended = _parse_extend_phase(extend_phase)
+        raw = setdiff(vars_extended, _vars_reduced(embedding.encoder))
+        isempty(raw) ||
+            @warn "extend_phase rows $raw already appear unreduced in the phase " *
+                  "representation `embedding.z`; they are prepended again."
+        return _extended_data_propagator(embedding.z, y; vars_extended, kw...)
     end
 
-    vars_extend = _reduced_vars(embedding.encoder)
-    if isempty(vars_extend)
-        if extend === true
-            @warn "extend=true has no effect for this Embedding: every input " *
+    vars_extended = _vars_reduced(embedding.encoder)
+    if isempty(vars_extended)
+        if extend_phase === true
+            @warn "extend_phase=true has no effect for this Embedding: every input " *
                   "variable already appears unreduced in the phase representation `embedding.z` " *
                   "— returning a plain (non-extended) propagator instead."
         end
-        return Propagator(embedding.z, y; extend = false, kw...)
+        return Propagator(embedding.z, y; extend_phase = false, kw...)
     end
-    return _extended_data_propagator(embedding.z, y; vars_extend, kw...)
+    return _extended_data_propagator(embedding.z, y; vars_extended, kw...)
 end
 
 Propagator(embedding::Embedding; kwargs...) = Propagator(embedding.z; kwargs...)
 
 function JointExtendedDataPropagator(embedding::Embedding, y::_Target; kwargs...)
-    return Propagator(embedding, y; prop_mode = JointMode(), extend = true, kwargs...)
+    return Propagator(embedding, y; prop_mode = JointMode(), extend_phase = true, kwargs...)
 end

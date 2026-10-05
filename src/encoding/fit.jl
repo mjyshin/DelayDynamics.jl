@@ -83,7 +83,7 @@ end
 ## Fitting helpers ##
 # Each returns `(stage, out)`: a fitted stage or `NoStage()`, and the data after applying
 # it. `_fit_std` itself lives in preproc/standardize.jl, shared with the propagator's
-# `extend` fitting.
+# `extend_phase` fitting.
 
 ## Reducer specs ##
 # SciML/MLJ-style spec objects selecting the dimensionality-reduction stage. Pass as
@@ -404,61 +404,61 @@ function _fit_delay_reducer(
 end
 
 """
-    _fit_phase_reducer(Z_in, specs, groups_idx, spans, dim_data) -> (PhaseReducer or NoStage, Z)
+    _fit_phase_reducer(Z_in, specs, vars_reduced_phase, spans, dim_data) -> (PhaseReducer or NoStage, Z)
 
 Fit `specs[k]` independently on the pooled rows of `Z_in` named by
-`groups_idx[k]`. An empty group is dropped silently; a 1-row group is
+`vars_reduced_phase[k]`. An empty group is dropped silently; a 1-row group is
 dropped with a `@warn` (reducing one row is meaningless) — either way its
-variables fall through to `rest_ranges`. Returns `NoStage`/`Z_in` unchanged
+variables fall through to `pos_passthrough`. Returns `NoStage`/`Z_in` unchanged
 if every group degenerates.
 """
 function _fit_phase_reducer(
         Z_in::AbstractMatrix{T}, specs::Vector{<:Reducer},
-        groups_idx::Vector{Vector{Int}}, spans::Vector{UnitRange{Int}}, dim_data::Int
+        vars_reduced_phase::Vector{Vector{Int}}, spans::Vector{UnitRange{Int}}, dim_data::Int
 ) where {T <: AbstractFloat}
     n = size(Z_in, 2)
-    kept_sel_ranges = Vector{UnitRange{Int}}[]
-    kept_groups = Vector{Int}[]
+    kept_pos = Vector{UnitRange{Int}}[]
+    kept_vars = Vector{Int}[]
     kept_specs = Reducer[]
     claimed = Int[]
-    for (k, g) in enumerate(groups_idx)
-        sr = _merge_var_ranges(spans, g)
-        nsel = sum(length, sr; init = 0)
-        if nsel == 0
+    for (k, g) in enumerate(vars_reduced_phase)
+        pos = _merge_var_ranges(spans, g)
+        n_pos = sum(length, pos; init = 0)
+        if n_pos == 0
             continue
-        elseif nsel == 1
+        elseif n_pos == 1
             @warn "reduce_phase group $k (vars $g) needs more than 1 pooled row to " *
                   "reduce (got 1); skipping — kept at raw (unreduced) value."
             continue
         end
-        push!(kept_sel_ranges, sr)
-        push!(kept_groups, g)
+        push!(kept_pos, pos)
+        push!(kept_vars, g)
         push!(kept_specs, specs[k])
         append!(claimed, g)
     end
-    rest_ranges = _merge_var_ranges(spans, sort(setdiff(1:dim_data, claimed)))
-    isempty(kept_sel_ranges) && return _NO, copy(Z_in)
+    pos_passthrough = _merge_var_ranges(spans, sort(setdiff(1:dim_data, claimed)))
+    isempty(kept_pos) && return _NO, copy(Z_in)
 
-    Zsels = Vector{Any}(undef, length(kept_sel_ranges))
-    for (i, sr) in enumerate(kept_sel_ranges)
-        nsel = sum(length, sr; init = 0)
-        Zsels[i] = length(sr) == 1 ? view(Z_in, only(sr), :) :
-                   _gather_ranges!(Matrix{T}(undef, nsel, n), Z_in, sr)
+    Z_groups = Vector{Any}(undef, length(kept_pos))
+    for (i, pos) in enumerate(kept_pos)
+        n_pos = sum(length, pos; init = 0)
+        Z_groups[i] = length(pos) == 1 ? view(Z_in, only(pos), :) :
+                      _gather_ranges!(Matrix{T}(undef, n_pos, n), Z_in, pos)
     end
     reducers = [_fit_one_reducer(kept_specs[i],
-                    _finite_columns(Zsels[i],
+                    _finite_columns(Z_groups[i],
                         "reduce_phase group $i (see `Embedding`'s docstring)"))
-                for i in eachindex(kept_sel_ranges)]
-    pr = PhaseReducer(T, kept_groups, kept_sel_ranges, reducers, rest_ranges)
+                for i in eachindex(kept_pos)]
+    pr = PhaseReducer(T, kept_vars, kept_pos, reducers, pos_passthrough)
 
     Z = Matrix{T}(undef, pr.outdim, n)
     row = 1
-    for (i, Zsel) in enumerate(Zsels)
+    for (i, Z_group) in enumerate(Z_groups)
         od = pr.outdims[i]
-        copyto!(view(Z, row:(row + od - 1), :), _predict_masked(pr.reducers[i], Zsel))
+        copyto!(view(Z, row:(row + od - 1), :), _predict_masked(pr.reducers[i], Z_group))
         row += od
     end
-    _gather_ranges!(view(Z, row:pr.outdim, :), Z_in, rest_ranges)
+    _gather_ranges!(view(Z, row:pr.outdim, :), Z_in, pos_passthrough)
     return pr, Z
 end
 
@@ -489,25 +489,26 @@ end
 function _apply_delay_reducer_alloc(
         dr::DelayReducer{T, R}, Z_in::AbstractMatrix{T}, d::Vector{Int}, dim_data::Int
 ) where {T, R}
-    rrows = _after_reducer_rows(dr, dim_data, dr.vars_delay, d)
-    Z_out = Matrix{T}(undef, rrows, size(Z_in, 2))
+    n_z_delay = _n_z_delay(dr, dim_data, dr.vars_delayed, d)
+    Z_out = Matrix{T}(undef, n_z_delay, size(Z_in, 2))
     apply_delay_reducer!(Z_out, dr, Z_in, d, dim_data)
     return Z_out
 end
 
 """
-    _drop_unit_windows(delay, d, τ, vars_delay, specs) -> (delay, d, τ, vars_delay, specs)
+    _drop_unit_windows(delay, d, τ, vars_reduced_delay, specs)
+    -> (delay, d, τ, vars_reduced_delay, specs)
 
-Remove every variable with `d == 1` from `delay`, `d`, `τ`, and `vars_delay` (with its
+Remove every variable with `d == 1` from `delay`, `d`, `τ`, and `vars_reduced_delay` (with its
 paired entry of `specs`, unless `specs` is `nothing`). A one-row window is the same row as a
 variable outside `delay`, so `d=[3, 1, 3]` and `d=3, delay=[1, 3]` fit the same `Encoder`.
 """
-function _drop_unit_windows(delay, d, τ, vars_delay, specs)
+function _drop_unit_windows(delay, d, τ, vars_reduced_delay, specs)
     keep = d .> 1
     kept_delay = delay[keep]
-    keep_vars = in(kept_delay).(vars_delay)
-    return (kept_delay, d[keep], τ[keep], vars_delay[keep_vars],
-        isnothing(specs) ? nothing : specs[keep_vars])
+    keep_reduced = in(kept_delay).(vars_reduced_delay)
+    return (kept_delay, d[keep], τ[keep], vars_reduced_delay[keep_reduced],
+        isnothing(specs) ? nothing : specs[keep_reduced])
 end
 
 function _normalise_delay(delay, dim_data::Int)
@@ -552,24 +553,7 @@ function _normalise_delay_dτ(x, n::Int, paramname::AbstractString)
 end
 
 """
-    _normalise_vars(vars, base_vec, var_name, base_name) -> Vector{Int}
-
-Normalize a `reduce_delay`/`reduce_phase` row selector. `nothing` means "everything
-in `base_vec`"; otherwise sorts and dedupes, and requires a subset of
-`base_vec`.
-"""
-function _normalise_vars(
-        vars, base_vec::Vector{Int}, var_name::AbstractString, base_name::AbstractString
-)
-    isnothing(vars) && return copy(base_vec)
-    v = vars isa Int ? [vars] : sort(unique(Int.(vars)))
-    issubset(v, base_vec) ||
-        throw(ArgumentError("$var_name must be a subset of $base_name, got $v"))
-    return v
-end
-
-"""
-    _is_multi_group(vars_phase) -> Bool
+    _is_multi_group(rows) -> Bool
 
 The parsed `reduce_phase` rows specify multiple independent groups when it's a vector
 containing at least one `AbstractVector` element (e.g. `[[1,2],[3,4]]`, or
@@ -582,18 +566,18 @@ _is_multi_group(::Any) = false
 _is_multi_group(v::AbstractVector) = !isempty(v) && any(x -> x isa AbstractVector, v)
 
 """
-    _normalise_phase_groups(vars_phase, dim_data) -> Vector{Vector{Int}}
+    _normalise_phase_groups(rows, dim_data) -> Vector{Vector{Int}}
 
 Normalize the parsed `reduce_phase` rows into ≥1 disjoint, sorted, deduped groups. A vector
 containing any `AbstractVector` element becomes multiple independent
 groups; bare integers among them become singleton groups (`5` → `[5]`).
 """
-function _normalise_phase_groups(vars_phase, dim_data::Int)
-    if !_is_multi_group(vars_phase)
-        return [_normalise_vars(vars_phase, collect(1:dim_data), "reduce_phase", "1:dim_data")]
+function _normalise_phase_groups(rows, dim_data::Int)
+    if !_is_multi_group(rows)
+        return [_parse_vars(rows, 1:dim_data, "reduce_phase", "1:dim_data")]
     end
     groups = Vector{Int}[]
-    for g in vars_phase
+    for g in rows
         gv = g isa Integer ? [Int(g)] : sort(unique(Int.(g)))
         push!(groups, gv)
     end
@@ -611,7 +595,7 @@ function _normalise_phase_groups(vars_phase, dim_data::Int)
 end
 
 """
-    _normalise_phase_reducers(reducer_phase, n_groups) -> Vector{<:Reducer}
+    _normalise_phase_reducers(reducer, n_groups) -> Vector{<:Reducer}
 
 Pair the parsed `reduce_phase` reducer(s) with `n_groups` groups. A scalar `Reducer` broadcasts
 to every group; a `Vector{<:Reducer}` must match `n_groups` and pairs
@@ -626,11 +610,11 @@ function _normalise_phase_reducers(specs::AbstractVector{<:Reducer}, n_groups::I
 end
 
 """
-    _normalise_delay_reducers(reducer_delay, n) -> Vector{<:Reducer}
+    _normalise_delay_reducers(reducer, n) -> Vector{<:Reducer}
 
 Pair the parsed `reduce_delay` reducer(s) with `n` rows (no grouping, unlike
 [`_normalise_phase_reducers`](@ref)). A scalar broadcasts; a `Vector` (sorted by row by
-`_parse_reduce_delay`) must match `n` and pairs positionally.
+`_split_reduce_delay`) must match `n` and pairs positionally.
 """
 _normalise_delay_reducers(spec::Reducer, n::Int) = fill(spec, n)
 function _normalise_delay_reducers(specs::AbstractVector{<:Reducer}, n::Int)
@@ -641,21 +625,21 @@ function _normalise_delay_reducers(specs::AbstractVector{<:Reducer}, n::Int)
 end
 
 ## Reduction keyword parsing ##
-# `reduce_delay`/`reduce_phase` are parsed into the `(reducer, rows)` pairs the fit
-# helpers below take.
+# `_split_*` splits a keyword into `(reducer, rows)` as written; `_parse_*` also checks the
+# rows and pairs one reducer with each variable (delay) or group (phase).
 
-function _parse_reduce_delay(x)
+function _split_reduce_delay(x)
     _parse_rowspec(x, Reducer, "reduce_delay", "reducer", PCAReducer(),
         "reduce_delay reduces each delayed row on its own, so it takes a flat list of " *
         "rows; to pool rows, use `reduce_phase`")
 end
 
-_parse_reduce_phase(::Nothing) = (nothing, nothing)
-_parse_reduce_phase(r::Reducer) = (r, nothing)
-_parse_reduce_phase(rows::_Rows) = isempty(rows) ? (nothing, nothing) : (PCAReducer(), rows)
-_parse_reduce_phase(p::Pair{<:AbstractVector, <:Reducer}) = (p.second, p.first)
-_parse_reduce_phase(p::Pair{Int, <:Reducer}) = (p.second, p.first)
-function _parse_reduce_phase(v::AbstractVector)
+_split_reduce_phase(::Nothing) = (nothing, nothing)
+_split_reduce_phase(r::Reducer) = (r, nothing)
+_split_reduce_phase(rows::_Rows) = isempty(rows) ? (nothing, nothing) : (PCAReducer(), rows)
+_split_reduce_phase(p::Pair{<:AbstractVector, <:Reducer}) = (p.second, p.first)
+_split_reduce_phase(p::Pair{Int, <:Reducer}) = (p.second, p.first)
+function _split_reduce_phase(v::AbstractVector)
     isempty(v) && return (nothing, nothing)
     groups, reducers = Vector{Int}[], Reducer[]
     for e in v
@@ -675,9 +659,23 @@ function _parse_reduce_phase(v::AbstractVector)
     end
     return (reducers, groups)
 end
-function _parse_reduce_phase(x)
+function _split_reduce_phase(x)
     throw(ArgumentError("reduce_phase takes `nothing`, a reducer, rows, groups, a " *
                         "`groups => reducer` pair, or a vector of groups and pairs; got $(repr(x))"))
+end
+
+function _parse_reduce_delay(reduce_delay, delay_vec::Vector{Int})
+    reducer, rows = _split_reduce_delay(reduce_delay)
+    isnothing(reducer) && return (nothing, Int[])
+    vars = _parse_vars(rows, delay_vec, "reduce_delay rows", "delay")
+    return (_normalise_delay_reducers(reducer, length(vars)), vars)
+end
+
+function _parse_reduce_phase(reduce_phase, dim_data::Int)
+    reducer, rows = _split_reduce_phase(reduce_phase)
+    isnothing(reducer) && return (nothing, Vector{Int}[])
+    groups = _normalise_phase_groups(rows, dim_data)
+    return (_normalise_phase_reducers(reducer, length(groups)), groups)
 end
 
 ## Core fit entry point ##
@@ -729,7 +727,7 @@ dropped with a `@warn`.
 ## Keywords
 
 - `delay`: which rows to delay-embed. `nothing`/`[]` skips it entirely. A variable
-  with `d = 1` is dropped from the stored `vars_delay`, `d`, and `τ`.
+  with `d = 1` is dropped from the stored `vars_delayed`, `d`, and `τ`.
 - `transform=nothing`: per-variable data transform, with the grammar of `reduce_delay`:
   one function for every row, `rows => f`, or a vector of such pairs (e.g.
   `[[1, 3] => asinh, 2 => log]`). Row `i` becomes `f(y / sᵢ)`, `sᵢ` the standard deviation
@@ -762,10 +760,9 @@ function _fit_embedding(
         reduce_delay = PCAReducer(),
         reduce_phase = nothing
 ) where {T <: AbstractFloat}
-    reducer_delay, vars_delay = _parse_reduce_delay(reduce_delay)
-    reducer_phase, vars_phase = _parse_reduce_phase(reduce_phase)
     dim_data = size(Y, 1)
     N = size(Y, 2)
+    specs_phase, vars_reduced_phase = _parse_reduce_phase(reduce_phase, dim_data)
 
     (d isa AbstractVector || τ isa AbstractVector) &&
         _check_sorted_unique_for_pairing(delay, "delay")
@@ -777,40 +774,35 @@ function _fit_embedding(
     n > 0 || throw(ArgumentError("Y must have more than delay_window(d,τ)-1 = " *
                         "$(delay_window(d_vec, τ_vec) - 1) columns"))
 
-    vars_delay_vec = _normalise_vars(vars_delay, delay_vec, "reduce_delay rows", "delay")
-    specs_delay = isnothing(reducer_delay) ? nothing :
-                  _normalise_delay_reducers(reducer_delay, length(vars_delay_vec))
-    delay_vec, d_vec, τ_vec, vars_delay_vec, specs_delay = _drop_unit_windows(
-        delay_vec, d_vec, τ_vec, vars_delay_vec, specs_delay)
+    specs_delay, vars_reduced_delay = _parse_reduce_delay(reduce_delay, delay_vec)
+    delay_vec, d_vec, τ_vec, vars_reduced_delay, specs_delay = _drop_unit_windows(
+        delay_vec, d_vec, τ_vec, vars_reduced_delay, specs_delay)
 
     a0 = _fit_transf(Y, transform; bound)
     s0, Y_std = _fit_std(_forward(a0, Y))
 
-    drows = delay_rows(dim_data, delay_vec, d_vec)
-    X = Matrix{T}(undef, drows, n)
+    n_x = delay_rows(dim_data, delay_vec, d_vec)
+    X = Matrix{T}(undef, n_x, n)
     delay_embed!(X, Y_std, d_vec, τ_vec, delay_vec)
 
-    r0, Z_delay = if isnothing(reducer_delay)
+    r0, Z_delay = if isnothing(specs_delay)
         (_NO, copy(X))
     else
-        _fit_delay_reducer(X, delay_vec, vars_delay_vec, dim_data, d_vec, specs_delay)
+        _fit_delay_reducer(X, delay_vec, vars_reduced_delay, dim_data, d_vec, specs_delay)
     end
 
     # Standardize between the two reducers only when it earns its keep: a real delay
     # reduction happened AND a phase reducer follows. Otherwise the mandatory std_phase
     # below already standardizes this data.
-    s1, Z_delay = (r0 isa DelayReducer && !isnothing(reducer_phase)) ?
+    s1, Z_delay = (r0 isa DelayReducer && !isnothing(specs_phase)) ?
                   _fit_std(Z_delay) : (_NO, Z_delay)
 
-    r1, Z_phase = if isnothing(reducer_phase)
+    r1, Z_phase = if isnothing(specs_phase)
         (_NO, copy(Z_delay))
     else
-        r0_vars = r0 isa DelayReducer ? r0.vars_reduce_delay : Int[]
-        r0_outdims = r0 isa DelayReducer ? r0.outdims : Int[]
-        spans = _var_row_spans(dim_data, delay_vec, r0_vars, r0_outdims, d_vec)
-        groups_idx = _normalise_phase_groups(vars_phase, dim_data)
-        specs = _normalise_phase_reducers(reducer_phase, length(groups_idx))
-        _fit_phase_reducer(Z_delay, specs, groups_idx, spans, dim_data)
+        spans = _var_row_spans(dim_data, delay_vec, _vars_reduced_delay(r0),
+            _outdims_reduced_delay(r0), d_vec)
+        _fit_phase_reducer(Z_delay, specs_phase, vars_reduced_phase, spans, dim_data)
     end
 
     s2, Z_final = _fit_std(Z_phase)

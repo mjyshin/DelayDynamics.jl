@@ -22,15 +22,15 @@ const DD = DelayDynamics
         @test DD._fit_transf(D2, nothing) isa DD.NoStage
         @test DD._fit_transf(D2, identity) isa DD.NoStage
         tr = DD._fit_transf(D2, log)
-        @test tr.rows == [1, 2]
+        @test tr.vars_transformed == [1, 2]
         tr = DD._fit_transf(D2, 2 => log)
-        @test tr.rows == [2]
+        @test tr.vars_transformed == [2]
         tr = DD._fit_transf(D2, [2 => log, 1 => asinh])
-        @test tr.rows == [1, 2] && tr.fs[1].f === asinh && tr.fs[2].f === log
+        @test tr.vars_transformed == [1, 2] && tr.fs[1].f === asinh && tr.fs[2].f === log
         tr = DD._fit_transf(D2, [[1] => asinh, 2 => x -> x^2])   # mixed pair types
-        @test tr.rows == [1, 2] && tr.fs[1].f === asinh
+        @test tr.vars_transformed == [1, 2] && tr.fs[1].f === asinh
         tr = DD._fit_transf(D2, [[1, 2] => sqrt])
-        @test tr.rows == [1, 2]
+        @test tr.vars_transformed == [1, 2]
         @test tr.s ≈ vec(std(D2; dims = 2))
         @test_throws "need a function" DD._fit_transf(D2, [1, 2])
         @test_throws "names a row twice" DD._fit_transf(D2, [1 => log, [1, 2] => asinh])
@@ -175,11 +175,14 @@ const DD = DelayDynamics
     yu = StateSpaceSet(U)
     back(A) = exp.(A) .* s     # u → raw, rows = variables
 
-    @testset "DataDynamics (extend = $extend) rollout ≡ hand-transformed" for extend in (false, true)
-        # `extend` needs a delay reducer to have anything to prepend
+    @testset "DataDynamics (extend_phase = $extend) rollout ≡ hand-transformed" for extend in (false, true)
+        # `extend_phase` needs a delay reducer to have anything to prepend
         kw = extend ? (; reduce_delay = PCAReducer()) : emb_kw
-        dyn = DataDynamics(y, 3; transform = log, extend, kw..., gp_kw...)
-        dyn_u = DataDynamics(yu, 3; extend, kw..., gp_kw...)
+        dyn = Dynamics(
+            y, 3; prop_space = DataSpace(; extend_phase = extend), transform = log,
+            kw..., gp_kw...)
+        dyn_u = Dynamics(
+            yu, 3; prop_space = DataSpace(; extend_phase = extend), kw..., gp_kw...)
         @test (dyn isa ExtendedDataDynamics) == extend
         # the user's case: the stored embedding keeps its transform and maps raw data
         @test dyn.embedding.encoder.transform isa DD.RowTransform
@@ -211,12 +214,14 @@ const DD = DelayDynamics
     end
 
     @testset "PhaseDynamics rollouts in raw units" begin
-        dyn = PhaseDynamics(y, 3; transform = log, emb_kw..., gp_kw...)
+        dyn = Dynamics(
+            y, 3; prop_space = PhaseSpace(), transform = log, emb_kw..., gp_kw...)
         @test dyn.transform ==
               Embedding(y, 3; transform = log, emb_kw...).encoder.transform
         A = Array(trajectory(DynamicalSystem(dyn, y; trajectories = 3), 5).y)
         @test size(A, 1) == 2 && all(>(0), A)
-        dyn = PhaseDynamics(y, 3; transform = log, decode = [2], emb_kw..., gp_kw...)
+        dyn = Dynamics(y, 3; prop_space = PhaseSpace(; decode = [2]), transform = log,
+            emb_kw..., gp_kw...)
         # unfiltered: z0 drives, the reported rows are `decode = [2]`, raw
         z0 = ColVecs(Matrix(Embedding(y, 3; transform = log, emb_kw...).z)[end:end, :]')
         sys = DynamicalSystem(dyn; z0, filter_phase = false, trajectories = 3)
@@ -230,7 +235,7 @@ const DD = DelayDynamics
 
     @testset "exogenous row with yt in raw units" begin
         emb = Embedding(y, 3; transform = log, emb_kw...)
-        prop = Propagator(emb, y; prop = [1], extend = false, gp_kw...)
+        prop = Propagator(emb, y; propagate = [1], extend_phase = false, gp_kw...)
         dyn = Dynamics(emb, prop)
         h = 4
         yt = fill(NaN, 2, h)
@@ -242,10 +247,10 @@ const DD = DelayDynamics
     @testset "bound" begin
         D2 = permutedims(Y)
         tr = DD._fit_transf(D2, nothing; bound = 0)      # bound only, no transform
-        @test tr.rows == [1, 2] && tr.s == [1.0, 1.0] && tr.ulo == [0.0, 0.0]
+        @test tr.vars_transformed == [1, 2] && tr.s == [1.0, 1.0] && tr.ulo == [0.0, 0.0]
         @test all(f -> f.f === identity, tr.fs)
         tr = DD._fit_transf(D2, 1 => asinh; bound = [2 => (0, 10)])
-        @test tr.rows == [1, 2] && tr.uhi == [Inf, 10.0]
+        @test tr.vars_transformed == [1, 2] && tr.uhi == [Inf, 10.0]
         @test DD._inverse!([-1.0; 12.0;;], tr, 1:2) ≈ [sinh(-1.0) * tr.s[1]; 10.0;;]   # row 1 unbounded
         @test_throws "lower bound 1 ≥ upper bound 0" DD._fit_transf(
             D2, nothing; bound = (1, 0))
@@ -269,19 +274,20 @@ const DD = DelayDynamics
         # unbounded, never with `bound = 0`
         Random.seed!(3)
         Z0 = StateSpaceSet(hcat(max.(0, sin.(t)) .+ 0.02 .* rand(N), Y[:, 2]))
-        kw = (; prop_mode = DeltaMode(), extend = false, emb_kw..., gp_kw...)
+        kw = (; prop_space = DataSpace(; extend_phase = false), prop_mode = DeltaMode(),
+            emb_kw..., gp_kw...)
         A0 = Array(trajectory(
-            DynamicalSystem(DataDynamics(Z0, 3; kw...), Z0;
+            DynamicalSystem(Dynamics(Z0, 3; kw...), Z0;
                 trajectories = 50, rng = MersenneTwister(1)),
             30).y)
         A1 = Array(trajectory(
-            DynamicalSystem(DataDynamics(Z0, 3; bound = 1 => 0, kw...),
+            DynamicalSystem(Dynamics(Z0, 3; bound = 1 => 0, kw...),
                 Z0; trajectories = 50, rng = MersenneTwister(1)),
             30).y)
         @test minimum(A0[1, :, :]) < 0
         @test minimum(A1[1, :, :]) == 0
         # observed data outside a bound throw
-        dyn = DataDynamics(Z0, 3; bound = 1 => 0, kw...)
+        dyn = Dynamics(Z0, 3; bound = 1 => 0, kw...)
         Zneg = Matrix(Z0)
         Zneg[end, 1] = -1.0
         @test_throws "y0 has a value of row 1" DynamicalSystem(dyn, StateSpaceSet(Zneg))
@@ -303,7 +309,7 @@ const DD = DelayDynamics
         _, v = mean_and_var(fd; rng = MersenneTwister(1), n_samples = 1000)
         S = reduce(hcat, [Vector(rand(MersenneTwister(k), fd)[1]) for k in 1:1000])
         @test Vector(v[1]) ≈ vec(var(Float64.(S); dims = 2)) rtol = 0.2
-        fp = Propagator(emb, y32; prop_mode = ValueMode(), extend = false, gp_kw...)(
+        fp = Propagator(emb, y32; prop_mode = ValueMode(), extend_phase = false, gp_kw...)(
             emb.z[end:end])
         _, vp = mean_and_var(fp, y32; rng = MersenneTwister(1), n_samples = 1000)
         Sp = reduce(hcat, [Vector(rand(MersenneTwister(k), fp, y32)[1]) for k in 1:1000])
@@ -316,7 +322,7 @@ const DD = DelayDynamics
         n = length(z)
         zs = ColVecs(Matrix(z)[end:end, :]')
         for mode in (ValueMode(), DeltaMode(), JointMode())
-            fp = Propagator(emb, y; prop_mode = mode, extend = false, gp_kw...)(zs)
+            fp = Propagator(emb, y; prop_mode = mode, extend_phase = false, gp_kw...)(zs)
             smp = mode isa ValueMode ? rand(fp) :
                   rand(fp, ColVecs(permutedims(Y[end:end, :])))
             @test all(>(0), smp[1])

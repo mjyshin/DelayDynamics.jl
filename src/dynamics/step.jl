@@ -103,18 +103,18 @@ function build_initial_state(dynamics::ExtendedDataDynamics{F, Di, P, Do, K},
     Y_buf = Matrix{F}(view(Y, :, (size(Y, 2) - n_y + 1):size(Y, 2)))
 
     Y_hist = view(Y, :, (size(Y, 2) - n_hist + 1):size(Y, 2))
-    vars_extend = _vars_extend(dynamics.propagator)
-    Dr = length(vars_extend)
+    vars_extended = _vars_extended(dynamics.propagator)
+    Dr = length(vars_extended)
     Z_buf = Matrix{F}(undef, Dr + P, n_z)
 
-    # Bottom Dr+1:end rows: phase, via the encoder (Y → Z only, no `extend` awareness).
+    # Bottom Dr+1:end rows: phase, via the encoder (Y → Z only, no `extend_phase` awareness).
     predict!(view(Z_buf, (Dr + 1):(Dr + P), :), enc, Y_hist)
 
-    # Top 1:Dr rows: the propagator's own reduced-variable subset (`vars_extend`).
+    # Top 1:Dr rows: the propagator's own reduced-variable subset (`vars_extended`).
     # Run through the *propagator's own* input z-score (not the encoder's).
     _apply_input_transform!(
         view(Z_buf, 1:Dr, :), dynamics.propagator,
-        view(Y_hist, vars_extend, (size(Y_hist, 2) - n_z + 1):size(Y_hist, 2))
+        view(Y_hist, vars_extended, (size(Y_hist, 2) - n_z + 1):size(Y_hist, 2))
     )
 
     return ComponentArray(Y_buf = Y_buf, Z_buf = Z_buf)
@@ -170,7 +170,7 @@ function simple_data_step!(du, u, p, t)
     y_sss = rand(p.rng, prop(Z_past), Y_past; aggregator = p.aggregator)    # StateSpaceSet{D}
     y_sv = only(y_sss)                                              # SVector{D}
 
-    _shift_write_y!(du, u, p, t, prop.vars_prop, y_sv)
+    _shift_write_y!(du, u, p, t, prop.vars_propagated, y_sv)
 
     # Encode new phase column from the last delay_window columns of Y_buf.
     w = delay_window(enc.d, enc.τ)
@@ -186,10 +186,10 @@ end
     extended_data_step!(du, u, p, t)
 
 In-place step for `ExtendedDataDynamics`. Same as `simple_data_step!`, but
-`Z_buf` carries the `(length(vars_extend) + P)`-dimensional extended phase.
+`Z_buf` carries the `(length(vars_extended) + P)`-dimensional extended phase.
 The bottom `P` rows come from the encoder (via `predict_step!`, Y → Z only).
 The top rows are the latest raw data column, restricted to the
-propagator's own `vars_extend` subset, run through the propagator's own
+propagator's own `vars_extended` subset, run through the propagator's own
 input transform (`_apply_input_transform!`), not the encoder's.
 """
 function extended_data_step!(du, u, p, t)
@@ -197,8 +197,8 @@ function extended_data_step!(du, u, p, t)
     enc = p.dynamics.rollout_encoder
     cache = p.cache
     Δt = prop.Δt
-    vars_extend = _vars_extend(prop)
-    Dr = length(vars_extend)
+    vars_extended = _vars_extended(prop)
+    Dr = length(vars_extended)
 
     n_y = size(u.Y_buf, 2)
     n_z = size(u.Z_buf, 2)
@@ -211,12 +211,12 @@ function extended_data_step!(du, u, p, t)
     y_sss = rand(p.rng, prop(Z_past), Y_past; aggregator = p.aggregator)
     y_sv = only(y_sss)
 
-    _shift_write_y!(du, u, p, t, prop.vars_prop, y_sv)
+    _shift_write_y!(du, u, p, t, prop.vars_propagated, y_sv)
 
     w = delay_window(enc.d, enc.τ)
     Yw = view(du.Y_buf, :, (size(du.Y_buf, 2) - w + 1):size(du.Y_buf, 2))
     predict_step!(view(cache.z_step, (Dr + 1):length(cache.z_step)), enc, Yw; cache = cache.enc_cache)
-    _apply_input_transform!(view(cache.z_step, 1:Dr), prop, view(Yw, vars_extend, size(Yw, 2)))
+    _apply_input_transform!(view(cache.z_step, 1:Dr), prop, view(Yw, vars_extended, size(Yw, 2)))
 
     _shift_write_z!(du, u, cache.z_step)
 
@@ -252,14 +252,14 @@ function phase_step!(du, u, p, t)
 
     # Decode to data. A NaN proposal (no usable lag) is not sent to the decoder GP: its
     # output rows stay NaN, and the checks below report them.
-    y_sv = any(isnan, z_prop) ? fill(eltype(z_prop)(NaN), length(dec.vars_decode)) :
+    y_sv = any(isnan, z_prop) ? fill(eltype(z_prop)(NaN), length(dec.vars_decoded)) :
            only(rand(p.rng, dec(z_prop)))
 
     if p.filter_phase
         enc = p.dynamics.rollout_encoder
         cache = p.cache
 
-        _shift_write_y!(du, u, p, t, dec.vars_decode, y_sv)
+        _shift_write_y!(du, u, p, t, dec.vars_decoded, y_sv)
 
         # Re-encode the corrected window into the phase point that gets committed.
         w = delay_window(enc.d, enc.τ)
@@ -274,7 +274,7 @@ function phase_step!(du, u, p, t)
         @views du.Z_buf[:, 1:(end - 1)] .= u.Z_buf[:, 2:end]
         du.Z_buf[:, end] .= z_prop
         du.y_last .= y_sv
-        _bound!(du.y_last, p.dynamics.transform, dec.vars_decode)
+        _bound!(du.y_last, p.dynamics.transform, dec.vars_decoded)
     end
 
     return du
@@ -319,9 +319,10 @@ function _check_exogenous(y::AbstractVector, t)
 end
 
 function _exogenous_msg(rows)
-    "ambient row(s) $rows are not modelled (not in the propagator's `prop` or the " *
+    "ambient row(s) $rows are not modelled (not in the propagator's `propagate` or the " *
     "decoder's `decode` rows), so `yt` must give a finite value for them at every step. " *
-    "Supply them in `yt`, or refit with them in `prop` (`decode` for PhaseDynamics)."
+    "Supply them in `yt`, or refit with them in `DataSpace(; propagate)` or " *
+    "`PhaseSpace(; decode)`."
 end
 
 """

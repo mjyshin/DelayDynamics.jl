@@ -179,8 +179,8 @@ end
     apply_delay_reducer!(Z_out, dr, Z_in, d, dim_data_total)
 
 Apply per-variable reduction to the delay-embedded matrix `Z_in`. A `d[vi]`-row
-block reduces through its reducer if that variable is in `dr.vars_reduce_delay`, otherwise
-passes through unchanged. Rows outside `dr.vars_delay` pass through as one row.
+block reduces through its reducer if that variable is in `dr.vars_reduced_delay`, otherwise
+passes through unchanged. Rows outside `dr.vars_delayed` pass through as one row.
 
 Layout (`Z_in`):  `[var₁'s d[1] rows] [pass-through rows] [var₂'s d[2] rows] …`
 Layout (`Z_out`): `[var₁'s outdim₁-or-d[1] rows] [pass-through rows] …`
@@ -197,10 +197,10 @@ function apply_delay_reducer!(
     vi = 1
     ri = 1
     @inbounds for i in 1:dim_data_total
-        if vi ≤ length(dr.vars_delay) && dr.vars_delay[vi] == i
+        if vi ≤ length(dr.vars_delayed) && dr.vars_delayed[vi] == i
             di = d[vi]
             d_block = view(Z_in, in_row:(in_row + di - 1), :)
-            if ri ≤ length(dr.vars_reduce_delay) && dr.vars_reduce_delay[ri] == i
+            if ri ≤ length(dr.vars_reduced_delay) && dr.vars_reduced_delay[ri] == i
                 outdim_k = dr.outdims[ri]
                 reduced = _predict_masked(dr.reducers[ri], d_block)
                 copyto!(view(Z_out, out_row:(out_row + outdim_k - 1), :), reduced)
@@ -243,10 +243,10 @@ function apply_delay_reducer_step!(
     vi = 1
     ri = 1
     @inbounds for i in 1:dim_data_total
-        if vi ≤ length(dr.vars_delay) && dr.vars_delay[vi] == i
+        if vi ≤ length(dr.vars_delayed) && dr.vars_delayed[vi] == i
             di = d[vi]
             block = view(z_in, in_row:(in_row + di - 1))     # length d[vi]
-            if ri ≤ length(dr.vars_reduce_delay) && dr.vars_reduce_delay[ri] == i
+            if ri ≤ length(dr.vars_reduced_delay) && dr.vars_reduced_delay[ri] == i
                 outdim_k = dr.outdims[ri]
                 reduced = _predict_masked(dr.reducers[ri], block)
                 copyto!(view(z_out, out_row:(out_row + outdim_k - 1)), reduced)
@@ -311,11 +311,11 @@ end
 """
     apply_phase_reducer!(Z_out, pr, Z_in, scratch)
 
-Reduce the pooled rows in each of `pr.sel_ranges`'s groups independently, and
+Reduce the pooled rows in each of `pr.pos_reduced_phase`'s groups independently, and
 write `vcat(reduced_group_1, ..., reduced_group_n, passthrough rows)` into
 `Z_out`.
 
-A group whose `sel_ranges[k]` is a single contiguous run is fed to `predict`
+A group whose `pos_reduced_phase[k]` is a single contiguous run is fed to `predict`
 directly as a view, at zero gather cost. A fragmented selection (>1 run)
 gathers into part of `scratch` first; groups share one `scratch` buffer
 sequentially, sized by `_phase_gather_width`.
@@ -327,19 +327,19 @@ function apply_phase_reducer!(
     out_row = 1
     gather_row = 1
     @inbounds for k in eachindex(pr.reducers)
-        sr = pr.sel_ranges[k]
-        gw = length(sr) > 1 ? sum(length, sr; init = 0) : 0
-        Zsel = gw == 0 ? view(Z_in, only(sr), :) :
-               _gather_ranges!(view(scratch, gather_row:(gather_row + gw - 1), :), Z_in, sr)
+        pos = pr.pos_reduced_phase[k]
+        gw = length(pos) > 1 ? sum(length, pos; init = 0) : 0
+        Z_group = gw == 0 ? view(Z_in, only(pos), :) :
+                  _gather_ranges!(view(scratch, gather_row:(gather_row + gw - 1), :), Z_in, pos)
         gather_row += gw
         # predict's return type isn't inferrable; use pr.outdims (Int), not
         # size(reduced, 1), so the view bounds below stay concretely typed.
         od = pr.outdims[k]
         copyto!(view(Z_out, out_row:(out_row + od - 1), :),
-            _predict_masked(pr.reducers[k], Zsel))
+            _predict_masked(pr.reducers[k], Z_group))
         out_row += od
     end
-    _gather_ranges!(view(Z_out, out_row:size(Z_out, 1), :), Z_in, pr.rest_ranges)
+    _gather_ranges!(view(Z_out, out_row:size(Z_out, 1), :), Z_in, pr.pos_passthrough)
     return Z_out
 end
 
@@ -356,17 +356,17 @@ function apply_phase_reducer_step!(
     out_row = 1
     gather_row = 1
     @inbounds for k in eachindex(pr.reducers)
-        sr = pr.sel_ranges[k]
-        gw = length(sr) > 1 ? sum(length, sr; init = 0) : 0
-        zsel = gw == 0 ? view(z_in, only(sr)) :
-               _gather_ranges!(view(scratch, gather_row:(gather_row + gw - 1)), z_in, sr)
+        pos = pr.pos_reduced_phase[k]
+        gw = length(pos) > 1 ? sum(length, pos; init = 0) : 0
+        z_group = gw == 0 ? view(z_in, only(pos)) :
+                  _gather_ranges!(view(scratch, gather_row:(gather_row + gw - 1)), z_in, pos)
         gather_row += gw
         od = pr.outdims[k]
         copyto!(view(z_out, out_row:(out_row + od - 1)),
-            _predict_masked(pr.reducers[k], zsel))
+            _predict_masked(pr.reducers[k], z_group))
         out_row += od
     end
-    _gather_ranges!(view(z_out, out_row:length(z_out)), z_in, pr.rest_ranges)
+    _gather_ranges!(view(z_out, out_row:length(z_out)), z_in, pr.pos_passthrough)
     return z_out
 end
 

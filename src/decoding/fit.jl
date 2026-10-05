@@ -1,13 +1,13 @@
 ## Decoder constructor ##
 
 """
-    Decoder(z, y; decode=nothing, corr=nothing, noise=ImprovedMLHGP(), transform=nothing, …)
+    Decoder(z, y; decode=nothing, correlate=nothing, noise=ImprovedMLHGP(), transform=nothing, …)
         -> Decoder or TransformedDecoder
 
 Train a [`Decoder`](@ref) from phase coordinates `z` to data `y` (auto-aligned).
 
 - `decode`: the rows of `y` to decode to (`Int` or vector). Default `nothing`, all rows.
-- `corr`: which outputs to couple, and how, as for [`Propagator`](@ref): `nothing`
+- `correlate`: which outputs to couple, and how, as for [`Propagator`](@ref): `nothing`
   (default), a [`MultiOutput`](@ref) spec (every output), rows, or `rows => spec`.
 - `transform=nothing`: a per-variable data transform, as for [`Propagator`](@ref): a spec
   is fitted on `y`, a fitted one (`emb.encoder.transform`) is reused as is. Returns a
@@ -24,7 +24,7 @@ function Decoder(
         z::_Input,
         y::_Target;
         decode::Union{Nothing, _Rows} = nothing,
-        corr = nothing,
+        correlate = nothing,
         noise::NoiseModel = ImprovedMLHGP(),
         transform = nothing,
         bound = nothing,
@@ -42,36 +42,37 @@ function Decoder(
     Y_raw = _targets_to_colmajor(y)
     tr = _fit_transf(Y_raw, transform; bound)
     Yt = _align_yz(Z, _forward(tr, Y_raw))
-    resolved_vars = _resolve_vars(Yt, decode)
+    vars_decoded = _parse_vars(decode, axes(Yt, 1), "decode", "the rows of y")
 
-    vars_indep, vars_corr_v, coupling = _resolve_corr(resolved_vars, corr)
+    vars_independent, vars_correlated, coupling = _parse_correlate(vars_decoded, correlate, "decoder rows")
     fit_kw = (; θ_init, kernel, δ, δ_max, iterations, g_tol, show_trace)
     isnothing(optimizer) || (fit_kw = merge(fit_kw, (; optimizer)))
     isnothing(backend) || (fit_kw = merge(fit_kw, (; backend)))
-    # Masked per group (not jointly): gp_indep and gp_corr are fit and queried
+    # Masked per group (not jointly): gp_independent and gp_correlated are fit and queried
     # independently, so there's no correctness reason to force them onto identical
     # training columns — doing so would only discard usable data.
-    gp_indep = if isempty(vars_indep)
+    gp_independent = if isempty(vars_independent)
         nothing
     else
         Zi, Yi = _drop_nan_pairs(
-            Z, view(Yt, vars_indep, :), "the (z, y) training pairs (independent outputs)")
+            Z, view(Yt, vars_independent, :),
+            "the (z, y) training pairs (independent outputs)")
         fit(GaussianProcess, ColVecs(Zi), ColVecs(Yi);
             noise, multi = Independent(), fit_kw...)
     end
-    gp_corr = if isempty(vars_corr_v)
+    gp_correlated = if isempty(vars_correlated)
         nothing
     else
         Zc, Yc = _drop_nan_pairs(
-            Z, view(Yt, vars_corr_v, :), "the (z, y) training pairs (correlated outputs)")
+            Z, view(Yt, vars_correlated, :), "the (z, y) training pairs (correlated outputs)")
         fit(GaussianProcess, ColVecs(Zc), ColVecs(Yc); noise, multi = coupling, fit_kw...)
     end
-    decoder = Decoder(gp_indep, gp_corr, vars_indep, vars_corr_v)
+    decoder = Decoder(gp_independent, gp_correlated, vars_independent, vars_correlated)
     return tr isa NoStage ? decoder : TransformedDecoder(decoder, tr)
 end
 
 """
-    Decoder(embedding::Embedding, y; decode=nothing, corr=nothing, noise=ImprovedMLHGP(),
+    Decoder(embedding::Embedding, y; decode=nothing, correlate=nothing, noise=ImprovedMLHGP(),
             …) -> Decoder or TransformedDecoder
 
 Convenience wrapper around `Decoder(embedding.z, y; ...)`. It inherits `embedding`'s
@@ -85,7 +86,7 @@ function Decoder(
         embedding::Embedding,
         y::_Target;
         decode::Union{Nothing, _Rows} = nothing,
-        corr = nothing,
+        correlate = nothing,
         noise::NoiseModel = ImprovedMLHGP(),
         transform = nothing,
         θ_init::NamedTuple = NamedTuple(),
@@ -101,6 +102,6 @@ function Decoder(
     _check_inherited_transform(transform, "Decoder")
     gp_kw = _gp_kw(;
         θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
-    return Decoder(embedding.z, y; decode, corr, noise,
+    return Decoder(embedding.z, y; decode, correlate, noise,
         transform = embedding.encoder.transform, gp_kw...)
 end

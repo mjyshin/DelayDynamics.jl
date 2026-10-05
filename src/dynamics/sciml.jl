@@ -81,11 +81,11 @@ end
 
 ## yt validation ##
 
-_sampled_vars(dyn::AbstractDataDynamics) = dyn.propagator.vars_prop
-_sampled_vars(dyn::PhaseDynamics) = dyn.decoder.vars_decode
+_vars_sampled(dyn::AbstractDataDynamics) = dyn.propagator.vars_propagated
+_vars_sampled(dyn::PhaseDynamics) = dyn.decoder.vars_decoded
 
 # Rows of `dyn`'s ambient buffer that its step does not sample (they come from `yt`)
-_exogenous_rows(dyn::Dynamics) = setdiff(1:indim(dyn.embedding.encoder), _sampled_vars(dyn))
+_vars_exogenous(dyn::Dynamics) = setdiff(1:indim(dyn.embedding.encoder), _vars_sampled(dyn))
 
 """
     _prepare_yt(dyn, yt, filter_phase) -> Union{Nothing, Matrix}
@@ -103,7 +103,7 @@ function _prepare_yt(dyn::Dynamics, yt, filter_phase::Bool)
         return nothing
     end
     Di = indim(dyn.embedding.encoder)
-    exog = _exogenous_rows(dyn)
+    exog = _vars_exogenous(dyn)
     if yt === nothing
         isempty(exog) || throw(ArgumentError("no `yt` given, but " * _exogenous_msg(exog)))
         return nothing
@@ -125,7 +125,7 @@ end
 # Throw if `yt` has too few columns for a `horizon`-step rollout that needs its exogenous rows
 function _check_yt_horizon(p::DelayStepParams, horizon::Integer)
     p.Yt === nothing && return nothing
-    exog = _exogenous_rows(p.dynamics)
+    exog = _vars_exogenous(p.dynamics)
     (isempty(exog) || size(p.Yt, 2) ≥ horizon) && return nothing
     throw(DimensionMismatch(
         "yt has $(size(p.Yt, 2)) columns (steps), but the rollout has $horizon steps and " *
@@ -156,7 +156,7 @@ end
 function _make_cache(dyn::Dynamics)
     F = eltype(dyn)
     z_len = dyn isa ExtendedDataDynamics ?
-            length(_vars_extend(dyn.propagator)) + outdim(dyn.embedding.encoder) :
+            length(_vars_extended(dyn.propagator)) + outdim(dyn.embedding.encoder) :
             outdim(dyn.embedding.encoder)
     return DelayCache{F}(make_step_cache(dyn.embedding.encoder), Vector{F}(undef, z_len))
 end

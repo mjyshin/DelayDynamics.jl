@@ -68,3 +68,38 @@ interval; above 1 means too narrow)
 | 22 | 7.46 | 6.40 | 6.20 | 7.30 | 7.96 | 7.87 | 4 |
 | 23 | 4.95 | 6.55 | 7.78 | 8.92 | 9.08 | 8.89 | 2 |
 | 24 | 10.68 | 8.05 | 6.25 | 5.04 | 5.35 | 5.39 | 6 |
+
+## 2026-10-07 — Phase 1: H1 against H2
+
+Script `phase1.jl`; table `results/phase1.tsv`. For each $d$ and `extend_phase` setting: one fit
+on seasons before 20, then one-step forecasts (500 trajectories) at every week of seasons
+20–24. Memory: lag-1 autocorrelation and $\kappa_4$ of the one-step residuals on the log
+scale. Propagation: the feedback gain $g_d = \partial\,\mathbb E[\log\hat y_{t+1}]/\partial\log y_t$,
+central difference ($e^{\pm 0.05}$) with common random numbers.
+
+| $d$ | gain, on | gain, off | lag-1 acf, on | lag-1 acf, off | $\kappa_4$, on | $\kappa_4$, off |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2 | 1.06 | 1.06 | −0.12 | −0.12 | 1.11 | 1.10 |
+| 3 | 1.06 | 1.05 | −0.15 | −0.14 | 0.80 | 0.81 |
+| 4 | 1.00 | 0.95 | −0.14 | −0.10 | 0.81 | 0.85 |
+| 6 | 0.90 | 0.80 | −0.04 | +0.06 | 1.13 | 1.29 |
+| 8 | 0.94 | 0.71 | −0.03 | +0.27 | 1.22 | 1.82 |
+| 12 | 1.00 | 0.61 | −0.05 | +0.56 | 1.21 | 2.61 |
+
+- **H1 is real, and `extend_phase` already prevents it.** Without the raw-$y$ channel, the
+  gain falls with $d$ (1.06 → 0.61): the long window averages sampled shocks away. With the
+  channel (the default), the gain stays near 1 at every $d$. So `extend_phase` does more than
+  restore information: it keeps sampled noise propagating.
+- **With `extend_phase` on, the remaining cause is memory (H2).** $\kappa_4$ rises from 0.8
+  ($d = 3$–4) to 1.2 ($d \ge 6$), where Phase 0 found the spread growing too slowly.
+- **The memory is masked at lag 1.** With `extend_phase` on, the lag-1 autocorrelation is
+  slightly negative (measurement-noise bounce-back) while $\kappa_4 > 1$ (positive correlation at
+  lags 2–3, the smooth driver's ~6.5-week memory). So an AR(1) residual model fitted at lag 1
+  (F1) would get the wrong sign and narrow the intervals further. The residuals look like
+  measurement noise (negative, lag 1) plus a persistent process part (positive, longer lags):
+  an ARMA(1,1)-type structure. Better candidates: F2/F3 (calibrate the spread by horizon
+  from the multi-step residual variance, $\kappa_h$), or F4 (separate the two noise types).
+- **The memory explains only part of the Phase 0 gap.** $\kappa_4 = 1.21$ against a variance
+  ratio of ~1.6 implied by the spread ratio 1.26 at $h = 4$. Part of the rest is probably the
+  seasons themselves (a whole season's errors share the same driver $\eta$; Phase 0's season
+  23 had coverage 0.12), which a one-season residual series understates.

@@ -11,8 +11,8 @@ Learn the phase-space dynamics of `z(t)` as a drift with two parts:
   `ρ`.
 
 A model built this way has `ρ` as its stationary law by construction. Long rollouts then stay
-on the cloud, and the landscape `U = −log ρ` and the flux field give a picture of the
-attractor that we can interpret.
+on the cloud, and the potential `U(z) = −log ρ(z)` and the flux field give a picture of the
+attractor that we can interpret. This plan calls the potential `U(z)` everywhere.
 
 ## 2. Correct mathematics (corrections to the source note)
 
@@ -28,13 +28,13 @@ equation is `∂ρ/∂t = −∇·J`, with probability current `J = bρ − ∇�
 With constant isotropic `𝐃 = D·I` and `U = −log ρ`, this is `b = −D∇U + J/ρ`. This holds for
 any noise level, not only small noise.
 
-**Freidlin–Wentzell quasipotential** `Φ` is the small-noise limit, `ρ ≈ exp(−Φ/ϵ)`. Only in
-that limit does `b = −∇Φ + ℓ` with `∇Φ·ℓ = 0` hold. Our noise is not small (flu data), so
+**Freidlin–Wentzell quasipotential** is the small-noise limit `U(z) ≈ ϵ⁻¹U₀(z)`, so
+`ρ ≈ exp(−U₀/ϵ)`. Only in that limit does `b = −∇U₀ + ℓ` with `∇U₀·ℓ = 0` hold. Our noise is not small (flu data), so
 we do not use this form.
 
 **Errors in the source note:**
 
-1. The condition `∇V·C = 0` alone does not keep `ρ` stationary. The correct condition is
+1. The condition `∇U·C = 0` alone does not keep `ρ` stationary. The correct condition is
    `∇·(ρC) = 0`, which is `∇·C = C·∇U` for `𝐃 = D·I`.
 2. A pure gradient model with noise does not "freeze". It samples `ρ`, but with no
    circulation. Without noise it freezes in the minima.
@@ -92,6 +92,7 @@ rotation. Its `ρ` is Gaussian and its flux is known in closed form. Then use a 
 case: a noisy limit cycle (Stuart–Landau with noise), with a ring-shaped `ρ`.
 
 Steps:
+
 1. Simulate with StochasticDiffEq.jl (`SDEProblem`, `EM()` at fine `dt`), sample at a
    coarse `Δt`.
 2. Estimate `ρ̂` and `∇log ρ̂` (Section 5).
@@ -107,6 +108,7 @@ Gate: the flux error is small at the `Δt` that matches our data. If not, stop h
 ### Stage 2 — diagnostic on real embeddings (aim a)
 
 Take a fitted `DataSpace`/`PhaseSpace` (PCA reducer, `m = 2` first) on:
+
 - Lorenz `x` with observation noise;
 - synthetic seasonally forced SIRS (log y);
 - the flu data.
@@ -143,7 +145,7 @@ keyword naming rule. Its own review and sign-off, as for other new options.
 ## 5. Dependencies (CONTRIBUTING.md: use standard packages)
 
 | Need | Candidate | Note |
-|---|---|---|
+| --- | --- | --- |
 | SDE simulation | StochasticDiffEq.jl (SciML) | `OrdinaryDiffEq.jl` covers only the drift-only (ODE) case. |
 | Density in `m ≤ 2` | KernelDensity.jl | Only 1-D and 2-D. |
 | Density / score in `m > 2` | to research | Options: the kernel density that `DiffusionMaps` already computes; a maintained KDE package; score matching. Write our own only for a named reason. |

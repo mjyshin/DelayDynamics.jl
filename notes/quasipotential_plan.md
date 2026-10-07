@@ -24,9 +24,10 @@ Stage 1d.
 
 1. Fit `Propagator(emb.z; prop_mode = DeltaMode(), Δt = 1, noise)` on `z_t` and on the
    reversed series. GP means ÷ `Δt` give the drifts `μ̂`, `μ̄`. The noise variance ÷ `2Δt`
-   gives `𝐃̂`. Choose `noise` (`Homoscedastic()` or a heteroscedastic model) by evidence:
-   the `∇·𝐃̂` term from an overfit heteroscedastic noise GP is large and spurious (log,
-   clock entry).
+   gives `𝐃̂`. Choose `noise` per data set: heteroscedastic when the noise varies (it gets
+   the level of `𝐃` right), `Homoscedastic()` otherwise. The `∇·𝐃̂` term from an overfit
+   heteroscedastic noise GP can be large and spurious, so report the landscape with and
+   without it (log, noise entry).
 2. Flux `J/ρ = (μ̂ − μ̄)/2`. Landscape pull `𝐃∇log ρ = (μ̂ + μ̄)/2 − ∇·𝐃̂`.
 3. Use lag 1 for flu-like data. Use lag extrapolation (`2μ̂₁ − μ̂₂`) only for a coarse step
    and a long series.
@@ -51,7 +52,10 @@ Stage 1d.
 
 Both are scalars observed only through their gradient:
 
-- `−∇U = 𝐃̂⁻¹[(μ̂ + μ̄)/2 − ∇·𝐃̂]` at each data point;
+- `U`, two routes, to compare: (a) `−∇U = 𝐃̂⁻¹[(μ̂ + μ̄)/2 − ∇·𝐃̂]`; (b) derivative-free, for
+  a scalar `𝐃 = d·I`: the even drift is `d∇log(dρ)`, so fit `U_eff = −log(dρ)` from
+  `−∇U_eff = (μ̂ + μ̄)/(2d̂)`, then `Û = U_eff + log d̂`. Route (b) never differentiates the
+  noise GP;
 - `∇ψ` = the ρ-weighted gradient part of the flux at each data point (seasonal transport).
   The data points sample `ρ`, so least squares at the data points is the ρ-weighted fit.
 
@@ -61,7 +65,7 @@ package exists). Then exact GP regression with AbstractGPs. Keep a noise floor: 
 gradient Gram matrix is ill-conditioned. Fit kernel hyperparameters by marginal likelihood
 (Optim.jl).
 
-Tests on the three Stage 1 systems:
+Tests on the three Stage 1 systems and the varying-noise system (`stage1_noise.jl`):
 
 1. `U` against the exact `U` (up to a constant): `|z|²/(2D)` for the rotating OU,
    `(−|z|²/2 + |z|⁴/4)/D` for Stuart–Landau (`a = 1`), `|z̃ − m(w)|²/(2D)` for the forced
@@ -71,6 +75,8 @@ Tests on the three Stage 1 systems:
 3. Leftover curl: `𝐃̂⁻¹ × (landscape pull) − (−∇Û)`. It must be small on the test systems;
    on real data, a large value warns of model error (for example non-Markov delay noise).
 4. `ψ`: `∇ψ̂ ≈ m′(w)` for the forced system, and `∇ψ̂ ≈ 0` for the autonomous ones.
+5. On the varying-noise system: `U` by route (a) against route (b). The exact `U` is
+   `|z|²/2`.
 
 Gate: `U` recovers the valley structure (ring, moving well), and `∇ψ̂` recovers `m′`.
 
@@ -179,11 +185,9 @@ model** fit to the increments, so the model has a defined law. Two objections st
 
 ## 7. Open questions
 
-1. Do the Stage 1–1c landscape errors shrink with `noise = Homoscedastic()`? They used
-   heteroscedastic noise with a constant true `𝐃` (the `∇·𝐃̂` effect). Cheap to rerun.
-2. For real data, where `𝐃` truly varies (flu noise grows with incidence), how to estimate
-   `∇·𝐃` robustly: evidence-based choice of noise model, a lengthscale floor for the noise
-   GP, or report the landscape with and without the term.
+1. How far does the derivative-free route (b) improve `U` when the noise varies? (Stage 1d.)
+2. Choosing the noise model on real data: by marginal likelihood, by a held-out log score,
+   or by how much the landscape changes with and without the `∇·𝐃̂` term?
 
 ## References
 

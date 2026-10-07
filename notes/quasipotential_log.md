@@ -227,3 +227,50 @@ rows of `emb.z`; nothing is dropped.
 4. Open: the earlier stages (1, 1b, 1c) used heteroscedastic noise with a constant true `𝐃`,
    so their landscape errors may be inflated by the same effect.
 
+## 2026-10-07 — Noise model and the `∇·𝐃` term
+
+Script `stage1_noise.jl`, tables `results/stage1_noise_test1.tsv`, `results/stage1_noise_test2.tsv`
+(lag 1, `Δt = 0.12`, 2 seeds, averages).
+
+**Test 1: true `𝐃` constant.** Stage 1–1c systems refit with `noise = Homoscedastic()`,
+against the earlier heteroscedastic (`ImprovedMLHGP`) runs (different series, same settings):
+
+| system | seasons | flux, homosc. | flux, heterosc. | land, homosc. | land, heterosc. |
+| --- | --- | --- | --- | --- | --- |
+| rotating OU | ~10 | 0.24 | 0.35 | 0.26 | 0.34 |
+| rotating OU | ~20 | 0.21 | 0.17 | 0.16 | 0.15 |
+| Stuart–Landau | ~10 | 0.21 | 0.22 | 0.59 | 0.60 |
+| Stuart–Landau | ~20 | 0.13 | 0.16 | 0.48 | 0.38 |
+| forced (raw `w`) | ~10 | 0.39 | 0.40 | 0.24 | 0.64 |
+| forced (raw `w`) | ~20 | 0.27 | 0.24 | 0.28 | 0.29 |
+
+The spurious `∇·𝐃̂` is an occasional failure (forced, ~10 seasons: 0.64 vs 0.24; the clock
+run's 3.43), not a uniform bias. Most cells agree within the seed spread; one goes the
+other way (Stuart–Landau, ~20 seasons).
+
+**Test 2: true `𝐃` varies.** A system built from a known answer: `ρ = N(0, I)`,
+`𝐃 = d(z)·I`, `d(z) = 0.25(1 + |z|²)`, flux `ωRz`, so `μ = −d(z)z + ∇d + ωRz` (sample
+variance of `z` 1.03–1.08 at `n = 1000`, as expected).
+
+| noise | n | flux | land | land, no `∇·𝐃̂` | `𝐃` | `∇·𝐃` |
+| --- | --- | --- | --- | --- | --- | --- |
+| Homoscedastic | 500 | 0.36 | 0.54 | 0.54 | 0.53 | 1.00 |
+| Homoscedastic | 1000 | 0.29 | 0.52 | 0.52 | 0.57 | 1.00 |
+| ImprovedMLHGP | 500 | 0.38 | 0.51 | 0.56 | 0.32 | 0.72 |
+| ImprovedMLHGP | 1000 | 0.29 | 0.47 | 0.55 | 0.34 | 0.63 |
+
+- The heteroscedastic model gets the level of `𝐃` about right (0.33 vs 0.55), and its
+  `∇·𝐃̂` term helps the landscape a little, though the derivative stays rough (0.6–0.7).
+- A constant `𝐃̂` does not improve with more data (a model bias).
+- The flux does not depend on the noise model.
+
+**Decisions.**
+
+1. Choose the noise model per data set: heteroscedastic when the noise varies (flu noise
+   grows with incidence), constant otherwise. Report the landscape with and without the
+   `∇·𝐃̂` term; a large difference flags an overfit noise GP.
+2. For `U` (Stage 1d), avoid the derivative of the noise GP. For a scalar `𝐃 = d·I`, the even
+   drift is `(μ + μ̄)/2 = d∇log ρ + ∇d = d∇log(dρ)`. So fit `U_eff = −log(dρ)` from
+   `(μ̂ + μ̄)/(2d̂)` with the gradient-observation GP, then `Û = U_eff + log d̂`. This uses `d̂`
+   but not `∇d̂`. Test it against the `∇·𝐃̂` route in Stage 1d, on this varying-noise system.
+

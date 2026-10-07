@@ -9,7 +9,7 @@ the work moves on. The other two write-ups:
 
 Scripts, result tables, and figures are in `experiments/quasipotential/`.
 
-Last updated: 2026-10-07 (seasonality from a delay-embedded clock).
+Last updated: 2026-10-07 (noise model and the `∇·𝐃` term).
 
 ## 1. The picture
 
@@ -139,11 +139,15 @@ Details and tables: [quasipotential_log.md](quasipotential_log.md).
 - **Figures.** `experiments/quasipotential/results/fig_fields.png`, `fig_error.png`.
 - **Seasonality needs no special handling.** With the clock as a delay-embedded variable,
   the clock plane comes out as pure, noise-free flux, and the epidemic rows are as good as
-  with the hand-handled week, or better. One fragility found on the way: the `∇·𝐃̂` term
-  from an overfit heteroscedastic noise GP. With constant noise, the landscape errors drop
-  to 0.21–0.25 at ~19 seasons.
+  with the hand-handled week, or better.
+- **Noise model.** The flux does not depend on it. The landscape does, through `∇·𝐃̂`. When
+  the true noise is constant, an overfit heteroscedastic noise GP sometimes gives a large,
+  false `∇·𝐃̂` (an occasional failure, not a constant bias). When the noise really varies,
+  the heteroscedastic model is the right one: it gets the level of `𝐃` right, which `U` needs.
+  So for `U`, a derivative-free route: in the scalar case the even drift is `d∇log(dρ)`, so
+  fit `−log(dρ)` and add `log d̂` back, never differentiating the noise GP.
 
-**Next** (plan, Stage 1d): `U` and `ψ` by a gradient-observation GP, written to the `DiffPt`
+**Next** (plan, Stage 1d): `U` (both routes) and `ψ` by a gradient-observation GP, written to the `DiffPt`
 interface of KernelFunctions.jl PR #508 (no maintained package). Then real embeddings:
 Lorenz `x(t)`, synthetic SIRS, the flu data.
 

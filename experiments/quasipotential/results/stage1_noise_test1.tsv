@@ -1,0 +1,13 @@
+test	seed	system	Δt	n	flux	land
+1	1	rotating OU	0.12	500	0.256	0.241
+1	1	rotating OU	0.12	1000	0.255	0.134
+1	1	Stuart–Landau	0.12	500	0.165	0.598
+1	1	Stuart–Landau	0.12	1000	0.144	0.501
+1	1	forced (raw w)	0.12	500	0.399	0.221
+1	1	forced (raw w)	0.12	1000	0.319	0.303
+1	2	rotating OU	0.12	500	0.226	0.27
+1	2	rotating OU	0.12	1000	0.155	0.194
+1	2	Stuart–Landau	0.12	500	0.255	0.583
+1	2	Stuart–Landau	0.12	1000	0.11	0.458
+1	2	forced (raw w)	0.12	500	0.39	0.25
+1	2	forced (raw w)	0.12	1000	0.217	0.259

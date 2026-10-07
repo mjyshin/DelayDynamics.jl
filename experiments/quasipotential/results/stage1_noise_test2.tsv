@@ -1,0 +1,9 @@
+test	seed	noise	Δt	n	var_z	flux	land	land_no_div	D	div_D
+2	1	Homoscedastic	0.12	500	1.24	0.394	0.554	0.554	0.553	1.0
+2	1	ImprovedMLHGP	0.12	500	1.24	0.398	0.488	0.565	0.32	0.737
+2	1	Homoscedastic	0.12	1000	1.06	0.26	0.495	0.495	0.557	1.0
+2	1	ImprovedMLHGP	0.12	1000	1.06	0.253	0.441	0.533	0.289	0.577
+2	2	Homoscedastic	0.12	500	1.03	0.325	0.535	0.535	0.503	1.0
+2	2	ImprovedMLHGP	0.12	500	1.03	0.364	0.524	0.555	0.314	0.709
+2	2	Homoscedastic	0.12	1000	1.08	0.328	0.549	0.549	0.586	1.0
+2	2	ImprovedMLHGP	0.12	1000	1.08	0.321	0.496	0.56	0.394	0.68

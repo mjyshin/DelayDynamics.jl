@@ -5,7 +5,7 @@ the work moves on. The detailed plan, stages, and results are in
 [quasipotential.md](quasipotential.md); scripts and result tables are in
 `experiments/quasipotential/`.
 
-Last updated: 2026-10-07 (after Stage 1c: forced seasonal system).
+Last updated: 2026-10-07 (after Stage 1c and the Stage 1 figures).
 
 ## 1. The picture
 
@@ -128,10 +128,16 @@ the same tool as for `U`.
 halve from ~10 to ~19 seasons (flux 0.40 → 0.24, landscape 0.64 → 0.29). For ~13 flu seasons,
 expect about 30–35% for the flux. The weeks next to the reset add little error.
 
+**Figures.** `experiments/quasipotential/results/fig_fields.png` and `fig_error.png`. Where
+the data are dense, the estimated flux and landscape pull sit on the truth. Where data are
+sparse (far from a ring, at the edge of a cloud), the drift GP reverts to its prior mean, so
+the landscape pull is underestimated: the landscape looks flatter at the edges than it is.
+
 **Next.**
 
-1. `U` and `ψ` by the gradient-observation GP. No JuliaGPs package supports gradient
-   observations, so this one is written in the scripts (closed-form derivative kernel).
+1. `U` and `ψ` by the gradient-observation GP. No maintained Julia package supports gradient
+   observations (KernelFunctions.jl PR #508 is a draft), so it is written in the scripts to
+   that PR's `DiffPt` interface.
 2. Then real embeddings: Lorenz `x(t)`, synthetic SIRS, the flu data.
 
 ## Notation

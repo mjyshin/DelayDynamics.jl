@@ -125,6 +125,32 @@ discarded. Averages over 2 seeds:
   flux and more for the landscape.
 - The weeks next to the reset add little error (inner weeks = 10%–90% of the season).
 
+### Figures (2026-10-07)
+
+`figures.jl` → `results/fig_fields.png` (truth vs estimate arrows on a grid near the data,
+`Δt = 0.12`, `n = 1000`) and `results/fig_error.png` (error against loops/seasons).
+
+- Where the data are dense, the estimate sits on the truth for both the flux and the
+  landscape pull, in all three systems.
+- **GP shrinkage in sparse regions.** The Stuart–Landau landscape pull is too weak away from
+  the ring (outside it and near the centre). There the drift GP has few points and reverts
+  to its prior mean, so the strong restoring pull is underestimated. This, not the time step,
+  is why that panel has the largest error (0.47 on the grid). Expect the same at the edges
+  of the flu cloud: the landscape there will look flatter than it is.
+- The grid errors weight the sparse edges more than the held-out stationary points do, so
+  they are a little larger than the tables.
+
+### Gradient-observation GP: no maintained package (2026-10-07)
+
+Needed for `U` and `ψ`. Checked: Stheno.jl's differentiation example (finite differences,
+1-D inputs only); KernelFunctions.jl issue #298 (open since 2021) and draft PR #508 ("Introduce
+DiffPt", `k(DiffPt(x, partial = i), y) = Cov(∂ᵢZ(x), Z(y))` by AD on the base kernel; a draft
+since 2023, last updated 2026-04, unreviewed); DifferentiableKernelFunctions.jl (the PR's
+prototype, inactive since 2023). GPyTorch has `RBFKernelGrad` in Python and warns that the
+gradient Gram matrix is ill-conditioned (keep a noise floor). **Decision:** write it in the
+scripts to the `DiffPt` interface of PR #508 (AD on the base kernel), so the official version
+can replace it if the PR merges. Named reason: no maintained Julia package.
+
 ### Change for seasonal data: ρ-weighted transport, not plain Helmholtz
 
 For the forced linear SDE, the exact flux is `J/ρ = m′(w) + ωR(z̃ − m(w))`: the cloud moves

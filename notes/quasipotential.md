@@ -44,11 +44,16 @@ needs much data when `m > 2`.
 
 **Route B — Freidlin–Wentzell quasipotential `U₀`, from the drift only.** Use the convention
 `dz = b dt + √(2ϵ) dW`, so `ρ ≈ exp(−U₀/ϵ)` as `ϵ → 0`. Then `b = −∇U₀ + ℓ` with `∇U₀·ℓ = 0`.
-This is the same as the Hamilton–Jacobi equation `|∇U₀|² + b·∇U₀ = 0`. To learn it, give
-`U₀` a flexible form (a neural network or an RKHS function), set `ℓ = b̂ + ∇U₀`, and minimize
-`Σᵢ (∇U₀(zᵢ)·ℓ(zᵢ))²` with `U₀ ≥ 0`. Lin, Li & Ren (2021) fit both terms jointly from
-trajectory data, with loss `‖Δz/Δt − (−∇U₀ + ℓ)‖² + λ(∇U₀·ℓ)²`. Route B needs no density.
-It is a non-linear fit, so it needs an optimizer.
+This is the same as the Hamilton–Jacobi equation `|∇U₀|² + b·∇U₀ = 0`.
+
+Do **not** fit `U₀` from the split alone. The split is not unique: `U₀ = const` with
+`ℓ = b` meets both conditions exactly. `U₀` is defined by minimum action. It is the least
+action `S = ¼∫|ż − b|²_{𝐃⁻¹} dt` over noise paths from the attractor to `z`. So `U₀` follows
+from the GP drift `b̂` by an optimization over paths, with no second learned model (no neural
+network). Use the minimum-action / geometric-minimum-action / string methods of
+CriticalTransitions.jl (JuliaDynamics) on `b̂`. Route B needs no density. It costs one path
+optimization for each target point, so compute it on a coarse grid or along chosen paths
+(for example, typical season → unusual season).
 
 **What each route shows.**
 
@@ -217,7 +222,7 @@ Steps:
 3. Estimate `b̂` and `𝐃̂` from increments: `b̂ ≈ E[Δz]/Δt`, `𝐃̂ ≈ Cov(Δz)/(2Δt)`. Use the phase
    delta propagator with one lag (Section 1b).
 4. Route A: compute the flux `Ĵ/ρ̂ = b̂ − 𝐃̂∇log ρ̂ − ∇·𝐃̂`. Compare with the truth.
-   Route B: fit `U₀` and `ℓ`. Compare with the exact `U₀` (for the linear SDE,
+   Route B: compute `U₀` by minimum action on `b̂`. Compare with the exact `U₀` (for the linear SDE,
    `U₀ = ϵ·½zᵀΣ⁻¹z`).
 5. Vary `Δt`. The Euler estimate of `b` has `O(Δt)` bias. Find the largest `Δt` where the
    flux is still correct, and compare it with weekly sampling relative to the flu time
@@ -276,12 +281,12 @@ Integration with the package is out of scope. Decide it only if a gate passes.
 | Need | Candidate | Note |
 | --- | --- | --- |
 | SDE simulation | StochasticDiffEq.jl (SciML) | `OrdinaryDiffEq.jl` covers only the drift-only (ODE) case. |
-| Density in `m ≤ 2` | KernelDensity.jl | Only 1-D and 2-D. |
-| Density / score in `m > 2` | to research | Options: the kernel density that `DiffusionMaps` already computes; a maintained KDE package; score matching. Write our own only for a named reason. |
+| Density `ρ̂` (any `m`) | Distributions.jl (already a dependency) | A Gaussian KDE is an equal-weight Gaussian mixture: `MixtureModel([MvNormal(zᵢ, H) for zᵢ in eachcol(Z)])`. No KDE code of our own. Bandwidth: Scott's rule `H = n^{−2/(m+4)}·Σ̂`, checked by leave-one-out likelihood. Block-diagonal `H` over `(z̃, w)` for the seasonal case. KernelDensity.jl is only 1-D/2-D. Reliable only to about `m̃ = 2–3` with `n ≈ 600`. |
+| `∇U = −∇log ρ̂` | closed form | `∇U(z) = H⁻¹(z − m(z))`, `m(z) = Σᵢ πᵢ(z) zᵢ`, `πᵢ(z) ∝ N(z; zᵢ, H)` (the mean-shift vector). AD on `logpdf` as a cross-check. `∂_w ρ̂` is the same formula along `w`. |
 | Derivative (div-free) GP kernels | to research | Check JuliaGPs for derivative kernels first. Reference: Berlinghieri et al., "Gaussian processes at the Helm(holtz)", ICML 2023 (curl-free + div-free GP kernels); Jidling et al. 2017, linearly constrained GPs. |
-| Gradients of `ρ̂`, `𝐃̂` | existing AD (Zygote) | Not ForwardDiff through `cholesky`. |
+| `∇·𝐃̂` | existing AD (Zygote) on the noise GP | Not ForwardDiff through `cholesky`. |
 | Training through a solver | not needed | Increment regression avoids it. SciMLSensitivity.jl only if Stage 3 needs trajectory matching. |
-| Route B fit (`U₀`, `ℓ`) | Lux.jl + Optimisers.jl (or Optim.jl) | Non-linear least squares with a penalty. Both are already used in the ecosystem. |
+| Route B `U₀` | CriticalTransitions.jl (JuliaDynamics) | Minimum action methods on the GP drift `b̂`. Check that it is maintained before use. No neural network. |
 
 ## 6. Known risks
 
@@ -310,8 +315,8 @@ Integration with the package is out of scope. Decide it only if a gate passes.
 - Zhou, Aliyu, Aurell & Huang, "Quasi-potential landscape in complex multi-stable systems",
   J. R. Soc. Interface (2012).
 - Berlinghieri et al., "Gaussian processes at the Helm(holtz)", ICML (2023).
-- Lin, Li & Ren, "A data driven method for computing quasipotentials", MSML (2021). (Check
-  the exact citation before use.)
+- Lin, Li & Ren, "A data driven method for computing quasipotentials", MSML (2021). A
+  neural-network route to `U₀`. Not used here. (Check the exact citation before use.)
 - Heymann & Vanden-Eijnden, "The geometric minimum action method", CPAM (2008). This is the
   classical solver for `U₀` when `b` is known.
 - Jidling, Wahlström, Wills & Schön, "Linearly constrained Gaussian processes", NeurIPS (2017).

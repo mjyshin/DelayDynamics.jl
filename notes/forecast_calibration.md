@@ -4,7 +4,7 @@ Status (2026-10-07): Phase 0 batch A done (log: [forecast_calibration_log.md](fo
 the narrowing is reproduced; one-step calibration is fine; the spread grows too slowly with
 the horizon for $d \ge 6$. Phase 1 done: with `extend_phase` on, the cause is residual memory
 (H2), masked at lag 1; `extend_phase` prevents H1. Batch B done: without `extend_phase` the full narrow-and-worse pattern appears at $d \ge 8$.
-Next: Phase 2 (F2/F3 first).
+Next: Phase 2, revised order (H5 measurement, multi-`Δt`, consistent function sampling).
 Branch `fix/forecast-calibration`.
 Equations are LaTeX (`$…$`, `$$…$$`), for VS Code's Markdown preview.
 
@@ -94,6 +94,19 @@ $\hat\sigma^2$ too small. This is consistent with the known Lorenz coverage gap
 (`docs/src/coupled_noise.md`, §4: held-out 90% coverage 0.86–0.88 against 0.991 by exact
 LOO, "likely correlated residuals").
 
+**H5. Uncertainty about the dynamics function is redrawn at every step.** Each rollout step
+draws one value from the GP's *marginal* predictive distribution at the current point
+(`_gp_sample`, `src/propagation/predict.jl`). That marginal holds both the noise variance and
+the GP's posterior variance of the function $f$ (its uncertainty about the dynamics, which is
+*epistemic*). The function error is the same every time a trajectory passes a region, so
+along one trajectory it is strongly correlated; redrawing it independently at each step makes
+it average out instead of accumulate. This treats "signal" uncertainty as noise. It predicts
+the Phase 0 pattern: calibrated at one step (the marginal is right), too narrow later, and worse
+at large $d$ (more input dimensions, sparser data, more function uncertainty). Fix in
+principle: **consistent function sampling**, each trajectory follows one draw of $f$ (sample
+the GP jointly along the trajectory, conditioning on earlier draws), the standard treatment in
+GP state-space models.
+
 **H4. Accuracy drops for a separate reason.** A GP with ~500 points in more input
 dimensions has fewer near neighbours for each new point, and a longer window lags behind fast
 changes.
@@ -149,32 +162,29 @@ absorbs. Gate: the narrow-and-worse pattern appears.
 4. **H1, noise types:** rerun with measurement noise off, then with the $\mathcal R_0$ shock
    off. Which one drives the shrinkage?
 
-### Phase 2 — candidate fixes (one at a time, judged by prequential WIS and coverage across $d$)
+### Phase 2 — candidate fixes, principled first (revised after Phases 0–1)
 
-- **F1. Correlated residuals in the rollout.** Estimate $\phi$ from the one-step residuals and
-  sample $\varepsilon_{t+1} = \phi\,\varepsilon_t + \sqrt{1 - \phi^2}\,\sigma\,\eta_{t+1}$ (AR(1)),
-  carrying $\varepsilon$ as rollout state. Targets H2.
-- **F2. Horizon-wise calibration.** Rescale the spread at horizon $h$ from cross-validated
-  multi-step errors, or recalibrate PITs per horizon (the parked calibration-layer plan of
-  2026-10-03: Kuleshov et al. 2018 weighted ECDF; Rumack, Tibshirani & Rosenfeld 2022 Beta).
-  Targets everything at once, without a mechanism.
-- **F3. Multi-lag noise.** The propagator already fits several lags (`Δt = [1, …, h]`). The
-  noise of a $k$-step fit includes the memory, so it can calibrate the $k$-step spread directly.
-- **F4. Separate measurement noise from process noise.** Inject only process noise in the
-  rollout; add measurement noise to the output only. One route: measurement noise shows as
-  negative lag-1 autocorrelation of the residuals (an MA(1) signature), which gives an
-  estimate of its size. Targets H1, and should let a larger $d$ filter noise without
-  shrinking the intervals. **Interaction with `extend_phase`:** the GP was trained on raw
-  $y_t$ that includes measurement noise, so feeding it noise-free rollout values is a mismatch
-  between training and rollout inputs. Either add measurement noise to the raw-$y$ input only
-  (not to the state carried forward), or train on a denoised $y$.
+Phases 0–1 found: one-step intervals calibrated at every $d$; the spread grows too slowly with
+the horizon for $d \ge 6$; with `extend_phase` on, the gain stays ≈ 1 (no H1) and the residual
+memory is modest ($\kappa_4 \approx 1.2$), not enough to explain the gap (spread ratio 1.26 at
+$h = 4$ needs a variance ratio of ~1.6). Order:
 
-**Goal.** Coverage stays near nominal for every $d$, so prequential evaluation can choose $d$
-on accuracy alone.
-
-**`extend_phase` stays.** It and the fixes solve different problems: `extend_phase` restores
-information that the reduction loses; F1–F4 decide whether sampled noise should change the
-future. Phase 0 tells how much the direct channel already lets noise propagate.
+1. **Measure H5** (cheap): the share of function (posterior) variance in the one-step predictive
+   variance, $\sigma_f^2 / (\sigma_f^2 + \sigma_\varepsilon^2)$, at forecast points, against $d$.
+2. **The package's multi-`Δt`** (`Δt = [1, 2, 3, 4]`), in the Phase 0 protocol. Package-native, no
+   new code. Note: with `Mixture`, each rollout step picks a lag $k$ at random and predicts the
+   next value from the phase $k - 1$ steps back with the lag-$k$ GP; this widens every step,
+   including the one-step forecast that is already calibrated.
+3. **Consistent function sampling** (if H5 holds): each trajectory follows one draw of $f$.
+   A principled package change.
+4. **Direct multi-step forecasting** as a reference: forecast horizon $h$ from today's $z_t$ with
+   the lag-$h$ GP (no recursion). Each lag learns its own $h$-step error (memory and function
+   uncertainty included), so its intervals are calibrated by construction; it gives up the
+   recursive sampling that keeps trajectories on the manifold.
+5. **Last resort, post hoc:** horizon-wise recalibration from past seasons' errors (old F2/F3).
+   Data-specific; only if nothing structural works.
+6. Separating measurement from process noise (old F4) remains the principled answer to the
+   lag-1 bounce; needs a noise model, larger effort.
 
 ### Phase 3 — package change
 

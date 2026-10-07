@@ -4,6 +4,80 @@ Dated results and decisions, oldest first. The plan is in
 [forecast_calibration.md](forecast_calibration.md). Scripts and tables are in
 `experiments/forecast_calibration/`.
 
+## How to read the diagnostics
+
+All errors are on the **log scale** (the model works with $\tilde y = \log y$), so an error of
+0.1 means the forecast is about 10% off, whatever the incidence level.
+
+**Coverage** (80%, by horizon $h$). The fraction of forecast origins where the observed
+value $y_{t+h}$ falls inside the forecast's central 80% interval (the 10% and 90% sample
+quantiles). Nominal: 0.80. Below it: intervals too narrow; above it: too wide. It is noisy
+with ~100 origins (±0.04).
+
+**Width** (80%, log scale). $\log u - \log l$ for the 80% interval $[l, u]$: how wide the forecast
+is, in relative terms. It shows *how* the intervals change with $d$, independent of the truth.
+
+**Spread ratio** (actual / forecast spread, by horizon). The standard deviation of the actual
+log errors $\log y_{t+h} - \log\operatorname{median}(\hat y_{t+h})$ over all origins, divided
+by the forecast's own standard deviation implied by its 80% interval,
+$(\log u - \log l)/(2 \times 1.2816)$. 1: the forecast spread is right; above 1: too narrow (1.26
+means the real errors are 26% larger than the forecast admits); below 1: too wide. Less noisy
+than coverage, and it shows *how fast* the spread grows with the horizon compared with the
+real errors.
+
+**One-step residual** $r_t$. The quantity the next three diagnostics are computed from:
+
+$$
+r_t = \log y_{t+1} - \mathbb E\big[\log \hat y_{t+1} \mid y_{1:t}\big],
+$$
+
+the error of the model's one-week-ahead mean forecast (mean of 500 sampled trajectories), at
+every week of the held-out seasons 20–24 (consecutive weeks, so it is a time series).
+
+**Lag-1 autocorrelation** $\rho_1 = \operatorname{corr}(r_t, r_{t+1})$, over consecutive weeks.
+*Why it matters:* the rollout samples each week's error independently, which is right only if
+$\rho_1 \approx 0$. *Reading it:* positive means an error tends to persist into the next week (a
+real shock with memory), so errors pile up and multi-week intervals must be wider than
+independent sampling makes them. Negative means an error tends to reverse next week, the
+signature of measurement noise (a noisy observation is followed by a correction). Values here:
+−0.12 to −0.15 at small $d$ (mild measurement-noise bounce); +0.56 at $d = 12$ without
+`extend_phase` (strong persistence).
+
+**Variance ratio** $\kappa_k$. How the sum of $k$ consecutive one-step errors grows compared
+with independent errors:
+
+$$
+\kappa_k = \frac{\operatorname{Var}(r_{t+1} + \dots + r_{t+k})}{k\,\operatorname{Var}(r)}
+= 1 + \frac{2}{k}\sum_{j=1}^{k-1}(k - j)\,\rho_j .
+$$
+
+*Why it matters:* a $k$-week forecast error is built roughly from $k$ one-week errors.
+Independent sampling assumes $\kappa_k = 1$. *Reading it:* $\kappa_k > 1$ means real errors
+accumulate faster, so the $k$-week interval should be $\sqrt{\kappa_k}$ times wider; below 1,
+errors partly cancel. It includes correlations at all lags up to $k - 1$, so it can exceed 1 even
+when $\rho_1 < 0$ (memory at lags 2–3 hidden behind a measurement-noise bounce at lag 1). Values:
+0.8 (slight cancellation) to 1.2 ($\approx$10% wider needed) with `extend_phase` on; 2.6 at $d = 12$
+without it ($\approx$60% wider).
+
+**Feedback gain** $g_d$. How much the next week's forecast moves when the latest observation
+moves:
+
+$$
+g_d = \frac{\partial\,\mathbb E[\log\hat y_{t+1} \mid y_{1:t}]}{\partial \log y_t},
+$$
+
+computed by a central difference: multiply the latest observation $y_t$ by $e^{+0.05}$ and by
+$e^{-0.05}$, recompute the mean one-step forecast each time with the same random numbers, and
+divide the difference by $2 \times 0.05$. Averaged over the same weeks as $r_t$. *Why it matters:*
+in a rollout, each sampled value becomes the "latest observation" for the next step, so $g_d$
+says how much of a sampled shock carries into the next step. $g_d \approx 1$: a shock persists
+(log incidence is persistent week to week); $g_d \ll 1$: the shock is mostly forgotten, sampled
+noise does not accumulate, and the forecast fan stays narrow. Values: about 1 at every $d$ with
+`extend_phase` on; down to 0.61 at $d = 12$ without it.
+
+**`extend_phase` on/off.** On (the default): the GP input is $(y_t, z_t)$, the latest raw value
+plus the reduced phase. Off: $z_t$ only.
+
 ## 2026-10-07 — Phase 0, batch A (`extend_phase` on)
 
 Script `phase0.jl` (summary `phase0_summary.jl`); tables `results/phase0_ext_on.tsv`,

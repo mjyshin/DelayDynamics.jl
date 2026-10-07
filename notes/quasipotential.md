@@ -70,9 +70,52 @@ observation. A GP prior on the scalar `U` with gradient observations is a linear
 model, so exact GP regression gives `U` (a curl-free GP; Berlinghieri et al. 2023). The KDE
 stays only as a cross-check picture in 2-D.
 
-**Next.** (1) Bias: fit lags `Δt = [1, 2]` and extrapolate, `μ ≈ 2μ̂₁ − μ̂₂` (the propagator
-already fits several lags). (2) Noise: measure the error against `T`. (3) The forced
-(seasonal) test system. (4) `U` by a gradient-observation GP.
+**Next.** (1) and (2) done (Stage 1b below). (3) The forced (seasonal) test system.
+(4) `U` and `ψ` by a gradient-observation GP.
+
+### Stage 1b (2026-10-07): step bias against series length
+
+Script `stage1b.jl`, table `results/stage1b.tsv` (2 seeds, averages below). Lags `[1, 2]`
+forward and backward; `x` = Richardson extrapolation `2f₁ − f₂`.
+
+| system | Δt | n | flux 1 | flux x | land 1 | land x | 𝐃 1 | 𝐃 x |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| rotating OU | 0.12 | 250 | 0.36 | 0.42 | 0.22 | 0.34 | 0.12 | 0.15 |
+| rotating OU | 0.12 | 500 | 0.35 | 0.39 | 0.34 | 0.49 | 0.15 | 0.15 |
+| rotating OU | 0.12 | 1000 | 0.17 | 0.16 | 0.15 | 0.22 | 0.10 | 0.10 |
+| rotating OU | 0.3 | 250 | 0.30 | 0.20 | 0.19 | 0.28 | 0.23 | 0.20 |
+| rotating OU | 0.3 | 500 | 0.29 | 0.25 | 0.15 | 0.24 | 0.28 | 0.13 |
+| rotating OU | 0.3 | 1000 | 0.24 | 0.15 | 0.13 | 0.18 | 0.27 | 0.14 |
+| Stuart–Landau | 0.12 | 250 | 0.17 | 0.20 | 0.80 | 1.18 | 0.18 | 0.30 |
+| Stuart–Landau | 0.12 | 500 | 0.22 | 0.22 | 0.60 | 0.75 | 0.12 | 0.13 |
+| Stuart–Landau | 0.12 | 1000 | 0.16 | 0.16 | 0.38 | 0.42 | 0.13 | 0.19 |
+| Stuart–Landau | 0.3 | 250 | 0.19 | 0.22 | 0.98 | 1.52 | 0.30 | 0.47 |
+| Stuart–Landau | 0.3 | 500 | 0.14 | 0.14 | 0.48 | 0.44 | 0.26 | 0.26 |
+| Stuart–Landau | 0.3 | 1000 | 0.12 | 0.12 | 0.40 | 0.35 | 0.26 | 0.23 |
+
+- At the flu-like step (`Δt = 0.12`) the error is noise, not bias. Extrapolation never
+  helps and often hurts. The error falls with the series length `T`.
+- Extrapolation helps only for a coarse step on a long series (rotating OU, `Δt = 0.3`,
+  `n = 1000`: flux 0.24 → 0.15, 𝐃 0.27 → 0.14).
+- The flu data (~13 seasons) sits between `n = 500` and `n = 1000` here (~10 and ~20 loops):
+  expect roughly 20–35% error in 2-D. Good for qualitative pictures, rough as numbers.
+- The weakest part is a stiff non-linear pull (Stuart–Landau landscape ≈ 0.4 even at
+  `n = 1000`).
+- Seed-to-seed spread is large at `n ≤ 500` (for example landscape 0.12 vs 0.32).
+
+**Decision:** use the one-step (lag 1) fit for flu-like data. Use extrapolation only for a
+coarse step and a long series.
+
+### Change for seasonal data: ρ-weighted transport, not plain Helmholtz
+
+For the forced linear SDE, the exact flux is `J/ρ = m′(w) + ωR(z̃ − m(w))`: the cloud moves
+at `m′`, and the system rotates around the moving centre. A plain Helmholtz split of `J`
+(Section 2b) does not return `m′`, because `ρ·m′` is not curl-free. Use the ρ-weighted
+split instead: `J/ρ = ∇ψ + rest`, with `∇·(ρ∇ψ) = −∂_w ρ`. This is the least-kinetic-energy
+(optimal transport) velocity of the moving landscape, and here `∇ψ = m′` exactly. It needs no
+density. The data points at week `w` sample `ρ(z̃|w)`, so `∇ψ` is the least-squares fit of
+a gradient field to the flux estimates at the data points: a GP on the scalar `ψ(z̃, w)` with
+gradient observations, the same tool as for `U`. Check: for an autonomous system, `∇ψ ≈ 0`.
 
 ## 1b. Two routes from `z_t` to a quasipotential
 

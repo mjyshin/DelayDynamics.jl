@@ -5,7 +5,7 @@ the work moves on. The detailed plan, stages, and results are in
 [quasipotential.md](quasipotential.md); scripts and result tables are in
 `experiments/quasipotential/`.
 
-Last updated: 2026-10-07 (after Stage 1, autonomous systems).
+Last updated: 2026-10-07 (after Stage 1b: step bias against series length).
 
 ## 1. The picture
 
@@ -111,13 +111,23 @@ density estimate. Two error sources:
 - **Short series.** The test series are about as long as 13 flu seasons. The noise from this
   is most of the remaining error.
 
+**Stage 1b (done): bias or noise?** Fitting lags 1 and 2 and extrapolating
+(`μ ≈ 2μ̂₁ − μ̂₂`) removes the step bias but adds noise. At the flu-like step, noise wins:
+extrapolation never helps. What helps is a longer series: doubling it (about 10 → 20 loops)
+cuts the errors to 15–17% for the flux and 15–38% for the landscape. The flu data (about 13
+seasons) sits in between, so expect roughly 20–35% error in 2-D. Decision: one-step fits for
+flu-like data.
+
+**Seasonal split.** For the moving landscape, the natural "transport" part of the flux is
+the ρ-weighted gradient field `∇ψ` (the optimal-transport velocity of the moving cloud), not
+a plain Helmholtz split. It comes from a GP on the scalar `ψ` observed through its gradient,
+the same tool as for `U`.
+
 **Next.**
 
-1. Step bias: fit lags 1 and 2 and extrapolate, `μ ≈ 2μ̂₁ − μ̂₂`.
-2. Noise: measure the error as the series gets longer.
-3. The forced (seasonal) test system.
-4. `U` itself, by the gradient-observation GP.
-5. Then real embeddings: Lorenz `x(t)`, synthetic SIRS, the flu data.
+1. The forced (seasonal) test system.
+2. `U` and `ψ` by the gradient-observation GP.
+3. Then real embeddings: Lorenz `x(t)`, synthetic SIRS, the flu data.
 
 ## Notation
 

@@ -9,7 +9,7 @@ the work moves on. The other two write-ups:
 
 Scripts, result tables, and figures are in `experiments/quasipotential/`.
 
-Last updated: 2026-10-07 (Stage 1d: `U` and `ψ`).
+Last updated: 2026-10-07 (Stage 2: Lorenz, chord correction).
 
 ## 1. The picture
 
@@ -83,6 +83,11 @@ Add and subtract, and the two parts separate:
     flux            J/ρ     = (μ − μ̄)/2       ← flips sign when time reverses
     landscape pull  𝐃∇log ρ = (μ + μ̄)/2 − ∇·𝐃  ← the same in both directions
 
+With data sampled every `Δt`, both one-step means also pick up the acceleration along the
+path, `+(Δt/2)(μ·∇)μ`. It does not change sign under time reversal, so it lands in the even
+part and must be subtracted (the **chord correction**): a curved path sampled coarsely
+otherwise looks like a pull toward the centre of the curve.
+
 The flux is the arrow of time in the data. The landscape is the part that does not care
 about the direction of time.
 
@@ -97,7 +102,7 @@ The only input is the series `z_t = emb.z`.
 | `∇·𝐃` | how the noise level changes in space | Gradient of the fitted noise GP by AD (Zygote); exactly 0 for homoscedastic noise. Fragile: an overfit noise GP gives a large, false value, which corrupts the landscape pull. |
 | `μ̄(z)`, backward drift | drift of the reversed movie | Same propagator, fit on the reversed series `z_n, …, z_1`. |
 | `J/ρ`, flux | circulation | `(μ̂ − μ̄)/2`. Arithmetic, no fit. |
-| `𝐃∇log ρ`, landscape pull | pull into the valleys | `(μ̂ + μ̄)/2 − ∇·𝐃̂`. Arithmetic, no fit. |
+| `𝐃∇log ρ`, landscape pull | pull into the valleys | `(μ̂ + μ̄)/2 − (Δt/2)(μ̂·∇)μ̂ − ∇·𝐃̂`. The middle term is the chord correction (Jacobian of the drift GP by AD). |
 | `U(z)`, the potential | the landscape itself | A GP on the scalar `U` observed through its gradient (`gradgp.jl`). Derivative-free route: in the scalar-noise case the even drift is `d∇log(dρ)`, so fit `U_eff = −log(dρ)` from `−∇U_eff = (μ̂ + μ̄)/(2d̂)`, then `Û = U_eff + log d̂`. The observations are linear in `U`, so this is exact GP regression. With the clock, `U(z̃ | θ)` has its own zero at each phase. |
 | `∇ψ`, seasonal transport | the velocity of the moving cloud | The same gradient-observation GP, fitted to the flux at the data points, with lengthscales fixed to `U`'s. The points sample `ρ`, so this is the ρ-weighted fit. |
 
@@ -152,8 +157,16 @@ Details and tables: [quasipotential_log.md](quasipotential_log.md).
   (`results/fig_U.png`). Walls come out too low (edge shrinkage). Seasonal transport `∇ψ̂`
   points along the true cloud velocity, too short at the edges.
 
-**Next** (plan, Stage 2): real embeddings, with the clock: Lorenz `x(t)`, synthetic SIRS,
-then the flu data.
+- **Lorenz (Stage 2).** From `x(t)` alone (`m̃ = 3`), the method finds that Lorenz is
+  almost pure flux (96–99.8%), robustly. Its first "landscape" was an artifact: sampling a
+  curved path coarsely makes the even drift point to the centre of the curve. The chord
+  correction removes it; with fine sampling, `Û` comes out on a sane scale but with little
+  real structure, because Lorenz has almost no landscape at this noise level. Two cautions
+  for real data: delay coordinates have memory (they are not exactly Markov), and
+  observation noise looks like landscape.
+
+**Next** (plan, Stage 2): synthetic seasonally forced SIRS with the clock, at flu sampling
+(52 per season), then the flu data.
 
 ## Notation
 

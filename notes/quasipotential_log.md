@@ -322,3 +322,58 @@ are free-lengthscale fits)
 per week, each with its own zero. Stage 1d gate: passed for the valley structure and the
 direction of transport; magnitudes at the edges are too small (shrinkage).
 
+## 2026-10-07 — Stage 2 (Lorenz): flux is robust; the landscape was a chord artifact
+
+Script `stage2_lorenz.jl`, tables `results/stage2_lorenz*.tsv`, figures
+`results/fig_lorenz_het_s1.png`, `results/fig_lorenz_het_s1_fine_chord.png`
+(`figures_lorenz.jl`). Stochastic Lorenz (σ = 10, ρ = 28, β = 8/3, additive noise `s = 1`),
+observed through `x(t)`, `Embedding(x, 8, τ; PCAReducer(pratio = 0.9))` → `m̃ = 3`
+(4 at 95%, 5 at 99%). `n = 1000`. `U` by route (b). No exact answer in `z`, so diagnostics.
+
+| run | Δt (per loop) | flux share | even share | curl | `Û` spread (sd) | lag-1 acf | var ratio (14) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| heterosc., seed 1 | 0.05 (~15) | 0.96 | 0.046 | 0.25 | 112 | −0.01, −0.53, 0.58 | 1.8, 0.5, 2.7 |
+| heterosc., seed 2 | 0.05 (~15) | 0.96 | 0.047 | 0.23 | — | 0.33, −0.46, 0.60 | — |
+| homosc., seed 1 | 0.05 (~15) | 0.96 | 0.045 | 0.25 | — | −0.15, −0.53, 0.51 | — |
+| + obs. noise 0.15 | 0.05 (~15) | 0.92 | 0.078 | 0.30 | — | −0.69, −0.82, −0.42 | — |
+| short window `d = 4, τ = 1` (`m̃ = 2`) | 0.05 (~15) | 0.81 | 0.098 | 0.40 | 142 | 0.34, 0.52 | 2.1, 2.5 |
+| chord-corrected | 0.05 (~15) | 0.96 | 0.0095 | 0.19 | 25 | as seed 1 | as seed 1 |
+| fine | 0.01 (~75) | 0.998 | 0.0019 | 0.20 | 34 | 0.12, −0.06, 0.44 | 2.5, 0.8, 5.3 |
+| fine, chord-corrected | 0.01 (~75) | 0.998 | 0.00016 | 0.29 | **0.90** | as fine | as fine |
+
+(even share = mean |even drift|² / mean |μ̂|²; curl = leftover curl of the `U` fit; var ratio
+= Var(sum of 14 residuals) / (14 · one-step variance), 1 for white noise)
+
+- **Flux dominates and is robust.** 96–99.8% of the drift is flux in every run; Lorenz is
+  far from equilibrium. `∇ψ̂ ≈ 0` (no season) whenever `U`'s lengthscales are sensible.
+- **`Û` without correction was a chord artifact.** The even drift equals the chord bias of
+  sampling a curved path: `|even|/|μ| = √0.046 = 0.21 = δ/2` with `δ = 2π/15`, and 0.044 vs
+  `δ/2 = 0.042` at `Δt = 0.01`. Divided by a small `d̂`, it gave a `Û` spread of ~100 over the
+  data — impossible for `−log ρ` at points sampled from `ρ`.
+- **Chord correction.** The Itô–Taylor expansion gives both one-step means an extra
+  `+(Δt/2)(μ·∇)μ` (the acceleration along the path), which lands in the even part. Subtract
+  it, using the Jacobian of the drift GP (AD). At ~15 samples per loop: spread 112 → 25. At
+  ~75 samples per loop: spread 34 → **0.90**, a sane scale. For the clock it cancels the 6%
+  to leading order.
+- **Lorenz has almost no landscape** at this noise level (even share 0.016% after
+  correction). The remaining `Û` is O(1) but jittery (tiny lengthscales, curl 29%): at the
+  limit of what ~13 loops can support.
+- **Delay coordinates have memory.** Residual autocorrelation and variance ratios up to 5,
+  from overlapping windows. A shorter window does not fix it: with `m̃ = 2` the attractor is
+  not unfolded, and the memory returns because `z` no longer fixes the state.
+- **Observation noise shows up as false landscape** (even share 4.6% → 7.8%, strongly
+  negative lag-1 acf): its bounce-back is time-symmetric. Matters for flu (reporting noise).
+- `Û` shape was reproducible before correction (correlation 0.95 across noise models, 0.90
+  across data sets), but that shape was mostly the artifact.
+
+**Decisions.**
+
+1. Make the chord correction standard for the even part (and so for `U`).
+2. The landscape needs enough samples per loop: the raw chord bias is `δ/2` of the speed, so
+   it swamps the true even drift when the system is mostly flux. Flu has 52 steps per
+   season (`δ/2 ≈ 6%`).
+3. Treat Lorenz as a flux-only case. Move to synthetic SIRS, which has a real restoring pull
+   (the epidemic burns out) and the flu sampling (52 per season).
+4. Open: the delay-coordinate memory (variance ratios 2–5) may still bias `𝐃̂` and so the
+   scale of `U` by a factor of a few. Not resolved.
+

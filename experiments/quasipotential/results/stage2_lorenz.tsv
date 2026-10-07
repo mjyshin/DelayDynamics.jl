@@ -1,0 +1,5 @@
+tag	seed	noise	obs_noise	m	flux_share	even_share	curl	ψ_rel	acf1	l_U
+het_s1	1	ImprovedMLHGP	0.0	3	0.961	0.0456	0.254	0.0273	[-0.01, -0.53, 0.58]	[0.77, 0.93, 0.53]
+het_s2	2	ImprovedMLHGP	0.0	3	0.956	0.0467	0.234	0.00851	[0.33, -0.46, 0.6]	[0.82, 0.83, 0.42]
+hom_s1	1	Homoscedastic	0.0	3	0.96	0.0454	0.246	0.00422	[-0.15, -0.53, 0.51]	[0.77, 0.93, 0.59]
+het_s1_obs	1	ImprovedMLHGP	0.15	3	0.918	0.0785	0.303	3.7e-9	[-0.69, -0.82, -0.42]	[1.21, 1.82, 1.8]

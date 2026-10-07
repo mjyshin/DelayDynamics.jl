@@ -1,0 +1,4 @@
+(tag = "het_s1_d4t1", seed = 1, noise = "ImprovedMLHGP", obs_noise = 0.0, m = 2, flux_share = 0.8109685300766967, even_share = 0.09794682963280751, curl = 0.3960659958458738, ψ_rel = 8.420322434302178e-9, acf1 = [0.34, 0.52], var_ratio14 = [2.06, 2.47], U_sd = 142.03013492589295, d = 4, τ = 1, l_U = [0.91, 1.29])
+(tag = "het_s1_d8t2", seed = 1, noise = "ImprovedMLHGP", obs_noise = 0.0, m = 3, flux_share = 0.9610729678548625, even_share = 0.04562891552873976, curl = 0.2539469020744389, ψ_rel = 0.027288648119931282, acf1 = [-0.01, -0.53, 0.58], var_ratio14 = [1.78, 0.52, 2.67], U_sd = 112.22719248011653, d = 8, τ = 2, l_U = [0.77, 0.93, 0.53])
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308

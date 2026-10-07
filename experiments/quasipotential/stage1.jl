@@ -13,7 +13,7 @@ using DelayDynamics
 using DelayDynamics.HeteroscedasticGPs: _noise_var, _signal_post
 using AbstractGPs: ColVecs, mean
 using StochasticDiffEq, Distributions, LinearAlgebra, Random, Statistics
-using DifferentiationInterface: gradient, AutoZygote
+using DifferentiationInterface: gradient, jacobian, AutoZygote
 import Zygote
 BLAS.set_num_threads(1)
 

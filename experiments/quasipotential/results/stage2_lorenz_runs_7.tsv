@@ -1,0 +1,2 @@
+tag	seed	noise	obs_noise	m	flux_share	even_share	curl	ψ_rel	acf1	var_ratio14	U_sd	d	τ	l_U
+het_s1_chord	1	ImprovedMLHGP	0.0	3	0.961	0.00955	0.193	0.627	[-0.01, -0.53, 0.58]	[1.78, 0.52, 2.67]	25.4	8	2	[3.06, 0.41, 0.07]

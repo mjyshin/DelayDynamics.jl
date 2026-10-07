@@ -5,8 +5,8 @@ Forward plan only. The idea, theory, and current estimators are in
 ideas are in [quasipotential_log.md](quasipotential_log.md). Scripts and tables are in
 `experiments/quasipotential/`. This branch may not merge.
 
-Status (2026-10-07): Stages 1–1d done (method and `U`, `ψ` validated on four 2-D test
-systems). Next is Stage 2.
+Status (2026-10-07): Stages 1–1d done; Stage 2 Lorenz done (flux robust; landscape needed
+the chord correction). Next: synthetic SIRS.
 
 ## 1. Goal and scope
 
@@ -28,7 +28,11 @@ systems). Next is Stage 2.
    the level of `𝐃` right), `Homoscedastic()` otherwise. The `∇·𝐃̂` term from an overfit
    heteroscedastic noise GP can be large and spurious, so report the landscape with and
    without it (log, noise entry).
-2. Flux `J/ρ = (μ̂ − μ̄)/2`. Landscape pull `𝐃∇log ρ = (μ̂ + μ̄)/2 − ∇·𝐃̂`.
+2. Flux `J/ρ = (μ̂ − μ̄)/2`. Landscape pull `𝐃∇log ρ = (μ̂ + μ̄)/2 − (Δt/2)(μ̂·∇)μ̂ − ∇·𝐃̂`.
+   The middle term is the **chord correction**: both one-step means carry
+   `+(Δt/2)(μ·∇)μ` (Itô–Taylor), which lands in the even part. Without it, a curved path
+   sampled coarsely shows a false pull of `δ/2` of the speed (`δ` = turn per step), which
+   swamps the true landscape when the system is mostly flux (log, Lorenz).
 3. Use lag 1 for flu-like data. Use lag extrapolation (`2μ̂₁ − μ̂₂`) only for a coarse step
    and a long series.
 
@@ -61,11 +65,13 @@ Settled:
 
 ### Stage 2 — real embeddings (aim a)
 
-Take `emb.z` (PCA, `m̃ = 2` first) from:
+Take `emb.z` (PCA to 90% variance) from:
 
-- Lorenz `x` with observation noise (no covariate);
-- synthetic seasonally forced SIRS (log y), with a season week `w`;
-- the flu data, with its epidemic week `w`.
+- ~~Lorenz `x(t)`~~ done (log): `m̃ = 3`; 96–99.8% flux; no real landscape at this noise
+  level; the apparent landscape was a chord artifact, fixed by the chord correction;
+  delay-coordinate memory remains (variance ratios 2–5);
+- synthetic seasonally forced SIRS (log y), with the clock (next);
+- the flu data, with the clock.
 
 Outputs:
 
@@ -155,8 +161,13 @@ model** fit to the increments, so the model has a defined law. Two objections st
   cloud than it is. That is where unusual seasons sit.
 - **Short series.** ~13 flu seasons gives roughly 30–35% flux error in 2-D (Stages 1b, 1c).
 - **Non-Markov noise.** `z_t` comes from overlapping delay windows, so its increments are not
-  exactly Markov, which biases `𝐃̂`. Check the residual autocorrelation; if it is large, fit
-  on every k-th step.
+  Markov (Lorenz: lag-1 autocorrelation up to ±0.6, variance ratios 2–5). This may bias `𝐃̂`
+  and so the scale of `U`. A shorter window does not fix it when it fails to unfold the
+  state. Measure it with the variance ratio in every run.
+- **Chord bias.** Coarse sampling of a curved path puts a false pull of `δ/2` of the speed
+  into the even part. Always apply the chord correction; flu has `δ/2 ≈ 6%`.
+- **Observation noise looks like landscape** (time-symmetric bounce-back). Flu has reporting
+  noise.
 - **Ill-conditioned gradient GP.** Keep a noise floor in Stage 1d.
 - **Spurious `∇·𝐃̂`.** An overfit heteroscedastic noise GP gives a large, false `∇·𝐃̂`, which
   corrupts the landscape pull (not the flux). Worse with more input dimensions.
@@ -169,6 +180,9 @@ model** fit to the increments, so the model has a defined law. Two objections st
 2. Edge shrinkage makes walls too low (Stage 1 figures, Stage 1d). Is a less-shrinking drift
    prior worth testing (for example a linear mean function in the drift GP), or is it
    enough to flag low-data regions in the pictures?
+3. Delay-coordinate memory: can `𝐃̂` be calibrated from multi-step residual variance, or must
+   `U` be reported up to a scale?
+4. Does the chord correction also improve the Stage 1 landscape errors (rerun cheaply)?
 
 ## References
 

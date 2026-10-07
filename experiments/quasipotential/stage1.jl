@@ -10,7 +10,7 @@
 # Run: julia --project=experiments/quasipotential experiments/quasipotential/stage1.jl
 
 using DelayDynamics
-using DelayDynamics.HeteroscedasticGPs: _noise_var
+using DelayDynamics.HeteroscedasticGPs: _noise_var, _signal_post
 using AbstractGPs: ColVecs, mean
 using StochasticDiffEq, Distributions, LinearAlgebra, Random, Statistics
 using DifferentiationInterface: gradient, AutoZygote
@@ -70,12 +70,15 @@ end
 # Per-row SO GPs of the one-lag phase delta propagator
 row_gps(prop) = prop.gps_independent[1].models
 
-drift(gps, z, Δt) = [only(mean(gp.signal.ρ(ColVecs(reshape(z, :, 1))))) for gp in gps] ./ Δt
+drift(gps, z, Δt) = [only(mean(_signal_post(gp)(ColVecs(reshape(z, :, 1))))) for gp in gps] ./ Δt
 diffusion(gp, z, Δt) = only(_noise_var(gp, ColVecs(reshape(z, :, 1)))) / (2Δt)
 
 # (∇·𝐃̂)ᵢ = ∂ᵢ𝐃̂ᵢᵢ for diagonal 𝐃̂ (independent GPs)
-div_diffusion(gps, z, Δt) = [gradient(x -> diffusion(gp, x, Δt), AutoZygote(), z)[i]
-                             for (i, gp) in enumerate(gps)]
+# Zygote returns `nothing` for a constant (homoscedastic) noise: its gradient is 0
+function div_diffusion(gps, z, Δt)
+    return [something(gradient(x -> diffusion(gp, x, Δt), AutoZygote(), z), zero(z))[i]
+            for (i, gp) in enumerate(gps)]
+end
 
 # RMS of the error over the points, relative to the RMS of the truth
 relerr(est, tru) = sqrt(sum(sum(abs2, e - t) for (e, t) in zip(est, tru)) /

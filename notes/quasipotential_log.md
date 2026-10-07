@@ -175,3 +175,55 @@ maintained Julia package.
 The plan file had grown into a mix of plan and results, with stale sections. Split into
 three files: the summary (current method and theory), the plan (forward only), and this log.
 Older versions are in git history (up to commit `34283ff`).
+
+## 2026-10-07 — Seasonality without special handling: a delay-embedded clock
+
+Question: must the week be modelled explicitly (raw `w` row, its GP discarded, landscape
+conditioned on `w`)? Or does the generic split recover the seasonality if the clock is just
+another embedded variable?
+
+Script `stage1c_clock.jl`, tables `results/stage1c_clock.tsv` (heteroscedastic noise) and
+`results/stage1c_clock_homo.tsv` (`noise = Homoscedastic()`). The forced system of Stage 1c,
+but the season enters as `cos(2πw/P)`, delay-embedded (`d = 4`) and reduced by its own
+`reduce_delay` PCA to two rows, built with `Embedding(...)`. Those rows are one cos-like and
+one sin-like component (|correlation| ≈ 0.98 with `cos θ`, `sin θ`; phase-shifted by the
+PCA), and `std_phase` makes the clock about a circle. The generic split runs on all four
+rows of `emb.z`; nothing is dropped.
+
+| seasons | seed | flux | landscape, homosc. | landscape, heterosc. | Stage 1c raw `w` (mean) |
+| --- | --- | --- | --- | --- | --- |
+| ~10 | 1 | 0.46 | 0.39 | 3.43 | 0.64 |
+| ~10 | 2 | 0.42 | 0.54 | 0.91 | 0.64 |
+| ~19 | 1 | 0.18 | 0.21 | 0.33 | 0.29 |
+| ~19 | 2 | 0.23 | 0.25 | 1.12 | 0.29 |
+
+(flux columns are the homoscedastic run; the heteroscedastic flux was the same within 0.03)
+
+- **The clock plane comes out as pure flux, unaided.** In every run: clock flux = the
+  clock's velocity to ~10⁻⁷, clock noise ≈ 0 (ratio to the epidemic noise ≤ 10⁻⁹), and a
+  clock landscape pull of exactly 6.0% of the speed. The 6.0% is the chord bias of a
+  rotation: `(1 − cos δ)/δ ≈ δ/2` with `δ = 2π/52`. Not an estimation error.
+- **The epidemic rows are as good as or better than Stage 1c** (homoscedastic).
+- **Heteroscedastic noise broke the landscape.** Cause: the `∇·𝐃̂` term. The noise GPs
+  overfit (some lengthscales 0.03–0.07 in z-scored units), and the derivative of an
+  overfit noise field is large and spurious. Without the term, the heteroscedastic
+  landscape errors were 0.38 and 0.54 (seed 1, 2 at ~10 seasons); the term itself was
+  3.4× and 0.7× the size of the true pull. The true `𝐃` is constant here. More inputs (the
+  clock adds a fourth) give the noise GP more room to overfit.
+
+**Decisions.**
+
+1. Seasonality needs no explicit model. Feed the clock as `cos(2πw/T)` (the season fraction,
+   so week 53 fits), delay-embed it, reduce it with its own `reduce_delay` PCA, and leave it
+   out of any `reduce_phase` group. Run the generic split on all rows. The season appears
+   as a noise-free rotation in the clock plane, i.e. pure flux. The raw-`w` handling
+   (dropping its GP) is no longer needed.
+2. `U` still needs care in the clock directions: the cloud has no thickness there (`𝐃` is
+   singular), so `U` exists only along the noisy rows at each clock phase, `U(z̃ | θ)`. Use
+   `𝐃̂⁻¹` on the noisy rows only.
+3. Do not trust `∇·𝐃̂` from a heteroscedastic noise GP by default. Choose between
+   `Homoscedastic()` and a heteroscedastic noise model by evidence (marginal likelihood or
+   LOO), and report the landscape with and without the `∇·𝐃̂` term.
+4. Open: the earlier stages (1, 1b, 1c) used heteroscedastic noise with a constant true `𝐃`,
+   so their landscape errors may be inflated by the same effect.
+

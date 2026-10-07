@@ -9,7 +9,7 @@ the work moves on. The other two write-ups:
 
 Scripts, result tables, and figures are in `experiments/quasipotential/`.
 
-Last updated: 2026-10-07 (write-ups split into summary, plan, and log).
+Last updated: 2026-10-07 (seasonality from a delay-embedded clock).
 
 ## 1. The picture
 
@@ -62,14 +62,16 @@ limit of the same `U`.
 - `J ≠ 0` means the system is out of equilibrium. It has a preferred direction of travel, so
   the movie played backward looks wrong.
 
-**Seasonal data.** The epidemic week `w` (it resets to 1 every summer) is a raw row of
-`emb.z`. It moves at a fixed speed and has no noise. This gives one landscape per week,
-`U(z | w) = −log ρ(z | w)`, which moves through the season. The current is then no longer
-divergence-free (`∇·J = −∂_w ρ`), and the flux gets a third part, **seasonal transport**:
-the velocity `∇ψ` that carries the cloud as the landscape moves. We take the ρ-weighted
-gradient field, `∇·(ρ∇ψ) = −∂_w ρ`: the least-kinetic-energy (optimal transport) velocity.
-For a cloud that moves without changing shape, `∇ψ` is exactly the velocity of its centre.
-The rest of the flux is circulation about the moving cloud.
+**Seasonal data.** Feed the season as a clock, `cos(2πθ)` with `θ` the fraction of the
+season, delay-embedded and reduced by its own `reduce_delay` PCA to a cos-like and a
+sin-like row. No special model is needed. The clock moves around a circle with no noise
+and no pull, so the method finds it as **pure flux**: the season is a deterministic,
+time-irreversible rotation in two coordinates of `z`. The epidemic rows take the clock as
+input, so their flux already contains the seasonal effect. To read the result week by
+week, slice at a fixed phase: the landscape at that phase is `U(z̃ | θ)`, and the part of the
+flux that carries the cloud from one week's slice to the next is **seasonal transport** (the
+ρ-weighted gradient field `∇ψ`, `∇·(ρ∇ψ) = −∂_θ ρ`; for a cloud that moves without changing
+shape, it is the velocity of its centre). The rest is circulation about the moving cloud.
 
 **The key step: time reversal.** Film a stationary diffusion and play it backward: you see
 another diffusion (Haussmann & Pardoux 1986), with drift
@@ -91,8 +93,8 @@ The only input is the series `z_t = emb.z`.
 | Quantity | Meaning | Estimate |
 | --- | --- | --- |
 | `μ(z)`, forward drift | mean push per unit time | `Propagator(z; prop_mode = DeltaMode(), Δt = 1)`: one GP per coordinate, regressing `z_{t+1} − z_t` on `z_t`. GP mean ÷ `Δt` = `μ̂`. |
-| `𝐃(z)`, diffusion | size of the random kicks | Same fit. Heteroscedastic noise variance ÷ `2Δt` = diagonal of `𝐃̂`. A copula (`correlate = ResidualCopula()`) would give the off-diagonal entries. |
-| `∇·𝐃` | how the noise level changes in space | Gradient of the fitted noise GP by AD (Zygote). Near 0 when the noise is uniform. |
+| `𝐃(z)`, diffusion | size of the random kicks | Same fit. Noise variance ÷ `2Δt` = diagonal of `𝐃̂`: constant (`noise = Homoscedastic()`, the GP's `θ.ϵ²`) or varying in space (a heteroscedastic noise GP); choose by evidence. A copula (`correlate = ResidualCopula()`) would give the off-diagonal entries. |
+| `∇·𝐃` | how the noise level changes in space | Gradient of the fitted noise GP by AD (Zygote); exactly 0 for homoscedastic noise. Fragile: an overfit noise GP gives a large, false value, which corrupts the landscape pull. |
 | `μ̄(z)`, backward drift | drift of the reversed movie | Same propagator, fit on the reversed series `z_n, …, z_1`. |
 | `J/ρ`, flux | circulation | `(μ̂ − μ̄)/2`. Arithmetic, no fit. |
 | `𝐃∇log ρ`, landscape pull | pull into the valleys | `(μ̂ + μ̄)/2 − ∇·𝐃̂`. Arithmetic, no fit. |
@@ -135,6 +137,11 @@ Details and tables: [quasipotential_log.md](quasipotential_log.md).
 - **Edges.** Where data are sparse, the drift GP reverts to its prior mean, so the landscape
   looks flatter at the edges of the cloud than it is. Unusual seasons sit there.
 - **Figures.** `experiments/quasipotential/results/fig_fields.png`, `fig_error.png`.
+- **Seasonality needs no special handling.** With the clock as a delay-embedded variable,
+  the clock plane comes out as pure, noise-free flux, and the epidemic rows are as good as
+  with the hand-handled week, or better. One fragility found on the way: the `∇·𝐃̂` term
+  from an overfit heteroscedastic noise GP. With constant noise, the landscape errors drop
+  to 0.21–0.25 at ~19 seasons.
 
 **Next** (plan, Stage 1d): `U` and `ψ` by a gradient-observation GP, written to the `DiffPt`
 interface of KernelFunctions.jl PR #508 (no maintained package). Then real embeddings:

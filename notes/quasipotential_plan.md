@@ -13,8 +13,8 @@ Stage 1d.
 - **Aim.** First, an interpretable picture of the system: landscape pull, seasonal
   transport, and circulation. Later: stable long rollouts (Stage 3, aim b) and better
   forecasts (Stage 3, aim c).
-- **Input.** Only `z_t = emb.z` from `Embedding(...)`. For seasonal data, the week `w` is a
-  raw passthrough row of `emb.z`.
+- **Input.** Only `z_t = emb.z` from `Embedding(...)`. For seasonal data, the clock
+  `cos(2πw/T)` is one more embedded variable (Section 2).
 - **Out of scope.** `Decoder`, `Dynamics`, and integration with the package. Decide on
   integration only if a Stage 3 gate passes.
 - **Compute.** One Julia process, BLAS threads = 1, small `n`. State the plan before each
@@ -22,22 +22,28 @@ Stage 1d.
 
 ## 2. Current method (validated in Stage 1)
 
-1. Fit `Propagator(emb.z; prop_mode = DeltaMode(), Δt = 1)` on `z_t` and on the reversed
-   series. GP means ÷ `Δt` give the drifts `μ̂`, `μ̄`. The noise variance ÷ `2Δt` gives `𝐃̂`.
+1. Fit `Propagator(emb.z; prop_mode = DeltaMode(), Δt = 1, noise)` on `z_t` and on the
+   reversed series. GP means ÷ `Δt` give the drifts `μ̂`, `μ̄`. The noise variance ÷ `2Δt`
+   gives `𝐃̂`. Choose `noise` (`Homoscedastic()` or a heteroscedastic model) by evidence:
+   the `∇·𝐃̂` term from an overfit heteroscedastic noise GP is large and spurious (log,
+   clock entry).
 2. Flux `J/ρ = (μ̂ − μ̄)/2`. Landscape pull `𝐃∇log ρ = (μ̂ + μ̄)/2 − ∇·𝐃̂`.
 3. Use lag 1 for flu-like data. Use lag extrapolation (`2μ̂₁ − μ̂₂`) only for a coarse step
    and a long series.
 
-**Seasonal data (`w` row).**
+**Seasonal data: the clock is just another variable.**
 
-- Discard the GP for the `w` row: `w` has zero noise and a known drift (`+1` per week, a reset
-  in the summer trough). The drift GPs for `z̃` take all of `emb.z`, including `w`, as input.
-- Use `d = 1` for `w`. Extra delays of `w` are exact copies and add nothing.
-- If a `transform` scales `w`, its drift is `1/s` per week, not 1.
-- Each season is assumed to have the same law at the same week, so the landscape is
-  `U(z̃ | w)`. Year-to-year change (strains, immunity) shows up as within-week spread.
-- The weeks next to the reset add little error (Stage 1c). Still report the edge weeks
-  with care.
+- Add `cos(2πθ)` as a variable, with `θ` the fraction of the season (so week 53 fits and
+  the reset falls in the summer trough). Delay-embed it and reduce it with its own
+  `reduce_delay` PCA to two rows (one cos-like, one sin-like). Keep it out of any
+  `reduce_phase` group, so it does not mix with the epidemic coordinates.
+- Run the generic split on all rows. No row is dropped. The clock plane comes out as pure,
+  noise-free flux; this is a built-in check (clock flux = its velocity, pull ≈ 6% chord
+  bias at 52 steps per season, noise ≈ 0).
+- `U` exists only along the noisy rows at each clock phase (`U(z̃ | θ)`), because the
+  cloud has no thickness in the clock directions. Use `𝐃̂⁻¹` on the noisy rows only.
+- Each season is assumed to have the same law at the same phase. Year-to-year change
+  (strains, immunity) shows up as spread within a phase.
 
 ## 3. Stages
 
@@ -167,11 +173,17 @@ model** fit to the increments, so the model has a defined law. Two objections st
   exactly Markov, which biases `𝐃̂`. Check the residual autocorrelation; if it is large, fit
   on every k-th step.
 - **Ill-conditioned gradient GP.** Keep a noise floor in Stage 1d.
+- **Spurious `∇·𝐃̂`.** An overfit heteroscedastic noise GP gives a large, false `∇·𝐃̂`, which
+  corrupts the landscape pull (not the flux). Worse with more input dimensions.
 - No missing data may cross into the submodules (filter upstream).
 
 ## 7. Open questions
 
-None at present.
+1. Do the Stage 1–1c landscape errors shrink with `noise = Homoscedastic()`? They used
+   heteroscedastic noise with a constant true `𝐃` (the `∇·𝐃̂` effect). Cheap to rerun.
+2. For real data, where `𝐃` truly varies (flu noise grows with incidence), how to estimate
+   `∇·𝐃` robustly: evidence-based choice of noise model, a lengthscale floor for the noise
+   GP, or report the landscape with and without the term.
 
 ## References
 

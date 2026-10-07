@@ -508,3 +508,29 @@ This system breaks the method's main assumption: its random part is a slow hidde
 3. A check worth adding to every run: the residual diagnostics **with** a noise-free control
    when one is available, because observation noise can mask memory.
 
+## 2026-10-07 — The user's simulation without the week (incidence only)
+
+`stage2_user.jl` runs 5–7: the same 10 seasons with observation noise, `log y` alone
+(`d = 6` and `d = 12`), and the clock run again (`d = 6`) for reference. The true week is used
+only to *report* (slice by week), never as an input. "Phase in `z`" = R² of a linear fit of
+`(cos θ, sin θ)` on `z`.
+
+| run | phase in `z` (cos / sin) | pull | transport* | circulation* | lag-1 acf | var ratio | curl |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| with clock, `d = 6` | 1.00 / 1.00 | 0.005 | 0.89 | 0.10 | 0.01, 0.25 | 0.65, 1.13 | 0.24 |
+| incidence only, `d = 6` | 0.67 / 0.48 | 0.004 | 0.85 | 0.15 | 0.11, 0.38 | 0.93, 1.65 | 0.53 |
+| incidence only, `d = 12` | 0.63 / 0.65 | 0.001 | 0.86 | 0.14 | 0.55, 0.82 | 2.7, 3.9 | 0.50 |
+
+(*sliced by the true week)
+
+- **The flux still carries the season.** Without the clock, the incidence embedding holds
+  about half to two-thirds of the phase (linearly), and the split, read by the true week, is
+  almost unchanged (85/15 vs 89/10). The seasonal loop appears as time-odd motion either way.
+- **The missing phase shows up as memory.** Residual autocorrelation and variance ratios rise
+  (most with the longer window), and the leftover curl doubles. The part of the phase the
+  embedding cannot see (mostly in the quiet trough, where every week looks alike) acts as a
+  hidden variable.
+- **Without the clock, "transport" is not something the method can name by itself**: it
+  needs the phase to slice by. From the method's own point of view, the season is part of
+  one autonomous circulation.
+

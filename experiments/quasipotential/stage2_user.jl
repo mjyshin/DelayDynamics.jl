@@ -16,20 +16,29 @@ include(joinpath(@__DIR__, "user_sirs.jl"))
 using Serialization
 
 function run_user(tag; seasons = 10, obs_noise = 0.05, d_y = 2, d_c = 2, noise = ImprovedMLHGP(),
-        n_sub = 400, seed = 1)
+        n_sub = 400, seed = 1, clock = true)
     sim = run_sim(get_model(; n_seasons = seasons + 10))
     data = get_data(sim; noise = obs_noise)
     θ = (data.w .- 1) ./ 52
-    Y = vcat(log.(data.y)', cos.(2π .* θ)')
-    emb = Embedding(ColVecs(Y), [d_y, d_c]; delay = [1, 2],
-        reduce_delay = [1 => PCAReducer(pratio = 0.9), 2 => PCAReducer(n_components = 2)])
+    # Without the clock, the week is used only to report results, never as an input
+    Y = clock ? vcat(log.(data.y)', cos.(2π .* θ)') : reshape(log.(data.y), 1, :)
+    emb = clock ?
+          Embedding(ColVecs(Y), [d_y, d_c]; delay = [1, 2],
+        reduce_delay = [1 => PCAReducer(pratio = 0.9), 2 => PCAReducer(n_components = 2)]) :
+          Embedding(ColVecs(Y), d_y; reduce_delay = PCAReducer(pratio = 0.9))
     Z = Matrix(emb.z)'
     keep = (size(Y, 2) - size(Z, 2) + 1):size(Y, 2)
     tk, yk = data.t[keep], data.y[keep]
     week = round.(Int, data.w[keep]) .- 1                       # 0 = trough of R₀
     season = fld.(round.(Int, tk), 52)
-    clock_rows = [i for i in axes(Z, 1) if max(abs(cor(Z[i, :], cos.(2π .* θ[keep]))),
-                                               abs(cor(Z[i, :], sin.(2π .* θ[keep])))) > 0.9]
+    clock_rows = clock ? [i for i in axes(Z, 1) if max(abs(cor(Z[i, :], cos.(2π .* θ[keep]))),
+                                                       abs(cor(Z[i, :], sin.(2π .* θ[keep])))) > 0.9] : Int[]
+    # How much of the season's phase z carries: R² of a linear fit of (cos θ, sin θ) on z
+    Φ = hcat(ones(size(Z, 2)), Z')
+    phase_R2 = map((cos, sin)) do f
+        c = f.(2π .* θ[keep])
+        1 - sum(abs2, c - Φ * (Φ \ c)) / sum(abs2, c .- mean(c))
+    end
     epi = setdiff(axes(Z, 1), clock_rows)
     Δt = 1.0
     rng = Xoshiro(seed)
@@ -54,9 +63,12 @@ function run_user(tag; seasons = 10, obs_noise = 0.05, d_y = 2, d_c = 2, noise =
     circ = [f[epi] - g for (f, g) in zip(flux, ∇ψ)]
     curl = sqrt(sum(abs2, G - reduce(hcat, [gp_predict_grad(gpU, z) for z in P])) / sum(abs2, G))
 
-    vel = [(Z[clock_rows, k + 1] - Z[clock_rows, k - 1]) / 2 for k in idx]
-    clock_flux = relerr([f[clock_rows] for f in flux], vel)
-    clock_even = sqrt(mean(sum(abs2, e[clock_rows]) for e in even) / mean(sum(abs2, v) for v in vel))
+    clock_flux, clock_even = NaN, NaN
+    if clock
+        vel = [(Z[clock_rows, k + 1] - Z[clock_rows, k - 1]) / 2 for k in idx]
+        clock_flux = relerr([f[clock_rows] for f in flux], vel)
+        clock_even = sqrt(mean(sum(abs2, e[clock_rows]) for e in even) / mean(sum(abs2, v) for v in vel))
+    end
 
     Rr = reduce(hcat, [Z[:, t + 1] - Z[:, t] - drift(fwd, Z[:, t], Δt) for t in 1:(size(Z, 2) - 1)])
     acf1 = [cor(Rr[i, 1:(end - 1)], Rr[i, 2:end]) for i in epi]
@@ -81,7 +93,8 @@ function run_user(tag; seasons = 10, obs_noise = 0.05, d_y = 2, d_c = 2, noise =
     serialize(joinpath(@__DIR__, "results", "sirs_$tag.jls"),
         (; Z, tk, yk, week, season, epi, clock_rows, Û, Ûw, gpU, gpψ, idx, flux, even, ∇ψ,
             pull, circ, shares = [], blocks, attack, anomaly, full))
-    return (; tag, seasons, obs_noise, d_y, m_epi = length(epi), t_fit, clock_flux, clock_even,
+    return (; tag, seasons, obs_noise, d_y, clock, m_epi = length(epi), phase_R2 = round.(phase_R2; digits = 2),
+        t_fit, clock_flux, clock_even,
         curl, U_sd_within_week = std(Ûw), sd_Ueff = std(within(Ueff)), sd_logd = std(within(logd)),
         size_cor, acf1 = round.(acf1; digits = 2), var_ratio = round.(var_ratio; digits = 2),
         l_U = round.(gpU.l; digits = 2))
@@ -89,7 +102,9 @@ end
 
 if abspath(PROGRAM_FILE) == @__FILE__
     runs = [("user_d2", (;)), ("user_d6", (d_y = 6,)), ("user_d2_clean", (obs_noise = 0.0,)),
-        ("user_d2_30", (seasons = 30,))]
+        ("user_d2_30", (seasons = 30,)),
+        ("user_noclock_d6", (d_y = 6, clock = false)), ("user_noclock_d12", (d_y = 12, clock = false)),
+        ("user_d6_ref", (d_y = 6,))]          # rerun of R2 for its phase R²
     which = isempty(ARGS) ? eachindex(runs) : parse.(Int, ARGS)
     results = []
     for k in which

@@ -534,3 +534,42 @@ only to *report* (slice by week), never as an input. "Phase in `z`" = R² of a l
   needs the phase to slice by. From the method's own point of view, the season is part of
   one autonomous circulation.
 
+## 2026-10-07 — Assessment: utility and priorities
+
+**Established (validated on known answers):** the time-reversal split of a learned drift into
+flux (time-odd) and even parts; seasonal transport as the mean flux per week
+`𝔼[v | θ]`, with a data check; diagnostics that flag when stronger claims fail (residual memory,
+clock check, leftover curl, noise-free control).
+
+**Weak:** the potential `U` (needs Markov coordinates with white kicks, fine sampling, low
+measurement noise — plausibly all violated by epidemic data; on the user's simulation the
+landscape is ≈ 0 and `U` is not interpretable). In every epidemic test the landscape is
+0–10% of the motion: the useful product is a flux/irreversibility analysis, not a
+quasipotential.
+
+**Forecasting implications:**
+
+- **Residual memory → too-narrow intervals.** The propagator samples step noise
+  independently, but residuals are correlated (lag-1 acf 0.79, variance ratio 2.6 on the
+  user's noise-free simulation; ratios up to 5 on Lorenz). A variance ratio of 2.6 means the
+  true 6-step spread is ~2.6× (in variance) what independent sampling gives. Likely cause of
+  the documented Lorenz coverage gap (`docs/src/coupled_noise.md`, 0.86–0.88). Candidate fix:
+  correlated (for example AR(1)) residual sampling in rollouts, or horizon-wise calibration
+  by the variance ratio. Testable on the user's simulation, where the truth is known.
+- Feeding the phase matters (without it, the missing phase acts as hidden memory).
+- No forecasting gain expected from: the chord correction (rollouts use the one-step map as
+  is), a structural model with stationary law `ρ̂` (the landscape is small; the 2026-10-03
+  study found landscape constraints hurt coverage in unusual seasons), or the backward model.
+
+**Other propagators.** The split needs a one-step conditional mean in some state space:
+phase value propagator → `(f̂(z) − z)/Δt` (trivial); data propagators (the user's default)
+→ the implied phase drift (shift the window, append the predicted `y`, re-encode; linear for
+PCA up to the dropped components), or work in delay space (shifted coordinates are noise-free,
+like the clock). Not built.
+
+**Recommendation.** (1) Next: test memory-aware residual sampling for forecast coverage.
+(2) Keep the flux/transport/circulation split as a low-cost interpretation tool (possible
+paper section). (3) Deprioritise `U`, the structural model, and the Freidlin–Wentzell route.
+(4) Time-box: the coverage test, plus the data-propagator version of the split if the
+interpretation figure is wanted for the user's actual model.
+

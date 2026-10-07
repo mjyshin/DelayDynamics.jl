@@ -5,8 +5,21 @@ Forward plan only. The idea, theory, and current estimators are in
 ideas are in [quasipotential_log.md](quasipotential_log.md). Scripts and tables are in
 `experiments/quasipotential/`. This branch may not merge.
 
-Status (2026-10-07): Stages 1–1d done; Stage 2 Lorenz, synthetic SIRS, and the user's SIRS
-simulation done. Next: see Section 7 (memory-robust variant; measurement noise).
+Status (2026-10-07): Stages 1–1d and Stage 2 done. Assessment in the log (2026-10-07):
+next is the forecast-coverage test (Section 0); the potential `U` and Stage 3 are deprioritised.
+
+## 0. Priorities after the assessment (2026-10-07)
+
+1. **Forecast coverage with memory-aware noise** (highest value). Residuals are correlated
+   (variance ratio up to 2.6–5), so independent step noise gives too-narrow intervals.
+   Test on the user's simulation (truth known): coverage at horizons 1–8 with (a) the
+   current independent sampling, (b) AR(1) residual sampling, (c) horizon-wise variance-ratio
+   calibration. Then on Lorenz (known 0.86–0.88 gap).
+2. **Interpretation tool** (low cost): flux / seasonal transport / circulation by week. If
+   wanted for the user's actual model, build the data-propagator version (implied phase
+   drift, or delay space).
+3. **Deprioritised:** the potential `U` as a headline, Stage 3 (structural model), Stage 2b
+   (Freidlin–Wentzell).
 
 ## 1. Goal and scope
 

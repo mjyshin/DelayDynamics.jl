@@ -9,7 +9,7 @@ LaTeX (`$…$`, `$$…$$`), for VS Code's Markdown preview. The other two write-
 
 Scripts, result tables, and figures are in `experiments/quasipotential/`.
 
-Last updated: 2026-10-07 (interpretation of the framework; no-week and covariate questions).
+Last updated: 2026-10-07 (assessment of utility; priorities).
 
 ---
 
@@ -349,8 +349,22 @@ the seasonal transport curve $\mathbf u(\theta)$; the circulation share by week 
 own dynamics, dominant in the decline); the pull share (restoring, mainly in the trough); and
 the atypicality of a season from $U$, only when the diagnostics pass.
 
-## 9. Next
+## 9. Assessment and next
 
-Open questions in the plan: a memory-robust variant (Markov state with velocity or driver;
-coarser time step), handling measurement noise, and covariates (a deterministic one first,
-then a random external one). Then the flu data, when available.
+**What is worth keeping.** The flux / transport / circulation split is validated and cheap
+(two extra propagator fits): a figure that says when and how strongly the season drives the
+epidemic. The potential $U$ is fragile for epidemic data and is deprioritised.
+
+**What it means for forecasting.** The most useful finding is a diagnostic: the one-step
+residuals have **memory**. Over $k$ steps, the variance of the summed residuals is
+$\operatorname{Var}\big(\sum_{j=1}^{k} r_{t+j}\big) = k\,\operatorname{Var}(r)\cdot\text{(variance ratio)}$, with a
+variance ratio of 2.6 on the user's noise-free simulation (up to 5 on Lorenz), where
+independent sampling assumes 1. So forecast intervals built from independent step noise are
+too narrow at longer horizons, which likely explains the known Lorenz coverage gap. Next:
+test correlated (for example AR(1)) residual sampling against independent sampling for
+forecast coverage, on the user's simulation where the truth is known.
+
+**Other propagators.** The split needs a one-step mean in some state space: the phase value
+propagator gives it directly, $(\hat f(z) - z)/\Delta t$; the data propagators (the forecasting
+default) give it through the implied phase drift (shift the window, append the predicted $y$,
+re-encode).

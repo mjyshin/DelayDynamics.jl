@@ -22,15 +22,20 @@ interpretable ML forecasting. Better rollouts and forecasts are later aims (Stag
 **Scope (2026-10-07).** This is a standalone experiment. Its only input is the output of
 `Embedding(...)`: the series `z_t = emb.z` (`m × n`). For seasonal data, the week `w_t` is
 already a raw row of `emb.z` when it is left out of the reducers (the encoder passes it
-through). Section 2b explains how that row is handled. It does not use `Propagator`, `Decoder`, or `Dynamics`. It does not try to fit
-the package framework. Experiment scripts fit the GPs directly (AbstractGPs /
-HeteroscedasticGPs).
+through). Section 2b explains how that row is handled. It does not use `Decoder` or `Dynamics`, and it does not try to fit the package framework.
+It does use the phase propagator for the drift fit (Section 1b).
 
 ## 1b. Two routes from `z_t` to a quasipotential
 
-Both routes start the same way: regress the increments `Δz_t/Δt` on `z_t` (and `w_t`) with a
-GP. This gives the drift `b̂(z)`. The residual covariance gives the diffusion
-`𝐃̂(z) ≈ Cov(Δz)/(2Δt)`. Then:
+Both routes start the same way: regress the increments `Δz_t` on `z_t` with a GP. This is
+exactly the phase delta propagator with one lag:
+`Propagator(emb.z; prop_mode = DeltaMode(), Δt = 1)`. Its GP mean is `b̂·Δt` (drift). Its
+heteroscedastic noise variance is `2𝐃̂·Δt` (diffusion). With `correlate = ResidualCopula()`,
+the copula gives the off-diagonal entries of `𝐃̂`. The propagator also fits a GP to the `w`
+row. Discard that GP, and use the known drift of `w` (Section 2b).
+
+What comes from where: the cloud of points (no time order) gives `ρ̂` and `U`. The
+consecutive pairs (time order) give `b̂` and `𝐃̂`. The flux is the difference, by arithmetic. Then:
 
 **Route A — landscape + flux, at the actual noise level** (Section 2). Estimate the density
 `ρ̂` of the cloud, set `U = −log ρ̂`, and get the flux as the rest of the drift:
@@ -110,7 +115,8 @@ scripts, split the rows of `emb.z` into `z̃` and `w`, and handle them different
   `J_w = ρ·1`, and the `z̃` part satisfies `∇·J = −∂_w ρ`.
 - Use one delay (`d = 1`) for `w`. With `d > 1`, the extra rows are exact shifted copies,
   so the cloud lies on a lower-dimensional set and a density estimate breaks.
-- The drift GP regresses `Δz̃` on all of `emb.z`, which includes `w`.
+- The drift GP regresses `Δz̃` on all of `emb.z`, which includes `w`. The phase propagator
+  does this already.
 - The `w` row is in encoder units. If a `transform` scales it, its drift is `1/s` per week,
   not 1. Use that value in `J_w` and in `∂_w ρ`.
 - Route B on `(z̃, w)`: the action penalizes only the noisy directions (`z̃`). The path in
@@ -208,8 +214,8 @@ Steps:
 1. Simulate with StochasticDiffEq.jl (`SDEProblem`, `EM()` at fine `dt`), sample at a
    coarse `Δt`.
 2. Estimate `ρ̂` and `∇log ρ̂` (Section 5).
-3. Estimate `b̂` and `𝐃̂` from increments: `b̂ ≈ E[Δz]/Δt`, `𝐃̂ ≈ Cov(Δz)/(2Δt)`. Fit a
-   heteroscedastic GP on `z → Δz` directly.
+3. Estimate `b̂` and `𝐃̂` from increments: `b̂ ≈ E[Δz]/Δt`, `𝐃̂ ≈ Cov(Δz)/(2Δt)`. Use the phase
+   delta propagator with one lag (Section 1b).
 4. Route A: compute the flux `Ĵ/ρ̂ = b̂ − 𝐃̂∇log ρ̂ − ∇·𝐃̂`. Compare with the truth.
    Route B: fit `U₀` and `ℓ`. Compare with the exact `U₀` (for the linear SDE,
    `U₀ = ϵ·½zᵀΣ⁻¹z`).
@@ -238,7 +244,8 @@ mostly seasonal transport, and is the peak mostly circulation?
 Route B on the same data: plot `U₀` around the attractor. For the flu data, look at the
 barrier between a typical season and an unusual one.
 
-The script fits HeteroscedasticGPs on `(w, z) → Δz` directly. The package does not change.
+The drift comes from the phase delta propagator on `emb.z` (Section 1b). The package does
+not change.
 
 Gate: the pictures are stable across bandwidths (`h_z`, `h_w`) and refits. If the parts
 change a lot with the bandwidth, the picture is not useful.

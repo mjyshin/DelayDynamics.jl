@@ -1,11 +1,15 @@
 # Quasipotential dynamics from `z_t` — summary
 
 Living overview of the idea, the theory, and how each function is estimated. Update it as
-the work moves on. The detailed plan, stages, and results are in
-[quasipotential.md](quasipotential.md); scripts and result tables are in
-`experiments/quasipotential/`.
+the work moves on. The other two write-ups:
 
-Last updated: 2026-10-07 (after Stage 1c and the Stage 1 figures).
+- [quasipotential.md](quasipotential.md): the forward plan (next stages, gates, risks);
+- [quasipotential_log.md](quasipotential_log.md): dated results, decisions, and dropped
+  ideas.
+
+Scripts, result tables, and figures are in `experiments/quasipotential/`.
+
+Last updated: 2026-10-07 (write-ups split into summary, plan, and log).
 
 ## 1. The picture
 
@@ -60,9 +64,12 @@ limit of the same `U`.
 
 **Seasonal data.** The epidemic week `w` (it resets to 1 every summer) is a raw row of
 `emb.z`. It moves at a fixed speed and has no noise. This gives one landscape per week,
-`U(z | w) = −log ρ(z | w)`, which moves through the season. The current then gets a third
-part, **seasonal transport**, which carries the cloud as the landscape moves
-(`∇·J = −∂_w ρ`).
+`U(z | w) = −log ρ(z | w)`, which moves through the season. The current is then no longer
+divergence-free (`∇·J = −∂_w ρ`), and the flux gets a third part, **seasonal transport**:
+the velocity `∇ψ` that carries the cloud as the landscape moves. We take the ρ-weighted
+gradient field, `∇·(ρ∇ψ) = −∂_w ρ`: the least-kinetic-energy (optimal transport) velocity.
+For a cloud that moves without changing shape, `∇ψ` is exactly the velocity of its centre.
+The rest of the flux is circulation about the moving cloud.
 
 **The key step: time reversal.** Film a stationary diffusion and play it backward: you see
 another diffusion (Haussmann & Pardoux 1986), with drift
@@ -89,10 +96,24 @@ The only input is the series `z_t = emb.z`.
 | `μ̄(z)`, backward drift | drift of the reversed movie | Same propagator, fit on the reversed series `z_n, …, z_1`. |
 | `J/ρ`, flux | circulation | `(μ̂ − μ̄)/2`. Arithmetic, no fit. |
 | `𝐃∇log ρ`, landscape pull | pull into the valleys | `(μ̂ + μ̄)/2 − ∇·𝐃̂`. Arithmetic, no fit. |
-| `U(z)`, the potential | the landscape itself | Not done yet. Plan: `−∇U = 𝐃̂⁻¹[(μ̂ + μ̄)/2 − ∇·𝐃̂]` at each data point, then a GP on the scalar `U` observed through its gradient. The observations are linear in `U`, so this is still exact GP regression. |
+| `U(z)`, the potential | the landscape itself | Not done yet (Stage 1d). `−∇U = 𝐃̂⁻¹[(μ̂ + μ̄)/2 − ∇·𝐃̂]` at each data point, then a GP on the scalar `U` observed through its gradient. The observations are linear in `U`, so this is still exact GP regression. |
+| `∇ψ`, seasonal transport | the velocity of the moving cloud | Not done yet (Stage 1d). The same gradient-observation GP, fitted to the flux at the data points. The points sample `ρ`, so this is the ρ-weighted fit. |
 
 So the method is two GP fits that already exist in the package, one sum, and one difference.
 Later, one more GP fit with gradient observations. No neural network, no density estimate.
+
+**Why compute `U` at all?** The dynamics do not need it: the landscape pull and the flux
+fields already give the full drift. `U` is for reading and checking:
+
+1. **One scalar map.** Contours of `U` show valleys and ridges at a glance.
+2. **Numbers.** `ρ(z_a)/ρ(z_b) = e^{−(U(z_a) − U(z_b))}`, so "how atypical is this season?"
+   becomes its height above the valley floor.
+3. **A check that also removes noise.** `𝐃⁻¹ × (landscape pull)` must be a pure gradient.
+   Fitting a scalar `U` keeps only the gradient part of the noisy estimate; a large
+   leftover curl warns of model error.
+4. **Stage 3 needs it.** The structural model uses `ρ = e^{−U}` (up to a constant).
+
+`U` is defined only up to an additive constant; only differences in `U` mean anything.
 
 **Dropped: the density estimate.** The first try took `∇log ρ` from a kernel density of the
 cloud and set the flux to `μ̂ − 𝐃̂∇log ρ̂`. The density gradient was off by 30–70%, even with
@@ -101,47 +122,27 @@ Time reversal avoids it.
 
 ## 4. Status
 
-**Stage 1, autonomous systems (done).** Two 2-D test systems with a known answer (rotating
-linear SDE; Stuart–Landau limit cycle), `n = 500`. At the flu-like step (`Δt = 0.12`, about
-52 samples per loop), the flux error is 23–33% (time reversal), against 33–70% with the
-density estimate. Two error sources:
+Details and tables: [quasipotential_log.md](quasipotential_log.md).
 
-- **Coarse step.** A one-step difference underestimates fast motion; on a rotation it is a
-  chord across an arc (about 12% at the flu-like step, more for stiff directions).
-- **Short series.** The test series are about as long as 13 flu seasons. The noise from this
-  is most of the remaining error.
+- **Stage 1 (done).** Time reversal recovers the flux and the landscape pull on three 2-D
+  test systems: a rotating linear SDE, a Stuart–Landau limit cycle, and a forced seasonal
+  SDE with the week as a raw row of `z`. The density route was dropped (its gradient was off
+  by 30–70%).
+- **Error budget.** At the flu-like step (about 52 samples per loop), noise from the short
+  series dominates, not the step. Lag extrapolation does not help there. Errors halve from
+  ~10 to ~20 loops. For ~13 flu seasons, expect roughly 30–35% flux error in 2-D: good for
+  qualitative pictures, rough as numbers.
+- **Edges.** Where data are sparse, the drift GP reverts to its prior mean, so the landscape
+  looks flatter at the edges of the cloud than it is. Unusual seasons sit there.
+- **Figures.** `experiments/quasipotential/results/fig_fields.png`, `fig_error.png`.
 
-**Stage 1b (done): bias or noise?** Fitting lags 1 and 2 and extrapolating
-(`μ ≈ 2μ̂₁ − μ̂₂`) removes the step bias but adds noise. At the flu-like step, noise wins:
-extrapolation never helps. What helps is a longer series: doubling it (about 10 → 20 loops)
-cuts the errors to 15–17% for the flux and 15–38% for the landscape. The flu data (about 13
-seasons) sits in between, so expect roughly 20–35% error in 2-D. Decision: one-step fits for
-flu-like data.
-
-**Seasonal split.** For the moving landscape, the natural "transport" part of the flux is
-the ρ-weighted gradient field `∇ψ` (the optimal-transport velocity of the moving cloud), not
-a plain Helmholtz split. It comes from a GP on the scalar `ψ` observed through its gradient,
-the same tool as for `U`.
-
-**Stage 1c (done): seasonal forcing.** A forced linear SDE, with the week as a raw row of
-`z` (as `emb.z` carries it). The method works as is: drop the GP for the week row. Errors
-halve from ~10 to ~19 seasons (flux 0.40 → 0.24, landscape 0.64 → 0.29). For ~13 flu seasons,
-expect about 30–35% for the flux. The weeks next to the reset add little error.
-
-**Figures.** `experiments/quasipotential/results/fig_fields.png` and `fig_error.png`. Where
-the data are dense, the estimated flux and landscape pull sit on the truth. Where data are
-sparse (far from a ring, at the edge of a cloud), the drift GP reverts to its prior mean, so
-the landscape pull is underestimated: the landscape looks flatter at the edges than it is.
-
-**Next.**
-
-1. `U` and `ψ` by the gradient-observation GP. No maintained Julia package supports gradient
-   observations (KernelFunctions.jl PR #508 is a draft), so it is written in the scripts to
-   that PR's `DiffPt` interface.
-2. Then real embeddings: Lorenz `x(t)`, synthetic SIRS, the flu data.
+**Next** (plan, Stage 1d): `U` and `ψ` by a gradient-observation GP, written to the `DiffPt`
+interface of KernelFunctions.jl PR #508 (no maintained package). Then real embeddings:
+Lorenz `x(t)`, synthetic SIRS, the flu data.
 
 ## Notation
 
 `μ` drift, `μ̄` backward drift, `𝐃` diffusion matrix, `ρ` stationary density,
-`U = −log ρ` potential, `J` probability current, `J/ρ` flux, `w` week covariate, `z̃` the
+`U = −log ρ` potential, `J` probability current, `J/ρ` flux, `ψ` seasonal-transport
+potential, `w` week covariate, `z̃` the
 reduced rows of `emb.z`. Hats mark estimates.

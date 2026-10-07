@@ -1,0 +1,177 @@
+# Quasipotential dynamics — results and decision log
+
+Dated record of results, decisions, and dropped ideas, oldest first. New entries go at the
+end. The current method and the theory are in
+[quasipotential_summary.md](quasipotential_summary.md); the forward plan is in
+[quasipotential.md](quasipotential.md). Scripts and result tables are in
+`experiments/quasipotential/`.
+
+Errors are relative RMS errors against the exact field, on held-out stationary points,
+unless stated otherwise.
+
+## 2026-10-07 — Planning decisions
+
+- **Source note corrected.** The pasted note mixed two decompositions. We use the exact
+  potential–flux form `μ = 𝐃∇log ρ + ∇·𝐃 + J/ρ`, `∇·J = 0` (any noise level), not the
+  small-noise Freidlin–Wentzell form. Errors in the note:
+  1. `∇U·C = 0` alone does not keep `ρ` stationary; the condition is `∇·(ρC) = 0`.
+  2. A pure gradient model with noise does not "freeze": it samples `ρ`, with no
+     circulation. Without noise it freezes in the minima.
+  3. Noise-free Lorenz has a fractal natural measure, so `−log ρ` exists only for a smoothed
+     or noisy density.
+  4. A "GP density estimator" is not a standard tool.
+- **Notation.** The potential is `U(z)`; the drift is `μ(z)` (renamed from `b`); the backward
+  drift is `μ̄`.
+- **Aim.** Interpretability first: understand the system, a step toward interpretable ML
+  forecasting. Stable rollouts and better forecasts later.
+- **Scope.** Standalone experiment. The only input is `emb.z` from `Embedding(...)`. No
+  `Decoder` or `Dynamics`. The drift fit is the phase delta propagator
+  `Propagator(emb.z; prop_mode = DeltaMode(), Δt = 1)`.
+- **Week covariate.** The flu week `w` is a raw passthrough row of `emb.z` (no reducer
+  claims it). It resets to 1 every summer, in the trough. It has zero noise and a known
+  drift, so its GP is discarded. Use `d = 1` for `w`.
+- **Dimension.** PCA with `m̃ = 2` for the first experiments; limiting (Lorenz `x(t)` gives
+  `m̃ > 2` at 90% variance).
+- **No neural networks.** The Freidlin–Wentzell `U₀` comes from minimum action on the GP
+  drift (CriticalTransitions.jl), not from a learned network. The orthogonal split alone is
+  not unique (`U₀ = const`, `ℓ = μ` satisfies it).
+
+## 2026-10-07 — Stage 1: the density route fails, time reversal works
+
+Scripts `stage1.jl`, `stage1_score.jl`, `stage1_reversal.jl`; tables `results/stage1.tsv`,
+`results/stage1_reversal.tsv`. Two 2-D systems with the exact flux `J/ρ = ωRz` (rotating
+linear SDE; Stuart–Landau), `n = 500`, `Δt ∈ {0.12, 0.3, 0.6}` (`0.12` ≈ 52 samples per
+rotation, like weekly flu data).
+
+**The KDE score is the weak link.** Its error is 44–70%. With independent samples, a LOO
+bandwidth, and only the central 95% of points, it is still 31–63%. Estimating the gradient of
+a density from 500 points is too noisy. Scott's rule also over-smooths the ring (LOO picks
+half its bandwidth). So the flux error with the density route is 30–70%.
+
+**Time reversal removes the density estimate.** A stationary diffusion run backward has
+drift `μ̄ = −μ + 2𝐃∇log ρ + 2∇·𝐃` (Haussmann & Pardoux 1986). Fit one phase delta
+propagator on `z_t` and one on the reversed series:
+
+    flux            J/ρ     = (μ − μ̄)/2        (the time-odd part of the drift)
+    landscape term  𝐃∇log ρ = (μ + μ̄)/2 − ∇·𝐃   (the time-even part)
+
+| system | Δt | flux, KDE | flux, reversal | landscape, reversal |
+| --- | --- | --- | --- | --- |
+| rotating OU | 0.12 | 0.70 | 0.33 | 0.29 |
+| rotating OU | 0.3 | 0.51 | 0.25 | 0.17 |
+| rotating OU | 0.6 | 0.69 | 0.52 | 0.13 |
+| Stuart–Landau | 0.12 | 0.33 | 0.23 | 0.37 |
+| Stuart–Landau | 0.3 | 0.30 | 0.15 | 0.53 |
+| Stuart–Landau | 0.6 | 0.40 | 0.20 | 0.78 |
+
+**Error sources.** Euler bias of the one-step chord: for the rotating SDE the flux shrinks
+by `e^{−Δt}·sin(Δt)/Δt` (11.5% at 0.12, 27% at 0.3, 49% at 0.6; measured values match at 0.3
+and 0.6), and `𝐃̂/D = (1 − e^{−2Δt})/(2Δt)` (measured exactly). The landscape term is almost
+unbiased for that system. For stiff directions (Stuart–Landau radial rate 2), the landscape
+bias grows fast with `Δt`. At `Δt = 0.12`, statistical noise from the short series
+(`T = nΔt = 60`) is most of the error.
+
+**Decision.** Time reversal replaces the density route. **Dropped with it:** the KDE
+(`MixtureModel` of `MvNormal`s, Scott/LOO bandwidth, closed-form mean-shift score) and the
+plan to extend it past `m̃ = 2` by kernel score matching. Time reversal works in any `m̃`.
+
+## 2026-10-07 — Stage 1b: step bias against series length
+
+Script `stage1b.jl`, table `results/stage1b.tsv` (2 seeds, averages below). Lags `[1, 2]`
+forward and backward; `x` = Richardson extrapolation `2f₁ − f₂`.
+
+| system | Δt | n | flux 1 | flux x | land 1 | land x | 𝐃 1 | 𝐃 x |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| rotating OU | 0.12 | 250 | 0.36 | 0.42 | 0.22 | 0.34 | 0.12 | 0.15 |
+| rotating OU | 0.12 | 500 | 0.35 | 0.39 | 0.34 | 0.49 | 0.15 | 0.15 |
+| rotating OU | 0.12 | 1000 | 0.17 | 0.16 | 0.15 | 0.22 | 0.10 | 0.10 |
+| rotating OU | 0.3 | 250 | 0.30 | 0.20 | 0.19 | 0.28 | 0.23 | 0.20 |
+| rotating OU | 0.3 | 500 | 0.29 | 0.25 | 0.15 | 0.24 | 0.28 | 0.13 |
+| rotating OU | 0.3 | 1000 | 0.24 | 0.15 | 0.13 | 0.18 | 0.27 | 0.14 |
+| Stuart–Landau | 0.12 | 250 | 0.17 | 0.20 | 0.80 | 1.18 | 0.18 | 0.30 |
+| Stuart–Landau | 0.12 | 500 | 0.22 | 0.22 | 0.60 | 0.75 | 0.12 | 0.13 |
+| Stuart–Landau | 0.12 | 1000 | 0.16 | 0.16 | 0.38 | 0.42 | 0.13 | 0.19 |
+| Stuart–Landau | 0.3 | 250 | 0.19 | 0.22 | 0.98 | 1.52 | 0.30 | 0.47 |
+| Stuart–Landau | 0.3 | 500 | 0.14 | 0.14 | 0.48 | 0.44 | 0.26 | 0.26 |
+| Stuart–Landau | 0.3 | 1000 | 0.12 | 0.12 | 0.40 | 0.35 | 0.26 | 0.23 |
+
+- At the flu-like step (`Δt = 0.12`) the error is noise, not bias. Extrapolation never
+  helps and often hurts. The error falls with the series length `T`.
+- Extrapolation helps only for a coarse step on a long series (rotating OU, `Δt = 0.3`,
+  `n = 1000`: flux 0.24 → 0.15, 𝐃 0.27 → 0.14).
+- The flu data (~13 seasons) sits between `n = 500` and `n = 1000` here (~10 and ~20 loops):
+  expect roughly 20–35% error in 2-D. Good for qualitative pictures, rough as numbers.
+- The weakest part is a stiff non-linear pull (Stuart–Landau landscape ≈ 0.4 even at
+  `n = 1000`).
+- Seed-to-seed spread is large at `n ≤ 500` (for example landscape 0.12 vs 0.32).
+
+**Decision.** Use the one-step (lag 1) fit for flu-like data. Use extrapolation only for a
+coarse step and a long series.
+
+## 2026-10-07 — Seasonal transport: ρ-weighted, not plain Helmholtz
+
+For the forced linear SDE, the exact flux is `J/ρ = m′(w) + ωR(z̃ − m(w))`: the cloud moves
+at `m′`, and the system rotates around the moving centre. A plain Helmholtz split of `J`
+(curl-free + div-free) does not return `m′`, because `ρ·m′` is not curl-free.
+
+**Decision.** Use the ρ-weighted split `J/ρ = ∇ψ + rest`, with `∇·(ρ∇ψ) = −∂_w ρ`: the
+least-kinetic-energy (optimal transport) velocity of the moving landscape. Here `∇ψ = m′`
+exactly. It needs no density: the data points at week `w` sample `ρ(z̃|w)`, so `∇ψ` is the
+least-squares fit of a gradient field to the flux estimates at the data points (a GP on the
+scalar `ψ(z̃, w)` with gradient observations). **Dropped:** the plain Helmholtz GP on
+`Ĵ = ρ̂(…)`, and the per-week KDE `ρ̂(z, w)` with a bandwidth `h_w`.
+
+## 2026-10-07 — Stage 1c: forced (seasonal) linear SDE
+
+Script `stage1c.jl`, table `results/stage1c.tsv`. `dz̃ = −B(z̃ − c(w))dt + √(2D)dW`,
+`B = I − 0.5R`, `D = 0.5`, `c(w) = (1.5 cos Ωw, 0)`, season `P = 52` steps at `Δt = 0.12`, and
+the week `w = t mod P` as a raw third row of `z`. Exact: `ρ(z̃|w) = N(m(w), D·I)` (checked
+by simulation), landscape pull `−(z̃ − m(w))`, flux `m′(w) + ωR(z̃ − m(w))`. About 75% of the
+true flux is cloud transport `m′`. Time-reversal split on `z = (z̃, w)`, lag 1, `w`-row GP
+discarded. Averages over 2 seeds:
+
+| seasons | flux | flux, inner weeks | landscape |
+| --- | --- | --- | --- |
+| ~10 (`n = 500`) | 0.40 | 0.38 | 0.64 |
+| ~19 (`n = 1000`) | 0.24 | 0.23 | 0.29 |
+
+- The method works with the week as a raw row of `z`. No special handling beyond dropping
+  the `w`-row GP.
+- The error halves from ~10 to ~19 seasons. With ~13 flu seasons, expect about 30–35% for the
+  flux and more for the landscape.
+- The weeks next to the reset add little error (inner weeks = 10%–90% of the season).
+
+## 2026-10-07 — Figures
+
+`figures.jl` → `results/fig_fields.png` (truth vs estimate arrows on a grid near the data,
+`Δt = 0.12`, `n = 1000`) and `results/fig_error.png` (error against loops/seasons).
+
+- Where the data are dense, the estimate sits on the truth for both the flux and the
+  landscape pull, in all three systems.
+- **GP shrinkage in sparse regions.** The Stuart–Landau landscape pull is too weak away from
+  the ring (outside it and near the centre). There the drift GP has few points and reverts
+  to its prior mean, so the strong restoring pull is underestimated. This, not the time step,
+  is why that panel has the largest error (0.47 on the grid). Expect the same at the edges
+  of the flu cloud: the landscape there will look flatter than it is.
+- The grid errors weight the sparse edges more than the held-out stationary points do, so
+  they are a little larger than the tables.
+
+## 2026-10-07 — Gradient-observation GP: no maintained package
+
+Needed for `U` and `ψ`. Checked: Stheno.jl's differentiation example (finite differences,
+1-D inputs only); KernelFunctions.jl issue #298 (open since 2021) and draft PR #508
+("Introduce DiffPt", `k(DiffPt(x, partial = i), y) = Cov(∂ᵢZ(x), Z(y))` by AD on the base
+kernel; a draft since 2023, last updated 2026-04, unreviewed); DifferentiableKernelFunctions.jl
+(the PR's prototype, inactive since 2023). GPyTorch has `RBFKernelGrad` in Python and warns
+that the gradient Gram matrix is ill-conditioned (keep a noise floor). CriticalTransitions.jl
+(for Route B) is active (JuliaCon 2026).
+
+**Decision.** Write it in the scripts to the `DiffPt` interface of PR #508 (AD on the base
+kernel), so the official version can replace it if the PR merges. Named reason: no
+maintained Julia package.
+
+## 2026-10-07 — Write-ups restructured
+
+The plan file had grown into a mix of plan and results, with stale sections. Split into
+three files: the summary (current method and theory), the plan (forward only), and this log.
+Older versions are in git history (up to commit `34283ff`).

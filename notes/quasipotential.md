@@ -25,6 +25,53 @@ already a raw row of `emb.z` when it is left out of the reducers (the encoder pa
 through). Section 2b explains how that row is handled. It does not use `Decoder` or `Dynamics`, and it does not try to fit the package framework.
 It does use the phase propagator for the drift fit (Section 1b).
 
+## 1a. Stage 1 result (2026-10-07): use time reversal, not a density estimate
+
+Scripts and tables: `experiments/quasipotential/` (`stage1*.jl`, `results/*.tsv`). Two 2-D
+systems with the exact flux `J/ρ = ωRz` (rotating linear SDE; Stuart–Landau), `n = 500`,
+`Δt ∈ {0.12, 0.3, 0.6}` (`0.12` ≈ 52 samples per rotation, like weekly flu data).
+
+**The KDE score is the weak link.** Its error is 44–70%. With independent samples, a LOO
+bandwidth, and only the central 95% of points, it is still 31–63%. Estimating the gradient of
+a density from 500 points is too noisy. Scott's rule also over-smooths the ring (LOO picks
+half its bandwidth). So the Route A flux error is 30–70%.
+
+**Time reversal removes the density estimate.** A stationary diffusion run backward has
+drift `b̄ = −b + 2𝐃∇log ρ + 2∇·𝐃` (Haussmann & Pardoux 1986). Fit one phase delta
+propagator on `z_t` and one on the reversed series:
+
+    flux            J/ρ     = (b − b̄)/2        (the time-odd part of the drift)
+    landscape term  𝐃∇log ρ = (b + b̄)/2 − ∇·𝐃   (the time-even part)
+
+Both are GP regressions on the series. No KDE is needed, so this works in any `m̃`.
+
+| system | Δt | flux, KDE | flux, reversal | landscape, reversal |
+| --- | --- | --- | --- | --- |
+| rotating OU | 0.12 | 0.70 | 0.33 | 0.29 |
+| rotating OU | 0.3 | 0.51 | 0.25 | 0.17 |
+| rotating OU | 0.6 | 0.69 | 0.52 | 0.13 |
+| Stuart–Landau | 0.12 | 0.33 | 0.23 | 0.37 |
+| Stuart–Landau | 0.3 | 0.30 | 0.15 | 0.53 |
+| Stuart–Landau | 0.6 | 0.40 | 0.20 | 0.78 |
+
+(relative RMS error against the exact field, 500 held-out stationary points)
+
+**Error sources.** Euler bias of the one-step chord: for the rotating SDE the flux shrinks
+by `e^{−Δt}·sin(Δt)/Δt` (11.5% at 0.12, 27% at 0.3, 49% at 0.6; measured values match at 0.3
+and 0.6), and `𝐃̂/D = (1 − e^{−2Δt})/(2Δt)` (measured exactly). The landscape term is almost
+unbiased for that system. For stiff directions (Stuart–Landau radial rate 2), the landscape
+bias grows fast with `Δt`. At `Δt = 0.12`, statistical noise from the short series
+(`T = nΔt = 60`) is most of the error.
+
+**Then `U` itself, by GP.** `−∇U = ∇log ρ = 𝐃̂⁻¹[(b̂ + b̄)/2 − ∇·𝐃̂]` is a gradient
+observation. A GP prior on the scalar `U` with gradient observations is a linear-Gaussian
+model, so exact GP regression gives `U` (a curl-free GP; Berlinghieri et al. 2023). The KDE
+stays only as a cross-check picture in 2-D.
+
+**Next.** (1) Bias: fit lags `Δt = [1, 2]` and extrapolate, `b ≈ 2b̂₁ − b̂₂` (the propagator
+already fits several lags). (2) Noise: measure the error against `T`. (3) The forced
+(seasonal) test system. (4) `U` by a gradient-observation GP.
+
 ## 1b. Two routes from `z_t` to a quasipotential
 
 Both routes start the same way: regress the increments `Δz_t` on `z_t` with a GP. This is
@@ -346,4 +393,8 @@ Only the density estimate fails to scale.
   neural-network route to `U₀`. Not used here. (Check the exact citation before use.)
 - Heymann & Vanden-Eijnden, "The geometric minimum action method", CPAM (2008). This is the
   classical solver for `U₀` when `b` is known.
+- Haussmann & Pardoux, "Time reversal of diffusions", Ann. Probab. 14 (1986).
+- Battle et al., "Broken detailed balance at mesoscopic scales in active biological
+  systems", Science 352 (2016).
+- Frishman & Ronceray, "Learning force fields from stochastic trajectories", PRX 10 (2020).
 - Jidling, Wahlström, Wills & Schön, "Linearly constrained Gaussian processes", NeurIPS (2017).

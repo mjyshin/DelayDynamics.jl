@@ -1,176 +1,274 @@
-# Quasipotential dynamics from `z_t` — summary
+# Quasipotential dynamics from $z_t$ — summary
 
-Living overview of the idea, the theory, and how each function is estimated. Update it as
-the work moves on. The other two write-ups:
+Living overview of the idea, the theory, and how each piece is estimated. Equations are
+LaTeX (`$…$`, `$$…$$`), for VS Code's Markdown preview. The other two write-ups:
 
-- [quasipotential_plan.md](quasipotential_plan.md): the forward plan (next stages, gates, risks);
-- [quasipotential_log.md](quasipotential_log.md): dated results, decisions, and dropped
-  ideas.
+- [quasipotential_plan.md](quasipotential_plan.md): the forward plan (next stages, gates,
+  risks);
+- [quasipotential_log.md](quasipotential_log.md): dated results, decisions, and dropped ideas.
 
 Scripts, result tables, and figures are in `experiments/quasipotential/`.
 
-Last updated: 2026-10-07 (Stage 2: Lorenz, chord correction).
+Last updated: 2026-10-07 (synthetic SIRS done; robust seasonal transport).
 
-## 1. The picture
+---
 
-The embedding turns the time series into a path `z_t` in phase space. A long path fills a
-cloud: some regions are dense (the system spends much time there), others are sparse. But the
-path does not sit in the dense regions. It moves through the cloud in a regular way, for
-example around the seasonal loop each year.
+## 1. The idea in one paragraph
 
-The aim is to split the motion into two parts that we can interpret:
+The embedding turns a time series into a path $z_t$ in phase space. A long path fills a
+cloud. The aim is to explain the motion through the cloud with two parts we can interpret: a
+**landscape** $U(z)$, whose valleys are where the system spends its time and which pulls the
+system into them, and a **flux**, a circulation that carries the system around the cloud
+without piling it up anywhere. A pure landscape cannot make a system loop (it only sinks into
+a valley); the flux is what keeps the loop going. For seasonal data, a third part appears:
+**seasonal transport**, the motion of the cloud itself as the season moves the landscape. All
+of it is learned from $z_t$ alone, with Gaussian processes (GPs).
 
-- **Landscape:** a potential `U(z)`. Valleys are the dense regions, and the system is pulled
-  into them.
-- **Flux:** a circulation that carries the system around the cloud without changing how
-  dense any region is.
+## 2. Notation
 
-A pure potential cannot make the second part: alone, the system only sinks into a valley.
-The flux is what keeps the loop going.
+| Symbol | Meaning |
+| --- | --- |
+| $z \in \mathbb{R}^m$ | a point in phase space (one column of `emb.z`) |
+| $\tilde z$ | the epidemic (noisy) rows of $z$; the other rows are the season clock |
+| $\theta \in [0, 1)$ | phase of the season (fraction of the year) |
+| $\Delta t$ | sampling step (one week for flu) |
+| $\boldsymbol\mu(z)$ | forward drift: the average push per unit time |
+| $\bar{\boldsymbol\mu}(z)$ | backward drift: the drift of the series played backwards |
+| $\mathbf D(z)$ | diffusion matrix: size and direction of the random kicks; $d(z)$ when $\mathbf D = d\,\mathbf I$ |
+| $\rho(z)$ | stationary density: how much time the system spends near $z$ (the cloud) |
+| $U(z) = -\log\rho(z)$ | potential (landscape); defined up to an additive constant |
+| $\mathbf J(z)$ | probability current: net flow of probability through $z$ |
+| $\mathbf v = \mathbf J/\rho$ | flux velocity (the circulation) |
+| $\mathbf g(z)$ | even drift: the part of the drift that does not change under time reversal |
+| $\mathbf u(\theta)$ | seasonal transport: the velocity of the cloud's centre at phase $\theta$ |
+| $\mathbf w(z)$ | circulation: the flux minus the transport |
+| $\hat{\ }$ (hat) | an estimate from data |
 
-## 2. Theory
+## 3. The model
 
-**The model.** Treat `z` as a stochastic differential equation
+Treat the phase-space path as a stochastic differential equation: a deterministic push plus
+random kicks,
 
-    dz = μ(z) dt + σ(z) dW,      𝐃 = σσᵀ/2
+$$
+dz = \boldsymbol\mu(z)\,dt + \boldsymbol\sigma(z)\,dW, \qquad \mathbf D = \tfrac12\boldsymbol\sigma\boldsymbol\sigma^\top .
+$$
 
-with drift `μ` (the deterministic push) and diffusion `𝐃` (how strong the random kicks are,
-and in which directions).
+**The cloud is the stationary density.** Many copies of the system spread out with density
+$\rho$, which obeys the Fokker–Planck equation
 
-**The cloud is the stationary density.** The density `ρ(z, t)` of many copies of the system
-follows the Fokker–Planck equation
+$$
+\frac{\partial\rho}{\partial t} = -\nabla\cdot\mathbf J, \qquad \mathbf J = \boldsymbol\mu\rho - \nabla\cdot(\mathbf D\rho).
+$$
 
-    ∂ρ/∂t = −∇·J,      J = μρ − ∇·(𝐃ρ)
+The cloud we see is stationary, $\partial\rho/\partial t = 0$, so $\nabla\cdot\mathbf J = 0$.
+That does **not** mean $\mathbf J = 0$: probability can circulate forever without piling up,
+like water in a whirlpool.
 
-`J` is the probability current: how much probability flows through each point. The cloud is
-the stationary density, `∂ρ/∂t = 0`, so `∇·J = 0`. That does not mean `J = 0`. Probability
-can circulate forever without piling up anywhere, like water in a whirlpool.
+**The split.** Solve the definition of $\mathbf J$ for the drift:
 
-**The decomposition.** Solve the definition of `J` for the drift:
+$$
+\boldsymbol\mu
+= \underbrace{\mathbf D\nabla\log\rho}_{\text{landscape pull}}
++ \underbrace{\nabla\cdot\mathbf D}_{\text{noise-gradient drift}}
++ \underbrace{\mathbf J/\rho}_{\text{flux}} .
+$$
 
-    μ = 𝐃∇log ρ  +  ∇·𝐃  +  J/ρ
-        ─────────           ───
-        landscape pull       flux
+With $U = -\log\rho$, the landscape pull is $-\mathbf D\nabla U$: downhill into the valleys of
+$U$. This holds at any noise level (the potential–flux picture of Wang, Xu & Wang 2008).
 
-With `U = −log ρ`, the first term is `−𝐃∇U`: a pull downhill into the valleys of `U`. The last
-term, `J/ρ`, is the circulation. This is exact at any noise level (the potential–flux
-picture of Wang, Xu & Wang 2008). The Freidlin–Wentzell quasipotential is the small-noise
-limit of the same `U`.
+- $\mathbf J = 0$ (detailed balance): a ball rolling in a noisy bowl. A movie of it looks the
+  same played backwards.
+- $\mathbf J \neq 0$: the system is out of equilibrium and has a preferred direction of
+  travel. Played backwards, the movie looks wrong.
 
-- `J = 0` is detailed balance: a ball rolling in a noisy bowl. The movie looks the same played
-  backward.
-- `J ≠ 0` means the system is out of equilibrium. It has a preferred direction of travel, so
-  the movie played backward looks wrong.
+## 4. The key step: time reversal
 
-**Seasonal data.** Feed the season as a clock, `cos(2πθ)` with `θ` the fraction of the
-season, delay-embedded and reduced by its own `reduce_delay` PCA to a cos-like and a
-sin-like row. No special model is needed. The clock moves around a circle with no noise
-and no pull, so the method finds it as **pure flux**: the season is a deterministic,
-time-irreversible rotation in two coordinates of `z`. The epidemic rows take the clock as
-input, so their flux already contains the seasonal effect. To read the result week by
-week, slice at a fixed phase: the landscape at that phase is `U(z̃ | θ)`, and the part of the
-flux that carries the cloud from one week's slice to the next is **seasonal transport** (the
-ρ-weighted gradient field `∇ψ`, `∇·(ρ∇ψ) = −∂_θ ρ`; for a cloud that moves without changing
-shape, it is the velocity of its centre). The rest is circulation about the moving cloud.
+Play a stationary diffusion backwards and you see another diffusion (Haussmann & Pardoux
+1986). Its drift is
 
-**The key step: time reversal.** Film a stationary diffusion and play it backward: you see
-another diffusion (Haussmann & Pardoux 1986), with drift
+$$
+\bar{\boldsymbol\mu} = -\boldsymbol\mu + 2\mathbf D\nabla\log\rho + 2\nabla\cdot\mathbf D .
+$$
 
-    μ̄ = −μ + 2𝐃∇log ρ + 2∇·𝐃
+Take half the difference and half the sum of the two drifts:
 
-Add and subtract, and the two parts separate:
+$$
+\mathbf v = \frac{\boldsymbol\mu - \bar{\boldsymbol\mu}}{2} = \frac{\mathbf J}{\rho}
+\quad\text{(flux: flips sign when time is reversed)},
+$$
 
-    flux            J/ρ     = (μ − μ̄)/2       ← flips sign when time reverses
-    landscape pull  𝐃∇log ρ = (μ + μ̄)/2 − ∇·𝐃  ← the same in both directions
+$$
+\mathbf g = \frac{\boldsymbol\mu + \bar{\boldsymbol\mu}}{2} = \mathbf D\nabla\log\rho + \nabla\cdot\mathbf D
+\quad\text{(even drift: the same in both directions)}.
+$$
 
-With data sampled every `Δt`, both one-step means also pick up the acceleration along the
-path, `+(Δt/2)(μ·∇)μ`. It does not change sign under time reversal, so it lands in the even
-part and must be subtracted (the **chord correction**): a curved path sampled coarsely
-otherwise looks like a pull toward the centre of the curve.
+So **the flux is the arrow of time in the data**, and the landscape is the part that does not
+care about the direction of time. Both drifts can be learned from the series: one from the
+series as recorded, one from the series reversed. No density estimate is needed.
 
-The flux is the arrow of time in the data. The landscape is the part that does not care
-about the direction of time.
+## 5. How each piece is estimated
 
-## 3. How each function is estimated
+The only input is the series $z_1, \dots, z_n$ (`emb.z`).
 
-The only input is the series `z_t = emb.z`.
+### 5.1 Drift and diffusion: two GP fits
 
-| Quantity | Meaning | Estimate |
-| --- | --- | --- |
-| `μ(z)`, forward drift | mean push per unit time | `Propagator(z; prop_mode = DeltaMode(), Δt = 1)`: one GP per coordinate, regressing `z_{t+1} − z_t` on `z_t`. GP mean ÷ `Δt` = `μ̂`. |
-| `𝐃(z)`, diffusion | size of the random kicks | Same fit. Noise variance ÷ `2Δt` = diagonal of `𝐃̂`: constant (`noise = Homoscedastic()`, the GP's `θ.ϵ²`) or varying in space (a heteroscedastic noise GP); choose by evidence. A copula (`correlate = ResidualCopula()`) would give the off-diagonal entries. |
-| `∇·𝐃` | how the noise level changes in space | Gradient of the fitted noise GP by AD (Zygote); exactly 0 for homoscedastic noise. Fragile: an overfit noise GP gives a large, false value, which corrupts the landscape pull. |
-| `μ̄(z)`, backward drift | drift of the reversed movie | Same propagator, fit on the reversed series `z_n, …, z_1`. |
-| `J/ρ`, flux | circulation | `(μ̂ − μ̄)/2`. Arithmetic, no fit. |
-| `𝐃∇log ρ`, landscape pull | pull into the valleys | `(μ̂ + μ̄)/2 − (Δt/2)(μ̂·∇)μ̂ − ∇·𝐃̂`. The middle term is the chord correction (Jacobian of the drift GP by AD). |
-| `U(z)`, the potential | the landscape itself | A GP on the scalar `U` observed through its gradient (`gradgp.jl`). Derivative-free route: in the scalar-noise case the even drift is `d∇log(dρ)`, so fit `U_eff = −log(dρ)` from `−∇U_eff = (μ̂ + μ̄)/(2d̂)`, then `Û = U_eff + log d̂`. The observations are linear in `U`, so this is exact GP regression. With the clock, `U(z̃ | θ)` has its own zero at each phase. |
-| `∇ψ`, seasonal transport | the velocity of the moving cloud | The same gradient-observation GP, fitted to the flux at the data points, with lengthscales fixed to `U`'s. The points sample `ρ`, so this is the ρ-weighted fit. |
+Regress each one-step change on the current point, with one GP per coordinate. This is the
+package's phase delta propagator, `Propagator(z; prop_mode = DeltaMode(), Δt = 1)`. The GP
+mean and the GP noise variance give
 
-So the method is two GP fits that already exist in the package, one sum, one difference,
-and two gradient-observation GP fits (`U`, `ψ`). No neural network, no density estimate.
+$$
+\hat{\boldsymbol\mu}(z) \approx \frac{\mathbb E[z_{t+1} - z_t \mid z_t = z]}{\Delta t},
+\qquad
+\hat d(z) \approx \frac{\operatorname{Var}[z_{t+1} - z_t \mid z_t = z]}{2\Delta t}.
+$$
 
-**Why compute `U` at all?** The dynamics do not need it: the landscape pull and the flux
-fields already give the full drift. `U` is for reading and checking:
+The same fit on the reversed series gives $\hat{\bar{\boldsymbol\mu}}$. The noise model can be
+constant (`Homoscedastic()`) or vary with $z$ (a heteroscedastic noise GP); choose per data set.
 
-1. **One scalar map.** Contours of `U` show valleys and ridges at a glance.
-2. **Numbers.** `ρ(z_a)/ρ(z_b) = e^{−(U(z_a) − U(z_b))}`, so "how atypical is this season?"
-   becomes its height above the valley floor.
-3. **A check that also removes noise.** `𝐃⁻¹ × (landscape pull)` must be a pure gradient.
-   Fitting a scalar `U` keeps only the gradient part of the noisy estimate; a large
-   leftover curl warns of model error.
-4. **Stage 3 needs it.** The structural model uses `ρ = e^{−U}` (up to a constant).
+### 5.2 The chord correction
 
-`U` is defined only up to an additive constant; only differences in `U` mean anything.
+Data come every $\Delta t$, so the one-step change is a **chord** of the path, not its
+tangent. On a curved path, the chord points slightly toward the inside of the curve. To
+second order (Itô–Taylor),
 
-**Dropped: the density estimate.** The first try took `∇log ρ` from a kernel density of the
-cloud and set the flux to `μ̂ − 𝐃̂∇log ρ̂`. The density gradient was off by 30–70%, even with
-independent samples and the best bandwidth: a density gradient from 500 points is too noisy.
-Time reversal avoids it.
+$$
+\frac{\mathbb E[z_{t+1} - z_t \mid z]}{\Delta t}
+= \boldsymbol\mu + \frac{\Delta t}{2}\,(\boldsymbol\mu\cdot\nabla)\boldsymbol\mu + O(\Delta t^2).
+$$
 
-## 4. Status
+The extra term is half a step of acceleration along the path. It does not change sign under
+time reversal, so if left in, it lands in the even drift $\mathbf g$ and looks like a pull
+toward the centre of the curve, of size about $\delta/2$ of the speed, where $\delta$ is the
+turn per step. So each fitted drift is corrected before the split:
+
+$$
+\boldsymbol\mu \approx \hat{\boldsymbol\mu} - \frac{\Delta t}{2}\,\mathbf{J}_{\hat{\boldsymbol\mu}}\,\hat{\boldsymbol\mu},
+$$
+
+with $\mathbf J_{\hat{\boldsymbol\mu}}$ the Jacobian of the GP mean (by automatic
+differentiation), and the same for $\bar{\boldsymbol\mu}$. (Here $\mathbf J$ with a subscript
+is a Jacobian matrix, not the current.)
+
+### 5.3 The potential $U$: a GP observed through its gradient
+
+When the noise is the same in every direction, $\mathbf D = d\,\mathbf I$, the even drift is
+
+$$
+\mathbf g = d\,\nabla\log\rho + \nabla d = d\,\nabla\log(d\rho).
+$$
+
+Divide by $d$, and what is left is a pure gradient:
+
+$$
+\nabla U_{\text{eff}} = -\frac{\mathbf g}{d}, \qquad U_{\text{eff}} = -\log(d\rho),
+\qquad U = U_{\text{eff}} + \log d .
+$$
+
+This route needs the noise **level** $d$, never its slope $\nabla d$ (which is fragile to
+estimate). At about 400 data points $z_i$ we form the observed slopes
+$G_i = -\hat{\mathbf g}(z_i)/\hat d(z_i)$, and fit a GP to the scalar $U_{\text{eff}}$ using
+only these slopes:
+
+$$
+U_{\text{eff}} \sim \mathcal{GP}(0, k), \qquad
+G_i = \nabla U_{\text{eff}}(z_i) + \varepsilon_i, \qquad
+\operatorname{Var}\varepsilon_i \propto 1/\hat d(z_i).
+$$
+
+Differentiation is linear, so the slopes are jointly Gaussian with $U_{\text{eff}}$, with
+covariances $\operatorname{Cov}\big(\partial_a U(x), \partial_b U(y)\big) = \partial_{x_a}\partial_{y_b}k(x, y)$,
+and the fit is exact GP regression (`gradgp.jl`, squared-exponential $k$, hyperparameters by
+marginal likelihood). Intuitively, it integrates the slopes in every direction at once,
+averages out noise, and ignores any part that is not a gradient. The slope noise is larger
+where $\hat d$ is small (a drift error of size $\propto\sqrt{\hat d}$, divided by $\hat d$),
+hence $\operatorname{Var}\varepsilon_i \propto 1/\hat d(z_i)$. Finally
+$\hat U = \hat U_{\text{eff}} + \log\hat d$: the system spends less time where the noise is
+strong, so $U$ is higher there.
+
+**Why compute $U$?** The dynamics do not need it ($\mathbf v$ and $\mathbf g$ give the whole
+drift). It is for reading: one map of valleys and ridges; differences that are densities,
+$\rho(z_a)/\rho(z_b) = e^{-(U(z_a) - U(z_b))}$ (so "how atypical is this state?" becomes a
+height); and a check, since the slopes must be a gradient (a large leftover curl warns of
+model error).
+
+### 5.4 Seasons: the clock, and seasonal transport
+
+Feed the season as a clock: $\cos(2\pi\theta)$, delay-embedded and reduced by its own PCA to
+two rows (one cos-like, one sin-like). The clock turns at a fixed speed with no noise, so the
+method finds it as **pure flux**, a built-in check. The epidemic rows take the clock as an
+input, so their drift depends on the phase of the season.
+
+The cloud has no thickness along the clock, so $U$ exists only along the epidemic rows at
+each phase: $U(\tilde z \mid \theta)$, with **its own zero at each phase** (heights can be
+compared within a week, not between weeks).
+
+Slice at a fixed phase. Because the landscape moves with the season, the flux is no longer
+divergence-free within the slice, $\nabla\cdot\mathbf J = -\partial_\theta\rho$ (per unit
+phase speed). Split it into the motion of the cloud and the rest:
+
+$$
+\mathbf v = \underbrace{\mathbf u(\theta)}_{\text{seasonal transport}} + \underbrace{\mathbf w}_{\text{circulation}},
+\qquad \nabla\cdot(\rho\,\mathbf w) = 0 \ \text{within each slice}.
+$$
+
+The condition on $\mathbf w$ says that circulation only moves probability *around* within the
+slice. Integrating it over the slice shows that its average is zero,
+$\mathbb E[\mathbf w \mid \theta] = 0$. So the **mean flux in each week is pure transport**,
+and it equals the velocity of the cloud's centre:
+
+$$
+\mathbf u(\theta) = \mathbb E[\mathbf v \mid \theta] = \frac{d}{dt}\,\mathbb E[\tilde z \mid \theta].
+$$
+
+This needs no extra fit: average $\hat{\mathbf v}$ over the data points of each week. The right-hand
+side gives a data check (the week-to-week movement of the average $\tilde z$). A change in the
+cloud's *shape* is counted as circulation here. (A finer split, $\mathbf v = \nabla\psi + \mathbf w$
+with $\nabla\cdot(\rho\nabla\psi) = -\partial_\theta\rho$, also captures shape changes, but its
+estimate proved unstable; see the log.)
+
+So the epidemic drift has three readable parts, and their shares can be followed week by
+week through the season:
+
+$$
+\boldsymbol\mu = \underbrace{\mathbf g}_{\text{landscape pull}} + \underbrace{\mathbf u(\theta)}_{\text{seasonal transport}} + \underbrace{\mathbf w}_{\text{circulation}} .
+$$
+
+## 6. What we know so far
 
 Details and tables: [quasipotential_log.md](quasipotential_log.md).
 
-- **Stage 1 (done).** Time reversal recovers the flux and the landscape pull on three 2-D
-  test systems: a rotating linear SDE, a Stuart–Landau limit cycle, and a forced seasonal
-  SDE with the week as a raw row of `z`. The density route was dropped (its gradient was off
-  by 30–70%).
-- **Error budget.** At the flu-like step (about 52 samples per loop), noise from the short
-  series dominates, not the step. Lag extrapolation does not help there. Errors halve from
-  ~10 to ~20 loops. For ~13 flu seasons, expect roughly 30–35% flux error in 2-D: good for
-  qualitative pictures, rough as numbers.
-- **Edges.** Where data are sparse, the drift GP reverts to its prior mean, so the landscape
-  looks flatter at the edges of the cloud than it is. Unusual seasons sit there.
-- **Figures.** `experiments/quasipotential/results/fig_fields.png`, `fig_error.png`.
-- **Seasonality needs no special handling.** With the clock as a delay-embedded variable,
-  the clock plane comes out as pure, noise-free flux, and the epidemic rows are as good as
-  with the hand-handled week, or better.
-- **Noise model.** The flux does not depend on it. The landscape does, through `∇·𝐃̂`. When
-  the true noise is constant, an overfit heteroscedastic noise GP sometimes gives a large,
-  false `∇·𝐃̂` (an occasional failure, not a constant bias). When the noise really varies,
-  the heteroscedastic model is the right one: it gets the level of `𝐃` right, which `U` needs.
-  So for `U`, a derivative-free route: in the scalar case the even drift is `d∇log(dρ)`, so
-  fit `−log(dρ)` and add `log d̂` back, never differentiating the noise GP.
+- **The split works on test systems with a known answer** (a rotating linear SDE, a limit
+  cycle, a seasonally forced SDE, a system with varying noise): flux, landscape pull, $U$,
+  and seasonal transport are recovered, with errors of roughly 15–45% for ~20 loops of data.
+- **Error budget.** At weekly sampling with flu-like data, noise from too few seasons
+  dominates. Errors halve from ~10 to ~20 seasons; for ~13 flu seasons expect roughly
+  20–35% in 2-D: good for pictures, rough as numbers.
+- **Seasonality needs no special model.** The clock comes out as pure flux; the epidemic rows
+  are as good as with hand-handled weeks.
+- **Edges look flatter than they are.** Where data are sparse, the GP falls back to its prior,
+  so walls of the landscape come out too low. Unusual seasons sit there.
+- **Lorenz** (from $x(t)$ alone): 96–99.8% flux, robustly. Its first "landscape" was the chord
+  artifact; with the chord correction and fine sampling, $\hat U$ has a sane scale. Two
+  cautions for real data: delay coordinates carry memory (their noise is not exactly
+  independent from step to step), and observation noise looks like landscape (its
+  bounce-back is the same forwards and backwards).
+- **Synthetic SIRS** (a seasonally forced epidemic model, observed as weekly log incidence
+  plus the clock, 13 and 26 seasons). Stable across runs:
+  - the epidemic drift is about **5–10% landscape pull, 35% seasonal transport, 55–60%
+    circulation**;
+  - through the season: the **pull** is largest in the trough and pre-season (up to ~45%
+    around week 10), **transport** dominates onset and peak (weeks 15–35), **circulation**
+    dominates the decline (weeks 38–50, ~70%);
+  - **larger seasons sit higher on the landscape** (correlation ≈ +0.67 in every run): they
+    are less typical than average for their weeks;
+  - the clock is clean, and the delay coordinates show little memory (the 6-week window is
+    short against the 52-week season);
+  - within a week, $\hat U$ varies partly through the noise level ($\log\hat d$): the system
+    spends less time where the noise is strong.
 
-- **`U` and `ψ` (Stage 1d).** The gradient-observation GP recovers the landscapes: the ring
-  valley with its central bump, and the seasonal well moving with the weeks
-  (`results/fig_U.png`). Walls come out too low (edge shrinkage). Seasonal transport `∇ψ̂`
-  points along the true cloud velocity, too short at the edges.
+  Figure: `experiments/quasipotential/results/fig_sirs_s1_26.png`.
 
-- **Lorenz (Stage 2).** From `x(t)` alone (`m̃ = 3`), the method finds that Lorenz is
-  almost pure flux (96–99.8%), robustly. Its first "landscape" was an artifact: sampling a
-  curved path coarsely makes the even drift point to the centre of the curve. The chord
-  correction removes it; with fine sampling, `Û` comes out on a sane scale but with little
-  real structure, because Lorenz has almost no landscape at this noise level. Two cautions
-  for real data: delay coordinates have memory (they are not exactly Markov), and
-  observation noise looks like landscape.
+## 7. Next
 
-**Next** (plan, Stage 2): synthetic seasonally forced SIRS with the clock, at flu sampling
-(52 per season), then the flu data.
-
-## Notation
-
-`μ` drift, `μ̄` backward drift, `𝐃` diffusion matrix, `ρ` stationary density,
-`U = −log ρ` potential, `J` probability current, `J/ρ` flux, `ψ` seasonal-transport
-potential, `w` week covariate, `z̃` the
-reduced rows of `emb.z`. Hats mark estimates.
+The flu data, with the same pipeline as the synthetic SIRS. See the plan for the open
+questions (noise model, edge shrinkage, reporting noise).

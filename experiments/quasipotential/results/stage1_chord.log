@@ -1,0 +1,8 @@
+(seed = 1, system = "rotating OU", noise = "Homoscedastic", n = 1000, flux_raw = 0.2159427869668535, flux_corr = 0.16117848044598707, land_raw = 0.13195815057510968, land_corr = 0.14639373076971593)
+(seed = 1, system = "Stuart–Landau", noise = "Homoscedastic", n = 1000, flux_raw = 0.17490727227744957, flux_corr = 0.15714880400904052, land_raw = 0.4796989309642482, land_corr = 0.4452609537760996)
+(seed = 1, system = "forced (raw w)", noise = "Homoscedastic", n = 1000, flux_raw = 0.2004094361096252, flux_corr = 0.2295156956867778, land_raw = 0.24289892600103621, land_corr = 0.26304712312929673)
+(seed = 1, system = "varying noise", noise = "ImprovedMLHGP", n = 1000, flux_raw = 0.17246975040970997, flux_corr = 0.20270781744864702, land_raw = 0.5120997553301567, land_corr = 0.49226205292949143)
+(seed = 2, system = "rotating OU", noise = "Homoscedastic", n = 1000, flux_raw = 0.2821054530807663, flux_corr = 0.21126932638145032, land_raw = 0.11363148876158899, land_corr = 0.12011770849357438)
+(seed = 2, system = "Stuart–Landau", noise = "Homoscedastic", n = 1000, flux_raw = 0.16119795414540125, flux_corr = 0.16659262247257411, land_raw = 0.35083026838793574, land_corr = 0.3299626896175659)
+(seed = 2, system = "forced (raw w)", noise = "Homoscedastic", n = 1000, flux_raw = 0.34411231094659805, flux_corr = 0.31081479773622994, land_raw = 0.253159208408833, land_corr = 0.23876278722431296)
+(seed = 2, system = "varying noise", noise = "ImprovedMLHGP", n = 1000, flux_raw = 0.27717755190143384, flux_corr = 0.282499687736617, land_raw = 0.42474198444208694, land_corr = 0.40667757815612354)

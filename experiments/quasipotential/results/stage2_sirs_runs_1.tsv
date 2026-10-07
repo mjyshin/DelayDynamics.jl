@@ -1,0 +1,2 @@
+tag	seed	seasons	m_epi	t_fit	share_pull	share_transport	share_circ	clock_flux	clock_even	clock_D	curl	U_sd_within_week	atypical_cor	acf1	var_ratio	l_U
+s1_13	1	13	2	81.3	0.0879	0.387	0.526	0.00729	0.000441	8.06e-15	0.246	0.748	-0.686	[0.25, 0.4]	[0.92, 1.0]	[0.97, 0.05, 0.59, 0.05]

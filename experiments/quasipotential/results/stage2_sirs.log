@@ -1,0 +1,24 @@
+  d̂ quantiles (0, 5, 50, 95, 100%): [0.000686, 0.00173, 0.00865, 0.0365, 0.131]
+  |G| quantiles: [0.139, 0.637, 3.89, 13.6, 29.2]
+  gpU: σ = 0.353, noise = 1.05, l = [0.968, 0.0509, 0.587, 0.0509]
+(tag = "s1_13", seed = 1, seasons = 13, m_epi = 2, t_fit = 80.577771666, share_pull = 0.0879279180180815, share_transport = 0.3865693622607877, share_circ = 0.5255027197211308, clock_flux = 0.007291112685433374, clock_even = 0.00044102993581661036, clock_D = 8.06061319712683e-15, curl = 0.24557538857299957, U_sd_within_week = 0.7482110731099972, sd_Ueff = 0.16836842240086147, sd_logd = 0.7139745507860057, atypical_cor = -0.6857991087079152, size_cor = 0.6527973889445178, acf1 = [0.25, 0.4], var_ratio = [0.92, 1.0], l_U = [0.97, 0.05, 0.59, 0.05])
+  d̂ quantiles (0, 5, 50, 95, 100%): [0.00117, 0.0017, 0.0101, 0.0318, 0.0744]
+  |G| quantiles: [0.0441, 0.435, 3.38, 15.7, 41.9]
+  gpU: σ = 1.66, noise = 2.22, l = [1.67, 0.326, 1.1, 0.338]
+(tag = "s2_13", seed = 2, seasons = 13, m_epi = 2, t_fit = 64.672426709, share_pull = 0.04696805316941656, share_transport = 0.8895693705589263, share_circ = 0.06346257627165723, clock_flux = 0.007291074209852818, clock_even = 0.000441032002167032, clock_D = 3.0579413005501144e-15, curl = 0.6255505944036343, U_sd_within_week = 1.2122543441121807, sd_Ueff = 0.991542892737371, sd_logd = 0.613765302887586, atypical_cor = -0.4965941273384356, size_cor = 0.6942983681236541, acf1 = [0.22, 0.39], var_ratio = [0.88, 1.06], l_U = [1.67, 0.33, 1.1, 0.34])
+  d̂ quantiles (0, 5, 50, 95, 100%): [0.00116, 0.00305, 0.0176, 0.0459, 0.058]
+  |G| quantiles: [0.0556, 0.315, 2.73, 10.8, 25.9]
+  gpU: σ = 3.3, noise = 1.49, l = [2.62, 0.7, 2.48, 1.49]
+(tag = "s1_26", seed = 1, seasons = 26, m_epi = 2, t_fit = 300.050438417, share_pull = 0.09661311560744734, share_transport = 0.4777806341916425, share_circ = 0.4256062502009101, clock_flux = 0.007291128430606126, clock_even = 0.00044101701482881817, clock_D = 1.839684307486898e-15, curl = 0.5718893714067931, U_sd_within_week = 1.662008793327544, sd_Ueff = 1.471990187427887, sd_logd = 0.6041915782470615, atypical_cor = -0.4995722089133495, size_cor = 0.6760503682271626, acf1 = [0.23, 0.45], var_ratio = [0.93, 1.01], l_U = [2.62, 0.7, 2.48, 1.49])
+  d̂ quantiles (0, 5, 50, 95, 100%): [0.00126, 0.00232, 0.0143, 0.0397, 0.0563]
+  |G| quantiles: [0.0604, 0.401, 3.2, 11.2, 25.9]
+  gpU: σ = 1.63, noise = 1.53, l = [1.79, 0.36, 0.846, 0.394]
+(tag = "s2_26", seed = 2, seasons = 26, m_epi = 2, t_fit = 334.046180125, share_pull = 0.07092543798037694, share_transport = 0.8344252359659073, share_circ = 0.09464932605371566, clock_flux = 0.007291070590027079, clock_even = 0.00044103999210422874, clock_D = 2.616927476776442e-15, curl = 0.5049321452292258, U_sd_within_week = 1.3413534744978053, sd_Ueff = 1.1337984395469836, sd_logd = 0.5454675074676044, atypical_cor = -0.531204189509406, size_cor = 0.6711587521132301, acf1 = [0.28, 0.47], var_ratio = [0.99, 1.16], l_U = [1.79, 0.36, 0.85, 0.39])
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308

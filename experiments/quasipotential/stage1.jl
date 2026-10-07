@@ -74,6 +74,17 @@ drift(gps, z, Δt) = [only(mean(_signal_post(gp)(ColVecs(reshape(z, :, 1))))) fo
 diffusion(gp, z, Δt) = only(_noise_var(gp, ColVecs(reshape(z, :, 1)))) / (2Δt)
 
 # (∇·𝐃̂)ᵢ = ∂ᵢ𝐃̂ᵢᵢ for diagonal 𝐃̂ (independent GPs)
+# One-step drift with the Itô–Taylor (chord) correction: E[Δz | z]/Δt = μ + (Δt/2)(μ·∇)μ + …,
+# so μ ≈ μ̂ − (Δt/2) J(μ̂) μ̂, with J the Jacobian of the drift GP mean (AD). Apply it to each
+# direction (forward and reversed fits) before splitting into flux and landscape. The
+# diffusion part of the second-order term, (Δt/2) 𝐃:∇∇μ, is left out.
+# `known`: velocities of input rows that have no GP (e.g. a raw week row, which advances at 1),
+# appended after the GP rows so the Jacobian (rows × inputs) multiplies a full velocity.
+function drift_corrected(gps, z, Δt; known = Float64[])
+    μ = drift(gps, z, Δt)
+    return μ - (Δt / 2) .* (jacobian(x -> drift(gps, x, Δt), AutoZygote(), z) * vcat(μ, known))
+end
+
 # Zygote returns `nothing` for a constant (homoscedastic) noise: its gradient is 0
 function div_diffusion(gps, z, Δt)
     return [something(gradient(x -> diffusion(gp, x, Δt), AutoZygote(), z), zero(z))[i]

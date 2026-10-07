@@ -93,36 +93,51 @@ function gram(σ, l, pts)
     return Symmetric(K, :U)
 end
 
-function gradgp_lml(θ, pts, g)
+# `scale`: per-observation multiplier of the noise variance (all ones = homoscedastic)
+function gradgp_lml(θ, pts, g, scale = ones(length(g)))
     m = length(θ) - 2
     σ, l, noise = exp(θ[1]), exp.(θ[2:(m + 1)]), exp(θ[end])
-    C = cholesky(gram(σ, l, pts) + (noise^2 + 1e-8) * I; check = false)
+    C = cholesky(gram(σ, l, pts) + Diagonal(noise^2 .* scale .+ 1e-8); check = false)
     issuccess(C) || return -Inf
     α = C \ g
     return -0.5 * dot(g, α) - sum(log, diag(C.U)) - 0.5 * length(g) * log(2π)
 end
 
 """
-    fit_gradgp(X, G; dims = axes(X, 1), noise_floor = 1e-3) -> GradGP
+    fit_gradgp(X, G; dims = axes(X, 1), noise_floor = 1e-3, noise_scale = nothing,
+               fixed_l = nothing, l_range = (0.05, 50), starts = (0.5, 1.0, 2.0)) -> GradGP
 
 `X` (P × N) inputs; `G` (length(dims) × N) observed gradients of f along `dims`.
+`noise_scale` (length N): per-point multiplier of the observation-noise variance, for
+gradients that are not equally reliable everywhere. Lengthscales are kept within `l_range`
+times each input's standard deviation (a degenerate optimum otherwise sends one to ~0 or
+~∞), and Nelder–Mead restarts from lengthscales `starts` × that standard deviation; the best
+marginal likelihood wins.
 """
 function fit_gradgp(X, G; dims = collect(axes(X, 1)), noise_floor = 1e-3, iterations = 400,
-        fixed_l = nothing)
+        fixed_l = nothing, noise_scale = nothing, l_range = (0.05, 50), starts = (0.5, 1.0, 2.0))
     pts = obs_points(X, dims)
     g = vec(G)                                   # ordered (point, dim), matching `pts`
-    l0 = fixed_l === nothing ? vec(std(X; dims = 2)) : collect(float.(fixed_l))
-    σ0 = std(g) * mean(l0[dims])
+    scale = noise_scale === nothing ? ones(length(g)) : repeat(float.(noise_scale); inner = length(dims))
     m = size(X, 1)
+    sd = vec(std(X; dims = 2))
+    lo, hi = log.(l_range[1] .* sd), log.(l_range[2] .* sd)
     # With `fixed_l`, only log σ and log noise are optimized
-    full(θ) = fixed_l === nothing ? θ : vcat(θ[1], log.(l0), θ[2])
-    θ0 = fixed_l === nothing ? vcat(log(σ0), log.(l0), log(0.3std(g))) : [log(σ0), log(0.3std(g))]
-    res = optimize(θ -> -gradgp_lml(full(θ), pts, g), θ0, NelderMead(),
-        Optim.Options(; iterations, g_tol = 1e-6))
-    θ = full(Optim.minimizer(res))
+    full(θ) = fixed_l === nothing ? vcat(θ[1], clamp.(θ[2:(m + 1)], lo, hi), θ[end]) :
+              vcat(θ[1], log.(fixed_l), θ[2])
+    best = nothing
+    for c in (fixed_l === nothing ? starts : (1.0,))
+        l0 = fixed_l === nothing ? c .* sd : collect(float.(fixed_l))
+        σ0 = std(g) * mean(l0[dims])
+        θ0 = fixed_l === nothing ? vcat(log(σ0), log.(l0), log(0.3std(g))) : [log(σ0), log(0.3std(g))]
+        res = optimize(θ -> -gradgp_lml(full(θ), pts, g, scale), θ0, NelderMead(),
+            Optim.Options(; iterations, g_tol = 1e-6))
+        (best === nothing || Optim.minimum(res) < Optim.minimum(best)) && (best = res)
+    end
+    θ = full(Optim.minimizer(best))
     σ, l, noise = exp(θ[1]), exp.(θ[2:(m + 1)]), max(exp(θ[end]), noise_floor * std(g))
-    α = cholesky(gram(σ, l, pts) + (noise^2 + 1e-8) * I) \ g
-    return GradGP(σ, l, noise, Matrix{Float64}(X), collect(dims), α, -Optim.minimum(res))
+    α = cholesky(gram(σ, l, pts) + Diagonal(noise^2 .* scale .+ 1e-8)) \ g
+    return GradGP(σ, l, noise, Matrix{Float64}(X), collect(dims), α, -Optim.minimum(best))
 end
 
 # Posterior mean of f (a = 0) or ∂ₐf at x

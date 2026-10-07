@@ -5,8 +5,8 @@ Forward plan only. The idea, theory, and current estimators are in
 ideas are in [quasipotential_log.md](quasipotential_log.md). Scripts and tables are in
 `experiments/quasipotential/`. This branch may not merge.
 
-Status (2026-10-07): Stages 1–1d done; Stage 2 Lorenz done (flux robust; landscape needed
-the chord correction). Next: synthetic SIRS.
+Status (2026-10-07): Stages 1–1d done; Stage 2 Lorenz and synthetic SIRS done. Next: the flu
+data.
 
 ## 1. Goal and scope
 
@@ -28,11 +28,10 @@ the chord correction). Next: synthetic SIRS.
    the level of `𝐃` right), `Homoscedastic()` otherwise. The `∇·𝐃̂` term from an overfit
    heteroscedastic noise GP can be large and spurious, so report the landscape with and
    without it (log, noise entry).
-2. Flux `J/ρ = (μ̂ − μ̄)/2`. Landscape pull `𝐃∇log ρ = (μ̂ + μ̄)/2 − (Δt/2)(μ̂·∇)μ̂ − ∇·𝐃̂`.
-   The middle term is the **chord correction**: both one-step means carry
-   `+(Δt/2)(μ·∇)μ` (Itô–Taylor), which lands in the even part. Without it, a curved path
-   sampled coarsely shows a false pull of `δ/2` of the speed (`δ` = turn per step), which
-   swamps the true landscape when the system is mostly flux (log, Lorenz).
+2. **Chord correction**, each direction with its own Jacobian:
+   `μ ← μ̂ − (Δt/2)J(μ̂)μ̂`, `μ̄ ← μ̄̂ − (Δt/2)J(μ̄̂)μ̄̂` (`drift_corrected`). Then flux
+   `v = (μ − μ̄)/2` and even drift `g = (μ + μ̄)/2`. Without it, a curved path sampled coarsely
+   shows a false pull of `δ/2` of the speed (`δ` = turn per step) (log, Lorenz).
 3. Use lag 1 for flu-like data. Use lag extrapolation (`2μ̂₁ − μ̂₂`) only for a coarse step
    and a long series.
 
@@ -70,15 +69,17 @@ Take `emb.z` (PCA to 90% variance) from:
 - ~~Lorenz `x(t)`~~ done (log): `m̃ = 3`; 96–99.8% flux; no real landscape at this noise
   level; the apparent landscape was a chord artifact, fixed by the chord correction;
   delay-coordinate memory remains (variance ratios 2–5);
-- synthetic seasonally forced SIRS (log y), with the clock (next);
-- the flu data, with the clock.
+- ~~synthetic SIRS~~ done (log): pull 4–10%, transport 34–38%, circulation 54–60%; seasonal
+  story through the weeks; larger seasons sit higher; little memory;
+- **the flu data, with the clock (next).** Same pipeline as `stage2_sirs.jl`, with the
+  robust (mean-flux) transport. Data: the user's weekly flu series and epidemic week.
 
 Outputs:
 
 - Without `w`: contours of `Û` with flux arrows; the share of `|μ̂|²` in each part.
-- With `w`: `Û(z̃|w)` per week (panels or an animation), with seasonal-transport and
-  circulation arrows; for each week, the share of `|μ̂|²` in landscape pull, seasonal
-  transport, and circulation. This is the seasonal story (for example: is the onset mostly
+- With the clock: `Û(z̃ | θ)` per week, with transport and circulation arrows; for each
+  week, the shares of landscape pull, seasonal transport (robust: the mean flux of the week,
+  `𝔼[v | θ]` = velocity of the cloud's centre), and circulation. This is the seasonal story (for example: is the onset mostly
   transport and the peak mostly circulation?).
 - Each season's path drawn on the landscape, with its height in `Û` (how atypical it is).
 
@@ -177,12 +178,14 @@ model** fit to the increments, so the model has a defined law. Two objections st
 
 1. Choosing the noise model on real data: by marginal likelihood, by a held-out log score,
    or by how much the landscape changes with and without the `∇·𝐃̂` term?
-2. Edge shrinkage makes walls too low (Stage 1 figures, Stage 1d). Is a less-shrinking drift
-   prior worth testing (for example a linear mean function in the drift GP), or is it
-   enough to flag low-data regions in the pictures?
-3. Delay-coordinate memory: can `𝐃̂` be calibrated from multi-step residual variance, or must
-   `U` be reported up to a scale?
-4. Does the chord correction also improve the Stage 1 landscape errors (rerun cheaply)?
+2. Edge shrinkage makes walls too low. Is a less-shrinking drift prior worth testing (for
+   example a linear mean function in the drift GP), or is it enough to flag low-data regions?
+3. Delay-coordinate memory (Lorenz): can `𝐃̂` be calibrated from multi-step residual
+   variance, or must `U` be reported up to a scale? (SIRS showed little memory.)
+4. `U`'s gradient GP: some lengthscales sit at the lower bound. Is that real fine structure
+   or noise? A held-out check of `Û` (for example on a refit to half the seasons) would tell.
+5. For flu: reporting noise looks like landscape (Lorenz). Is it worth a measurement-noise
+   model (for example fitting on smoothed `log y`), or only a caution?
 
 ## References
 

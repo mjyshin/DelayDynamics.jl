@@ -377,3 +377,86 @@ observed through `x(t)`, `Embedding(x, 8, τ; PCAReducer(pratio = 0.9))` → `m�
 4. Open: the delay-coordinate memory (variance ratios 2–5) may still bias `𝐃̂` and so the
    scale of `U` by a factor of a few. Not resolved.
 
+## 2026-10-07 — Chord correction per direction; Stage 1 rerun
+
+The Lorenz correction used the forward drift only. In general each direction has its own
+second-order term: forward `(Δt/2)(μ·∇)μ`, backward `(Δt/2)(μ̄·∇)μ̄`. So each fitted drift is
+corrected with its own Jacobian before the split (`drift_corrected` in `stage1.jl`). This also
+removes the flux's `O(Δt)` bias: for the rotating OU the leftover is
+`(Δt/4)(B² − Bᵀ²)z = −Δt·ωRz`, the leading term of the measured `e^{−Δt} sin Δt / Δt`. For
+Lorenz (`μ̄ ≈ −μ`) nothing changes.
+
+Script `stage1_chord.jl`, table `results/stage1_chord.tsv` (`n = 1000`, `Δt = 0.12`, 2 seeds,
+averages):
+
+| system | flux raw | flux corrected | land raw | land corrected |
+| --- | --- | --- | --- | --- |
+| rotating OU | 0.25 | 0.19 | 0.12 | 0.13 |
+| Stuart–Landau | 0.17 | 0.16 | 0.42 | 0.39 |
+| forced (raw `w`) | 0.27 | 0.27 | 0.25 | 0.25 |
+| varying noise | 0.22 | 0.24 | 0.47 | 0.45 |
+
+At 52 steps per loop the correction is neutral to slightly helpful (clearest: the rotating
+OU flux, the case with the largest true step bias). It is essential where sampling is coarse
+relative to the motion (Lorenz; the SIRS clock: chord-corrected even part 0.04% of speed vs
+6% raw). **Decision:** on by default. With raw `w`, the `w` row's known velocity (1) must be
+passed, since the Jacobian is over all inputs.
+
+## 2026-10-07 — Stage 2: synthetic seasonally forced SIRS
+
+Model `sirs.jl` (weeks): `β(t) = β₀(1 + a cos(2πt/52))`, `R₀ = 1.6`, infectious ≈ 4 days,
+immunity ≈ 1.5 years, imports `ϵ = 10⁻⁵`, environmental noise `σ = 0.3` on transmission;
+simulated in `(S, log I)`. Observed `y = βSI` (incidence rate), used as `log y`. One epidemic
+per year; peak sizes vary ~15-fold, attack 2–54%. Embedding: `log y` (`d = 6`, PCA to 90% →
+2 rows) and the clock `cos(2πθ)` (`d = 4`, its own PCA → 2 rows). Heteroscedastic noise;
+chord-corrected drifts; `U` by route (b) with slope noise `∝ 1/d̂`; `ψ` with `U`'s
+lengthscales. Scripts `stage2_sirs.jl`, `figures_sirs.jl`; tables `results/stage2_sirs.tsv`;
+figures `results/fig_sirs_<tag>.png`.
+
+Fixes needed on the way (in `gradgp.jl`):
+
+- **Per-point slope noise.** `d̂` varies ~100–200-fold over the cloud, so the slopes
+  `−g/d̂` span 0.1–245. With equal weights the gradient GP called everything noise and went
+  flat (leftover curl 1.0). Slope error `∝ 1/√d̂` (drift error `∝ √d̂`, divided by `d̂`), so
+  the noise variance is now `∝ 1/d̂ᵢ` (option `noise_scale`).
+- **Bounded lengthscales with restarts.** A single Nelder–Mead start landed at lengthscales
+  `[9210, 0.004, …]`. Now bounded to 0.05–50× each input's spread, with three restarts.
+  Some lengthscales still sit at the lower bound (the data push toward fine structure).
+
+Results (`n` = 13 or 26 seasons, 2 seeds):
+
+| run | pull | transport (`ψ` fit) | circulation (`ψ` fit) | transport (robust) | circulation (robust) | `Û` sd in week | of which `U_eff` / `log d̂` | size vs `Û` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| seed 1, 13 | 0.09 | 0.39 | 0.53 | 0.34 | 0.60 | 0.75 | 0.17 / 0.71 | +0.65 |
+| seed 2, 13 | 0.05 | 0.89 | 0.06 | 0.36 | 0.60 | 1.21 | 0.99 / 0.61 | +0.69 |
+| seed 1, 26 | 0.10 | 0.48 | 0.43 | 0.37 | 0.54 | 1.66 | 1.47 / 0.60 | +0.68 |
+| seed 2, 26 | 0.07 | 0.83 | 0.09 | 0.38 | 0.56 | 1.34 | 1.13 / 0.55 | +0.67 |
+
+(robust columns from `figures_sirs.jl`, whose landscape-pull shares are 0.04–0.09; "size vs
+`Û`" = correlation of a season's mean `Û` anomaly with its log attack)
+
+- **Clock clean in every run:** flux error 0.7%, chord-corrected even part 0.04% of the
+  speed, noise ≈ 0.
+- **Little memory**, unlike Lorenz: lag-1 autocorrelation 0.2–0.5, variance ratio ≈ 1. The
+  6-week window is short against the 52-week season.
+- **Landscape pull is small:** 4–10% of the epidemic drift.
+- **The `ψ`-based transport/circulation split is unstable** (6–53% circulation by seed, not
+  helped by more data): `ψ`'s smoothness is borrowed from `U`'s lengthscales, which vary.
+- **Robust transport.** Within a week slice, circulation satisfies `∇·(ρw) = 0`, which forces
+  `𝔼[w | θ] = 0`. So the mean flux in each week, `𝔼[v | θ]`, is pure transport: the velocity of
+  the cloud's centre, `d/dt 𝔼[z̃ | θ]`. No `ψ` fit needed; changes of the cloud's shape count as
+  circulation. Stable across all runs (transport 34–38%, circulation 54–60%). Data check:
+  `𝔼[v̂ | θ]` against the week-to-week movement of the mean of `z̃` agrees in shape (relative
+  error 0.37–0.60; about 8 sampled points per week make both sides noisy).
+- **Through the season** (figure): the landscape pull is largest in the trough and
+  pre-season (up to ~45% around week 10), transport dominates onset and peak (weeks 15–35,
+  ~40–50%), and circulation dominates the decline (weeks 38–50, ~70%).
+- **Larger seasons sit higher on the landscape** (+0.65 to +0.69 in all four runs): they
+  are less typical than average for their weeks.
+- **`Û` within a week is driven partly by the noise level** (`log d̂`): in the 13-season seed-1
+  run, almost entirely (0.71 vs 0.17). The model's transmission noise `σβS` varies strongly
+  through the season, so where the noise is strong the system spends less time.
+
+**Decisions.** Use the robust (mean-flux) transport for the seasonal story; keep `ψ` only as
+an optional refinement for shape changes. Next: the flu data.
+

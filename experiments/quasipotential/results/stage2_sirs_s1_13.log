@@ -1,0 +1,6 @@
+  d̂ quantiles (0, 5, 50, 95, 100%): [0.000686, 0.00173, 0.00865, 0.0365, 0.131]
+  |G| quantiles: [0.139, 0.637, 3.89, 13.6, 29.2]
+  gpU: σ = 0.353, noise = 1.05, l = [0.968, 0.0509, 0.587, 0.0509]
+(tag = "s1_13", seed = 1, seasons = 13, m_epi = 2, t_fit = 81.270718083, share_pull = 0.0879279180180815, share_transport = 0.3865693622607877, share_circ = 0.5255027197211308, clock_flux = 0.007291112685433374, clock_even = 0.00044102993581661036, clock_D = 8.06061319712683e-15, curl = 0.24557538857299957, U_sd_within_week = 0.7482110731099972, atypical_cor = -0.6857991087079152, acf1 = [0.25, 0.4], var_ratio = [0.92, 1.0], l_U = [0.97, 0.05, 0.59, 0.05])
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308

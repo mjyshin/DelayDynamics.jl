@@ -276,6 +276,27 @@ Gate (aim b): long rollouts stay on the cloud where the plain model drifts off.
 
 Integration with the package is out of scope. Decide it only if a gate passes.
 
+## 4b. Beyond `m̃ = 2` (after the first experiments)
+
+`m̃ = 2` is a start only. Lorenz `x(t)` with PCA at 90% variance already gives `m̃ > 2`.
+Only the density estimate fails to scale.
+
+- **Route B scales.** Minimum action needs only `b̂`, not a density. The cost is one path
+  optimization per target point, in any `m̃`. Use Route B as the main tool for `m̃ ≈ 3–5`.
+- **Route A needs only the score `∇log ρ`.** Estimate it directly by kernel score matching:
+  the kernel exponential family `log ρ(z) = f(z) − log Z`, with `f` in an RKHS
+  (Sriperumbudur et al., JMLR 2017; compared with other kernel score estimators by Zhou, Shi
+  & Zhu, ICML 2020). The fit is one linear solve, which is GP-like, and `U = −f` up to a
+  constant. No Julia package known: the reason to write it is that none exists. Build it
+  from KernelFunctions.jl kernels and their derivatives (AD), with Nyström if `n·m̃` is large.
+- **Intrinsic dimension.** The Lorenz attractor has dimension ≈ 2.06. KDE error depends on
+  the intrinsic dimension of the support, not on `m̃` (Ozakin & Gray, NeurIPS 2009). So a
+  KDE in `m̃ = 3–4` may still work. Caution: near a thin attractor, `U` mostly measures the
+  distance from the attractor and is very steep in the normal directions.
+- **Pictures stay 2-D.** A Gaussian mixture has Gaussian-mixture marginals, so the marginal
+  landscape `U(z₁, z₂) = −log ∫ρ̂ dz₃…` is closed form. Show the flux as its conditional
+  mean on that plane.
+
 ## 5. Dependencies (CONTRIBUTING.md: use standard packages)
 
 | Need | Candidate | Note |
@@ -301,7 +322,8 @@ Integration with the package is out of scope. Decide it only if a gate passes.
 ## 7. Open questions for the user
 
 1. ~~Which aim comes first?~~ Decided: (a) interpretability first, then (b) and (c).
-2. Is `m = 2` with PCA acceptable for Stages 1–2?
+2. ~~`m = 2` with PCA?~~ Decided: yes for the first experiments, but it is limiting. Lorenz
+   `x(t)` alone gives `m̃ > 2` at 90% PCA variance. See Section 4b.
 3. ~~Seasonal data?~~ Decided: condition on the week covariate `w` (Section 2b). Still
    open: is the flu `w` a calendar epidemic week (it resets near the peak) or a season week
    (it resets in the trough)?

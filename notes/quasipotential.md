@@ -20,8 +20,9 @@ seasonal forcing, and which part is intrinsic circulation. This is a step toward
 interpretable ML forecasting. Better rollouts and forecasts are later aims (Stage 0).
 
 **Scope (2026-10-07).** This is a standalone experiment. Its only input is the output of
-`Embedding(...)`: the series `z_t = emb.z` (`m × n`), plus the week covariate `w_t` for
-seasonal data. It does not use `Propagator`, `Decoder`, or `Dynamics`. It does not try to fit
+`Embedding(...)`: the series `z_t = emb.z` (`m × n`). For seasonal data, the week `w_t` is
+already a raw row of `emb.z` when it is left out of the reducers (the encoder passes it
+through). Section 2b explains how that row is handled. It does not use `Propagator`, `Decoder`, or `Dynamics`. It does not try to fit
 the package framework. Experiment scripts fit the GPs directly (AbstractGPs /
 HeteroscedasticGPs).
 
@@ -97,9 +98,26 @@ ODE/SDE solver is needed in the training loop.
 
 ## 2b. Seasonal data: the time in the period as a covariate
 
-The flu forecasts already use the epidemic week `w` as a covariate. Here the drift GP takes
-`(z, w)` as input, so the drift is `b(z, w)`. The landscape uses the same covariate. `w` does not need to be periodic. It is a covariate, so week 53 is only
-a rare value.
+**`w` is already in `z`.** If `w` is a row of `y` and no reducer claims it, the encoder
+passes it through raw, so `emb.z = (z̃, w)`. Here `z̃` is the reduced coordinates. In the
+scripts, split the rows of `emb.z` into `z̃` and `w`, and handle them differently:
+
+- `w` is a coordinate with a known drift (`+1` per week, then a reset) and **zero noise**.
+  Do not regress its increments with a GP. The reset is a large jump, and its noise is
+  exactly 0.
+- The diffusion `𝐃` is singular in the `w` direction. So the decomposition on the full
+  space `(z̃, w)` is the same as the conditional form below. The flux component along `w` is
+  `J_w = ρ·1`, and the `z̃` part satisfies `∇·J = −∂_w ρ`.
+- Use one delay (`d = 1`) for `w`. With `d > 1`, the extra rows are exact shifted copies,
+  so the cloud lies on a lower-dimensional set and a density estimate breaks.
+- The drift GP regresses `Δz̃` on all of `emb.z`, which includes `w`.
+- The `w` row is in encoder units. If a `transform` scales it, its drift is `1/s` per week,
+  not 1. Use that value in `J_w` and in `∂_w ρ`.
+- Route B on `(z̃, w)`: the action penalizes only the noisy directions (`z̃`). The path in
+  `w` is fixed. This is the Freidlin–Wentzell quasipotential for a periodically forced
+  system, so `U₀` is defined on the extended space.
+
+`w` does not need to be periodic. It is a covariate, so week 53 is only a rare value.
 
 **Conditional landscape.** `w` moves deterministically (`dw/dt = 1` per week). Assume each
 season has the same law at the same week (cyclostationarity). Then the density at week `w`

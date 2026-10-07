@@ -14,6 +14,11 @@ A model built this way has `ρ` as its stationary law by construction. Long roll
 on the cloud, and the potential `U(z) = −log ρ(z)` and the flux field give a picture of the
 attractor that we can interpret. This plan calls the potential `U(z)` everywhere.
 
+The main purpose is **understanding the system**, not only forecasting it. The
+decomposition tells which part of the motion is a pull toward typical states, which part is
+seasonal forcing, and which part is intrinsic circulation. This is a step toward
+interpretable ML forecasting. Better rollouts and forecasts are later aims (Stage 0).
+
 ## 2. Correct mathematics (corrections to the source note)
 
 The source note mixes two different decompositions. This plan uses the exact one.
@@ -52,6 +57,52 @@ The drift is **linear in `A`**. A GP prior on `A` therefore gives a GP prior on 
 derivative kernel). Given `ρ̂` and `𝐃̂`, the fit is exact GP regression on increments. No
 ODE/SDE solver is needed in the training loop.
 
+## 2b. Seasonal data: the time in the period as a covariate
+
+The flu pipeline already gives the propagator the epidemic week `w` as an exogenous row of
+`y`. It is not reduced, it enters the GP inputs through `extend_phase`, and the rollout takes
+its future values from `yt`. So the fitted drift is already `b(z, w)`. The landscape uses
+the same covariate. `w` does not need to be periodic. It is a covariate, so week 53 is only
+a rare value.
+
+**Conditional landscape.** `w` moves deterministically (`dw/dt = 1` per week). Assume each
+season has the same law at the same week (cyclostationarity). Then the density at week `w`
+is `ρ(z | w)`, and the potential is `U(z | w) = −log ρ(z | w)`: one landscape per week, which
+moves through the season. The Fokker–Planck equation on `(z, w)` gives
+
+    b(z, w) = 𝐃∇log ρ(z|w) + ∇·𝐃 + J/ρ(z|w),      ∇·J = −∂_w ρ(z|w).
+
+The current `J` is no longer divergence-free. The source term `−∂_w ρ` is the seasonal
+movement of the cloud. The Helmholtz decomposition `J = ∇φ + ∇·A` splits it into two parts:
+
+- **seasonal transport** `∇φ/ρ`, with `Δφ = −∂_w ρ`: the flow that moves the cloud as the
+  landscape changes from week to week;
+- **circulation** `(∇·A)/ρ`: the flow along this week's contours of `U`.
+
+So the drift has three interpretable parts: landscape pull, seasonal transport, and
+circulation. The split is unique for fields that decay away from the cloud (`ρ → 0`). With
+no covariate, `∂_w ρ = 0` and `φ = 0`, which gives Section 2 again.
+
+**No Poisson solve.** The diagnostic does not need to solve `Δφ = −∂_w ρ` on a grid. Compute
+`Ĵ = ρ̂(b̂ − 𝐃̂∇log ρ̂ − ∇·𝐃̂)` at the data points, then fit a Helmholtz GP (Berlinghieri et
+al. 2023: curl-free + div-free kernels) to `Ĵ`. The curl-free part is the seasonal transport
+and the div-free part is the circulation. The test `∇·(curl-free part) ≈ −∂_w ρ̂` checks the
+result for free.
+
+**Practical points.**
+
+- **Data per week.** The flu data has about 13 seasons, so about 13 points per week. Estimate
+  `ρ(z, w)` with a joint kernel, with a bandwidth `h_w` of a few weeks. Then
+  `ρ(z|w) = ρ(z, w)/ρ(w)`, and `∂_w ρ` is the analytic derivative of the kernel. Report the
+  results across `h_w`.
+- **Where the week resets.** A non-periodic `w` is fine only if the reset falls in the
+  off-season trough. A reset in the middle of the season (calendar week 52 → 1, near the
+  flu peak) puts a false jump in `ρ(z|w)` between two adjacent weeks. A season week, for
+  example MMWR week 40 = week 1, avoids this. The other option is `(sin, cos)` of the week.
+- **Year-to-year change.** Strain and immunity change between seasons, so `ρ(z|w)` pools
+  the seasons. An atypical season is then within-week spread, not a separate landscape. This
+  is acceptable for a diagnostic. It limits what the picture can say about one season.
+
 ## 3. How this differs from the rejected 2026-10-03 energy study
 
 That study rejected `U = −log p_∞` as a **constraint or nudge** on forecasts (Langevin step
@@ -67,29 +118,36 @@ tests must check them:
 - **Chart dependence.** `ρ` in `z` depends on the reducer: `ρ_z = ρ_x / |det Jac|`. PCA is
   linear, so it is safe. UMAP equalizes local density by design, so its `ρ` has little
   meaning. Diffusion maps fold and stretch. Start with PCA only.
-- **Seasonal forcing.** A forced system has no autonomous stationary law in `z`. A landscape
-  exists only on `(z, phase of year)`, unless the delay window already covers the season.
+- **Seasonal forcing.** A forced system has no autonomous stationary law in `z`. Section 2b
+  conditions on the week covariate `w` to fix this.
 
 ## 4. Stages (each stage has a go/no-go gate)
 
 Keep compute small: one Julia process, BLAS threads = 1, small `n`. State the plan before
 each run.
 
-### Stage 0 — decide the goal (user)
+### Stage 0 — the goal (decided 2026-10-07)
 
-Pick the main aim. It sets the success test.
+- (a) **First:** an interpretable picture of the system (landscape + seasonal transport +
+  circulation).
+- (b) Later: stable long rollouts that stay on the cloud.
+- (c) Later: better short-horizon forecasts (WIS, coverage).
 
-- (a) A diagnostic picture of the attractor (landscape + flux) for the paper.
-- (b) Stable long rollouts that stay on the cloud.
-- (c) Better short-horizon forecasts (WIS, coverage).
-
-(a) is cheap and low risk. (c) is the least likely to work, given the 2026-10-03 findings.
+The user wants all three in the end. (a) comes first because it is cheap and low risk, and
+because it gives understanding of the system. (c) is the least likely to work, given the
+2026-10-03 findings.
 
 ### Stage 1 — validate on a known system
 
 Use a 2-D linear SDE with rotation: `dz = −(I − ωR)z dt + √(2D) dW`, with `R` the 90°
 rotation. Its `ρ` is Gaussian and its flux is known in closed form. Then use a nonlinear
 case: a noisy limit cycle (Stuart–Landau with noise), with a ring-shaped `ρ`.
+
+For the seasonal case (Section 2b), use a forced 2-D linear SDE:
+`dz = −B(z − μ(w)) dt + √(2D) dW`, with `μ(w)` periodic over 52 weeks and
+`B = I − ωR`. Its exact answer is `ρ(z|w) = N(m(w), Σ)`. Here `m(w)` is the periodic
+solution of `m' = −B(m − μ(w))`, and `Σ` solves `BΣ + ΣBᵀ = 2D·I`. The three drift parts
+are then known in closed form, so the seasonal-transport/circulation split can be checked.
 
 Steps:
 
@@ -109,20 +167,31 @@ Gate: the flux error is small at the `Δt` that matches our data. If not, stop h
 
 Take a fitted `DataSpace`/`PhaseSpace` (PCA reducer, `m = 2` first) on:
 
-- Lorenz `x` with observation noise;
-- synthetic seasonally forced SIRS (log y);
-- the flu data.
+- Lorenz `x` with observation noise (no covariate);
+- synthetic seasonally forced SIRS (log y), with season week `w`;
+- the flu data, with its epidemic week `w`.
 
-Plot `U = −log ρ̂` as contours and `Ĵ/ρ̂` as arrows. Report the fraction of `|b̂|²` that
-the flux carries, and check `∇·Ĵ ≈ 0` as a consistency test. This needs no new model. It
-only re-uses fitted GPs and adds a density estimate.
+Without a covariate: plot `U = −log ρ̂` as contours and `Ĵ/ρ̂` as arrows. Report the fraction
+of `|b̂|²` that the flux carries, and check `∇·Ĵ ≈ 0` as a consistency test.
 
-Gate: the pictures are stable across bandwidths and refits. If the flux changes a lot with
-the bandwidth, the picture is not useful.
+With `w`: plot `U(z|w)` for one panel per week, or as an animation across the season, with
+the seasonal-transport and circulation arrows. Report, for each week, the share of `|b̂|²`
+in each of the three parts. This gives the seasonal story. For example: is the onset
+mostly seasonal transport, and is the peak mostly circulation?
+
+This needs no new model. It re-uses fitted GPs and adds a density estimate. The phase
+propagator does not accept `w` as an input (`PhaseSpace` has no `extend_phase`), so the stage
+script fits HeteroscedasticGPs on `(w, z) → Δz` directly. The package does not change.
+
+Gate: the pictures are stable across bandwidths (`h_z`, `h_w`) and refits. If the parts
+change a lot with the bandwidth, the picture is not useful.
 
 ### Stage 3 — structural model (aims b and c)
 
 Model: `b(z) = 𝐃̂∇log ρ̂ + ∇·𝐃̂ + (∇·A)/ρ̂`, with a GP prior on each free entry of `A`.
+With `w`, condition `ρ̂` on `w` and add the seasonal-transport term `∇φ/ρ̂`. The constraint
+`Δφ = −∂_w ρ̂` is linear, so it enters as a linear observation of the GP (Jidling et al.
+2017).
 
 1. Fit `A` by exact GP regression on `ρ̂·(Δz/Δt − 𝐃̂∇log ρ̂ − ∇·𝐃̂)`. Use the induced derivative
    kernel. Noise from the existing heteroscedastic fit.
@@ -164,9 +233,11 @@ keyword naming rule. Its own review and sign-off, as for other new options.
 
 ## 7. Open questions for the user
 
-1. Which aim (a, b, c) comes first?
+1. ~~Which aim comes first?~~ Decided: (a) interpretability first, then (b) and (c).
 2. Is `m = 2` with PCA acceptable for Stages 1–2?
-3. For seasonal data: use `(z, phase of year)`, or rely on the delay window?
+3. ~~Seasonal data?~~ Decided: condition on the week covariate `w` (Section 2b). Still
+   open: is the flu `w` a calendar epidemic week (it resets near the peak) or a season week
+   (it resets in the trough)?
 
 ## References
 

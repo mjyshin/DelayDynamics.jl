@@ -1,10 +1,10 @@
 # Stage 1, time-reversal route: split the drift without a density estimate.
 #
 # A stationary diffusion run backward is a diffusion with drift (Haussmann & Pardoux 1986)
-#   b̄ = −b + 2𝐃∇log ρ + 2∇·𝐃,
+#   μ̄ = −μ + 2𝐃∇log ρ + 2∇·𝐃,
 # so, with one phase delta propagator on z_t and one on the reversed series,
-#   flux            J/ρ     = (b − b̄)/2
-#   landscape term  𝐃∇log ρ = (b + b̄)/2 − ∇·𝐃.
+#   flux            J/ρ     = (μ − μ̄)/2
+#   landscape term  𝐃∇log ρ = (μ + μ̄)/2 − ∇·𝐃.
 #
 # Run: julia --project=experiments/quasipotential experiments/quasipotential/stage1_reversal.jl
 
@@ -17,17 +17,17 @@ function run_reversal(sys, Δt; n = 500, n_eval = 500, rng)
     bwd = row_gps(Propagator(ColVecs(reverse(Z; dims = 2)); prop_mode = DeltaMode(), Δt = 1))
     pts = collect(eachcol(Z_eval))
 
-    b̂ = [drift(fwd, z, Δt) for z in pts]
-    b̄ = [drift(bwd, z, Δt) for z in pts]
+    μ̂ = [drift(fwd, z, Δt) for z in pts]
+    μ̄ = [drift(bwd, z, Δt) for z in pts]
     # Diffusion from both directions (same 𝐃 in theory); average the two
     ∇D̂ = [(div_diffusion(fwd, z, Δt) + div_diffusion(bwd, z, Δt)) / 2 for z in pts]
 
-    flux = [(f - r) / 2 for (f, r) in zip(b̂, b̄)]
-    land = [(f + r) / 2 - v for (f, r, v) in zip(b̂, b̄, ∇D̂)]
+    flux = [(f - r) / 2 for (f, r) in zip(μ̂, μ̄)]
+    land = [(f + r) / 2 - v for (f, r, v) in zip(μ̂, μ̄, ∇D̂)]
 
     J = [true_flux(sys, z) for z in pts]
     L = [sys.D * sys.score(z) for z in pts]
-    return (; system = sys.name, Δt, drift_fwd = relerr(b̂, [sys.b(z) for z in pts]),
+    return (; system = sys.name, Δt, drift_fwd = relerr(μ̂, [sys.μ(z) for z in pts]),
         flux = relerr(flux, J), landscape = relerr(land, L))
 end
 

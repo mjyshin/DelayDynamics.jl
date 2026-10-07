@@ -41,7 +41,7 @@ end
 
 # Unnormalized true log density
 log_density(sys, z) = sys.name == "rotating OU" ? -sum(abs2, z) / (2sys.D) :
-                      (sum(abs2, z) / 2 - sum(abs2, z)^2 / 4) / sys.D   # μ = 1
+                      (sum(abs2, z) / 2 - sum(abs2, z)^2 / 4) / sys.D   # a = 1
 
 rng2 = Xoshiro(7)
 for sys in (rotating_ou(), stuart_landau()), Δt in (0.12, 0.3)

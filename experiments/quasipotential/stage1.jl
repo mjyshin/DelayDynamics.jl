@@ -1,9 +1,9 @@
 # Stage 1 of notes/quasipotential.md: recover the landscape + flux split of known 2-D SDEs
 # from a sampled series z_t alone.
 #
-#   drift b̂, diffusion 𝐃̂   ← one-lag phase delta propagator on z_t (time order used)
+#   drift μ̂, diffusion 𝐃̂   ← one-lag phase delta propagator on z_t (time order used)
 #   score ∇log ρ̂           ← Gaussian KDE of the cloud {z_t} (time order not used)
-#   flux  Ĵ/ρ̂ = b̂ − 𝐃̂∇log ρ̂ − ∇·𝐃̂
+#   flux  Ĵ/ρ̂ = μ̂ − 𝐃̂∇log ρ̂ − ∇·𝐃̂
 #
 # Both test systems have flux J/ρ = ωRz exactly, so every term has a closed-form truth.
 #
@@ -22,7 +22,7 @@ const R = [0.0 -1.0; 1.0 0.0]   # 90° rotation
 # A test system: drift, true score ∇log ρ, and isotropic diffusion D (𝐃 = D·I)
 struct TestSystem{F, S}
     name::String
-    b::F
+    μ::F
     score::S
     D::Float64
     ω::Float64
@@ -31,18 +31,18 @@ end
 # dz = −(I − ωR)z dt + √(2D) dW: ρ = N(0, D·I), so ∇log ρ = −z/D
 rotating_ou(; ω = 1.0, D = 0.5) = TestSystem("rotating OU", z -> -(I - ω * R) * z, z -> -z / D, D, ω)
 
-# dz = [(μ − |z|²)z + ωRz] dt + √(2D) dW: ρ ∝ exp(−V/D), V = −μ|z|²/2 + |z|⁴/4.
+# dz = [(a − |z|²)z + ωRz] dt + √(2D) dW: ρ ∝ exp(−V/D), V = −a|z|²/2 + |z|⁴/4.
 # Rz ⟂ ∇V and ∇·(Rz) = 0, so ωRz is the whole flux.
-function stuart_landau(; μ = 1.0, ω = 1.0, D = 0.1)
-    TestSystem("Stuart–Landau", z -> (μ - sum(abs2, z)) * z + ω * R * z,
-        z -> (μ - sum(abs2, z)) * z / D, D, ω)
+function stuart_landau(; a = 1.0, ω = 1.0, D = 0.1)
+    TestSystem("Stuart–Landau", z -> (a - sum(abs2, z)) * z + ω * R * z,
+        z -> (a - sum(abs2, z)) * z / D, D, ω)
 end
 
 true_flux(sys, z) = sys.ω * R * z
 
 # Sample n points of the stationary series at spacing Δt (EM at dt = Δt/50, after burn-in)
 function simulate(sys, Δt, n; rng, burn = 50.0)
-    f(z, p, t) = sys.b(z)
+    f(z, p, t) = sys.μ(z)
     g(z, p, t) = fill(sqrt(2sys.D), 2)
     prob = SDEProblem(f, g, [1.0, 0.0], (0.0, burn + n * Δt))
     sol = solve(prob, EM(); dt = Δt / 50, saveat = burn .+ (0:(n - 1)) .* Δt,
@@ -89,19 +89,19 @@ function run(sys, Δt; n = 500, n_eval = 500, rng)
     _, H = kde(Z)
     pts = collect(eachcol(Z_eval))
 
-    b̂ = [drift(gps, z, Δt) for z in pts]
+    μ̂ = [drift(gps, z, Δt) for z in pts]
     D̂ = [[diffusion(gp, z, Δt) for gp in gps] for z in pts]
     ŝ = [kde_score(Z, H, z) for z in pts]
     ∇D̂ = [div_diffusion(gps, z, Δt) for z in pts]
-    flux = [b - d .* s - v for (b, d, s, v) in zip(b̂, D̂, ŝ, ∇D̂)]
+    flux = [μ - d .* s - v for (μ, d, s, v) in zip(μ̂, D̂, ŝ, ∇D̂)]
     # Flux with the true score and D: isolates the drift-fit error
-    flux_bonly = [b - sys.D * sys.score(z) for (b, z) in zip(b̂, pts)]
+    flux_bonly = [μ - sys.D * sys.score(z) for (μ, z) in zip(μ̂, pts)]
 
-    b = [sys.b(z) for z in pts]
+    μ = [sys.μ(z) for z in pts]
     s = [sys.score(z) for z in pts]
     J = [true_flux(sys, z) for z in pts]
     return (; system = sys.name, Δt, t_fit,
-        drift = relerr(b̂, b),
+        drift = relerr(μ̂, μ),
         diffusion = sqrt(mean(abs2, reduce(vcat, D̂) .- sys.D)) / sys.D,
         score = relerr(ŝ, s),
         div_D = sqrt(mean(sum(abs2, v) for v in ∇D̂)),

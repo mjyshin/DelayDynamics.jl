@@ -1,6 +1,8 @@
 # Quasipotential (landscape + flux) dynamics in phase space — plan
 
-Status: PLAN ONLY (2026-10-07). Nothing is implemented. This branch may not merge.
+Status: Stage 1 (autonomous systems) done 2026-10-07. This branch may not merge.
+Overview of the idea and the estimators: [quasipotential_summary.md](quasipotential_summary.md).
+Notation: `μ` is the drift (renamed from `b`), `μ̄` the backward drift.
 
 ## 1. Idea
 
@@ -37,11 +39,11 @@ a density from 500 points is too noisy. Scott's rule also over-smooths the ring 
 half its bandwidth). So the Route A flux error is 30–70%.
 
 **Time reversal removes the density estimate.** A stationary diffusion run backward has
-drift `b̄ = −b + 2𝐃∇log ρ + 2∇·𝐃` (Haussmann & Pardoux 1986). Fit one phase delta
+drift `μ̄ = −μ + 2𝐃∇log ρ + 2∇·𝐃` (Haussmann & Pardoux 1986). Fit one phase delta
 propagator on `z_t` and one on the reversed series:
 
-    flux            J/ρ     = (b − b̄)/2        (the time-odd part of the drift)
-    landscape term  𝐃∇log ρ = (b + b̄)/2 − ∇·𝐃   (the time-even part)
+    flux            J/ρ     = (μ − μ̄)/2        (the time-odd part of the drift)
+    landscape term  𝐃∇log ρ = (μ + μ̄)/2 − ∇·𝐃   (the time-even part)
 
 Both are GP regressions on the series. No KDE is needed, so this works in any `m̃`.
 
@@ -63,12 +65,12 @@ unbiased for that system. For stiff directions (Stuart–Landau radial rate 2), 
 bias grows fast with `Δt`. At `Δt = 0.12`, statistical noise from the short series
 (`T = nΔt = 60`) is most of the error.
 
-**Then `U` itself, by GP.** `−∇U = ∇log ρ = 𝐃̂⁻¹[(b̂ + b̄)/2 − ∇·𝐃̂]` is a gradient
+**Then `U` itself, by GP.** `−∇U = ∇log ρ = 𝐃̂⁻¹[(μ̂ + μ̄)/2 − ∇·𝐃̂]` is a gradient
 observation. A GP prior on the scalar `U` with gradient observations is a linear-Gaussian
 model, so exact GP regression gives `U` (a curl-free GP; Berlinghieri et al. 2023). The KDE
 stays only as a cross-check picture in 2-D.
 
-**Next.** (1) Bias: fit lags `Δt = [1, 2]` and extrapolate, `b ≈ 2b̂₁ − b̂₂` (the propagator
+**Next.** (1) Bias: fit lags `Δt = [1, 2]` and extrapolate, `μ ≈ 2μ̂₁ − μ̂₂` (the propagator
 already fits several lags). (2) Noise: measure the error against `T`. (3) The forced
 (seasonal) test system. (4) `U` by a gradient-observation GP.
 
@@ -76,29 +78,29 @@ already fits several lags). (2) Noise: measure the error against `T`. (3) The fo
 
 Both routes start the same way: regress the increments `Δz_t` on `z_t` with a GP. This is
 exactly the phase delta propagator with one lag:
-`Propagator(emb.z; prop_mode = DeltaMode(), Δt = 1)`. Its GP mean is `b̂·Δt` (drift). Its
+`Propagator(emb.z; prop_mode = DeltaMode(), Δt = 1)`. Its GP mean is `μ̂·Δt` (drift). Its
 heteroscedastic noise variance is `2𝐃̂·Δt` (diffusion). With `correlate = ResidualCopula()`,
 the copula gives the off-diagonal entries of `𝐃̂`. The propagator also fits a GP to the `w`
 row. Discard that GP, and use the known drift of `w` (Section 2b).
 
 What comes from where: the cloud of points (no time order) gives `ρ̂` and `U`. The
-consecutive pairs (time order) give `b̂` and `𝐃̂`. The flux is the difference, by arithmetic. Then:
+consecutive pairs (time order) give `μ̂` and `𝐃̂`. The flux is the difference, by arithmetic. Then:
 
 **Route A — landscape + flux, at the actual noise level** (Section 2). Estimate the density
 `ρ̂` of the cloud, set `U = −log ρ̂`, and get the flux as the rest of the drift:
-`Ĵ/ρ̂ = b̂ − 𝐃̂∇log ρ̂ − ∇·𝐃̂`. Exact for any noise level. It needs a density estimate, which
+`Ĵ/ρ̂ = μ̂ − 𝐃̂∇log ρ̂ − ∇·𝐃̂`. Exact for any noise level. It needs a density estimate, which
 needs much data when `m > 2`.
 
 **Route B — Freidlin–Wentzell quasipotential `U₀`, from the drift only.** Use the convention
-`dz = b dt + √(2ϵ) dW`, so `ρ ≈ exp(−U₀/ϵ)` as `ϵ → 0`. Then `b = −∇U₀ + ℓ` with `∇U₀·ℓ = 0`.
-This is the same as the Hamilton–Jacobi equation `|∇U₀|² + b·∇U₀ = 0`.
+`dz = μ dt + √(2ϵ) dW`, so `ρ ≈ exp(−U₀/ϵ)` as `ϵ → 0`. Then `μ = −∇U₀ + ℓ` with `∇U₀·ℓ = 0`.
+This is the same as the Hamilton–Jacobi equation `|∇U₀|² + μ·∇U₀ = 0`.
 
 Do **not** fit `U₀` from the split alone. The split is not unique: `U₀ = const` with
-`ℓ = b` meets both conditions exactly. `U₀` is defined by minimum action. It is the least
-action `S = ¼∫|ż − b|²_{𝐃⁻¹} dt` over noise paths from the attractor to `z`. So `U₀` follows
-from the GP drift `b̂` by an optimization over paths, with no second learned model (no neural
+`ℓ = μ` meets both conditions exactly. `U₀` is defined by minimum action. It is the least
+action `S = ¼∫|ż − μ|²_{𝐃⁻¹} dt` over noise paths from the attractor to `z`. So `U₀` follows
+from the GP drift `μ̂` by an optimization over paths, with no second learned model (no neural
 network). Use the minimum-action / geometric-minimum-action / string methods of
-CriticalTransitions.jl (JuliaDynamics) on `b̂`. Route B needs no density. It costs one path
+CriticalTransitions.jl (JuliaDynamics) on `μ̂`. Route B needs no density. It costs one path
 optimization for each target point, so compute it on a coarse grid or along chosen paths
 (for example, typical season → unusual season).
 
@@ -120,17 +122,17 @@ Do Route B on the same data in `m = 2`.
 The source note mixes two different decompositions. This plan uses the exact one.
 
 **Exact potential–flux decomposition** (Wang, Xu & Wang, PNAS 2008; Graham 1989). Take the
-Itô SDE `dz = b(z) dt + σ(z) dW`, with diffusion matrix `𝐃 = σσᵀ/2`. The Fokker–Planck
-equation is `∂ρ/∂t = −∇·J`, with probability current `J = bρ − ∇·(𝐃ρ)`. At stationarity,
+Itô SDE `dz = μ(z) dt + σ(z) dW`, with diffusion matrix `𝐃 = σσᵀ/2`. The Fokker–Planck
+equation is `∂ρ/∂t = −∇·J`, with probability current `J = μρ − ∇·(𝐃ρ)`. At stationarity,
 `∇·J = 0`. Solve for the drift:
 
-    b = 𝐃∇log ρ + ∇·𝐃 + J/ρ,      ∇·J = 0.
+    μ = 𝐃∇log ρ + ∇·𝐃 + J/ρ,      ∇·J = 0.
 
-With constant isotropic `𝐃 = D·I` and `U = −log ρ`, this is `b = −D∇U + J/ρ`. This holds for
+With constant isotropic `𝐃 = D·I` and `U = −log ρ`, this is `μ = −D∇U + J/ρ`. This holds for
 any noise level, not only small noise.
 
 **Freidlin–Wentzell quasipotential** is the small-noise limit `U(z) ≈ ϵ⁻¹U₀(z)`, so
-`ρ ≈ exp(−U₀/ϵ)`. Only in that limit does `b = −∇U₀ + ℓ` with `∇U₀·ℓ = 0` hold. Our noise is not small (flu data), so
+`ρ ≈ exp(−U₀/ϵ)`. Only in that limit does `μ = −∇U₀ + ℓ` with `∇U₀·ℓ = 0` hold. Our noise is not small (flu data), so
 we do not use this form.
 
 **Errors in the source note:**
@@ -149,7 +151,7 @@ we do not use this form.
 (`(∇·A)ᵢ = Σⱼ ∂ⱼAᵢⱼ`). Then `∇·J = Σᵢⱼ ∂ᵢ∂ⱼAᵢⱼ = 0` for every `A`. For `m = 2`, `A` is one
 stream function `ψ`, and `J = (∂₂ψ, −∂₁ψ)`. In general `A` has `m(m−1)/2` free functions.
 
-The drift is **linear in `A`**. A GP prior on `A` therefore gives a GP prior on `b` (a
+The drift is **linear in `A`**. A GP prior on `A` therefore gives a GP prior on `μ` (a
 derivative kernel). Given `ρ̂` and `𝐃̂`, the fit is exact GP regression on increments. No
 ODE/SDE solver is needed in the training loop.
 
@@ -182,7 +184,7 @@ season has the same law at the same week (cyclostationarity). Then the density a
 is `ρ(z | w)`, and the potential is `U(z | w) = −log ρ(z | w)`: one landscape per week, which
 moves through the season. The Fokker–Planck equation on `(z, w)` gives
 
-    b(z, w) = 𝐃∇log ρ(z|w) + ∇·𝐃 + J/ρ(z|w),      ∇·J = −∂_w ρ(z|w).
+    μ(z, w) = 𝐃∇log ρ(z|w) + ∇·𝐃 + J/ρ(z|w),      ∇·J = −∂_w ρ(z|w).
 
 The current `J` is no longer divergence-free. The source term `−∂_w ρ` is the seasonal
 movement of the cloud. The Helmholtz decomposition `J = ∇φ + ∇·A` splits it into two parts:
@@ -196,7 +198,7 @@ circulation. The split is unique for fields that decay away from the cloud (`ρ 
 no covariate, `∂_w ρ = 0` and `φ = 0`, which gives Section 2 again.
 
 **No Poisson solve.** The diagnostic does not need to solve `Δφ = −∂_w ρ` on a grid. Compute
-`Ĵ = ρ̂(b̂ − 𝐃̂∇log ρ̂ − ∇·𝐃̂)` at the data points, then fit a Helmholtz GP (Berlinghieri et
+`Ĵ = ρ̂(μ̂ − 𝐃̂∇log ρ̂ − ∇·𝐃̂)` at the data points, then fit a Helmholtz GP (Berlinghieri et
 al. 2023: curl-free + div-free kernels) to `Ĵ`. The curl-free part is the seasonal transport
 and the div-free part is the circulation. The test `∇·(curl-free part) ≈ −∂_w ρ̂` checks the
 result for free.
@@ -261,9 +263,9 @@ rotation. Its `ρ` is Gaussian and its flux is known in closed form. Then use a 
 case: a noisy limit cycle (Stuart–Landau with noise), with a ring-shaped `ρ`.
 
 For the seasonal case (Section 2b), use a forced 2-D linear SDE:
-`dz = −B(z − μ(w)) dt + √(2D) dW`, with `μ(w)` periodic over 52 weeks and
+`dz = −B(z − c(w)) dt + √(2D) dW`, with `c(w)` periodic over 52 weeks and
 `B = I − ωR`. Its exact answer is `ρ(z|w) = N(m(w), Σ)`. Here `m(w)` is the periodic
-solution of `m' = −B(m − μ(w))`, and `Σ` solves `BΣ + ΣBᵀ = 2D·I`. The three drift parts
+solution of `m' = −B(m − c(w))`, and `Σ` solves `BΣ + ΣBᵀ = 2D·I`. The three drift parts
 are then known in closed form, so the seasonal-transport/circulation split can be checked.
 
 Steps:
@@ -271,12 +273,12 @@ Steps:
 1. Simulate with StochasticDiffEq.jl (`SDEProblem`, `EM()` at fine `dt`), sample at a
    coarse `Δt`.
 2. Estimate `ρ̂` and `∇log ρ̂` (Section 5).
-3. Estimate `b̂` and `𝐃̂` from increments: `b̂ ≈ E[Δz]/Δt`, `𝐃̂ ≈ Cov(Δz)/(2Δt)`. Use the phase
+3. Estimate `μ̂` and `𝐃̂` from increments: `μ̂ ≈ E[Δz]/Δt`, `𝐃̂ ≈ Cov(Δz)/(2Δt)`. Use the phase
    delta propagator with one lag (Section 1b).
-4. Route A: compute the flux `Ĵ/ρ̂ = b̂ − 𝐃̂∇log ρ̂ − ∇·𝐃̂`. Compare with the truth.
-   Route B: compute `U₀` by minimum action on `b̂`. Compare with the exact `U₀` (for the linear SDE,
+4. Route A: compute the flux `Ĵ/ρ̂ = μ̂ − 𝐃̂∇log ρ̂ − ∇·𝐃̂`. Compare with the truth.
+   Route B: compute `U₀` by minimum action on `μ̂`. Compare with the exact `U₀` (for the linear SDE,
    `U₀ = ϵ·½zᵀΣ⁻¹z`).
-5. Vary `Δt`. The Euler estimate of `b` has `O(Δt)` bias. Find the largest `Δt` where the
+5. Vary `Δt`. The Euler estimate of `μ` has `O(Δt)` bias. Find the largest `Δt` where the
    flux is still correct, and compare it with weekly sampling relative to the flu time
    scale.
 
@@ -291,10 +293,10 @@ Take `emb.z` from `Embedding(...)` (PCA reducer, `m = 2` first) on:
 - the flu data, with its epidemic week `w`.
 
 Without a covariate: plot `U = −log ρ̂` as contours and `Ĵ/ρ̂` as arrows. Report the fraction
-of `|b̂|²` that the flux carries, and check `∇·Ĵ ≈ 0` as a consistency test.
+of `|μ̂|²` that the flux carries, and check `∇·Ĵ ≈ 0` as a consistency test.
 
 With `w`: plot `U(z|w)` for one panel per week, or as an animation across the season, with
-the seasonal-transport and circulation arrows. Report, for each week, the share of `|b̂|²`
+the seasonal-transport and circulation arrows. Report, for each week, the share of `|μ̂|²`
 in each of the three parts. This gives the seasonal story. For example: is the onset
 mostly seasonal transport, and is the peak mostly circulation?
 
@@ -309,14 +311,14 @@ change a lot with the bandwidth, the picture is not useful.
 
 ### Stage 3 — structural model (aims b and c)
 
-Model: `b(z) = 𝐃̂∇log ρ̂ + ∇·𝐃̂ + (∇·A)/ρ̂`, with a GP prior on each free entry of `A`.
+Model: `μ(z) = 𝐃̂∇log ρ̂ + ∇·𝐃̂ + (∇·A)/ρ̂`, with a GP prior on each free entry of `A`.
 With `w`, condition `ρ̂` on `w` and add the seasonal-transport term `∇φ/ρ̂`. The constraint
 `Δφ = −∂_w ρ̂` is linear, so it enters as a linear observation of the GP (Jidling et al.
 2017).
 
 1. Fit `A` by exact GP regression on `ρ̂·(Δz/Δt − 𝐃̂∇log ρ̂ − ∇·𝐃̂)`. Use the induced derivative
    kernel. Noise from the existing heteroscedastic fit.
-2. Simulate with StochasticDiffEq.jl: drift `b`, diffusion `σ(z)` from `𝐃̂`.
+2. Simulate with StochasticDiffEq.jl: drift `μ`, diffusion `σ(z)` from `𝐃̂`.
 3. Compare in `z` with a plain GP drift model (no structure) on held-out `z_t`:
    - log score and 50/80/95% coverage at horizons 1–4;
    - long-run stationary law (energy distance to the training cloud) and the ACF;
@@ -333,7 +335,7 @@ Integration with the package is out of scope. Decide it only if a gate passes.
 `m̃ = 2` is a start only. Lorenz `x(t)` with PCA at 90% variance already gives `m̃ > 2`.
 Only the density estimate fails to scale.
 
-- **Route B scales.** Minimum action needs only `b̂`, not a density. The cost is one path
+- **Route B scales.** Minimum action needs only `μ̂`, not a density. The cost is one path
   optimization per target point, in any `m̃`. Use Route B as the main tool for `m̃ ≈ 3–5`.
 - **Route A needs only the score `∇log ρ`.** Estimate it directly by kernel score matching:
   the kernel exponential family `log ρ(z) = f(z) − log Z`, with `f` in an RKHS
@@ -359,7 +361,7 @@ Only the density estimate fails to scale.
 | Derivative (div-free) GP kernels | to research | Check JuliaGPs for derivative kernels first. Reference: Berlinghieri et al., "Gaussian processes at the Helm(holtz)", ICML 2023 (curl-free + div-free GP kernels); Jidling et al. 2017, linearly constrained GPs. |
 | `∇·𝐃̂` | existing AD (Zygote) on the noise GP | Not ForwardDiff through `cholesky`. |
 | Training through a solver | not needed | Increment regression avoids it. SciMLSensitivity.jl only if Stage 3 needs trajectory matching. |
-| Route B `U₀` | CriticalTransitions.jl (JuliaDynamics) | Minimum action methods on the GP drift `b̂`. Check that it is maintained before use. No neural network. |
+| Route B `U₀` | CriticalTransitions.jl (JuliaDynamics) | Minimum action methods on the GP drift `μ̂`. Check that it is maintained before use. No neural network. |
 
 ## 6. Known risks
 
@@ -392,7 +394,7 @@ Only the density estimate fails to scale.
 - Lin, Li & Ren, "A data driven method for computing quasipotentials", MSML (2021). A
   neural-network route to `U₀`. Not used here. (Check the exact citation before use.)
 - Heymann & Vanden-Eijnden, "The geometric minimum action method", CPAM (2008). This is the
-  classical solver for `U₀` when `b` is known.
+  classical solver for `U₀` when `μ` is known.
 - Haussmann & Pardoux, "Time reversal of diffusions", Ann. Probab. 14 (1986).
 - Battle et al., "Broken detailed balance at mesoscopic scales in active biological
   systems", Science 352 (2016).

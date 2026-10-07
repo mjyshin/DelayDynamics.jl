@@ -20,13 +20,20 @@ Each rollout step (`simple_data_step!`, `src/dynamics/step.jl`):
 2. write $y'$ into the delay window;
 3. re-encode $z_{t+1}$ from the window (`predict_step!`), and repeat.
 
+**With `extend_phase` (the default in `DataSpace`),** the GP input is not $z_t$ alone but
+$x_t = (y_t, z_t)$: the latest raw $y$, standardized, on top of the reduced phase
+(`extended_data_step!`, `src/dynamics/step.jl`). In a rollout, that $y_t$ is the latest
+**sampled** value. `extend_phase` exists because the reduction (PCA to 90% variance) may drop
+recent detail that predicts the next step; the raw $y_t$ puts it back.
+
 The one-step model is
 
 $$
-y_{t+1} = f(z_t) + \varepsilon_{t+1}, \qquad \varepsilon_{t+1} \sim \mathcal N\big(0, \sigma^2(z_t)\big),
+y_{t+1} = f(x_t) + \varepsilon_{t+1}, \qquad \varepsilon_{t+1} \sim \mathcal N\big(0, \sigma^2(x_t)\big),
+\qquad x_t = (y_t, z_t),
 $$
 
-with $f$ and $\sigma^2$ fitted by the heteroscedastic GP to one-step pairs $(z_t, y_{t+1})$.
+with $f$ and $\sigma^2$ fitted by the heteroscedastic GP to one-step pairs $(x_t, y_{t+1})$.
 
 ## 3. Hypotheses: why the intervals shrink with $d$
 
@@ -43,10 +50,14 @@ $$
 g_d = \frac{\partial\, \mathbb E[y_{t+1} \mid z_t]}{\partial y_t},
 $$
 
-taken through the encoder. With a short window, $y_t$ is a large part of $z_t$: $g_d$ is large,
-sampled shocks build up, and the model behaves as if all noise were process noise. With a long
-window, PCA spreads its weight over $d$ lags: $g_d$ is small, sampled shocks are averaged away,
-and the model behaves as if all noise were measurement noise. The forecast fan then stops
+taken through both channels: directly (the raw $y_t$ row of $x_t$) and through the encoder
+($z_t$). With a short window, $y_t$ is a large part of $z_t$: $g_d$ is large, sampled shocks build
+up, and the model behaves as if all noise were process noise. With a long window, PCA spreads
+its weight over $d$ lags, so the encoder channel averages shocks away. The direct channel
+remains, so whether shocks still propagate depends on how much the GP uses the raw $y_t$: its
+ARD lengthscale on that row. **Refined H1:** as $d$ grows, $z_t$ alone predicts well in training,
+the GP gives the raw-$y$ row a long lengthscale, the direct channel closes, and $g_d$ falls.
+The model then behaves as if all noise were measurement noise, and the forecast fan stops
 widening with the horizon.
 
 **H2. Residual memory.** One-step errors are correlated in time. If $r_t$ are the one-step
@@ -91,7 +102,9 @@ Lorenz (the documented coverage gap).
 ### Phase 0 — reproduce
 
 $d \in \{2, 3, 4, 6, 8, 12\}$, the user's pipeline (`Dynamics`, `DataSpace`, `JointMode`, clock
-row), prequential expanding origins (~20 origins), horizons 1–8. Report, for each $d$: WIS,
+row), with `extend_phase` on (the default) **and off**, prequential expanding origins (~20
+origins), horizons 1–8. The off case shows how much of the effect the direct channel already
+absorbs. Report, for each $d$: WIS,
 50/80/95% coverage, and mean interval width by horizon. Gate: the shrink-and-worsen pattern
 appears.
 
@@ -101,8 +114,9 @@ appears.
    held-out one-step error variance; in-sample against held-out one-step error.
 2. **H2, memory:** residual autocorrelation and $\kappa_k$ for $k = 1, \dots, 8$, by $d$.
 3. **H1, noise propagation:** the feedback gain $g_d$ (AD or a small perturbation of the
-   newest $y$), and how fast the simulated spread grows with the horizon against how fast the
-   actual error grows.
+   newest $y$), split into its direct and encoder channels; the fitted ARD lengthscale of the
+   raw-$y$ row against $d$; and how fast the simulated spread grows with the horizon against
+   how fast the actual error grows.
 4. **H1, noise types:** rerun with measurement noise off, then with the $\mathcal R_0$ shock
    off. Which one drives the shrinkage?
 
@@ -121,10 +135,17 @@ appears.
   rollout; add measurement noise to the output only. One route: measurement noise shows as
   negative lag-1 autocorrelation of the residuals (an MA(1) signature), which gives an
   estimate of its size. Targets H1, and should let a larger $d$ filter noise without
-  shrinking the intervals.
+  shrinking the intervals. **Interaction with `extend_phase`:** the GP was trained on raw
+  $y_t$ that includes measurement noise, so feeding it noise-free rollout values is a mismatch
+  between training and rollout inputs. Either add measurement noise to the raw-$y$ input only
+  (not to the state carried forward), or train on a denoised $y$.
 
 **Goal.** Coverage stays near nominal for every $d$, so prequential evaluation can choose $d$
 on accuracy alone.
+
+**`extend_phase` stays.** It and the fixes solve different problems: `extend_phase` restores
+information that the reduction loses; F1–F4 decide whether sampled noise should change the
+future. Phase 0 tells how much the direct channel already lets noise propagate.
 
 ### Phase 3 — package change
 

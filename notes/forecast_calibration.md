@@ -190,6 +190,23 @@ $h = 4$ needs a variance ratio of ~1.6). Order:
 **Requirement for every fix:** it must work for any horizon with a fixed, small set of lags
 (the recursive scheme's property).
 
+### Phase 2 after the independent review (2026-10-07, log)
+
+The review moved the diagnosis: the multi-step impulse response of sampled noise (not the
+lag-1 gain) sets the fan; without measurement noise every $d$ is badly overconfident (an
+integrated smooth driver); small-$d$ calibration is an accident; H5 is small (≤ ~15% of the
+gap). New order:
+
+1. **Stronger protocol** (re-checks the review): 45 seasons, ≥ 30 validation, $d \in \{2, 12\}$,
+   measurement noise $\in \{0, 0.05, 0.075\}$, season-bootstrap intervals, $h$-step IRF.
+2. **Persistent residual process as rollout state** (ARMA(1,1) or local linear trend on LOO
+   residuals, StateSpaceModels.jl): first offline (predict $\operatorname{Var}_h$ from residual ACF and
+   IRF), then a scripted rollout, then the Phase 0 protocol. Any horizon, $O(1)$ per step.
+3. Consistent function sampling (exact sequential conditioning, AbstractGPs) only if the
+   function-variance share exceeds ~0.2 without measurement noise.
+4. Measurement/process noise separation only together with step 2.
+5. Long term: a latent driver input (GP-SSM / latent force model).
+
 ### Phase 3 — package change
 
 Only for a fix that wins in Phase 2. Its own review and a fresh independent sign-off; tests,

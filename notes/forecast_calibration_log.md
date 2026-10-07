@@ -204,3 +204,51 @@ Same as batch A with `DataSpace(propagate = 1, extend_phase = false)`. Tables
 **Decision.** Keep `extend_phase` on. The remaining overconfidence at $d \ge 6$ (spread ratio
 ~1.2–1.26 at $h = 3$–4) is residual memory plus season-level error. Phase 2 first tests F2/F3:
 calibrate the spread at each horizon from earlier seasons' multi-step errors.
+
+## 2026-10-07 — Independent expert review (fresh agent)
+
+A fresh applied/computational-mathematics agent reviewed the plan, the results, and the code
+(read-only; quick checks only; its scripts are copied to `experiments/forecast_calibration/review/`).
+Its findings below are its own, **not yet re-run by us**; the first recommended step re-checks them.
+
+- **The cause is the multi-step impulse response (IRF), not the lag-1 gain.** IRF
+  $=\partial\,\mathbb E[\log\hat y_{t+h}]/\partial\log y_t$ (common random numbers), `extend_phase`
+  on, epidemic-period origins of seasons 20–24: $d = 2$: 1.47, 1.63, 1.60, 1.47 (shocks
+  amplified); $d = 12$: 0.98, 0.93, 0.85, 0.74 (shocks decay). The forecast fan matches
+  $\sigma_\epsilon\sqrt{\sum_j \mathrm{IRF}_j^2}$ (for example $0.078\sqrt{3.5} = 0.146$ at $d = 12$). So
+  "`extend_phase` prevents H1" holds at lag 1 only. The lag-1 gain also depends on the set of
+  origins (1.06 over all weeks; 1.47 at epidemic origins).
+- **Without measurement noise, every $d$ is badly overconfident** (spread ratio 2.6–2.8 at
+  $h = 4$). The actual error grows like $\approx h^{1.7}$: an integrated smooth driver (the
+  $\mathcal R_0$ shock $\eta$), super-diffusive. **Small-$d$ calibration is an accident:** the model
+  treats measurement noise as a change of trend and amplifies it (IRF > 1), which supplies the
+  missing spread; at large $d$ it filters measurement noise correctly and the deficit shows.
+- **H5 is real but small.** Confirmed in code (each step draws from the marginal, variance
+  $\sigma_f^2 + \epsilon^2$: `step.jl:211`, `predict.jl:185-189, 455`, `HeteroscedasticGPs/single/predict.jl:20-31`,
+  `single/types.jl:211-212`), but the share $\sigma_f^2/(\sigma_f^2+\epsilon^2)$ is 0.05–0.06 at every $d$
+  (0.09–0.10 without measurement noise); fully correlated, it closes at most ~15% of the gap.
+- **Ruled out:** delta/value mixture (between-model sd 0.005–0.009 vs $\epsilon \approx 0.08$); the noise GP
+  off the data (it falls back to the mean of its targets, `single/fit.jl:94`); rollouts leaving
+  the data ($\sigma_f$ the same at origin and step 3); Float32 (identical in Float64). PCA refit per
+  season not tested (unlikely to matter).
+- **Protocol power.** ~100 pooled origins ≈ 10 independent seasons. Season bootstrap, $h = 4$
+  spread ratio at $d = 12$: 90% CI (0.95, 1.50) with `extend_phase` on (borderline), (1.16, 1.87)
+  off (clear). Calibration at small $d$ depends on the measurement-noise level (0.05 vs the
+  notebook's $0.05\cdot\operatorname{std}(\log y)$).
+- **Fixes.** Multi-`Δt`: $h = 1$ about 2× too wide, no coherent $h$-step law — diagnostic only.
+  Consistent function sampling: ≤ ~15% of the gap. Separating measurement from process noise
+  *alone* worsens calibration (removes the accidental IRF > 1; the noise-free oracle still has
+  ratio 2.6–2.8).
+- **Recommended fix (4a): a persistent residual process carried as rollout state.**
+  $y_{t+1} = f(x_t) + \epsilon(x_t)\,\xi_{t+1}$, $\xi$ an ARMA(1,1) (negative lag 1 from measurement
+  noise, positive lags 2–3 from the driver) or local-linear-trend process, fitted on
+  standardized LOO residuals (closed form; `_hat_diag` exists) with StateSpaceModels.jl; each
+  trajectory carries $\xi_t$ from the filtered state at the origin. Any horizon; $O(1)$ per step.
+  Risk: the GP absorbs part of the persistence; double counting through the IRF. Principled
+  long-term version: a latent driver input (GP-SSM / latent force model).
+- **Recommended next steps.** (1) Fix the protocol: 45 seasons, ≥ 30 validation, $d \in \{2, 12\}$,
+  noise $\in \{0, 0.05, 0.075\}$, 300 trajectories, season bootstrap, $h$-step IRF. (2) Test 4a
+  offline: predict $\operatorname{Var}_h = \sigma^2\sum_{i,j} g_{h-i}\,g_{h-j}\,\rho_{|i-j|}$ from the LOO-residual
+  ACF and the IRF, compare with the actual sd at $h = 1..4$; if it closes the gap, a scripted
+  rollout carrying $\xi$, then the Phase 0 protocol.
+

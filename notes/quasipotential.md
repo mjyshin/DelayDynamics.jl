@@ -164,6 +164,11 @@ result for free.
   off-season trough. A reset in the middle of the season (calendar week 52 → 1, near the
   flu peak) puts a false jump in `ρ(z|w)` between two adjacent weeks. A season week, for
   example MMWR week 40 = week 1, avoids this. The other option is `(sin, cos)` of the week.
+- **Flu data (decided).** `w` resets to 1 every summer, so this case is safe. Two checks:
+  `ρ̂(z|w = 1)` and `ρ̂(z|w = 52/53)` are both summer states and must be close (a free
+  consistency test). The kernel in `w` loses mass at both ends of the range. The ratio
+  `ρ(z, w)/ρ(w)` cancels most of that loss, but `∂_w ρ̂` at the first and last weeks is
+  biased. Report the edge weeks with that caution.
 - **Year-to-year change.** Strain and immunity change between seasons, so `ρ(z|w)` pools
   the seasons. An atypical season is then within-week spread, not a separate landscape. This
   is acceptable for a diagnostic. It limits what the picture can say about one season.
@@ -324,9 +329,9 @@ Only the density estimate fails to scale.
 1. ~~Which aim comes first?~~ Decided: (a) interpretability first, then (b) and (c).
 2. ~~`m = 2` with PCA?~~ Decided: yes for the first experiments, but it is limiting. Lorenz
    `x(t)` alone gives `m̃ > 2` at 90% PCA variance. See Section 4b.
-3. ~~Seasonal data?~~ Decided: condition on the week covariate `w` (Section 2b). Still
-   open: is the flu `w` a calendar epidemic week (it resets near the peak) or a season week
-   (it resets in the trough)?
+3. ~~Seasonal data?~~ Decided: condition on the week covariate `w` (Section 2b). The flu
+   `w` is an epidemic week that resets to 1 every summer, in the trough. So the reset puts
+   no false jump inside a season.
 
 ## References
 

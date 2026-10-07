@@ -177,14 +177,18 @@ $h = 4$ needs a variance ratio of ~1.6). Order:
    including the one-step forecast that is already calibrated.
 3. **Consistent function sampling** (if H5 holds): each trajectory follows one draw of $f$.
    A principled package change.
-4. **Direct multi-step forecasting** as a reference: forecast horizon $h$ from today's $z_t$ with
-   the lag-$h$ GP (no recursion). Each lag learns its own $h$-step error (memory and function
-   uncertainty included), so its intervals are calibrated by construction; it gives up the
-   recursive sampling that keeps trajectories on the manifold.
-5. **Last resort, post hoc:** horizon-wise recalibration from past seasons' errors (old F2/F3).
+4. ~~Direct multi-step forecasting~~ and ~~F3 (rescale by lag-$h$ fits)~~ are **dropped as fixes**:
+   both need a fitted lag for every horizon ($\Delta t_{\max} \ge h$), so they cannot forecast
+   beyond $\Delta t_{\max}$. The recursive scheme (multi-`Δt` included) reaches any horizon from a
+   small, fixed set of lags; every fix must keep that. Direct lag-$h$ forecasts may still serve
+   as a *diagnostic* (a calibrated reference for $h \le \Delta t_{\max}$), never as the forecaster.
+5. **Last resort, post hoc:** horizon-wise recalibration from past seasons' errors (old F2).
    Data-specific; only if nothing structural works.
 6. Separating measurement from process noise (old F4) remains the principled answer to the
-   lag-1 bounce; needs a noise model, larger effort.
+   lag-1 bounce; needs a noise model, larger effort. Works inside the recursion (any horizon).
+
+**Requirement for every fix:** it must work for any horizon with a fixed, small set of lags
+(the recursive scheme's property).
 
 ### Phase 3 — package change
 

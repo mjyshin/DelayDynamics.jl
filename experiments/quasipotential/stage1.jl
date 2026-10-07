@@ -1,4 +1,4 @@
-# Stage 1 of notes/quasipotential_plan.md: recover the landscape + flux split of known 2-D SDEs
+# Stage 1 (results in notes/quasipotential_log.md): recover the landscape + flux split of known 2-D SDEs
 # from a sampled series z_t alone.
 #
 #   drift μ̂, diffusion 𝐃̂   ← one-lag phase delta propagator on z_t (time order used)

@@ -11,6 +11,13 @@ Prequential (expanding-window) evaluation therefore picks a small $d$. That is a
 longer window should filter measurement noise better. And the intervals should not shrink,
 because the future of the signal is uncertain.
 
+**Real-data symptom (draft paper, "Forecasting epidemics in a data-driven phase space via
+delay embedding", Fig. 5 and Table 1).** On French ILI data, the selected $\hat d_{>s}$ is 7–15
+for the early validation seasons, then drops to 2 (PCA) or 3–4 (DMaps, UMAP) from 2017–2018
+onwards. If intervals narrow with $d$ (H1–H3), this drop may be partly a calibration effect:
+as the training set grows, the noise estimate tightens (H3), and overconfidence at large $d$
+costs more WIS. Phase 0 checks whether this alone reproduces the drop.
+
 ## 2. How a forecast is made now
 
 Each rollout step (`simple_data_step!`, `src/dynamics/step.jl`):
@@ -99,14 +106,31 @@ ODE driven by a smooth shock on $\mathcal R_0(t)$, plus iid measurement noise on
 truth is known, and measurement noise and process noise can be switched separately. Then
 Lorenz (the documented coverage gap).
 
-### Phase 0 — reproduce
+### Phase 0 — reproduce, with the paper's protocol (draft §2.4)
 
-$d \in \{2, 3, 4, 6, 8, 12\}$, the user's pipeline (`Dynamics`, `DataSpace`, `JointMode`, clock
-row), with `extend_phase` on (the default) **and off**, prequential expanding origins (~20
-origins), horizons 1–8. The off case shows how much of the effect the direct channel already
-absorbs. Report, for each $d$: WIS,
-50/80/95% coverage, and mean interval width by horizon. Gate: the shrink-and-worsen pattern
-appears.
+Data: the user's SIRS simulation (draft §2.5). Measurement noise as in the draft's Eq. (11),
+sd 0.05 on $\log y$ (the notebook uses $0.05\cdot\operatorname{std}(\log y)$; to confirm with
+the user). Enough seasons for ~10 validation seasons after ≥ 5 training seasons.
+
+Pipeline as in the draft: $\tilde y = \log y$; the epidemic week $w(t)$ as a raw, not
+delay-embedded row (the draft; the notebook used $\cos(2\pi w/52)$); $\tau = 1$; PCA to 90%;
+joint data propagator, mixed as a GMM; `extend_phase` with $\tilde z = [z, \tilde y]$ (`w` not in
+the extension); Matérn 5/2.
+
+Protocol (draft §2.4, Fig. 4): for each validation season $s$, train encoder and propagator
+once on all earlier seasons; at each week of the season's **epidemic period** (proposed for
+the simulation: weeks where the noise-free incidence exceeds 10% of that season's peak; to
+confirm), forecast 4 weeks ahead (10,000 trajectories in the paper; fewer here, for compute,
+stated in the results). Score: WIS with the 10–90%, 95%, and 98% intervals on the
+back-transformed scale, averaged over the horizon. Selection as in Eq. (8): past-averaged
+risk with weights $\alpha_{s'} = s' - 1$ normalised to mean 1 (on the simulation the seasons
+are exchangeable, so the weights matter little; per-season scores are reported as well).
+
+Grid: $d \in \{2, 3, 4, 6, 8, 12\}$, `extend_phase` on (the default) **and off**. Report for
+each $d$ and horizon $h = 1, \dots, 4$: WIS, 50/80/95% coverage, and mean interval width; and
+$\hat d_{>s}$ by season (does it drift down as the training set grows, as in the paper's
+Fig. 5?). The `extend_phase` off case shows how much of the effect the direct channel already
+absorbs. Gate: the narrow-and-worse pattern appears.
 
 ### Phase 1 — find the mechanism (each hypothesis measured separately)
 
@@ -153,6 +177,11 @@ Only for a fix that wins in Phase 2. Its own review and a fresh independent sign
 formatter, and docs build locally; `[skip ci]` on every pushed commit until 2026-11-05.
 
 ## 5. Related work in this repository
+
+- Draft paper (Shin, Parag, Paireau & Cauchemez, "Forecasting epidemics in a data-driven
+  phase space via delay embedding"): §2.4 (model selection protocol), §2.5 (simulation),
+  Fig. 5 (selected $d$ by season), Discussion (forward and backward runs for imputation —
+  the quasipotential branch has a backward propagator fit that could serve this).
 
 - `docs/src/coupled_noise.md` §4: the Lorenz coverage gap and the correlated-residual
   hypothesis.

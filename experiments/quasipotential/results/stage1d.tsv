@@ -1,0 +1,5 @@
+system	noise	n	U_a	U_b	pull_raw	pull_from_Ua	curl_a	transport	circulation	l_U	l_ψ
+rotating OU	Homoscedastic	1000	0.209	0.209	0.149	0.148	0.0242	0.264	0.296	[3.62, 2.62]	[0.46, 0.68]
+Stuart–Landau	Homoscedastic	1000	0.444	0.435	0.316	0.31	0.0729	0.0375	0.144	[0.93, 0.92]	[1094.64, 1.07]
+forced (raw w)	Homoscedastic	1000	3.79	3.84	0.481	0.48	0.0549	0.31	0.471	[3.78, 4.67, 1.82]	[3.52, 7.29, 1.66]
+varying noise	ImprovedMLHGP	1000	0.303	0.292	0.602	0.713	0.106	0.15	0.262	[1.27, 0.82]	[1.57, 0.5]

@@ -274,3 +274,51 @@ variance of `z` 1.03–1.08 at `n = 1000`, as expected).
    `(μ̂ + μ̄)/(2d̂)` with the gradient-observation GP, then `Û = U_eff + log d̂`. This uses `d̂`
    but not `∇d̂`. Test it against the `∇·𝐃̂` route in Stage 1d, on this varying-noise system.
 
+## 2026-10-07 — Stage 1d: `U` and `ψ` by a gradient-observation GP
+
+Tool `gradgp.jl`: a scalar GP observed through its gradient along chosen input coordinates,
+to the `DiffPt` interface of KernelFunctions.jl PR #508. Closed-form σ²·SE-ARD derivative
+covariances, checked against ForwardDiff on the base kernel (max difference 9×10⁻¹⁶).
+Hyperparameters by Nelder–Mead on the marginal likelihood. Synthetic check
+(`f = sin x₁ + ½x₂²`, noisy gradients at 300 points): `f` recovered to 0.9% up to a
+constant, noise 0.051 (true 0.05).
+
+Script `stage1d.jl`, tables `results/stage1d.tsv`, `results/stage1d_cases_1_3.tsv` (rerun of
+cases 1 and 3 with the two fixes below). One seed, `n = 1000`, `Δt = 0.12`, 400 data points
+for each gradient GP. `U` errors are up to a constant (per week for the forced system).
+
+| system | noise | `U` (a) | `U` (b) | pull raw | pull from `Û` | leftover curl | `∇ψ̂` | circulation |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| rotating OU | homosc. | 0.21 | 0.21 | 0.15 | 0.15 | 0.02 | 0.006 (true 0) | 0.14 |
+| Stuart–Landau | homosc. | 0.44 | 0.43 | 0.32 | 0.31 | 0.07 | 0.04 (true 0) | 0.14 |
+| forced (raw `w`) | homosc. | 0.70 | 0.73 | 0.48 | 0.48 | 0.05 | 0.31 (vs `m′`) | 0.48 |
+| varying noise | heterosc. | 0.30 | 0.29 | 0.60 | 0.71 | 0.11 | 0.15 (true 0) | 0.26 |
+
+(`∇ψ̂` and circulation for OU and forced use `ψ` lengthscales fixed to `U`'s; the other two rows
+are free-lengthscale fits)
+
+- **`U` is recovered.** Figure `results/fig_U.png` (`figures_U.jl`): the Stuart–Landau ring
+  valley, central bump and walls, and the forced system's moving well at week 13, are all
+  in the right place. The walls are too low (about 8 vs 13 for Stuart–Landau): the edge
+  shrinkage again.
+- **Route (b) (no slope of the noise GP) is as good as route (a)**, slightly better with
+  varying noise (0.29 vs 0.30). Prefer it: it avoids the fragile `∇·𝐃̂`.
+- **The gradient fit does not denoise the pull.** The leftover curl is small (2–11%): the
+  time-even drift is already almost a pure gradient, so there is little curl noise to
+  remove. With varying noise, `−𝐃̂∇Û` is worse than the raw pull (0.71 vs 0.60): multiplying
+  by `𝐃̂` again adds its error.
+- **`U(z̃ | w)` is fixed only up to a constant per week.** The gradient is observed only along
+  `z̃`, so nothing ties the weeks' constants together; the first metric (one global constant)
+  gave a meaningless 3.79. The truth has the same freedom.
+- **`ψ` needs fixed lengthscales.** With free lengthscales, the marginal likelihood chose
+  short ones on the rotating OU and passed 26% of a pure rotation off as a wiggly gradient
+  (true transport 0), which doubled the circulation error (0.30). With `ψ`'s lengthscales
+  fixed to `U`'s: 0.6% and 0.14. On the forced system the free fit already had `U`-like
+  lengthscales, so no change; `∇ψ̂` points along `m′` but is too short at the edges.
+- **Forced `U` is the weak case (0.70):** in this seed the raw pull itself is poor (0.48,
+  against 0.24–0.28 in earlier seeds), and each week slice has few points.
+
+**Decisions.** Use route (b) for `U`. Fit `ψ` with `U`'s lengthscales. Report `U(z̃ | w)`
+per week, each with its own zero. Stage 1d gate: passed for the valley structure and the
+direction of transport; magnitudes at the edges are too small (shrinkage).
+

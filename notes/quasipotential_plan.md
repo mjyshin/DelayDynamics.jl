@@ -5,8 +5,8 @@ Forward plan only. The idea, theory, and current estimators are in
 ideas are in [quasipotential_log.md](quasipotential_log.md). Scripts and tables are in
 `experiments/quasipotential/`. This branch may not merge.
 
-Status (2026-10-07): Stage 1 done (method validated on three 2-D test systems). Next is
-Stage 1d.
+Status (2026-10-07): Stages 1–1d done (method and `U`, `ψ` validated on four 2-D test
+systems). Next is Stage 2.
 
 ## 1. Goal and scope
 
@@ -48,37 +48,16 @@ Stage 1d.
 
 ## 3. Stages
 
-### Stage 1d — `U` and `ψ` by a gradient-observation GP (next)
+### Stage 1d — `U` and `ψ` (done; log 2026-10-07)
 
-Both are scalars observed only through their gradient:
+Tool: `experiments/quasipotential/gradgp.jl` (gradient-observation GP, `DiffPt` interface).
+Settled:
 
-- `U`, two routes, to compare: (a) `−∇U = 𝐃̂⁻¹[(μ̂ + μ̄)/2 − ∇·𝐃̂]`; (b) derivative-free, for
-  a scalar `𝐃 = d·I`: the even drift is `d∇log(dρ)`, so fit `U_eff = −log(dρ)` from
-  `−∇U_eff = (μ̂ + μ̄)/(2d̂)`, then `Û = U_eff + log d̂`. Route (b) never differentiates the
-  noise GP;
-- `∇ψ` = the ρ-weighted gradient part of the flux at each data point (seasonal transport).
-  The data points sample `ρ`, so least squares at the data points is the ρ-weighted fit.
-
-Tool: a GP on the scalar with derivative observations, written in the scripts to the
-`DiffPt` interface of KernelFunctions.jl PR #508 (AD on the base kernel; no maintained
-package exists). Then exact GP regression with AbstractGPs. Keep a noise floor: the
-gradient Gram matrix is ill-conditioned. Fit kernel hyperparameters by marginal likelihood
-(Optim.jl).
-
-Tests on the three Stage 1 systems and the varying-noise system (`stage1_noise.jl`):
-
-1. `U` against the exact `U` (up to a constant): `|z|²/(2D)` for the rotating OU,
-   `(−|z|²/2 + |z|⁴/4)/D` for Stuart–Landau (`a = 1`), `|z̃ − m(w)|²/(2D)` for the forced
-   system.
-2. Does the gradient fit reduce the error of the landscape pull (`−𝐃̂∇Û` against the raw
-   estimate)? It removes the curl part of the noise.
-3. Leftover curl: `𝐃̂⁻¹ × (landscape pull) − (−∇Û)`. It must be small on the test systems;
-   on real data, a large value warns of model error (for example non-Markov delay noise).
-4. `ψ`: `∇ψ̂ ≈ m′(w)` for the forced system, and `∇ψ̂ ≈ 0` for the autonomous ones.
-5. On the varying-noise system: `U` by route (a) against route (b). The exact `U` is
-   `|z|²/2`.
-
-Gate: `U` recovers the valley structure (ring, moving well), and `∇ψ̂` recovers `m′`.
+- `U` by route (b): `−∇U_eff = (μ̂ + μ̄)/(2d̂)`, `Û = U_eff + log d̂` (scalar `d̂` = mean of the
+  diagonal of `𝐃̂`). No slope of the noise GP.
+- `ψ` with lengthscales fixed to `U`'s (free lengthscales fake a gradient out of rotation).
+- With the clock, `U(z̃ | θ)` is fixed only up to a constant per phase: show each phase with
+  its own zero.
 
 ### Stage 2 — real embeddings (aim a)
 
@@ -97,7 +76,7 @@ Outputs:
   transport and the peak mostly circulation?).
 - Each season's path drawn on the landscape, with its height in `Û` (how atypical it is).
 
-Checks: the residual autocorrelation of the drift fits (delay windows overlap, so the noise
+Checks: the clock plane (pure flux, pull ≈ chord bias, noise ≈ 0); the residual autocorrelation of the drift fits (delay windows overlap, so the noise
 may not be Markov); the leftover curl; stability across refits and kernel choices.
 
 Gate: the pictures are stable across refits and kernels. If they are not, the picture is
@@ -185,9 +164,11 @@ model** fit to the increments, so the model has a defined law. Two objections st
 
 ## 7. Open questions
 
-1. How far does the derivative-free route (b) improve `U` when the noise varies? (Stage 1d.)
-2. Choosing the noise model on real data: by marginal likelihood, by a held-out log score,
+1. Choosing the noise model on real data: by marginal likelihood, by a held-out log score,
    or by how much the landscape changes with and without the `∇·𝐃̂` term?
+2. Edge shrinkage makes walls too low (Stage 1 figures, Stage 1d). Is a less-shrinking drift
+   prior worth testing (for example a linear mean function in the drift GP), or is it
+   enough to flag low-data regions in the pictures?
 
 ## References
 

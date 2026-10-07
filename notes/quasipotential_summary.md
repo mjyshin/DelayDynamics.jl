@@ -9,7 +9,7 @@ the work moves on. The other two write-ups:
 
 Scripts, result tables, and figures are in `experiments/quasipotential/`.
 
-Last updated: 2026-10-07 (noise model and the `∇·𝐃` term).
+Last updated: 2026-10-07 (Stage 1d: `U` and `ψ`).
 
 ## 1. The picture
 
@@ -98,11 +98,11 @@ The only input is the series `z_t = emb.z`.
 | `μ̄(z)`, backward drift | drift of the reversed movie | Same propagator, fit on the reversed series `z_n, …, z_1`. |
 | `J/ρ`, flux | circulation | `(μ̂ − μ̄)/2`. Arithmetic, no fit. |
 | `𝐃∇log ρ`, landscape pull | pull into the valleys | `(μ̂ + μ̄)/2 − ∇·𝐃̂`. Arithmetic, no fit. |
-| `U(z)`, the potential | the landscape itself | Not done yet (Stage 1d). `−∇U = 𝐃̂⁻¹[(μ̂ + μ̄)/2 − ∇·𝐃̂]` at each data point, then a GP on the scalar `U` observed through its gradient. The observations are linear in `U`, so this is still exact GP regression. |
-| `∇ψ`, seasonal transport | the velocity of the moving cloud | Not done yet (Stage 1d). The same gradient-observation GP, fitted to the flux at the data points. The points sample `ρ`, so this is the ρ-weighted fit. |
+| `U(z)`, the potential | the landscape itself | A GP on the scalar `U` observed through its gradient (`gradgp.jl`). Derivative-free route: in the scalar-noise case the even drift is `d∇log(dρ)`, so fit `U_eff = −log(dρ)` from `−∇U_eff = (μ̂ + μ̄)/(2d̂)`, then `Û = U_eff + log d̂`. The observations are linear in `U`, so this is exact GP regression. With the clock, `U(z̃ | θ)` has its own zero at each phase. |
+| `∇ψ`, seasonal transport | the velocity of the moving cloud | The same gradient-observation GP, fitted to the flux at the data points, with lengthscales fixed to `U`'s. The points sample `ρ`, so this is the ρ-weighted fit. |
 
-So the method is two GP fits that already exist in the package, one sum, and one difference.
-Later, one more GP fit with gradient observations. No neural network, no density estimate.
+So the method is two GP fits that already exist in the package, one sum, one difference,
+and two gradient-observation GP fits (`U`, `ψ`). No neural network, no density estimate.
 
 **Why compute `U` at all?** The dynamics do not need it: the landscape pull and the flux
 fields already give the full drift. `U` is for reading and checking:
@@ -147,9 +147,13 @@ Details and tables: [quasipotential_log.md](quasipotential_log.md).
   So for `U`, a derivative-free route: in the scalar case the even drift is `d∇log(dρ)`, so
   fit `−log(dρ)` and add `log d̂` back, never differentiating the noise GP.
 
-**Next** (plan, Stage 1d): `U` (both routes) and `ψ` by a gradient-observation GP, written to the `DiffPt`
-interface of KernelFunctions.jl PR #508 (no maintained package). Then real embeddings:
-Lorenz `x(t)`, synthetic SIRS, the flu data.
+- **`U` and `ψ` (Stage 1d).** The gradient-observation GP recovers the landscapes: the ring
+  valley with its central bump, and the seasonal well moving with the weeks
+  (`results/fig_U.png`). Walls come out too low (edge shrinkage). Seasonal transport `∇ψ̂`
+  points along the true cloud velocity, too short at the edges.
+
+**Next** (plan, Stage 2): real embeddings, with the clock: Lorenz `x(t)`, synthetic SIRS,
+then the flu data.
 
 ## Notation
 

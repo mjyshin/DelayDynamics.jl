@@ -5,7 +5,7 @@ the work moves on. The detailed plan, stages, and results are in
 [quasipotential.md](quasipotential.md); scripts and result tables are in
 `experiments/quasipotential/`.
 
-Last updated: 2026-10-07 (after Stage 1b: step bias against series length).
+Last updated: 2026-10-07 (after Stage 1c: forced seasonal system).
 
 ## 1. The picture
 
@@ -123,11 +123,16 @@ the ρ-weighted gradient field `∇ψ` (the optimal-transport velocity of the mo
 a plain Helmholtz split. It comes from a GP on the scalar `ψ` observed through its gradient,
 the same tool as for `U`.
 
+**Stage 1c (done): seasonal forcing.** A forced linear SDE, with the week as a raw row of
+`z` (as `emb.z` carries it). The method works as is: drop the GP for the week row. Errors
+halve from ~10 to ~19 seasons (flux 0.40 → 0.24, landscape 0.64 → 0.29). For ~13 flu seasons,
+expect about 30–35% for the flux. The weeks next to the reset add little error.
+
 **Next.**
 
-1. The forced (seasonal) test system.
-2. `U` and `ψ` by the gradient-observation GP.
-3. Then real embeddings: Lorenz `x(t)`, synthetic SIRS, the flu data.
+1. `U` and `ψ` by the gradient-observation GP. No JuliaGPs package supports gradient
+   observations, so this one is written in the scripts (closed-form derivative kernel).
+2. Then real embeddings: Lorenz `x(t)`, synthetic SIRS, the flu data.
 
 ## Notation
 

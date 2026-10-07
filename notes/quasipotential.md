@@ -70,8 +70,7 @@ observation. A GP prior on the scalar `U` with gradient observations is a linear
 model, so exact GP regression gives `U` (a curl-free GP; Berlinghieri et al. 2023). The KDE
 stays only as a cross-check picture in 2-D.
 
-**Next.** (1) and (2) done (Stage 1b below). (3) The forced (seasonal) test system.
-(4) `U` and `ψ` by a gradient-observation GP.
+**Next.** (1)–(3) done (Stages 1b, 1c below). (4) `U` and `ψ` by a gradient-observation GP.
 
 ### Stage 1b (2026-10-07): step bias against series length
 
@@ -105,6 +104,26 @@ forward and backward; `x` = Richardson extrapolation `2f₁ − f₂`.
 
 **Decision:** use the one-step (lag 1) fit for flu-like data. Use extrapolation only for a
 coarse step and a long series.
+
+### Stage 1c (2026-10-07): forced (seasonal) linear SDE
+
+Script `stage1c.jl`, table `results/stage1c.tsv`. `dz̃ = −B(z̃ − c(w))dt + √(2D)dW`,
+`B = I − 0.5R`, `D = 0.5`, `c(w) = (1.5 cos Ωw, 0)`, season `P = 52` steps at `Δt = 0.12`, and
+the week `w = t mod P` as a raw third row of `z`. Exact: `ρ(z̃|w) = N(m(w), D·I)` (checked
+by simulation), landscape pull `−(z̃ − m(w))`, flux `m′(w) + ωR(z̃ − m(w))`. About 75% of the
+true flux is cloud transport `m′`. Time-reversal split on `z = (z̃, w)`, lag 1, `w`-row GP
+discarded. Averages over 2 seeds:
+
+| seasons | flux | flux, inner weeks | landscape |
+| --- | --- | --- | --- |
+| ~10 (`n = 500`) | 0.40 | 0.38 | 0.64 |
+| ~19 (`n = 1000`) | 0.24 | 0.23 | 0.29 |
+
+- The method works with the week as a raw row of `z`. No special handling beyond dropping
+  the `w`-row GP.
+- The error halves from ~10 to ~19 seasons. With ~13 flu seasons, expect about 30–35% for the
+  flux and more for the landscape.
+- The weeks next to the reset add little error (inner weeks = 10%–90% of the season).
 
 ### Change for seasonal data: ρ-weighted transport, not plain Helmholtz
 

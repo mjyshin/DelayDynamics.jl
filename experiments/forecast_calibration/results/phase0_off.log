@@ -1,0 +1,261 @@
+threshold = 0.0058; validation seasons 15–24
+d = 2, season 15: 10 origins, fit 33.3 s, WIS 0.000634, cov80 0.98, log-width80 0.49
+d = 2, season 16: 11 origins, fit 2.8 s, WIS 0.00072, cov80 0.89, log-width80 0.47
+d = 2, season 17: 10 origins, fit 4.4 s, WIS 0.000635, cov80 1.0, log-width80 0.46
+d = 2, season 18: 10 origins, fit 5.5 s, WIS 0.00181, cov80 0.5, log-width80 0.45
+d = 2, season 19: 10 origins, fit 7.3 s, WIS 0.000734, cov80 0.88, log-width80 0.47
+d = 2, season 20: 9 origins, fit 7.1 s, WIS 0.000706, cov80 0.78, log-width80 0.45
+d = 2, season 21: 10 origins, fit 89.6 s, WIS 0.00124, cov80 0.6, log-width80 0.45
+d = 2, season 22: 11 origins, fit 19.2 s, WIS 0.000749, cov80 0.89, log-width80 0.46
+d = 2, season 23: 8 origins, fit 16.6 s, WIS 0.000495, cov80 1.0, log-width80 0.47
+d = 2, season 24: 11 origins, fit 22.7 s, WIS 0.00106, cov80 0.84, log-width80 0.46
+d = 3, season 15: 10 origins, fit 1.4 s, WIS 0.000659, cov80 0.98, log-width80 0.42
+d = 3, season 16: 11 origins, fit 2.7 s, WIS 0.000603, cov80 0.91, log-width80 0.42
+d = 3, season 17: 10 origins, fit 3.3 s, WIS 0.000556, cov80 0.95, log-width80 0.4
+d = 3, season 18: 10 origins, fit 5.4 s, WIS 0.00135, cov80 0.65, log-width80 0.42
+d = 3, season 19: 10 origins, fit 10.1 s, WIS 0.000633, cov80 0.92, log-width80 0.4
+d = 3, season 20: 9 origins, fit 10.2 s, WIS 0.000648, cov80 0.83, log-width80 0.4
+d = 3, season 21: 10 origins, fit 10.4 s, WIS 0.000969, cov80 0.75, log-width80 0.41
+d = 3, season 22: 11 origins, fit 11.1 s, WIS 0.000636, cov80 0.91, log-width80 0.41
+d = 3, season 23: 8 origins, fit 12.9 s, WIS 0.000655, cov80 0.94, log-width80 0.4
+d = 3, season 24: 11 origins, fit 15.3 s, WIS 0.000805, cov80 0.89, log-width80 0.42
+d = 4, season 15: 10 origins, fit 2.1 s, WIS 0.000709, cov80 0.8, log-width80 0.35
+d = 4, season 16: 11 origins, fit 2.0 s, WIS 0.000542, cov80 0.86, log-width80 0.35
+d = 4, season 17: 10 origins, fit 4.4 s, WIS 0.000515, cov80 0.95, log-width80 0.34
+d = 4, season 18: 10 origins, fit 4.5 s, WIS 0.00129, cov80 0.72, log-width80 0.37
+d = 4, season 19: 10 origins, fit 16.3 s, WIS 0.000537, cov80 0.92, log-width80 0.34
+d = 4, season 20: 9 origins, fit 9.8 s, WIS 0.000668, cov80 0.69, log-width80 0.35
+d = 4, season 21: 10 origins, fit 8.0 s, WIS 0.000808, cov80 0.78, log-width80 0.36
+d = 4, season 22: 11 origins, fit 9.3 s, WIS 0.000608, cov80 0.8, log-width80 0.35
+d = 4, season 23: 8 origins, fit 13.7 s, WIS 0.000766, cov80 0.59, log-width80 0.35
+d = 4, season 24: 11 origins, fit 17.1 s, WIS 0.000619, cov80 0.93, log-width80 0.36
+d = 6, season 15: 10 origins, fit 2.0 s, WIS 0.000733, cov80 0.68, log-width80 0.29
+d = 6, season 16: 11 origins, fit 2.2 s, WIS 0.000479, cov80 0.86, log-width80 0.29
+d = 6, season 17: 10 origins, fit 3.7 s, WIS 0.00043, cov80 0.92, log-width80 0.28
+d = 6, season 18: 10 origins, fit 6.6 s, WIS 0.00128, cov80 0.75, log-width80 0.31
+d = 6, season 19: 10 origins, fit 9.2 s, WIS 0.000458, cov80 0.92, log-width80 0.28
+d = 6, season 20: 9 origins, fit 7.4 s, WIS 0.000651, cov80 0.67, log-width80 0.28
+d = 6, season 21: 10 origins, fit 11.3 s, WIS 0.000849, cov80 0.62, log-width80 0.3
+d = 6, season 22: 11 origins, fit 10.1 s, WIS 0.000705, cov80 0.64, log-width80 0.29
+d = 6, season 23: 8 origins, fit 12.4 s, WIS 0.000846, cov80 0.41, log-width80 0.29
+d = 6, season 24: 11 origins, fit 14.6 s, WIS 0.000492, cov80 0.95, log-width80 0.3
+d = 8, season 15: 10 origins, fit 1.7 s, WIS 0.000744, cov80 0.65, log-width80 0.28
+d = 8, season 16: 11 origins, fit 2.3 s, WIS 0.000471, cov80 0.86, log-width80 0.28
+d = 8, season 17: 10 origins, fit 4.0 s, WIS 0.000383, cov80 0.88, log-width80 0.27
+d = 8, season 18: 10 origins, fit 5.4 s, WIS 0.00123, cov80 0.57, log-width80 0.3
+d = 8, season 19: 10 origins, fit 5.6 s, WIS 0.000441, cov80 0.82, log-width80 0.26
+d = 8, season 20: 9 origins, fit 6.3 s, WIS 0.000652, cov80 0.72, log-width80 0.27
+d = 8, season 21: 10 origins, fit 8.6 s, WIS 0.00106, cov80 0.45, log-width80 0.28
+d = 8, season 22: 11 origins, fit 10.5 s, WIS 0.000832, cov80 0.5, log-width80 0.27
+d = 8, season 23: 8 origins, fit 12.8 s, WIS 0.000902, cov80 0.31, log-width80 0.27
+d = 8, season 24: 11 origins, fit 17.5 s, WIS 0.000476, cov80 0.98, log-width80 0.3
+d = 12, season 15: 10 origins, fit 1.5 s, WIS 0.000977, cov80 0.45, log-width80 0.31
+d = 12, season 16: 11 origins, fit 2.1 s, WIS 0.000429, cov80 1.0, log-width80 0.3
+d = 12, season 17: 10 origins, fit 3.1 s, WIS 0.000437, cov80 0.82, log-width80 0.31
+d = 12, season 18: 10 origins, fit 4.5 s, WIS 0.00117, cov80 0.55, log-width80 0.31
+d = 12, season 19: 10 origins, fit 9.1 s, WIS 0.000439, cov80 0.85, log-width80 0.28
+d = 12, season 20: 9 origins, fit 6.8 s, WIS 0.000644, cov80 0.83, log-width80 0.3
+d = 12, season 21: 10 origins, fit 11.1 s, WIS 0.00123, cov80 0.38, log-width80 0.3
+d = 12, season 22: 11 origins, fit 9.8 s, WIS 0.000875, cov80 0.48, log-width80 0.31
+d = 12, season 23: 8 origins, fit 17.2 s, WIS 0.0011, cov80 0.28, log-width80 0.31
+d = 12, season 24: 11 origins, fit 14.9 s, WIS 0.000474, cov80 0.98, log-width80 0.34
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: y has 261 samples but z has 260; using the last 260 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: y has 313 samples but z has 312; using the last 312 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: y has 365 samples but z has 364; using the last 364 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: y has 417 samples but z has 416; using the last 416 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: y has 469 samples but z has 468; using the last 468 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: y has 521 samples but z has 520; using the last 520 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: y has 573 samples but z has 572; using the last 572 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: y has 625 samples but z has 624; using the last 624 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: y has 677 samples but z has 676; using the last 676 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: y has 729 samples but z has 728; using the last 728 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: y has 261 samples but z has 259; using the last 259 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: y has 313 samples but z has 311; using the last 311 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: y has 365 samples but z has 363; using the last 363 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: y has 417 samples but z has 415; using the last 415 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: y has 469 samples but z has 467; using the last 467 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: y has 521 samples but z has 519; using the last 519 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: y has 573 samples but z has 571; using the last 571 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: y has 625 samples but z has 623; using the last 623 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: y has 677 samples but z has 675; using the last 675 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: y has 729 samples but z has 727; using the last 727 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: y has 261 samples but z has 258; using the last 258 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: y has 313 samples but z has 310; using the last 310 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: y has 365 samples but z has 362; using the last 362 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: y has 417 samples but z has 414; using the last 414 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: y has 469 samples but z has 466; using the last 466 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: y has 521 samples but z has 518; using the last 518 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: y has 573 samples but z has 570; using the last 570 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: y has 625 samples but z has 622; using the last 622 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: y has 677 samples but z has 674; using the last 674 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: y has 729 samples but z has 726; using the last 726 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: y has 261 samples but z has 256; using the last 256 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: y has 313 samples but z has 308; using the last 308 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: y has 365 samples but z has 360; using the last 360 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: y has 417 samples but z has 412; using the last 412 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: y has 469 samples but z has 464; using the last 464 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: y has 521 samples but z has 516; using the last 516 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: y has 573 samples but z has 568; using the last 568 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: y has 625 samples but z has 620; using the last 620 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: y has 677 samples but z has 672; using the last 672 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: y has 729 samples but z has 724; using the last 724 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: y has 261 samples but z has 254; using the last 254 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: y has 313 samples but z has 306; using the last 306 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: y has 365 samples but z has 358; using the last 358 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: y has 417 samples but z has 410; using the last 410 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: y has 469 samples but z has 462; using the last 462 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: y has 521 samples but z has 514; using the last 514 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: y has 573 samples but z has 566; using the last 566 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: y has 625 samples but z has 618; using the last 618 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: y has 677 samples but z has 670; using the last 670 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: y has 729 samples but z has 722; using the last 722 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: y has 261 samples but z has 250; using the last 250 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: y has 313 samples but z has 302; using the last 302 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: y has 365 samples but z has 354; using the last 354 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: y has 417 samples but z has 406; using the last 406 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: y has 469 samples but z has 458; using the last 458 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: y has 521 samples but z has 510; using the last 510 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: y has 573 samples but z has 562; using the last 562 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: y has 625 samples but z has 614; using the last 614 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: y has 677 samples but z has 666; using the last 666 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114
+┌ Warning: y has 729 samples but z has 718; using the last 718 y samples.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/preproc/types.jl:114

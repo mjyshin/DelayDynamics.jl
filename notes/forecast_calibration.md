@@ -3,7 +3,8 @@
 Status (2026-10-07): Phase 0 batch A done (log: [forecast_calibration_log.md](forecast_calibration_log.md)):
 the narrowing is reproduced; one-step calibration is fine; the spread grows too slowly with
 the horizon for $d \ge 6$. Phase 1 done: with `extend_phase` on, the cause is residual memory
-(H2), masked at lag 1; `extend_phase` prevents H1. Batch B running; then Phase 2 (F2/F3 first).
+(H2), masked at lag 1; `extend_phase` prevents H1. Batch B done: without `extend_phase` the full narrow-and-worse pattern appears at $d \ge 8$.
+Next: Phase 2 (F2/F3 first).
 Branch `fix/forecast-calibration`.
 Equations are LaTeX (`$…$`, `$$…$$`), for VS Code's Markdown preview.
 

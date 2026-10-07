@@ -103,3 +103,30 @@ central difference ($e^{\pm 0.05}$) with common random numbers.
   ratio of ~1.6 implied by the spread ratio 1.26 at $h = 4$. Part of the rest is probably the
   seasons themselves (a whole season's errors share the same driver $\eta$; Phase 0's season
   23 had coverage 0.12), which a one-season residual series understates.
+
+## 2026-10-07 — Phase 0, batch B (`extend_phase` off)
+
+Same as batch A with `DataSpace(propagate = 1, extend_phase = false)`. Tables
+`results/phase0_ext_off.tsv`, `results/phase0_summary_off.tsv`; figure `results/fig_phase0_off.png`.
+
+| $d$ | WIS ×10⁻⁴, on | off | 80% cov. $h = 4$, on | off | actual / forecast spread $h = 4$, on | off |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2 | 8.86 | 8.87 | 0.80 | 0.81 | 0.99 | 0.99 |
+| 3 | 7.53 | 7.52 | 0.89 | 0.90 | 0.86 | 0.86 |
+| 4 | 7.05 | 7.02 | 0.83 | 0.82 | 0.93 | 0.93 |
+| 6 | 6.89 | 6.86 | 0.66 | 0.69 | 1.20 | 1.20 |
+| 8 | 6.99 | 7.12 | 0.64 | 0.57 | 1.26 | 1.42 |
+| 12 | 6.78 | 7.67 | 0.64 | 0.58 | 1.26 | 1.57 |
+
+- **Without `extend_phase`, the full real-data pattern appears:** at $d \ge 8$ the intervals
+  are narrower and too narrow (spread ratio 1.42–1.57 at $h = 4$), **and** the WIS gets worse
+  ($d = 12$: 7.67 against 6.86 at $d = 6$). This matches Phase 1: the gain falls to 0.61 and the
+  memory grows ($\kappa_4 = 2.6$).
+- **With `extend_phase` (the default), large $d$ keeps its accuracy** and the overconfidence is
+  smaller (ratio 1.26). So `extend_phase` protects both accuracy and calibration at large $d$.
+- Selection (Eq. 8) again drifts down (8 → 4–6), in a stationary simulation.
+- For $d \le 4$ the two settings agree.
+
+**Decision.** Keep `extend_phase` on. The remaining overconfidence at $d \ge 6$ (spread ratio
+~1.2–1.26 at $h = 3$–4) is residual memory plus season-level error. Phase 2 first tests F2/F3:
+calibrate the spread at each horizon from earlier seasons' multi-step errors.

@@ -1,6 +1,9 @@
 # Forecast intervals across the delay dimension $d$ — context and plan
 
-Status: PLAN (2026-10-07). Nothing is implemented. Branch `fix/forecast-calibration`.
+Status (2026-10-07): Phase 0 batch A done (log: [forecast_calibration_log.md](forecast_calibration_log.md)):
+the narrowing is reproduced; one-step calibration is fine; the spread grows too slowly with
+the horizon for $d \ge 6$. Next: Phase 1 (H1 vs H2), batch B (`extend_phase` off).
+Branch `fix/forecast-calibration`.
 Equations are LaTeX (`$…$`, `$$…$$`), for VS Code's Markdown preview.
 
 ## 1. The problem

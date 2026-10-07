@@ -1,0 +1,3 @@
+(tag = "user_d2", seasons = 10, obs_noise = 0.05, d_y = 2, m_epi = 2, t_fit = 55.234119416, clock_flux = 0.007291098791158891, clock_even = 0.0004410421809130031, curl = 0.14013089045273192, U_sd_within_week = 4.0296724834373805, sd_Ueff = 4.013596550481684, sd_logd = 0.12195479101093541, size_cor = -0.25384697165145576, acf1 = [-0.09, -0.11], var_ratio = [1.33, 1.28], l_U = [15.52, 2.19, 1.37, 1.35])
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308

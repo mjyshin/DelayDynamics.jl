@@ -5,8 +5,8 @@ Forward plan only. The idea, theory, and current estimators are in
 ideas are in [quasipotential_log.md](quasipotential_log.md). Scripts and tables are in
 `experiments/quasipotential/`. This branch may not merge.
 
-Status (2026-10-07): Stages 1–1d done; Stage 2 Lorenz and synthetic SIRS done. Next: the flu
-data.
+Status (2026-10-07): Stages 1–1d done; Stage 2 Lorenz, synthetic SIRS, and the user's SIRS
+simulation done. Next: see Section 7 (memory-robust variant; measurement noise).
 
 ## 1. Goal and scope
 
@@ -71,8 +71,10 @@ Take `emb.z` (PCA to 90% variance) from:
   delay-coordinate memory remains (variance ratios 2–5);
 - ~~synthetic SIRS~~ done (log): pull 4–10%, transport 34–38%, circulation 54–60%; seasonal
   story through the weeks; larger seasons sit higher; little memory;
-- **the flu data, with the clock (next).** Same pipeline as `stage2_sirs.jl`, with the
-  robust (mean-flux) transport. Data: the user's weekly flu series and epidemic week.
+- ~~the user's SIRS simulation~~ done (log): deterministic ODE with a smooth driver and
+  observation noise; real split ≈ 89% transport, 10% circulation, no landscape; with
+  `d = 2` observation noise fakes an 88% landscape; `U` not interpretable (slow driver);
+- the flu data, when available, with the same pipeline (`d ≈ 6`).
 
 Outputs:
 
@@ -176,16 +178,16 @@ model** fit to the increments, so the model has a defined law. Two objections st
 
 ## 7. Open questions
 
-1. Choosing the noise model on real data: by marginal likelihood, by a held-out log score,
+1. **Memory-robust variant.** When the randomness is a slow driver (the user's simulation)
+   rather than white noise, the even drift is not `𝐃∇log ρ + ∇·𝐃`. Options: coarse-grain time
+   (fit lag `k` beyond the driver's memory), or treat the driver as a hidden state. Which
+   parts of the split survive? (Flux and transport do, empirically.)
+2. **Measurement noise.** It fakes a landscape in quiet periods. Options: a longer window
+   (works here), smoothing `log y` before embedding, or a noise term in the model.
+3. Choosing the noise model on real data: by marginal likelihood, by a held-out log score,
    or by how much the landscape changes with and without the `∇·𝐃̂` term?
-2. Edge shrinkage makes walls too low. Is a less-shrinking drift prior worth testing (for
-   example a linear mean function in the drift GP), or is it enough to flag low-data regions?
-3. Delay-coordinate memory (Lorenz): can `𝐃̂` be calibrated from multi-step residual
-   variance, or must `U` be reported up to a scale? (SIRS showed little memory.)
-4. `U`'s gradient GP: some lengthscales sit at the lower bound. Is that real fine structure
-   or noise? A held-out check of `Û` (for example on a refit to half the seasons) would tell.
-5. For flu: reporting noise looks like landscape (Lorenz). Is it worth a measurement-noise
-   model (for example fitting on smoothed `log y`), or only a caution?
+4. Edge shrinkage makes walls too low. A less-shrinking drift prior, or flag low-data regions?
+5. `U`'s gradient GP: some lengthscales sit at the lower bound. Real fine structure or noise?
 
 ## References
 

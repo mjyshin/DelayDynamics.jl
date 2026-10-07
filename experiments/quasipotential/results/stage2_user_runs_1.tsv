@@ -1,0 +1,2 @@
+tag	seasons	obs_noise	d_y	m_epi	t_fit	clock_flux	clock_even	curl	U_sd_within_week	sd_Ueff	sd_logd	size_cor	acf1	var_ratio	l_U
+user_d2	10	0.05	2	2	55.2	0.00729	0.000441	0.14	4.03	4.01	0.122	-0.254	[-0.09, -0.11]	[1.33, 1.28]	[15.52, 2.19, 1.37, 1.35]

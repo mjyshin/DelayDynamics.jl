@@ -1,0 +1,9 @@
+(tag = "user_d6", seasons = 10, obs_noise = 0.05, d_y = 6, m_epi = 2, t_fit = 62.489471375, clock_flux = 0.007291079910331427, clock_even = 0.0004409810565021677, curl = 0.24407004635598772, U_sd_within_week = 1.3592759427721286, sd_Ueff = 1.3716102935730992, sd_logd = 0.12082471119112093, size_cor = 0.2905627934952181, acf1 = [0.01, 0.25], var_ratio = [0.65, 1.13], l_U = [2.85, 1.2, 2.01, 0.76])
+(tag = "user_d2_clean", seasons = 10, obs_noise = 0.0, d_y = 2, m_epi = 2, t_fit = 29.905328416, clock_flux = 0.007291098532493731, clock_even = 0.00044104561902147903, curl = 0.5813195803253182, U_sd_within_week = 2.018517288291114, sd_Ueff = 1.976206508851396, sd_logd = 0.6291543413834553, size_cor = 0.8762264323297639, acf1 = [0.79, 0.79], var_ratio = [2.64, 2.6], l_U = [2.75, 1.07, 1.05, 0.66])
+(tag = "user_d2_30", seasons = 30, obs_noise = 0.05, d_y = 2, m_epi = 2, t_fit = 352.189840125, clock_flux = 0.007291113289455275, clock_even = 0.00044103470566916577, curl = 0.12168146004946565, U_sd_within_week = 4.749539352960001, sd_Ueff = 4.763080290389509, sd_logd = 0.07396298828759101, size_cor = 0.12097967020130732, acf1 = [-0.05, -0.06], var_ratio = [1.54, 1.51], l_U = [17.92, 1.84, 1.45, 0.96])
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308
+┌ Warning: PCAReducer selected 1 component(s) (min_components=2); flooring to 2 — pass min_components=1 to allow a lower-dimensional (even 1-D) output.
+└ @ DelayDynamics ~/.julia/dev/DelayDynamics/src/encoding/fit.jl:308

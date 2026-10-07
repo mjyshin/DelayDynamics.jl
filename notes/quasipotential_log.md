@@ -460,3 +460,51 @@ Results (`n` = 13 or 26 seasons, 2 seeds):
 **Decisions.** Use the robust (mean-flux) transport for the seasonal story; keep `ψ` only as
 an optional refinement for shape changes. Next: the flu data.
 
+## 2026-10-07 — Stage 2 on the user's SIRS simulation
+
+Source: the user's notebook `phase-predict/src/sirs/sirs copy.ipynb`, copied into
+`user_sirs.jl` (same model and defaults). It is a **deterministic** SIRS ODE (`Rodas5`), driven
+by a smooth GP shock `η(t)` on `R₀(t)` (Matern-5/2, lengthscale 6.5 weeks, `σ = 0.05`), with iid
+**observation** noise on `log y` (5% of its sd), weekly, 10 seasons after a 10-season burn-in.
+The week `w` resets at the minimum of `R₀` (the trough). Embedding as in the user's pipeline:
+`[log y; cos(2π(w − 1)/52)]`, each with its own `reduce_delay` PCA. Script `stage2_user.jl`;
+tables `results/stage2_user*.tsv`; figures `results/fig_sirs_user_*.png`.
+
+This system breaks the method's main assumption: its random part is a slow hidden driver
+(memory ~6.5 weeks) plus measurement noise, not white-noise kicks.
+
+| run | seasons | obs. noise | `d` (log y) | pull | transport | circulation | transport check | lag-1 acf | var ratio | `Û` sd in week | size vs `Û` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| R1 | 10 | 0.05 | 2 | 0.88 | 0.10 | 0.03 | 0.30 | −0.09, −0.11 | 1.3, 1.3 | 4.0 | −0.25 |
+| R2 | 10 | 0.05 | 6 | 0.005 | 0.89 | 0.10 | 0.08 | 0.01, 0.25 | 0.7, 1.1 | 1.4 | +0.29 |
+| R3 | 10 | 0 | 2 | 0.001 | 0.89 | 0.11 | 0.08 | 0.79, 0.79 | 2.6, 2.6 | 2.0 | +0.88 |
+| R4 | 30 | 0.05 | 2 | 0.88 | 0.09 | 0.03 | 0.26 | −0.05, −0.06 | 1.5, 1.5 | 4.8 | +0.12 |
+
+(shares are the robust split; clock clean in every run: flux error 0.7%, even 0.04%)
+
+- **The 88% "landscape" with `d = 2` is observation noise.** It vanishes without the noise
+  (R3) or with a 6-week window (R2), whose PCA averages it out. In the trough weeks the true
+  motion is tiny, so the noise's time-symmetric bounce-back is all the split sees (figure
+  `user_d2`: pull ≈ 100% in weeks 0–18 and 45–52, `Û` jumping by ±20). More data (R4) does not
+  remove it: it is a bias, not noise.
+- **The real decomposition** (R2, R3, which agree): ~89% seasonal transport, ~10%
+  circulation, essentially no landscape pull. The season carries the epidemic around; there
+  are no random kicks for a restoring pull to balance. The transport check is the cleanest
+  so far (0.08).
+- **Memory.** Without observation noise the one-step residuals have lag-1 autocorrelation
+  0.79 and variance ratio 2.6: the slow driver. With observation noise, its negative bounce
+  nearly cancels this, so the series *looks* close to Markov (R1) when it is not.
+- **`U` is not interpretable here.** Its spread depends on the window (4.0 at `d = 2`, 1.4 at
+  `d = 6`), the leftover curl reaches 58% (R3), and the season-size relation flips sign
+  between runs and vanishes with more data (R4: +0.12). With a slow driver instead of white
+  noise, `U = −log ρ` has no link to the even drift.
+
+**Decisions.**
+
+1. For the user's pipeline: the `d = 2` window lets observation noise dominate the trough.
+   For this analysis use `d ≈ 6` (or handle measurement noise explicitly).
+2. Report flux, seasonal transport, and circulation for this kind of data; do not report `U`
+   when the residual diagnostics show memory (lag-1 acf or variance ratio far from 0 and 1).
+3. A check worth adding to every run: the residual diagnostics **with** a noise-free control
+   when one is available, because observation noise can mask memory.
+

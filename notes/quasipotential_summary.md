@@ -9,7 +9,7 @@ LaTeX (`$…$`, `$$…$$`), for VS Code's Markdown preview. The other two write-
 
 Scripts, result tables, and figures are in `experiments/quasipotential/`.
 
-Last updated: 2026-10-07 (synthetic SIRS done; robust seasonal transport).
+Last updated: 2026-10-07 (the user's SIRS simulation; practical rules).
 
 ---
 
@@ -268,7 +268,31 @@ Details and tables: [quasipotential_log.md](quasipotential_log.md).
 
   Figure: `experiments/quasipotential/results/fig_sirs_s1_26.png`.
 
-## 7. Next
+- **The user's SIRS simulation** (deterministic, driven by a smooth random shock on
+  $\mathcal R_0(t)$, with measurement noise). Here the randomness is a *slow driver*, not
+  white-noise kicks, which breaks the assumption behind $U$. What the method still finds,
+  consistently: the epidemic drift is about **89% seasonal transport and 10% circulation,
+  with no landscape pull**. The season carries the epidemic around its loop; nothing random
+  needs to be pulled back. Two practical lessons:
+  - with a 2-week window, **measurement noise fakes a landscape**: in the quiet trough
+    weeks its back-and-forth looks the same in both time directions, so it reads as
+    "pull" (88%!). A 6-week window averages it out;
+  - measurement noise can **hide memory**: without it, the residuals of the slow driver are
+    strongly correlated from week to week (0.79).
 
-The flu data, with the same pipeline as the synthetic SIRS. See the plan for the open
-questions (noise model, edge shrinkage, reporting noise).
+  Figures: `fig_sirs_user_d6.png` (the real picture), `fig_sirs_user_d2.png` (the artifact).
+
+## 7. Practical rules so far
+
+1. Use time reversal with the chord correction for the split; it needs no density estimate.
+2. Feed the season as a delay-embedded clock; check that it comes out as pure flux.
+3. Report seasonal transport as the mean flux of each week, $\mathbf u(\theta) = \mathbb E[\mathbf v\mid\theta]$.
+4. Check the residuals for memory (lag-1 autocorrelation near 0; variance ratio near 1). If
+   they show memory, report flux, transport and circulation, but not $U$.
+5. Watch for measurement noise: it reads as landscape in quiet periods. Use a window long
+   enough to average it out.
+
+## 8. Next
+
+Open questions in the plan: a memory-robust variant (for slow drivers like the user's
+simulation), and handling measurement noise. Then the flu data, when available.

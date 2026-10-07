@@ -178,16 +178,19 @@ model** fit to the increments, so the model has a defined law. Two objections st
 
 ## 7. Open questions
 
-1. **Memory-robust variant.** When the randomness is a slow driver (the user's simulation)
-   rather than white noise, the even drift is not `𝐃∇log ρ + ∇·𝐃`. Options: coarse-grain time
-   (fit lag `k` beyond the driver's memory), or treat the driver as a hidden state. Which
-   parts of the split survive? (Flux and transport do, empirically.)
+1. **Memory-robust variant.** When the randomness is a slow driver (the user's simulation),
+   the even drift is about 0 although the cycle is stable: the restoring effect acts through
+   velocity. Options: a Markov state that includes velocity (second-order dynamics) or the
+   driver; a time step longer than the driver's memory. Test on the user's simulation, where
+   the driver is known.
 2. **Measurement noise.** It fakes a landscape in quiet periods. Options: a longer window
-   (works here), smoothing `log y` before embedding, or a noise term in the model.
-3. Choosing the noise model on real data: by marginal likelihood, by a held-out log score,
-   or by how much the landscape changes with and without the `∇·𝐃̂` term?
-4. Edge shrinkage makes walls too low. A less-shrinking drift prior, or flag low-data regions?
-5. `U`'s gradient GP: some lengthscales sit at the lower bound. Real fine structure or noise?
+   (works), smoothing `log y` before embedding, or a noise term in the model.
+3. **Covariates.** A deterministic covariate first (expected to behave like the clock), then
+   a random external one (temperature-like), then counterfactual paths. Mobility-like
+   feedback covariates need causal assumptions: out of scope for the split itself.
+4. Choosing the noise model on real data (marginal likelihood, held-out log score, or the
+   change with and without the `∇·𝐃̂` term).
+5. Edge shrinkage makes walls too low: a less-shrinking drift prior, or flag low-data regions.
 
 ## References
 

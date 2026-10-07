@@ -9,7 +9,7 @@ LaTeX (`$…$`, `$$…$$`), for VS Code's Markdown preview. The other two write-
 
 Scripts, result tables, and figures are in `experiments/quasipotential/`.
 
-Last updated: 2026-10-07 (the user's SIRS simulation; practical rules).
+Last updated: 2026-10-07 (interpretation of the framework; no-week and covariate questions).
 
 ---
 
@@ -292,7 +292,65 @@ Details and tables: [quasipotential_log.md](quasipotential_log.md).
 5. Watch for measurement noise: it reads as landscape in quiet periods. Use a window long
    enough to average it out.
 
-## 8. Next
+## 8. Interpretation: what the framework is, and what it is not
 
-Open questions in the plan: a memory-robust variant (for slow drivers like the user's
-simulation), and handling measurement noise. Then the flu data, when available.
+**The robust core is the time-reversal split, not the potential.** Splitting each fitted
+drift into its time-odd part $\mathbf v$ (flux: the arrow of time) and its time-even part
+$\mathbf g$ held up in every test, including a deterministic system with a smooth driver,
+Lorenz, and incidence without the week. Seasonal transport $\mathbf u(\theta) = \mathbb E[\mathbf v\mid\theta]$
+is robust and checkable against the data.
+
+**The potential is the strong claim.** Reading $U = -\log\rho$ off the even drift uses
+$\mathbf g = \mathbf D\nabla\log\rho + \nabla\cdot\mathbf D$, which needs three conditions:
+
+1. the coordinates are Markov, with white-noise kicks (check: residual autocorrelation near 0,
+   variance ratio near 1);
+2. the sampling is fine enough for the path's curvature (or the chord correction is applied);
+3. measurement noise is small compared with the true motion.
+
+When these hold, the shape of $U$ is recovered (walls too flat at the edges). When they
+fail, the diagnostics say so, and $U$ should not be reported.
+
+**Where the randomness lives decides what can be read:**
+
+| Source of randomness | Example | What the split shows |
+| --- | --- | --- |
+| white kicks | fast environmental shocks, demographic noise | a meaningful landscape (small for epidemics: 5–10% in synthetic SIRS) |
+| slow driver | smooth shocks on $\mathcal R_0(t)$ (the user's simulation) | mostly transport and circulation; the landscape is invisible at first order |
+| measurement noise | reporting noise | a fake landscape in quiet periods |
+
+Real flu likely mixes all three, so the diagnostics are essential.
+
+**Why a slow driver hides the landscape.** The seasonal cycle can be stable (deviations die
+out), yet the even drift is about 0. With a smooth driver, the current position barely
+predicts the next step; the deviation's *velocity* does. The restoring effect acts through
+velocity, a second-order effect that a first-order drift $\boldsymbol\mu(z)$ cannot see. The
+descriptive landscape $U(\tilde z\mid\theta) = -\log\rho(\tilde z\mid\theta)$ still exists; reaching it
+needs a Markov state (add the velocity or the driver) or a time step longer than the driver's
+memory.
+
+**Without the week.** The flux still carries the season (the split, read by the true week,
+barely changes), but the embedding holds only about half to two-thirds of the phase, and the
+missing part acts as hidden memory. The method cannot then name "transport" by itself: the
+season is part of one self-driven loop. Feeding the week is a choice about interpretation.
+
+**Covariates and counterfactuals.** A known, deterministic covariate behaves like the clock
+(pure flux of its own; conditional landscape $U(\tilde z\mid c)$; transport = how the cloud moves
+as $c$ changes), so the split attributes a covariate's effect to a part of the motion. A random
+external covariate (temperature) must be fed in, or it acts as hidden memory; counterfactuals
+then simulate $\boldsymbol\mu(z, c)$ under another path of $c$, trustworthy only within the observed
+range of $c$. A feedback covariate (mobility) is part of the state: "setting" it is an
+intervention, which needs causal assumptions a fitted drift cannot supply. Counterfactual
+simulation belongs to the forecasting model; the split interprets the same fitted drift.
+
+**For epidemics, the quasipotential view is mostly a flux view.** In every epidemic test,
+flux (transport plus circulation) is 90% or more of the motion. The most informative outputs:
+the seasonal transport curve $\mathbf u(\theta)$; the circulation share by week (the epidemic's
+own dynamics, dominant in the decline); the pull share (restoring, mainly in the trough); and
+the atypicality of a season from $U$, only when the diagnostics pass.
+
+## 9. Next
+
+Open questions in the plan: a memory-robust variant (Markov state with velocity or driver;
+coarser time step), handling measurement noise, and covariates (a deterministic one first,
+then a random external one). Then the flu data, when available.

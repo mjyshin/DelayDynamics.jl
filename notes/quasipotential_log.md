@@ -3,7 +3,7 @@
 Dated record of results, decisions, and dropped ideas, oldest first. New entries go at the
 end. The current method and the theory are in
 [quasipotential_summary.md](quasipotential_summary.md); the forward plan is in
-[quasipotential.md](quasipotential.md). Scripts and result tables are in
+[quasipotential_plan.md](quasipotential_plan.md). Scripts and result tables are in
 `experiments/quasipotential/`.
 
 Errors are relative RMS errors against the exact field, on held-out stationary points,

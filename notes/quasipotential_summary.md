@@ -3,7 +3,7 @@
 Living overview of the idea, the theory, and how each function is estimated. Update it as
 the work moves on. The other two write-ups:
 
-- [quasipotential.md](quasipotential.md): the forward plan (next stages, gates, risks);
+- [quasipotential_plan.md](quasipotential_plan.md): the forward plan (next stages, gates, risks);
 - [quasipotential_log.md](quasipotential_log.md): dated results, decisions, and dropped
   ideas.
 

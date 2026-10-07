@@ -19,6 +19,44 @@ decomposition tells which part of the motion is a pull toward typical states, wh
 seasonal forcing, and which part is intrinsic circulation. This is a step toward
 interpretable ML forecasting. Better rollouts and forecasts are later aims (Stage 0).
 
+**Scope (2026-10-07).** This is a standalone experiment. Its only input is the output of
+`Embedding(...)`: the series `z_t = emb.z` (`m × n`), plus the week covariate `w_t` for
+seasonal data. It does not use `Propagator`, `Decoder`, or `Dynamics`. It does not try to fit
+the package framework. Experiment scripts fit the GPs directly (AbstractGPs /
+HeteroscedasticGPs).
+
+## 1b. Two routes from `z_t` to a quasipotential
+
+Both routes start the same way: regress the increments `Δz_t/Δt` on `z_t` (and `w_t`) with a
+GP. This gives the drift `b̂(z)`. The residual covariance gives the diffusion
+`𝐃̂(z) ≈ Cov(Δz)/(2Δt)`. Then:
+
+**Route A — landscape + flux, at the actual noise level** (Section 2). Estimate the density
+`ρ̂` of the cloud, set `U = −log ρ̂`, and get the flux as the rest of the drift:
+`Ĵ/ρ̂ = b̂ − 𝐃̂∇log ρ̂ − ∇·𝐃̂`. Exact for any noise level. It needs a density estimate, which
+needs much data when `m > 2`.
+
+**Route B — Freidlin–Wentzell quasipotential `U₀`, from the drift only.** Use the convention
+`dz = b dt + √(2ϵ) dW`, so `ρ ≈ exp(−U₀/ϵ)` as `ϵ → 0`. Then `b = −∇U₀ + ℓ` with `∇U₀·ℓ = 0`.
+This is the same as the Hamilton–Jacobi equation `|∇U₀|² + b·∇U₀ = 0`. To learn it, give
+`U₀` a flexible form (a neural network or an RKHS function), set `ℓ = b̂ + ∇U₀`, and minimize
+`Σᵢ (∇U₀(zᵢ)·ℓ(zᵢ))²` with `U₀ ≥ 0`. Lin, Li & Ren (2021) fit both terms jointly from
+trajectory data, with loss `‖Δz/Δt − (−∇U₀ + ℓ)‖² + λ(∇U₀·ℓ)²`. Route B needs no density.
+It is a non-linear fit, so it needs an optimizer.
+
+**What each route shows.**
+
+- Route A: where the system spends its time (valleys of `U`) and how it circulates.
+- Route B: the cost to push the system off its usual path. On a limit cycle or a chaotic
+  attractor, `U₀` is flat (≈ 0) on the attractor. It carries information only away from
+  the attractor, for example the barrier height to an unusual season. Kramers/Arrhenius
+  gives that rate as `≈ exp(−ΔU₀/ϵ)`.
+- Check: as the noise gets small, `U ≈ U₀/ϵ`. On the 2-D test systems, the two routes must
+  agree in that limit.
+
+Recommendation: do Route A first (closed form after the GP fits, so it is easy to check).
+Do Route B on the same data in `m = 2`.
+
 ## 2. Correct mathematics (corrections to the source note)
 
 The source note mixes two different decompositions. This plan uses the exact one.
@@ -59,10 +97,8 @@ ODE/SDE solver is needed in the training loop.
 
 ## 2b. Seasonal data: the time in the period as a covariate
 
-The flu pipeline already gives the propagator the epidemic week `w` as an exogenous row of
-`y`. It is not reduced, it enters the GP inputs through `extend_phase`, and the rollout takes
-its future values from `yt`. So the fitted drift is already `b(z, w)`. The landscape uses
-the same covariate. `w` does not need to be periodic. It is a covariate, so week 53 is only
+The flu forecasts already use the epidemic week `w` as a covariate. Here the drift GP takes
+`(z, w)` as input, so the drift is `b(z, w)`. The landscape uses the same covariate. `w` does not need to be periodic. It is a covariate, so week 53 is only
 a rare value.
 
 **Conditional landscape.** `w` moves deterministically (`dw/dt = 1` per week). Assume each
@@ -154,9 +190,11 @@ Steps:
 1. Simulate with StochasticDiffEq.jl (`SDEProblem`, `EM()` at fine `dt`), sample at a
    coarse `Δt`.
 2. Estimate `ρ̂` and `∇log ρ̂` (Section 5).
-3. Estimate `b̂` and `𝐃̂` from increments: `b̂ ≈ E[Δz]/Δt`, `𝐃̂ ≈ Cov(Δz)/(2Δt)`. Use the
-   existing phase delta propagator GPs (`z' = z + f(z)`) for this.
-4. Compute the flux `Ĵ/ρ̂ = b̂ − 𝐃̂∇log ρ̂ − ∇·𝐃̂`. Compare with the truth.
+3. Estimate `b̂` and `𝐃̂` from increments: `b̂ ≈ E[Δz]/Δt`, `𝐃̂ ≈ Cov(Δz)/(2Δt)`. Fit a
+   heteroscedastic GP on `z → Δz` directly.
+4. Route A: compute the flux `Ĵ/ρ̂ = b̂ − 𝐃̂∇log ρ̂ − ∇·𝐃̂`. Compare with the truth.
+   Route B: fit `U₀` and `ℓ`. Compare with the exact `U₀` (for the linear SDE,
+   `U₀ = ϵ·½zᵀΣ⁻¹z`).
 5. Vary `Δt`. The Euler estimate of `b` has `O(Δt)` bias. Find the largest `Δt` where the
    flux is still correct, and compare it with weekly sampling relative to the flu time
    scale.
@@ -165,7 +203,7 @@ Gate: the flux error is small at the `Δt` that matches our data. If not, stop h
 
 ### Stage 2 — diagnostic on real embeddings (aim a)
 
-Take a fitted `DataSpace`/`PhaseSpace` (PCA reducer, `m = 2` first) on:
+Take `emb.z` from `Embedding(...)` (PCA reducer, `m = 2` first) on:
 
 - Lorenz `x` with observation noise (no covariate);
 - synthetic seasonally forced SIRS (log y), with season week `w`;
@@ -179,9 +217,10 @@ the seasonal-transport and circulation arrows. Report, for each week, the share 
 in each of the three parts. This gives the seasonal story. For example: is the onset
 mostly seasonal transport, and is the peak mostly circulation?
 
-This needs no new model. It re-uses fitted GPs and adds a density estimate. The phase
-propagator does not accept `w` as an input (`PhaseSpace` has no `extend_phase`), so the stage
-script fits HeteroscedasticGPs on `(w, z) → Δz` directly. The package does not change.
+Route B on the same data: plot `U₀` around the attractor. For the flu data, look at the
+barrier between a typical season and an unusual one.
+
+The script fits HeteroscedasticGPs on `(w, z) → Δz` directly. The package does not change.
 
 Gate: the pictures are stable across bandwidths (`h_z`, `h_w`) and refits. If the parts
 change a lot with the bandwidth, the picture is not useful.
@@ -195,21 +234,17 @@ With `w`, condition `ρ̂` on `w` and add the seasonal-transport term `∇φ/ρ�
 
 1. Fit `A` by exact GP regression on `ρ̂·(Δz/Δt − 𝐃̂∇log ρ̂ − ∇·𝐃̂)`. Use the induced derivative
    kernel. Noise from the existing heteroscedastic fit.
-2. Simulate with StochasticDiffEq.jl: drift `b`, diffusion from the existing noise model
-   (copula-correlated noise gives a full `σ(z)`). Decode with the existing `Decoder`.
-3. Compare with the current phase delta propagator on held-out data:
-   - WIS and 50/80/95% coverage at horizons 1–4;
+2. Simulate with StochasticDiffEq.jl: drift `b`, diffusion `σ(z)` from `𝐃̂`.
+3. Compare in `z` with a plain GP drift model (no structure) on held-out `z_t`:
+   - log score and 50/80/95% coverage at horizons 1–4;
    - long-run stationary law (energy distance to the training cloud) and the ACF;
    - **the key test**: one atypical season (attack rate ~1.5–1.8×). Does coverage drop
      compared to the current model?
 
-Gate (aim c): no loss in coverage on the atypical season, and WIS no worse elsewhere.
-Gate (aim b): long rollouts stay on the cloud where the current model drifts off.
+Gate (aim c): no loss in coverage on the atypical season, and scores no worse elsewhere.
+Gate (aim b): long rollouts stay on the cloud where the plain model drifts off.
 
-### Stage 4 — integration (only if a gate passes)
-
-A new phase propagator spec beside `DeltaMode`/`ValueMode`. Name and keywords follow the
-keyword naming rule. Its own review and sign-off, as for other new options.
+Integration with the package is out of scope. Decide it only if a gate passes.
 
 ## 5. Dependencies (CONTRIBUTING.md: use standard packages)
 
@@ -221,14 +256,16 @@ keyword naming rule. Its own review and sign-off, as for other new options.
 | Derivative (div-free) GP kernels | to research | Check JuliaGPs for derivative kernels first. Reference: Berlinghieri et al., "Gaussian processes at the Helm(holtz)", ICML 2023 (curl-free + div-free GP kernels); Jidling et al. 2017, linearly constrained GPs. |
 | Gradients of `ρ̂`, `𝐃̂` | existing AD (Zygote) | Not ForwardDiff through `cholesky`. |
 | Training through a solver | not needed | Increment regression avoids it. SciMLSensitivity.jl only if Stage 3 needs trajectory matching. |
+| Route B fit (`U₀`, `ℓ`) | Lux.jl + Optimisers.jl (or Optim.jl) | Non-linear least squares with a penalty. Both are already used in the ecosystem. |
 
 ## 6. Known risks
 
 - `ρ̂` near the edge of the cloud: `∇log ρ̂` grows large and `1/ρ̂` blows up. The model needs a
   floor or a tempered density. Any floor needs an empirical stress test before we keep it.
 - Weekly `Δt` may be too coarse for a continuous-time drift (Stage 1 measures this).
-- The phase SDE ignores that the current pipeline re-encodes `z` from forecast `y`. A phase
-  model must decode `y` at the end only, as the phase propagators already do.
+- `z_t` comes from overlapping delay windows, so its increments are not exactly Markov. The
+  noise is correlated from step to step, which biases `𝐃̂`. Check the autocorrelation of the
+  residuals. If it is large, fit on every k-th step.
 - No missing data may cross into the submodules (filter upstream).
 
 ## 7. Open questions for the user
@@ -248,4 +285,8 @@ keyword naming rule. Its own review and sign-off, as for other new options.
 - Zhou, Aliyu, Aurell & Huang, "Quasi-potential landscape in complex multi-stable systems",
   J. R. Soc. Interface (2012).
 - Berlinghieri et al., "Gaussian processes at the Helm(holtz)", ICML (2023).
+- Lin, Li & Ren, "A data driven method for computing quasipotentials", MSML (2021). (Check
+  the exact citation before use.)
+- Heymann & Vanden-Eijnden, "The geometric minimum action method", CPAM (2008). This is the
+  classical solver for `U₀` when `b` is known.
 - Jidling, Wahlström, Wills & Schön, "Linearly constrained Gaussian processes", NeurIPS (2017).

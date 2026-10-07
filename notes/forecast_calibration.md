@@ -1,0 +1,151 @@
+# Forecast intervals across the delay dimension $d$ — context and plan
+
+Status: PLAN (2026-10-07). Nothing is implemented. Branch `fix/forecast-calibration`.
+Equations are LaTeX (`$…$`, `$$…$$`), for VS Code's Markdown preview.
+
+## 1. The problem
+
+In the forecasting pipeline (`Dynamics` with `DataSpace`, `prop_mode = JointMode()`), a larger
+delay dimension $d$ gives **narrower** prediction intervals but **less accurate** forecasts.
+Prequential (expanding-window) evaluation therefore picks a small $d$. That is a loss: a
+longer window should filter measurement noise better. And the intervals should not shrink,
+because the future of the signal is uncertain.
+
+## 2. How a forecast is made now
+
+Each rollout step (`simple_data_step!`, `src/dynamics/step.jl`):
+
+1. draw $y'$ from the GP's predictive distribution at the current phase point $z_t$,
+   **independently** of earlier steps (`_rand_single`, `src/propagation/predict.jl`);
+2. write $y'$ into the delay window;
+3. re-encode $z_{t+1}$ from the window (`predict_step!`), and repeat.
+
+The one-step model is
+
+$$
+y_{t+1} = f(z_t) + \varepsilon_{t+1}, \qquad \varepsilon_{t+1} \sim \mathcal N\big(0, \sigma^2(z_t)\big),
+$$
+
+with $f$ and $\sigma^2$ fitted by the heteroscedastic GP to one-step pairs $(z_t, y_{t+1})$.
+
+## 3. Hypotheses: why the intervals shrink with $d$
+
+**H1. The noise term mixes two kinds of noise, and $d$ decides how it behaves.** The fitted
+$\varepsilon$ lumps together
+
+- **measurement noise**: it should *not* change the future (the true state did not move);
+- **process noise**: it *should* change the future (a real shock carries forward).
+
+The rollout writes every sampled $\varepsilon$ into the window, as if it were real. How much it
+then moves the next prediction is the **feedback gain**
+
+$$
+g_d = \frac{\partial\, \mathbb E[y_{t+1} \mid z_t]}{\partial y_t},
+$$
+
+taken through the encoder. With a short window, $y_t$ is a large part of $z_t$: $g_d$ is large,
+sampled shocks build up, and the model behaves as if all noise were process noise. With a long
+window, PCA spreads its weight over $d$ lags: $g_d$ is small, sampled shocks are averaged away,
+and the model behaves as if all noise were measurement noise. The forecast fan then stops
+widening with the horizon.
+
+**H2. Residual memory.** One-step errors are correlated in time. If $r_t$ are the one-step
+residuals, the variance of their sum over $k$ steps is
+
+$$
+\operatorname{Var}\Big(\sum_{j=1}^{k} r_{t+j}\Big) = k\,\operatorname{Var}(r)\cdot \kappa_k,
+\qquad \kappa_k = 1 + \frac{2}{k}\sum_{j=1}^{k-1} (k - j)\,\operatorname{corr}(r_t, r_{t+j}),
+$$
+
+and independent sampling assumes the variance ratio $\kappa_k = 1$. Measured in phase space
+(quasipotential branch, `notes/quasipotential_log.md`): lag-1 autocorrelation up to 0.8, and
+$\kappa_6$ of 2.6 on the user's noise-free SIRS simulation, up to 5 on Lorenz. In the user's
+simulation without the clock, $\kappa$ **grew with $d$** (about 1.3 at $d = 6$, about 3.3 at
+$d = 12$). Positive memory means an error made this week persists, so multi-step errors grow
+faster than independent sampling assumes.
+
+**H3. The noise is underestimated, more at large $d$.** Consecutive training inputs share
+$d - 1$ values, so the training pairs are strongly correlated, and the GP overcounts its
+information. More input dimensions also let it fit the training data more closely. Both make
+$\hat\sigma^2$ too small. This is consistent with the known Lorenz coverage gap
+(`docs/src/coupled_noise.md`, §4: held-out 90% coverage 0.86–0.88 against 0.991 by exact
+LOO, "likely correlated residuals").
+
+**H4. Accuracy drops for a separate reason.** A GP with ~500 points in more input
+dimensions has fewer near neighbours for each new point, and a longer window lags behind fast
+changes.
+
+Together: the model trusts itself more (H1–H3) exactly when it should trust itself less (H4).
+
+## 4. Plan
+
+Keep compute small: one Julia process, BLAS threads = 1. State the plan before each run.
+Experiments in `experiments/forecast_calibration/`, with their own environment.
+
+**Test data.** The user's SIRS simulation (`phase-predict/src/sirs/sirs copy.ipynb`; a copy
+is `experiments/quasipotential/user_sirs.jl` on the quasipotential branch): a deterministic
+ODE driven by a smooth shock on $\mathcal R_0(t)$, plus iid measurement noise on $\log y$. The
+truth is known, and measurement noise and process noise can be switched separately. Then
+Lorenz (the documented coverage gap).
+
+### Phase 0 — reproduce
+
+$d \in \{2, 3, 4, 6, 8, 12\}$, the user's pipeline (`Dynamics`, `DataSpace`, `JointMode`, clock
+row), prequential expanding origins (~20 origins), horizons 1–8. Report, for each $d$: WIS,
+50/80/95% coverage, and mean interval width by horizon. Gate: the shrink-and-worsen pattern
+appears.
+
+### Phase 1 — find the mechanism (each hypothesis measured separately)
+
+1. **H3, one-step calibration:** coverage and PIT at horizon 1; fitted $\hat\sigma^2$ against the
+   held-out one-step error variance; in-sample against held-out one-step error.
+2. **H2, memory:** residual autocorrelation and $\kappa_k$ for $k = 1, \dots, 8$, by $d$.
+3. **H1, noise propagation:** the feedback gain $g_d$ (AD or a small perturbation of the
+   newest $y$), and how fast the simulated spread grows with the horizon against how fast the
+   actual error grows.
+4. **H1, noise types:** rerun with measurement noise off, then with the $\mathcal R_0$ shock
+   off. Which one drives the shrinkage?
+
+### Phase 2 — candidate fixes (one at a time, judged by prequential WIS and coverage across $d$)
+
+- **F1. Correlated residuals in the rollout.** Estimate $\phi$ from the one-step residuals and
+  sample $\varepsilon_{t+1} = \phi\,\varepsilon_t + \sqrt{1 - \phi^2}\,\sigma\,\eta_{t+1}$ (AR(1)),
+  carrying $\varepsilon$ as rollout state. Targets H2.
+- **F2. Horizon-wise calibration.** Rescale the spread at horizon $h$ from cross-validated
+  multi-step errors, or recalibrate PITs per horizon (the parked calibration-layer plan of
+  2026-10-03: Kuleshov et al. 2018 weighted ECDF; Rumack, Tibshirani & Rosenfeld 2022 Beta).
+  Targets everything at once, without a mechanism.
+- **F3. Multi-lag noise.** The propagator already fits several lags (`Δt = [1, …, h]`). The
+  noise of a $k$-step fit includes the memory, so it can calibrate the $k$-step spread directly.
+- **F4. Separate measurement noise from process noise.** Inject only process noise in the
+  rollout; add measurement noise to the output only. One route: measurement noise shows as
+  negative lag-1 autocorrelation of the residuals (an MA(1) signature), which gives an
+  estimate of its size. Targets H1, and should let a larger $d$ filter noise without
+  shrinking the intervals.
+
+**Goal.** Coverage stays near nominal for every $d$, so prequential evaluation can choose $d$
+on accuracy alone.
+
+### Phase 3 — package change
+
+Only for a fix that wins in Phase 2. Its own review and a fresh independent sign-off; tests,
+formatter, and docs build locally; `[skip ci]` on every pushed commit until 2026-11-05.
+
+## 5. Related work in this repository
+
+- `docs/src/coupled_noise.md` §4: the Lorenz coverage gap and the correlated-residual
+  hypothesis.
+- Quasipotential branch (`feature/quasipotential`, `notes/quasipotential_log.md`): the memory
+  diagnostics (lag-1 autocorrelation, $\kappa_k$) and where they were measured.
+- Parked calibration-layer plan (2026-10-03): post-hoc PIT recalibration from nested CV.
+- Window selection by GP evidence (branch `feature/select-d`): the evidence for $d$ equals a
+  prequential score; tabled.
+
+## References
+
+- Kuleshov, Fenner & Ermon, "Accurate uncertainties for deep learning using calibrated
+  regression", ICML (2018).
+- Rumack, Tibshirani & Rosenfeld, "Recalibrating probabilistic forecasts of epidemics",
+  PLoS Comput. Biol. (2022).
+- Stark, "Delay embeddings for forced systems. I. Deterministic forcing", J. Nonlinear Sci.
+  (1999).

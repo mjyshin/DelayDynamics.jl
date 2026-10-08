@@ -67,24 +67,18 @@ end
 ## Delay embedding (in-place) ##
 
 """
-    delay_embed!(Z, Y, d, τ, delay)
+    delay_embed!(Z, Y, d, τ)
 
-Fill `Z` (`delay_rows(I, delay, d) × n′`) with the delay-embedded
-representation of `Y` (`I × n`).
+Fill `Z` (`delay_rows(d) × n′`) with the delay-embedded representation of `Y` (`I × n`).
 
-Let `wmax = delay_window(d,τ)`. For each input row `i`:
-- if `i ∈ delay` (own depth `d_i`, lag `τ_i`): emits `d_i` rows, row
-  `j=1..d_i` reading column `t + wmax - 1 - (d_i-j)*τ_i`. Row `j=d_i` is
-  "now" (lag 0), anchored the same way regardless of the variable's own
-  window depth; row `j=1` is oldest.
-- otherwise: emits one row, the most recent `n′` values of `Y[i, :]`.
-
-`n′ = n - (wmax-1)`.
+Let `wmax = delay_window(d,τ)`. Input row `i` emits `d[i]` rows, row `j=1..d[i]` reading
+column `t + wmax - 1 - (d[i]-j)*τ[i]`. Row `j=d[i]` is "now" (lag 0), anchored the same
+way regardless of the variable's own window depth; row `j=1` is oldest. `n′ = n - (wmax-1)`.
 """
 function delay_embed!(
         Z::AbstractMatrix{T},
         Y::AbstractMatrix,
-        d::AbstractVector{Int}, τ::AbstractVector{Int}, delay::AbstractVector{Int}
+        d::AbstractVector{Int}, τ::AbstractVector{Int}
 ) where {T}
     I = size(Y, 1)
     n = size(Y, 2)
@@ -95,9 +89,11 @@ function delay_embed!(
         "Need n > delay_window(d,τ)-1 = $(wmax - 1) input columns, got $n"
     )
     )
-    size(Z, 1) == delay_rows(I, delay, d) || throw(
+    length(d) == I || throw(
+        DimensionMismatch("d has $(length(d)) entries, expected $I"))
+    size(Z, 1) == delay_rows(d) || throw(
         DimensionMismatch(
-        "Z has $(size(Z, 1)) rows, expected $(delay_rows(I, delay, d))"
+        "Z has $(size(Z, 1)) rows, expected $(delay_rows(d))"
     )
     )
     size(Z, 2) == n′ || throw(
@@ -106,23 +102,14 @@ function delay_embed!(
     )
     )
 
-    offset = wmax - 1    # column offset for pass-through rows ("now")
+    offset = wmax - 1    # column offset of "now"
     out_row = 1
-    vi = 1
     @inbounds for i in 1:I
-        if vi ≤ length(delay) && delay[vi] == i
-            di, τi = d[vi], τ[vi]
-            for j in 1:di
-                col_start = offset - (di - j) * τi
-                @simd for t in 1:n′
-                    Z[out_row, t] = Y[i, col_start + t]
-                end
-                out_row += 1
-            end
-            vi += 1
-        else
+        di, τi = d[i], τ[i]
+        for j in 1:di
+            col_start = offset - (di - j) * τi
             @simd for t in 1:n′
-                Z[out_row, t] = Y[i, offset + t]
+                Z[out_row, t] = Y[i, col_start + t]
             end
             out_row += 1
         end
@@ -131,16 +118,16 @@ function delay_embed!(
 end
 
 """
-    delay_embed_step!(z, Y_window, d, τ, delay)
+    delay_embed_step!(z, Y_window, d, τ)
 
 Single-column delay embedding for the hot path. `Y_window` is `I ×
-delay_window(d,τ)`; `z` is a length-`delay_rows(I, delay, d)` vector holding
+delay_window(d,τ)`; `z` is a length-`delay_rows(d)` vector holding
 the delay-embedded column for the most recent timestep.
 """
 function delay_embed_step!(
         z::AbstractVector{T},
         Y_window::AbstractMatrix,
-        d::AbstractVector{Int}, τ::AbstractVector{Int}, delay::AbstractVector{Int}
+        d::AbstractVector{Int}, τ::AbstractVector{Int}
 ) where {T}
     I = size(Y_window, 1)
     wmax = delay_window(d, τ)
@@ -149,24 +136,19 @@ function delay_embed_step!(
         "Y_window has $(size(Y_window, 2)) columns, expected $wmax"
     )
     )
-    length(z) == delay_rows(I, delay, d) || throw(
+    length(d) == I || throw(
+        DimensionMismatch("d has $(length(d)) entries, expected $I"))
+    length(z) == delay_rows(d) || throw(
         DimensionMismatch(
-        "z has length $(length(z)), expected $(delay_rows(I, delay, d))"
+        "z has length $(length(z)), expected $(delay_rows(d))"
     )
     )
 
     out_row = 1
-    vi = 1
     @inbounds for i in 1:I
-        if vi ≤ length(delay) && delay[vi] == i
-            di, τi = d[vi], τ[vi]
-            for j in 1:di
-                z[out_row] = Y_window[i, wmax - (di - j) * τi]
-                out_row += 1
-            end
-            vi += 1
-        else
-            z[out_row] = Y_window[i, wmax]    # latest value
+        di, τi = d[i], τ[i]
+        for j in 1:di
+            z[out_row] = Y_window[i, wmax - (di - j) * τi]
             out_row += 1
         end
     end
@@ -176,56 +158,45 @@ end
 ## DelayReducer apply ##
 
 """
-    apply_delay_reducer!(Z_out, dr, Z_in, d, dim_data_total)
+    apply_delay_reducer!(Z_out, dr, Z_in, d)
 
-Apply per-variable reduction to the delay-embedded matrix `Z_in`. A `d[vi]`-row
-block reduces through its reducer if that variable is in `dr.vars_reduced_delay`, otherwise
-passes through unchanged. Rows outside `dr.vars_delayed` pass through as one row.
+Apply per-variable reduction to the delay-embedded matrix `Z_in`. Variable `i`'s
+`d[i]`-row block reduces through its reducer if `i` is in `dr.vars_reduced_delay`,
+otherwise passes through unchanged.
 
-Layout (`Z_in`):  `[var₁'s d[1] rows] [pass-through rows] [var₂'s d[2] rows] …`
-Layout (`Z_out`): `[var₁'s outdim₁-or-d[1] rows] [pass-through rows] …`
+Layout (`Z_in`):  `[var₁'s d[1] rows] [var₂'s d[2] rows] …`
+Layout (`Z_out`): `[var₁'s outdim₁-or-d[1] rows] [var₂'s outdim₂-or-d[2] rows] …`
 """
 function apply_delay_reducer!(
         Z_out::AbstractMatrix{T},
         dr::DelayReducer{T, R},
         Z_in::AbstractMatrix,
-        d::Vector{Int},
-        dim_data_total::Int
+        d::Vector{Int}
 ) where {T, R}
     in_row = 1
     out_row = 1
-    vi = 1
     ri = 1
-    @inbounds for i in 1:dim_data_total
-        if vi ≤ length(dr.vars_delayed) && dr.vars_delayed[vi] == i
-            di = d[vi]
-            d_block = view(Z_in, in_row:(in_row + di - 1), :)
-            if ri ≤ length(dr.vars_reduced_delay) && dr.vars_reduced_delay[ri] == i
-                outdim_k = dr.outdims[ri]
-                reduced = _predict_masked(dr.reducers[ri], d_block)
-                copyto!(view(Z_out, out_row:(out_row + outdim_k - 1), :), reduced)
-                out_row += outdim_k
-                ri += 1
-            else
-                # delayed but not reduced: d[vi]-row pass-through
-                copyto!(view(Z_out, out_row:(out_row + di - 1), :), d_block)
-                out_row += di
-            end
-            in_row += di
-            vi += 1
+    @inbounds for i in eachindex(d)
+        di = d[i]
+        d_block = view(Z_in, in_row:(in_row + di - 1), :)
+        if ri ≤ length(dr.vars_reduced_delay) && dr.vars_reduced_delay[ri] == i
+            outdim_k = dr.outdims[ri]
+            reduced = _predict_masked(dr.reducers[ri], d_block)
+            copyto!(view(Z_out, out_row:(out_row + outdim_k - 1), :), reduced)
+            out_row += outdim_k
+            ri += 1
         else
-            # 1-row pass-through
-            copyto!(view(Z_out, out_row, :), view(Z_in, in_row, :))
-            in_row += 1
-            out_row += 1
+            copyto!(view(Z_out, out_row:(out_row + di - 1), :), d_block)
+            out_row += di
         end
+        in_row += di
     end
     return Z_out
 end
 
 # NoStage: no reduction, Z_in is already the desired output.
 function apply_delay_reducer!(
-        Z_out::AbstractMatrix, ::NoStage, Z_in::AbstractMatrix, ::Vector{Int}, ::Int
+        Z_out::AbstractMatrix, ::NoStage, Z_in::AbstractMatrix, ::Vector{Int}
 )
     return Z_out === Z_in ? Z_out : copyto!(Z_out, Z_in)
 end
@@ -235,40 +206,31 @@ function apply_delay_reducer_step!(
         z_out::AbstractVector{T},
         dr::DelayReducer{T, R},
         z_in::AbstractVector,
-        d::Vector{Int},
-        dim_data_total::Int
+        d::Vector{Int}
 ) where {T, R}
     in_row = 1
     out_row = 1
-    vi = 1
     ri = 1
-    @inbounds for i in 1:dim_data_total
-        if vi ≤ length(dr.vars_delayed) && dr.vars_delayed[vi] == i
-            di = d[vi]
-            block = view(z_in, in_row:(in_row + di - 1))     # length d[vi]
-            if ri ≤ length(dr.vars_reduced_delay) && dr.vars_reduced_delay[ri] == i
-                outdim_k = dr.outdims[ri]
-                reduced = _predict_masked(dr.reducers[ri], block)
-                copyto!(view(z_out, out_row:(out_row + outdim_k - 1)), reduced)
-                out_row += outdim_k
-                ri += 1
-            else
-                copyto!(view(z_out, out_row:(out_row + di - 1)), block)
-                out_row += di
-            end
-            in_row += di
-            vi += 1
+    @inbounds for i in eachindex(d)
+        di = d[i]
+        block = view(z_in, in_row:(in_row + di - 1))
+        if ri ≤ length(dr.vars_reduced_delay) && dr.vars_reduced_delay[ri] == i
+            outdim_k = dr.outdims[ri]
+            reduced = _predict_masked(dr.reducers[ri], block)
+            copyto!(view(z_out, out_row:(out_row + outdim_k - 1)), reduced)
+            out_row += outdim_k
+            ri += 1
         else
-            z_out[out_row] = z_in[in_row]
-            in_row += 1
-            out_row += 1
+            copyto!(view(z_out, out_row:(out_row + di - 1)), block)
+            out_row += di
         end
+        in_row += di
     end
     return z_out
 end
 
 function apply_delay_reducer_step!(
-        z_out::AbstractVector, ::NoStage, z_in::AbstractVector, ::Vector{Int}, ::Int)
+        z_out::AbstractVector, ::NoStage, z_in::AbstractVector, ::Vector{Int})
     z_out === z_in ? z_out : copyto!(z_out, z_in)
 end
 

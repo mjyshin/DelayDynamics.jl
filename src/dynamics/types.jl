@@ -285,9 +285,8 @@ DataDynamics(emb::Embedding, p::ExtendedDataValuePropagator) = ExtendedDataDynam
 Fit an [`Embedding`](@ref), then the parts `prop_space` needs, and compose them:
 
 ```julia
-Dynamics(y, d, τ = 1; prop_space = DataSpace(), delay = 1:dimension(y),
-         reduce_delay = PCAReducer(), reduce_phase = nothing, transform = nothing,
-         bound = nothing, prop_mode = JointMode(), correlate_prop = nothing, Δt = 1,
+Dynamics(y, d, τ = 1; prop_space = DataSpace(), reduce_delay = PCAReducer(),
+         reduce_phase = nothing, transform = nothing, bound = nothing, prop_mode = JointMode(), correlate_prop = nothing, Δt = 1,
          noise = ImprovedMLHGP(), θ_init = NamedTuple(), kernel = Matern52Kernel(),
          δ = 1e-9, δ_max = 1e-3, optimizer = nothing, backend = nothing,
          iterations = 1_000, g_tol = nothing, show_trace = false)
@@ -296,7 +295,7 @@ Dynamics(y, d, τ = 1; prop_space = DataSpace(), delay = 1:dimension(y),
 - `prop_space::`[`PropSpace`](@ref): [`DataSpace`](@ref) gives a data propagator
   ([`DataDynamics`](@ref)/[`ExtendedDataDynamics`](@ref)); [`PhaseSpace`](@ref) gives a
   phase propagator and a decoder ([`PhaseDynamics`](@ref)).
-- `delay`, `reduce_delay`, `reduce_phase`, `transform`, `bound` → `Embedding(y, d, τ; ...)`.
+- `d`, `τ`, `reduce_delay`, `reduce_phase`, `transform`, `bound` → `Embedding(y, d, τ; ...)`.
   The other parts inherit `transform`, so `y` is raw data and the dynamics returns raw data.
 - `prop_mode`, `Δt` → the [`Propagator`](@ref).
 - `correlate_prop`: which propagator outputs to couple, as `Propagator`'s `correlate`.
@@ -315,10 +314,9 @@ propagator and the decoder different GP settings, fit the parts separately and u
 """
 function Dynamics(
         y::_Target,
-        d::Union{Int, AbstractVector{Int}},
-        τ::Union{Int, AbstractVector{Int}} = 1;
+        d::_Delay,
+        τ::_Delay = 1;
         prop_space::PropSpace = DataSpace(),
-        delay::Union{Nothing, Int, AbstractVector{Int}} = 1:dimension(y),
         reduce_delay = PCAReducer(),
         reduce_phase = nothing,
         transform = nothing,
@@ -337,7 +335,7 @@ function Dynamics(
         g_tol::Union{Nothing, Real} = nothing,
         show_trace::Bool = false
 )
-    emb = Embedding(y, d, τ; delay, transform, bound, reduce_delay, reduce_phase)
+    emb = Embedding(y, d, τ; transform, bound, reduce_delay, reduce_phase)
     gp_kw = (; noise, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol,
         show_trace)
     return _fit_dynamics(prop_space, emb, y; prop_mode, correlate_prop, Δt, gp_kw...)

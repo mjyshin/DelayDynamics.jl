@@ -372,7 +372,7 @@ end
 """
     _fit_delay_reducer(X, vars, d, specs) -> (DelayReducer or NoStage, Z)
 
-Fit `specs[i]` independently on the `d[vars[i]]`-row delay block of `vars[i]`. Returns
+Fit `specs[i]` independently on the `d[vars[i]]`-row delay block of `vars[i]`. Return
 `NoStage`/`X` unchanged if `vars` is empty.
 """
 function _fit_delay_reducer(
@@ -468,11 +468,11 @@ end
 
 ## Delay parsing ##
 
-# Parse `d`/`τ` into one positive entry per variable. Rows a pair grammar leaves out get 1.
+# Parse `d`/`τ` into one positive `Int` per variable. Rows the pairs leave out get 1.
 function _parse_delay(x, dim_data::Int, name::String)
     v = if x isa Integer
         fill(Int(x), dim_data)
-    elseif x isa AbstractVector{<:Integer}
+    elseif x isa AbstractVector && !isempty(x) && all(e -> e isa Int, x)
         length(x) == dim_data || throw(DimensionMismatch(
             "$name has $(length(x)) entries, expected one per variable ($dim_data)"))
         collect(Int, x)
@@ -485,7 +485,7 @@ function _parse_delay(x, dim_data::Int, name::String)
         all(r -> 1 ≤ r ≤ dim_data, rows) ||
             throw(ArgumentError("$name rows must be in 1:$dim_data, got $rows"))
         out = ones(Int, dim_data)
-        out[rows] .= vals
+        out[vcat(rows)] .= vals
         out
     end
     all(>(0), v) || throw(ArgumentError("every entry of $name must be positive, got $v"))
@@ -607,7 +607,8 @@ end
 function _parse_reduce_delay(reduce_delay, d::Vector{Int})
     reducer, rows = _split_reduce_delay(reduce_delay)
     isnothing(reducer) && return (nothing, Int[])
-    vars = _parse_vars(rows, findall(>(1), d), "reduce_delay rows", "the rows with d > 1")
+    vars = _parse_vars(
+        rows, findall(>(1), d), "reduce_delay rows", "the rows with d > 1")
     isempty(vars) && return (nothing, Int[])
     return (_normalise_delay_reducers(reducer, length(vars)), vars)
 end
@@ -642,8 +643,8 @@ The pipeline:
 ## Delay arguments
 
 `d` (required) and `τ` each take an `Int` for every row, one `Int` per row, `rows => k`,
-or a vector of such pairs (e.g. `d = [1:2 => 2, 4 => 5]`). Rows a pair form leaves out get
-1. A row with `d[i] = 1` is one row with no delay (its `τ` is set to 1). `d = 1` skips
+or a vector of such pairs (e.g. `d = [1:2 => 2, 4 => 5]`). Rows the pairs leave out
+get 1. A row with `d[i] = 1` is one row with no delay (its `τ` is set to 1). `d = 1` skips
 delay embedding entirely (`n′ = N`).
 
 ## Reduction keywords
@@ -665,8 +666,8 @@ rows, or `rows => reducer` pairs. Rows given without a reducer use `PCAReducer()
     `reduce_phase` vector is always one group: `reduce_phase = [5, 6]` is one group of
     two, and `reduce_phase = [[5], [6]]` is two groups.
 
-Rows in `reduce_delay` must have `d > 1`, and `reduce_delay` takes no nested groups. `reduce_phase` groups must be disjoint. Variables in no group pass through
-unchanged. A group with 0 pooled rows is dropped silently; a group with exactly 1 is
+Rows in `reduce_delay` must have `d > 1`, and `reduce_delay` takes no nested groups.
+`reduce_phase` groups must be disjoint. Variables in no group pass through unchanged. A group with 0 pooled rows is dropped silently; a group with exactly 1 is
 dropped with a `@warn`.
 
 ## Keywords
@@ -737,7 +738,8 @@ function _fit_embedding(
     r1, Z_phase = if isnothing(specs_phase)
         (_NO, copy(Z_delay))
     else
-        spans = _var_row_spans(_vars_reduced_delay(r0), _outdims_reduced_delay(r0), d_vec)
+        spans = _var_row_spans(
+            _vars_reduced_delay(r0), _outdims_reduced_delay(r0), d_vec)
         _fit_phase_reducer(Z_delay, specs_phase, vars_reduced_phase, spans, dim_data)
     end
 

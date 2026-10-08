@@ -558,6 +558,9 @@ end
         same(a, b)
 
         same(quiet(() -> Embedding(ys, 2:3 => 3, 1)), quiet(() -> Embedding(ys, [1, 3, 3], 1)))
+        @test quiet(() -> Embedding(ys, 2 => 3, 1)).encoder.d == [1, 3, 1]
+        @test quiet(() -> Embedding(ys, Any[3, 1, 3], 1)).encoder.d == [3, 1, 3]
+        @test_throws ArgumentError Embedding(ys, [true, true, true], 1)
         # τ is 1 wherever d is 1
         c = quiet(() -> Embedding(ys, [1 => 3, 3 => 4], [1 => 2]))
         @test c.encoder.τ == [2, 1, 1]
@@ -568,7 +571,7 @@ end
             quiet(() -> Embedding(ys, [3, 1, 3], 1; reduce_delay = [3])))
         @test_throws "d > 1" Embedding(ys, [3, 1, 3], 1; reduce_delay = 2)
 
-        @test_throws DimensionMismatch Embedding(ys, Int[], 1)
+        @test_throws ArgumentError Embedding(ys, Int[], 1)
         @test_throws ArgumentError Embedding(ys, [], 1)
         @test_throws "rows => value" Embedding(ys, [1:2 => 2, 3], 1)
         @test_throws "1:3" Embedding(ys, [4 => 2], 1)

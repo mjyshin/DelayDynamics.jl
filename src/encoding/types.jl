@@ -207,7 +207,7 @@ delay_rows(d::AbstractVector{Int}) = sum(d; init = 0)
 Number of input time points needed to produce one delay-embedded column —
 the minimum buffer width [`predict_step!`](@ref) consumes. For per-variable
 `d`/`τ`, this is the deepest window across every delayed variable; shallower
-variables use a sub-range of it (see [`delay_embed!`](@ref)). Returns `1`
+variables use a sub-range of it (see [`delay_embed!`](@ref)). Return `1`
 when every `d[i] = 1`.
 """
 delay_window(d::Int, τ::Int) = (d - 1) * τ + 1

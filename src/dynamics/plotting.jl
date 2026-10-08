@@ -78,30 +78,40 @@ end
 end
 
 """
-    plot(emb::Embedding; idxs=1:min(P, 3), t0=0, tgrad=false, talpha=false)
+    plot(emb::Embedding; idxs=1:min(P, 3), t0=0, tgrad=false, talpha=false, tarrow=false)
 
 Plot recipe for the phase-space embedding `emb.z`.
 
 - `idxs`: one phase coordinate draws ``z_i`` against ``t``; two or three draw a 2D or 3D phase-space path.
 - `t0`: time of the last sample, where `plot(sol; t0)` starts a forecast from it.
-- `tgrad`: colour the line by ``t``, with a colour bar; `true` uses the default gradient, or pass one such as `:viridis` or `cgrad(:viridis, rev = true)`.
+- `tgrad`: colour the line by ``t``, with a colour bar; `true` uses the default gradient, or pass one such as `:viridis` or `cgrad(:viridis, rev = true)`. A `line_z` you pass replaces ``t``.
 - `talpha`: fade the line from transparent to opaque as ``t`` increases.
+- `tarrow`: share of the segments of a 2D or 3D path, evenly spaced, that get an arrowhead in the direction of ``t``; `true` is all, or pass a number from 0 to 1. Each head takes its segment's colour, alpha and width. In 3D they face the `camera`.
 """
 @recipe function f(emb::Embedding; idxs = 1:min(dimension(emb.z), 3), t0 = 0,
-        tgrad = false, talpha = false)
+        tgrad = false, talpha = false, tarrow = false)
     idxs = [idxs...]
     1 ≤ length(idxs) ≤ 3 ||
         throw(ArgumentError("idxs must name 1, 2 or 3 phase coordinates, got $idxs"))
+    tarrow isa Real && 0 ≤ tarrow ≤ 1 ||
+        throw(ArgumentError("tarrow must be a Bool or a number from 0 to 1, got $tarrow"))
+    iszero(tarrow) || length(idxs) > 1 ||
+        throw(ArgumentError("tarrow needs 2 or 3 phase coordinates, got idxs = $idxs"))
     guides = ["\$z_{$i}(t)\$" for i in idxs]
     label --> ""
     t = t0 .+ ((1 - length(emb.z)):0)
     # Plots styles segment k (points k, k+1) by entry k; take each segment's midpoint time
     tmid = [t[1:(end - 1)] .+ 0.5; t[end]]
+    zs = Tuple(emb.z[:, i] for i in idxs)
+    n = round(Int, tarrow * (length(emb.z) - 1))
+    n > 0 && ((hz, hk) = _arrowheads(zs, n, get(plotattributes, :camera, (30, 30))))
     if tgrad !== false
-        line_z --> tmid
-        clims --> (t[1], t[end])
+        if !haskey(plotattributes, :line_z)
+            line_z --> tmid
+            clims --> (t[1], t[end])
+            colorbar_title --> "\$t\$"
+        end
         tgrad === true || (seriescolor --> tgrad)
-        colorbar_title --> "\$t\$"
     end
     talpha && (linealpha --> (tmid .- t[1]) ./ (t[end] - t[1]))
     if length(idxs) == 1
@@ -113,8 +123,59 @@ Plot recipe for the phase-space embedding `emb.z`.
         xguide --> guides[1]
         yguide --> guides[2]
         length(idxs) == 3 && (zguide --> guides[3])
-        Tuple(emb.z[:, i] for i in idxs)
+        if n == 0
+            zs
+        else
+            @series begin
+                zs
+            end
+            # Not primary: the heads take the colour of the line drawn before them
+            primary := false
+            label := ""
+            # Plots cycles a short per-point vector, so index it the same way
+            for key in (:line_z, :linealpha, :linewidth, :linecolor, :linestyle)
+                v = get(plotattributes, key, nothing)
+                v isa AbstractVector && (plotattributes[key] = v[mod1.(hk, length(v))])
+            end
+            length(idxs) == 2 && (arrow := :closed)
+            hz
+        end
     end
+end
+
+# Arrowheads at the midpoints of `n` evenly spaced segments of the path `zs`, as a path and
+# the index of the segment each of its points belongs to. A 2D head is a vanishing segment for the `arrow`
+# attribute. GR draws no arrowheads in 3D, so a 3D head is a filled triangle in axis-range
+# units, in the plane facing `camera = (azimuth, elevation)`.
+function _arrowheads(zs, n, camera; len = 0.04, half = deg2rad(20), m = 9)
+    D, N = length(zs), length(zs[1])
+    P = reduce(hcat, zs)'
+    r = [(s = maximum(x) - minimum(x); s > 0 ? s : one(s)) for x in zs]
+    az, el = deg2rad.(camera)
+    eye = [cos(el) * sin(az), -cos(el) * cos(az), sin(el)]
+    out, ks = Vector{Float64}[], Int[]
+    for k in unique(round.(Int, (1:n) .* (N - 1) ./ n))
+        d = P[:, k + 1] .- P[:, k]
+        iszero(d) && continue
+        tip = (P[:, k] .+ P[:, k + 1]) ./ 2
+        head = if D == 2
+            [tip, tip .+ 1e-6 .* d]
+        else
+            u = LinearAlgebra.normalize(d ./ r)
+            w = LinearAlgebra.cross(u, eye)
+            # Head pointing along the view: any perpendicular will do
+            LinearAlgebra.norm(w) < 1e-6 &&
+                (w = LinearAlgebra.cross(u, 1:3 .== argmin(abs.(u))))
+            w = LinearAlgebra.normalize(w)
+            base(s) = tip .- len .* r .* (cos(half) .* u .+ s * sin(half) .* w)
+            # Filled by a zigzag between the tip and points across the base
+            reduce(vcat, [[base(s), tip] for s in range(-1, 1; length = m)])[1:(end - 1)]
+        end
+        append!(out, head, [fill(NaN, D)])
+        append!(ks, fill(k, length(head) + 1))
+    end
+    H = reduce(hcat, out)
+    return Tuple(H[i, :] for i in 1:D), ks
 end
 
 # Number of trajectories drawn by `samp`

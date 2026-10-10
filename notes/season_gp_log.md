@@ -197,3 +197,61 @@ Fitted: M2 `σ_g` 0.014–0.016 (d = 2) and 0.044–0.051 (d = 12); `l_t` 2.8–
 - Real flu is already overconfident at h = 1 (1.17–1.26). The first missing piece is
   per-step noise in epidemic weeks (heteroscedastic `ϵ`), which this stage left out by
   design. Persistence on top of that is short (1–3 weeks, step 1).
+
+## 2026-10-10 — Why is the h = 4 forecast too narrow at large d? (analogs, AR(1) kicks)
+
+Script `analogs.jl` (M0 only, flu TSCV setup; `rollout` gained an optional AR(1) kick,
+default off and RNG-identical). Results `results/analogs_w4.{csv,log}`,
+`results/analogs_summary_w4.txt` (main), `results/analogs_summary.txt` (no calendar
+window), `results/analogs_phi*.csv`. Runtime about 6 min per run. 300 trajectories; 100 for
+the analogs' mean rollouts.
+
+Columns: sd of the h-step change `u_{k+h} − u_k`, pooled over origins as root mean square.
+- 1a: analogs. In each earlier training season, the point nearest to the origin in the
+  standardized GP inputs without `w`. sd of their real changes.
+- 1b: sd of (analog's real change − M0 mean rollout from that analog's own origin).
+- 2: M0 rollout. 3: M0 with AR(1) kicks (`ξ_1 = ν_1`, then `ϕ ξ + √(1−ϕ²) ν`;
+  `ϕ = ρ₃/ρ₂` of the training LOO standardized residuals, clamped to [0, 0.95], 0 if ρ₂ ≤ 0).
+- 4: as 1b, with `w` in the distance.
+- realized: RMS of truth − median (M0 / AR).
+
+Without a calendar window, 33–43% of the analogs were more than 4 weeks from the origin's
+week. So the main run uses `|w_j − w_k| ≤ 4`. The no-window run gives the same picture (1b/2
+at h = 4: 0.76, 0.83, 0.84).
+
+Main run (window ±4), 10 seasons, 114 origins, 2024-25 excluded:
+
+| d | h | 1a | 1b | 2 | 3 | 4 | realized M0 / AR | 1b/2 [90% CI] | 3/2 [90% CI] |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2 | 1 | 0.23 | 0.135 | 0.171 | 0.171 | 0.135 | 0.196 / 0.196 | 0.79 [0.70, 0.88] | 1.00 |
+| 2 | 4 | 0.716 | 0.372 | 0.445 | 0.445 | 0.377 | 0.587 / 0.587 | 0.84 [0.75, 0.91] | 1.00 |
+| 6 | 1 | 0.281 | 0.144 | 0.178 | 0.178 | 0.147 | 0.219 / 0.219 | 0.81 [0.67, 0.95] | 1.00 |
+| 6 | 4 | 0.695 | 0.297 | 0.355 | 0.504 | 0.297 | 0.604 / 0.606 | 0.84 [0.67, 1.00] | 1.42 [1.15, 1.70] |
+| 12 | 1 | 0.238 | 0.138 | 0.178 | 0.178 | 0.14 | 0.218 / 0.218 | 0.78 [0.68, 0.88] | 1.00 |
+| 12 | 4 | 0.56 | 0.287 | 0.346 | 0.383 | 0.288 | 0.607 / 0.607 | 0.83 [0.66, 1.03] | 1.11 [1.00, 1.30] |
+
+(h = 2, 3 are in `analogs_summary_w4.txt`.)
+
+AR(1) estimates (mean over seasons): ρ₁ = −0.10 / −0.12 / −0.12 (d = 2 / 6 / 12),
+ρ₂ = −0.11 / −0.03 / −0.05, ρ₃ = 0.02 / 0.04 / 0.03. ρ₂ ≤ 0 in most fits, so ϕ = 0. Where
+ρ₂ > 0 it is ≤ 0.06, so ρ₃/ρ₂ hits the 0.95 clamp: d = 6 in 5 of 10 seasons, d = 12 in
+2 of 10. The lag-3/2 estimator is degenerate here. Lag-1 estimates are the negative bounce;
+ρ₂/ρ₁ is 1.5 / 0.11 / 0.44.
+
+**Reading.**
+
+- (a) One-step noise is too narrow, but only by 1.15–1.23 (realized/2 at h = 1). This is
+  the h = 1 overconfidence seen before.
+- (b) Training residuals show no positive memory at lags 1–3. Where the clamp forces
+  ϕ = 0.95, the fan widens (3/2 = 1.42 at d = 6), but the realized error does not change, and
+  the fan is still too narrow (0.50 against 0.60). Memory is not the main cause.
+- (c) The raw analog spread (1a, 0.56–0.72 at h = 4) has the same size as the realized
+  error (0.59–0.61). Relative to M0's own rollouts from the analogs' origins, the spread
+  falls to 0.29–0.37, below M0's fan. So in-sample, f follows each training season's path
+  from similar z. On held-out seasons, the error is 1.6–2.1× larger than in-sample (0.60
+  against 0.29–0.37). This is (c) in a specific form: f memorizes how past seasons went on
+  from a given z, so their disagreement does not reach its variance. The same holds with
+  `w` in the distance (column 4 ≈ 1b).
+- Caveat: 1b is in-sample (the analogs are training points). The direct test is a
+  leave-season-out 1b: fit without the analog's season. This needs one refit per training
+  season, so it was not run.

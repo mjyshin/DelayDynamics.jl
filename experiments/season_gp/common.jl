@@ -188,12 +188,16 @@ end
 """
     rollout(f, inp, data, k, H, N; rng_ξ, rng_g) -> Matrix (H × N) of log y
 
-Sample `N` trajectories of `H` steps from origin index `k` (last observed `u_k`).
+Sample `N` trajectories of `H` steps from origin index `k` (last observed `u_k`). With
+`ϕ ≠ 0` the unit-variance kicks are AR(1) per trajectory: `ξ_1 = ν_1`,
+`ξ_j = ϕ ξ_{j−1} + √(1 − ϕ²) ν_j` (no kick memory before the origin).
 """
-function rollout(f::GPFit, inp::Inputs, data, k, H, N; rng_ξ, rng_g, gpost0 = g_origin_posterior(f, inp, data, k))
+function rollout(f::GPFit, inp::Inputs, data, k, H, N; rng_ξ, rng_g, ϕ = 0.0,
+        gpost0 = g_origin_posterior(f, inp, data, k))
     d = inp.d
     U = Matrix{Float64}(undef, d + H, N)
     U[1:d, :] .= data.u[(k - d + 1):k]
+    ξ = zeros(N)
     gposts = fill(gpost0, N)
     for j in 1:H
         i = k + j - 1
@@ -201,7 +205,9 @@ function rollout(f::GPFit, inp::Inputs, data, k, H, N; rng_ξ, rng_g, gpost0 = g
         xs = ColVecs(Xs)
         μ = mean(f.postf, xs)
         v = max.(var(f.postf, xs), 0.0)
-        Δ̃ = μ .+ sqrt.(v .+ f.θ.ϵ^2) .* randn(rng_ξ, N)
+        ν = randn(rng_ξ, N)
+        ξ .= j == 1 ? ν : ϕ .* ξ .+ sqrt(1 - ϕ^2) .* ν
+        Δ̃ = μ .+ sqrt.(v .+ f.θ.ϵ^2) .* ξ
         if gpost0 !== nothing
             for n in 1:N
                 gn, gposts[n] = g_step(rng_g, gposts[n], Xs[:, n])

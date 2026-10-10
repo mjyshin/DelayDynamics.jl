@@ -376,3 +376,62 @@ also adds to it.
   persistence appears only out-of-sample. B's success at d ≥ 6 came from its ϕ rule
   (ρ₂/ρ₁ ≈ 0.6–0.7 applied to the whole kick, c = 1). That rule was not tuned on h, but
   c = 1 is what the held-out errors show, not what the training residuals show.
+
+## 2026-10-10 — F1 (memory in epidemic weeks) and F2 (timing error)
+
+Script `f12.jl`; results `results/f1.csv`, `results/f2{,_flips}.csv`,
+`results/f12_summary.txt`. No new GP fits: the M0 fits are recomputed (deterministic, the
+same as `tscv.jl`) because the block residuals were not saved. Held-out errors come from
+`tscv.csv` (M0). Runtime 1.5 min.
+
+**F1.** Training: 52-week leave-block-out residuals of each TSCV fit, standardized by the
+model-implied sd, kept only in each training season's epidemic window (start − 1 … end − 1).
+Held-out: one-step errors at the origins, `(truth − median)/sd`. ρ_k over pairs of
+consecutive weeks both inside a window, centred (per-season mean removed) or not. Season
+bootstrap. The training set pools the windows of all 10 fits (66 windows, many repeated
+across the expanding training sets), so its SEs are too small by roughly √6.
+
+| d | source | centred | ρ₁ ± SE | ρ₂ | ρ₃ | ρ₄ | sd of season means |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 2 | training | yes | 0.12 ± 0.04 | −0.09 | −0.14 | −0.12 | 0.32 |
+| 2 | training | no | 0.21 ± 0.04 | 0.03 | 0.00 | 0.01 | |
+| 2 | held-out | yes | 0.25 ± 0.08 | 0.03 | −0.11 | −0.34 | 0.27 (6% of var) |
+| 2 | held-out | no | 0.30 ± 0.07 | 0.11 | −0.01 | −0.23 | |
+| 6 | training | yes | 0.35 ± 0.03 | −0.10 | −0.29 | −0.31 | 0.43 |
+| 6 | training | no | 0.45 ± 0.03 | 0.08 | −0.07 | −0.08 | |
+| 6 | held-out | yes | 0.45 ± 0.06 | −0.04 | −0.34 | −0.48 | 0.48 (14% of var) |
+| 6 | held-out | no | 0.53 ± 0.07 | 0.13 | −0.12 | −0.26 | |
+| 12 | training | yes | 0.36 ± 0.03 | −0.10 | −0.29 | −0.32 | 0.40 |
+| 12 | training | no | 0.45 ± 0.03 | 0.06 | −0.09 | −0.11 | |
+| 12 | held-out | yes | 0.46 ± 0.05 | 0.01 | −0.30 | −0.52 | 0.45 (13% of var) |
+| 12 | held-out | no | 0.53 ± 0.05 | 0.14 | −0.12 | −0.33 | |
+
+The AR(1) form `c ϕ^k` does not fit: ρ₂ ≈ 0 and ρ₃, ρ₄ < 0. Every fit gives c = 1 and
+ϕ = ρ₂/ρ₁-like values (training 0.10–0.36, held-out 0.22–0.38; full table in
+`f12_summary.txt`). Compare ρ₁ instead.
+
+**F2.** One-step and h = 4 errors (truth − median, log), aligned by target week − the
+season's observed peak week; season-bootstrap 90% CI; counts in brackets.
+
+| d | h | ≤ −3 | −2..−1 | 0 | 1..2 | ≥ 3 | sign flips before/after peak (pos → neg) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 2 | 1 | 0.06 [−0.01, 0.17] (19) | 0.10 [0.03, 0.17] (20) | 0.09 [0.02, 0.17] (10) | −0.05 [−0.14, 0.04] (20) | −0.03 [−0.08, 0.00] (45) | 5 (5) / 10 |
+| 2 | 4 | −0.44 (2) | 0.37 [0.10, 0.64] (8) | 0.44 [0.29, 0.58] (9) | 0.19 [−0.03, 0.44] (20) | −0.14 [−0.29, 0.01] (75) | 4 (3) / 5 |
+| 6 | 1 | 0.02 [−0.04, 0.12] | 0.05 [−0.01, 0.12] | 0.13 [0.05, 0.23] | −0.05 [−0.14, 0.05] | 0.03 [−0.08, 0.10] | 6 (5) / 10 |
+| 6 | 4 | −0.42 (2) | 0.19 [0.00, 0.38] | 0.27 [0.14, 0.39] | 0.14 [−0.06, 0.39] | 0.04 [−0.23, 0.24] | 4 (3) / 5 |
+| 12 | 1 | 0.03 [−0.03, 0.13] | 0.05 [−0.01, 0.10] | 0.13 [0.04, 0.22] | −0.04 [−0.13, 0.06] | 0.02 [−0.09, 0.08] | 5 (4) / 10 |
+| 12 | 4 | −0.39 (2) | 0.22 [0.01, 0.38] | 0.26 [0.12, 0.38] | 0.11 [−0.06, 0.28] | −0.01 [−0.29, 0.20] | 4 (3) / 5 |
+
+(Few h = 4 origins have a target before the peak, so only 5 seasons count for flips.)
+
+**Reading.**
+- The memory is visible in training epidemic weeks. Centred ρ₁ is 0.35–0.36 in training
+  against 0.45–0.46 held-out at d ≥ 6 (0.12 against 0.25 at d = 2). The earlier gate missed
+  it because it averaged over all 52 weeks. Held-out errors are still somewhat more
+  persistent, and season offsets add 6–14% of the variance.
+- The shape is not AR(1): the correlation is positive at lag 1, then negative at lags 3–4.
+  This is an oscillation over about 6–8 weeks, not a decaying memory.
+- Timing: the model is too low up to and at the peak (h = 1: +0.09 to +0.13 at the peak
+  week; h = 4: +0.26 to +0.44) and slightly too high after it. This is a lag or
+  damped-peak bias. It is systematic on average, but only about half of the seasons flip
+  sign from positive to negative.

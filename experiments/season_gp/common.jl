@@ -190,9 +190,11 @@ end
 
 Sample `N` trajectories of `H` steps from origin index `k` (last observed `u_k`). With
 `ϕ ≠ 0` the unit-variance kicks are AR(1) per trajectory: `ξ_1 = ν_1`,
-`ξ_j = ϕ ξ_{j−1} + √(1 − ϕ²) ν_j` (no kick memory before the origin).
+`ξ_j = ϕ ξ_{j−1} + √(1 − ϕ²) ν_j` (no kick memory before the origin). `ϵfun`, if given,
+maps the standardized input matrix to per-point noise sd (standardized units) in place of
+`θ.ϵ`; the signal posterior is unchanged.
 """
-function rollout(f::GPFit, inp::Inputs, data, k, H, N; rng_ξ, rng_g, ϕ = 0.0,
+function rollout(f::GPFit, inp::Inputs, data, k, H, N; rng_ξ, rng_g, ϕ = 0.0, ϵfun = nothing,
         gpost0 = g_origin_posterior(f, inp, data, k))
     d = inp.d
     U = Matrix{Float64}(undef, d + H, N)
@@ -207,7 +209,8 @@ function rollout(f::GPFit, inp::Inputs, data, k, H, N; rng_ξ, rng_g, ϕ = 0.0,
         v = max.(var(f.postf, xs), 0.0)
         ν = randn(rng_ξ, N)
         ξ .= j == 1 ? ν : ϕ .* ξ .+ sqrt(1 - ϕ^2) .* ν
-        Δ̃ = μ .+ sqrt.(v .+ f.θ.ϵ^2) .* ξ
+        ϵ² = ϵfun === nothing ? f.θ.ϵ^2 : ϵfun(Xs) .^ 2
+        Δ̃ = μ .+ sqrt.(v .+ ϵ²) .* ξ
         if gpost0 !== nothing
             for n in 1:N
                 gn, gposts[n] = g_step(rng_g, gposts[n], Xs[:, n])

@@ -255,3 +255,60 @@ AR(1) estimates (mean over seasons): ρ₁ = −0.10 / −0.12 / −0.12 (d = 2 
 - Caveat: 1b is in-sample (the analogs are training points). The direct test is a
   leave-season-out 1b: fit without the analog's season. This needs one refit per training
   season, so it was not run.
+
+## 2026-10-10 — Held-out one-step calibration (A) and AR(1) kicks (B)
+
+Script `calib.jl` (M0 signal fit and hyperparameters unchanged; only the rollout noise
+changes; `rollout` gained an optional per-point noise `ϵfun`, default off). Results
+`results/calib{,_params}.csv`, `results/calib_summary.txt`, `results/calib.log`. 300
+trajectories; 10 seasons, 114 origins (2024-25 excluded). Runtime about 8 min.
+
+Method: leave-block-out residuals from the M0 fit in closed form, `r_B = Σ_B α_B`,
+`Σ_B = ([C⁻¹]_BB)⁻¹`; contiguous blocks of training pairs; the splice is a block edge.
+- A_hom: `ϵ_new² = max(mean(r_i² − Σ_ii + ϵ²), ϵ²)`.
+- A_het: the ImprovedMLHGP noise stage (v = 1, `correction_factor`), signal not refit.
+  Pseudo-targets `|r_i| ϵ/√Σ_ii` (variance ϵ² under the model). Noise GP: the package's
+  homoscedastic fit on the inputs without `t`, Matérn 5/2. `ϵ(x) = max(s_v μ(x), ϵ)`.
+- B: A_het + AR(1) kicks. ϕ from the within-block autocorrelation of `r_i/√Σ_ii`: ρ₂/ρ₁ if
+  ρ₁ > 0, else ρ₃/ρ₂, capped at 0.95.
+Primary block 52 weeks. Ratio = RMS realized error (truth − median) / RMS forecast sd.
+
+| d | arm | h = 1 ratio [90% CI] | cov90 h = 1 | h = 4 ratio [90% CI] | cov90 h = 4 | WIS ×1e4 h = 4 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2 | M0 | 1.14 [0.98, 1.25] | 0.87 | 1.32 [1.05, 1.54] | 0.75 | 49.6 |
+| 2 | A_hom | 1.14 [0.98, 1.25] | 0.87 | 1.31 [1.04, 1.54] | 0.75 | 49.6 |
+| 2 | A_het | 1.09 [0.93, 1.21] | 0.87 | 1.27 [1.00, 1.49] | 0.75 | 49.5 |
+| 2 | B | 1.09 [0.93, 1.21] | 0.87 | 1.21 [0.94, 1.46] | 0.76 | 49.8 |
+| 6 | M0 | 1.23 [1.07, 1.36] | 0.80 | 1.70 [1.35, 2.07] | 0.68 | 46.0 |
+| 6 | A_hom | 1.22 [1.06, 1.35] | 0.80 | 1.69 [1.33, 2.04] | 0.70 | 45.9 |
+| 6 | A_het | 1.16 [1.00, 1.29] | 0.82 | 1.62 [1.27, 1.97] | 0.71 | 45.6 |
+| 6 | B | 1.16 [1.00, 1.29] | 0.82 | 0.96 [0.78, 1.14] | 0.88 | 45.3 |
+| 12 | M0 | 1.22 [1.07, 1.35] | 0.82 | 1.76 [1.45, 2.05] | 0.67 | 46.7 |
+| 12 | A_hom | 1.22 [1.07, 1.34] | 0.82 | 1.75 [1.45, 2.05] | 0.67 | 46.6 |
+| 12 | A_het | 1.14 [0.96, 1.28] | 0.82 | 1.65 [1.35, 1.94] | 0.69 | 46.4 |
+| 12 | B | 1.14 [0.96, 1.28] | 0.82 | 1.04 [0.85, 1.24] | 0.83 | 45.6 |
+
+h = 2, 3 are in `calib_summary.txt`. M0 WIS ×1e4 by h = 1..4: 20.1, 36.5, 46.5, 49.6 (d = 2);
+22.5, 36.6, 43.9, 46.0 (d = 6); 22.5, 37.0, 44.4, 46.7 (d = 12). So WIS rises with h; it is
+lowest, not highest, at h = 1.
+
+Stability (block d + H / 26 / 52; mean over seasons):
+- `ϵ_new` hardly moves from `ϵ`: mean r²/Σ = 0.98–1.04 at every block size. A_het rms ϵ is
+  0.152–0.153 against ϵ = 0.139–0.142.
+- ρ₁..₄ (block 52): d = 2: 0.08, −0.03, 0.02, 0.05; d = 6: 0.14, 0.10, 0.09, 0.03;
+  d = 12: 0.15, 0.09, 0.09, 0.03.
+- ϕ (block d + H / 26 / 52): d = 2: 0.51 (capped 4/10) / 0.05 / 0.05; d = 6: 0.77 (3/10
+  capped) / 0.63 (1/10) / 0.69 (1/10); d = 12: 0.52 / 0.63 / 0.59 (none capped). The short
+  block is noisy; 26 and 52 agree.
+
+**Reading.**
+- Leave-block-out residuals on the training data match the model's own variance
+  (r²/Σ ≈ 1). So A finds almost nothing to add. The h = 1 gap (1.14–1.23) is not
+  window leakage within the training set; held-out seasons are harder than any
+  training block.
+- A alone does not calibrate h = 4 at d ≥ 6 (1.62–1.75). The user's hypothesis fails here:
+  h-step spread does not follow from the one-step noise when the kicks are independent.
+- B is needed at large d. With ϕ ≈ 0.6–0.7 (positive block-residual memory, absent in
+  single-point LOO), the h = 4 ratio is 0.96 (d = 6) and 1.04 (d = 12), cov90 0.83–0.88, and
+  WIS is slightly better. At d = 2, ϕ ≈ 0.05; B ≈ A, and h = 4 stays at 1.21–1.27.
+  h = 1 stays 1.09–1.16 for every arm.

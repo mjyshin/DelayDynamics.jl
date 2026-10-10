@@ -503,3 +503,48 @@ WIS by h: K1 is 1–6% lower than M0 at d = 2 for all h, and within ±2% at d �
   error goes up after the peak).
 - Nothing carries to longer h: the h = 4 peak bias (0.26–0.47) and the spread ratios are
   unchanged or worse.
+
+## 2026-10-10 — Heteroscedastic noise (arm H, package ImprovedMLHGP)
+
+Script `hetero.jl`; results `results/hetero_{fit,s1,s3}.csv`, `results/hetero_summary.txt`,
+`results/hetero.log`. Runtime about 25 min. H = the package's
+`fit(AbstractImprovedMLHGP, X, ỹ; kernel = Matern52Kernel() ∘ SelectTransform(1:P))` with
+defaults (v = 1, loo_correct = true), on the same standardized inputs; the time row is
+ignored by both the signal and the noise GP. Rollout: mean and f variance from H's final
+signal posterior. The per-step noise variance comes from the package's `_noise_var` (noise
+GP + `moment_to_noise_var`) at the current input. Kicks are independent. M0 numbers are
+reused from `peak.jl` (same seeds). The package keeps the stage-1 σ and lengthscales for the
+final signal, so H's lengthscales equal M0's.
+
+**1. Noise sd (log units).** H's ϵ(x) at training points, by peak bin (epidemic windows)
+and off-season, against M0's ϵ:
+
+| d | ≤ −3 | −2..−1 | 0 | 1..2 | ≥ 3 | off-season | M0 ϵ |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 2 | 0.158 | 0.145 | 0.134 | 0.137 | 0.133 | 0.139 | 0.142 |
+| 6 | 0.148 | 0.127 | 0.131 | 0.135 | 0.136 | 0.137 | 0.139 |
+| 12 | 0.153 | 0.137 | 0.135 | 0.139 | 0.132 | 0.138 | 0.141 |
+
+On the log scale the noise is almost flat: 3–8% lower at the peak than off-season.
+
+**2. Peak bias, M0 / H** (mean residual, log): in-sample, block-LOO and held-out h = 1
+differ by ≤ 0.005 in every bin. At the peak bin with d = 12: in-sample 0.070 / 0.072,
+block-LOO 0.094 / 0.093, held-out 0.132 / 0.132. Full table in `hetero_summary.txt`.
+
+**3. Held-out, M0 → H.**
+
+| d | bias peak h = 1 / 4 | RMSE h = 1/4/8/12 | ratio h = 1 [CI] | ratio h = 4 [CI] | ratio h = 8/12 | cov90 h = 1/4/8/12 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2 | 0.091 → 0.088 / 0.445 → 0.443 | 0.196/0.587/0.765/0.701 → 0.195/0.579/0.754/0.686 | 1.14 → 1.13 [0.95, 1.26] | 1.32 → 1.30 [1.01, 1.55] | 1.25/1.11 → 1.27/1.15 | 0.87/0.75/0.75/0.73 → 0.86/0.75/0.74/0.72 |
+| 6 | 0.135 → 0.133 / 0.266 → 0.252 | 0.219/0.604/0.768/0.683 → 0.216/0.598/0.762/0.668 | 1.23 → 1.26 [1.08, 1.42] | 1.70 → 1.76 [1.38, 2.16] | 1.62/1.39 → 1.70/1.44 | 0.80/0.68/0.65/0.63 → 0.77/0.68/0.65/0.63 |
+| 12 | 0.132 → 0.132 / 0.261 → 0.260 | 0.218/0.607/0.797/0.703 → 0.215/0.596/0.785/0.690 | 1.22 → 1.23 [1.05, 1.38] | 1.76 → 1.80 [1.48, 2.13] | 1.67/1.37 → 1.76/1.45 | 0.82/0.67/0.63/0.61 → 0.81/0.68/0.58/0.56 |
+
+WIS by h changes by ≤ 4% either way (in the summary file).
+
+**Reading.**
+- On the log scale, the fitted noise has almost no structure (peak ϵ ≈ 0.13 against 0.14
+  off-season). The log transform already stabilizes the variance, so the low-noise-at-peaks
+  mechanism is too weak to let f follow the turn: the peak bias is unchanged (0.13 at d ≥ 6).
+- One-step calibration does not improve (h = 1 ratio 1.13–1.26 against 1.14–1.23).
+- Nothing carries to h = 12: RMSE is about 1–2% lower, but the spread ratio is slightly
+  worse at d ≥ 6 (h = 12: 1.44–1.45 against 1.37–1.39).

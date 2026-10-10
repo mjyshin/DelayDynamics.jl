@@ -1,0 +1,10 @@
+1. M0 here:   (σ = 1.023, l = [1.334, 1.301], ϵ = 0.1005)
+   package:   (σ = 1.023, l = [1.334, 1.301], ϵ = 0.1005)
+   max relative difference: 2.5e-12
+2. σ_g = 1e-6: max |Δμ_f| = 1.5e-11, max |Δσ²_f| = 7.2e-13, max |g| = 0.00012
+2b. flu rollout, M2(σ_g = 1e-6) vs M0, 300 × 4 steps: max |Δ log y| = 0.00011
+3. sequential vs joint (20000 draws): max |Δmean|/SE = 0.99, max |ΔΣ| / max|Σ| = 0.0059
+   joint sd = [0.131, 0.175, 0.192, 0.214], corr(1,4) joint 0.601 sequential 0.597
+4. ση = 0.0 (true lη = 6, ϵ = 0.1): sΔ = 0.822; M1 σ_g·sΔ = 0.036, l_t = 520.0, ϵ·sΔ = 0.103; M2 σ_g·sΔ = 0.016, l_t = 4.6; −log post M0/M1/M2 = -143.5/-144.2/-143.2
+4. ση = 0.3 (true lη = 6, ϵ = 0.1): sΔ = 0.845; M1 σ_g·sΔ = 0.248, l_t = 5.7, ϵ·sΔ = 0.103; M2 σ_g·sΔ = 0.24, l_t = 5.6; −log post M0/M1/M2 = 78.0/-69.8/-67.5
+pass: Bool[1, 1, 1, 1, 1]

@@ -1,0 +1,14 @@
+d = 2, refit at 15 years (n = 778): fits 25.1/23.6/32.8 s, 47 origins, rollouts 13.5 s; σ_g/l_t M1 0.016/3.0, M2 0.014/2.8; spread h=4 GroupKey: (arm = "M0",) 2.68, GroupKey: (arm = "M1",) 0.78, GroupKey: (arm = "M2",) 0.96
+d = 2, refit at 20 years (n = 1038): fits 13.0/25.1/17.7 s, 55 origins, rollouts 16.0 s; σ_g/l_t M1 0.017/3.1, M2 0.016/2.9; spread h=4 GroupKey: (arm = "M0",) 1.71, GroupKey: (arm = "M1",) 1.11, GroupKey: (arm = "M2",) 1.16
+d = 2, refit at 25 years (n = 1298): fits 25.9/41.6/35.8 s, 51 origins, rollouts 18.4 s; σ_g/l_t M1 0.018/3.2, M2 0.016/3.0; spread h=4 GroupKey: (arm = "M0",) 2.18, GroupKey: (arm = "M1",) 0.84, GroupKey: (arm = "M2",) 0.86
+d = 12, refit at 15 years (n = 768): fits 3.3/16.1/12.0 s, 47 origins, rollouts 11.7 s; σ_g/l_t M1 0.059/6.1, M2 0.044/5.2; spread h=4 GroupKey: (arm = "M0",) 3.0, GroupKey: (arm = "M1",) 0.78, GroupKey: (arm = "M2",) 0.92
+d = 12, refit at 20 years (n = 1028): fits 4.9/32.9/28.1 s, 55 origins, rollouts 17.0 s; σ_g/l_t M1 0.07/6.5, M2 0.049/5.4; spread h=4 GroupKey: (arm = "M0",) 2.33, GroupKey: (arm = "M1",) 1.26, GroupKey: (arm = "M2",) 1.31
+d = 12, refit at 25 years (n = 1288): fits 9.4/27.5/36.6 s, 51 origins, rollouts 19.3 s; σ_g/l_t M1 0.061/6.1, M2 0.051/5.5; spread h=4 GroupKey: (arm = "M0",) 2.19, GroupKey: (arm = "M1",) 0.94, GroupKey: (arm = "M2",) 0.95
+
+Pooled over refits (origins in years 15–29):
+d = 2 M0: spread h=1..4 [1.36, 1.79, 2.07, 2.31], cov90 [0.77, 0.65, 0.6, 0.56], WIS×1e4 4.051, log WIS proxy |logerr| 0.057
+d = 2 M1: spread h=1..4 [0.52, 0.76, 0.87, 0.93], cov90 [0.99, 0.95, 0.93, 0.94], WIS×1e4 2.045, log WIS proxy |logerr| 0.028
+d = 2 M2: spread h=1..4 [0.57, 0.82, 0.95, 1.01], cov90 [0.99, 0.93, 0.93, 0.93], WIS×1e4 2.068, log WIS proxy |logerr| 0.029
+d = 12 M0: spread h=1..4 [1.52, 2.1, 2.47, 2.68], cov90 [0.73, 0.63, 0.58, 0.56], WIS×1e4 6.504, log WIS proxy |logerr| 0.082
+d = 12 M1: spread h=1..4 [0.22, 0.55, 0.84, 1.03], cov90 [1.0, 0.99, 0.93, 0.87], WIS×1e4 2.495, log WIS proxy |logerr| 0.031
+d = 12 M2: spread h=1..4 [0.27, 0.63, 0.91, 1.08], cov90 [1.0, 0.97, 0.91, 0.88], WIS×1e4 2.383, log WIS proxy |logerr| 0.031

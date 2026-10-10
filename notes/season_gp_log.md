@@ -154,3 +154,46 @@ d = 12 is best (WIS 61 against M0 111; cov90 0.83). One season only.
    first thing to add back in stage 2.
 4. Step 1 agrees: excess residual persistence exists only in epidemic weeks and only at
    lags 1–3.
+
+## 2026-10-10 — Step 4 (reduced): SIRS scenario S2
+
+Script `sirs_s2.jl`; `results/sirs_s2{,_fits}.csv`, `results/sirs_s2.log`. Runtime 8 min.
+
+Config: `user_sirs.jl` plus a slow driver `η_slow ~ GP(0, 0.05² Matérn52(40))` added to
+`R₀(t)`; fast driver as before (sd 0.05, `l` = 6.5). **No measurement noise.** 30 years
+after a 10-year discard. Refit at 15, 20, 25 training years; each fit forecasts the next 5
+years. Origins: weeks above a threshold set for 10 weeks per year (153 origins). `d ∈ {2,
+12}`; 300 trajectories; same pipeline as flu (the week `w` is in `z`).
+
+| d | arm | spread h = 1..4 | cov90 h = 1..4 | WIS ×10⁻⁴ | mean abs log error h = 1..4 |
+| --- | --- | --- | --- | --- | --- |
+| 2 | M0 | 1.36, 1.79, 2.07, 2.31 | 0.77, 0.65, 0.60, 0.56 | 4.05 | 0.057 |
+| 2 | M1 | 0.52, 0.76, 0.87, 0.93 | 0.99, 0.95, 0.93, 0.94 | 2.05 | 0.028 |
+| 2 | M2 | 0.57, 0.82, 0.95, 1.01 | 0.99, 0.93, 0.93, 0.93 | 2.07 | 0.029 |
+| 12 | M0 | 1.52, 2.10, 2.47, 2.68 | 0.73, 0.63, 0.58, 0.56 | 6.50 | 0.082 |
+| 12 | M1 | 0.22, 0.55, 0.84, 1.03 | 1.00, 0.99, 0.93, 0.87 | 2.50 | 0.031 |
+| 12 | M2 | 0.27, 0.63, 0.91, 1.08 | 1.00, 0.97, 0.91, 0.88 | 2.38 | 0.031 |
+
+Fitted: M2 `σ_g` 0.014–0.016 (d = 2) and 0.044–0.051 (d = 12); `l_t` 2.8–3.0 (d = 2) and
+5.2–5.5 weeks (d = 12). M1 is similar (`l_t` 3.0–6.5).
+
+- **The review's pass criterion is met.** h = 4 spread ratio 2.3–2.7 → 0.93–1.08 at both `d`;
+  WIS halves; the d-dependence of the h = 4 ratio is gone.
+- `l_t` matches the **fast** driver (6.5 weeks), not the slow one (40 weeks). The slow part is
+  not separately identified with 15–25 years.
+- h = 1–2 are now too wide (0.22–0.82): the model has no per-step noise to trade against, and
+  `g`'s per-step variance shows directly at h = 1.
+- M1 ≈ M2. By the review's rule, prefer M1 here.
+- Caveat: M1/M2 condition on the in-season residuals before the origin; M0 does not. Part of
+  the WIS gain is this extra information (the mean error halves).
+
+## Summary of stage 1
+
+- On the SIRS with a persistent driver and no measurement noise, §3a (and M1) fixes the
+  h = 4 overconfidence at every `d`.
+- On real flu it does not: the h = 4 spread ratio drops by ≤ 0.14 (1.86 → 1.81 at d = 12),
+  WIS gets 5–12% worse at d ≥ 4, and L(d) becomes more sensitive to `d`. The fit learns a
+  growing `σ_g`, but it acts as a confident mean correction, not as extra spread.
+- Real flu is already overconfident at h = 1 (1.17–1.26). The first missing piece is
+  per-step noise in epidemic weeks (heteroscedastic `ϵ`), which this stage left out by
+  design. Persistence on top of that is short (1–3 weeks, step 1).

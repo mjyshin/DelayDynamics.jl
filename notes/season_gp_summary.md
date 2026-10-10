@@ -39,7 +39,8 @@ at a time, with nothing tuned on the horizon h and no separate calibration set.
 5. **Giving the kicks memory fixes h = 4 at large d.** AR(1) kicks with ϕ ≈ 0.6–0.7 on the
    whole kick bring the h = 4 ratio to 0.96 (d = 6) and 1.04 (d = 12). WIS improves by 1–2%.
    This used `c = 1`, which the training residuals over all weeks do not support. The
-   oscillating correlation shape is also not AR(1). Not yet tested beyond h = 4.
+   oscillating correlation shape is also not AR(1). **Beyond h = 4 it is too wide** (ratio
+   0.45–0.82 at h = 8–12; WIS at h = 12 up to 7× worse), so persistent AR(1) memory is wrong.
 6. **The model under-predicts on the approach to each season's peak** (h = 1: +0.09 to +0.14;
    h = 4: +0.26 to +0.44), and this is visible in training too. See §5 for why this is
    mostly a selection effect.
@@ -75,9 +76,22 @@ does not reveal the branch any better. It only makes the model more sure of itse
 - **AR(2) process noise in epidemic weeks only** (process plus measurement split), fit on
   one-step training residuals, tested out to h = 12. AR(2) can produce the
   positive-then-negative correlation of a timing shift.
-- **Phase-space RNN against the package GP** (running): a GRU on the same inputs
-  `[log y; z; week]`, with delta and value heads mixed as in JointMode, and iterations set by
-  early stopping on the last training season. The question is whether a stateful model
-  holds each season on its branch better, and how sensitive it is to its hyperparameters.
-- Not tested yet: the package's JointMode forecaster as the baseline (all arms above use
-  delta mode), and Lorenz.
+- Not tested yet: Lorenz.
+
+## 7. Phase-space RNN against the package GP
+
+A GRU on the GP's inputs `[log y; z; week]`, with delta and value heads mixed as in
+JointMode, and iterations set by early stopping on the last training season only.
+
+| arm | L (h = 1..4, ×1e4) at d = 2 / 6 / 12 | h = 4 spread ratio at d = 2 / 6 / 12 |
+| --- | --- | --- |
+| Package GP (JointMode, defaults) | 34.9 / 36.2 / 36.6 | 1.06 / 1.90 / 1.87 |
+| RNN | 51.0 / 53.2 / 59.8 | 1.54 / 1.87 / 1.88 |
+
+- **The package GP is the best arm** at every d, and it is calibrated at d = 2. At d ≥ 6 it is
+  overconfident, about 2× at h = 8–12. That is the problem this branch set out to fix.
+- **The RNN is 40–60% worse** in WIS, no better calibrated, and the most sensitive to d.
+  Across hidden sizes and seeds, L ranges from 47.8 to 60.4. Without early stopping it
+  overfits badly.
+- Speed: the GP fits in about 7 s per season, the RNN in about 21 s. Forecasting takes
+  about 1.6 s for both.

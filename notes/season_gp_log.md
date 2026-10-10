@@ -608,3 +608,46 @@ W_none also over-predicts after the peak (bin 1..2: −0.05 to −0.13).
   only because its errors are larger (RMSE h = 12: 1.29 against 0.70; WIS +7–115%).
 - W_none is more d-sensitive (L spread 0.36; h = 4 ratio range 0.69). W_cos is as
   d-sensitive as W_raw (0.22 against 0.20).
+
+## 2026-10-10 — Phase-space RNN against the package GP
+
+Script `rnn.jl`; `results/rnn_summary.txt`, `results/rnn_{gp,rnn,robust}{.csv,.log,_time.csv}`.
+The engineer agent stopped (API session limit) after the runs finished; this section was
+written from its outputs, and the script was checked against the spec.
+
+Arms (10 seasons, 2024-25 excluded; 300 trajectories; h = 1..12; d ∈ {2, 6, 12}):
+- `GP_pkg`: the package forecaster as used in practice: `Propagator(embedding, y;
+  prop_mode = JointMode(), extend_phase = true)`, package defaults (ImprovedMLHGP,
+  Matérn 5/2, Mixture aggregator).
+- `RNN`: GRU (hidden 32, window 40, burn-in 10, batch 32, Adam 3e-3) on the GP's inputs
+  `[u; z; w]`, with two Gaussian heads (Δu and u), rolled out with the Mixture rule (delta or
+  value head with probability 1/2 per step and trajectory). Iterations by early stopping on
+  the last training season's one-step NLL (≤ 3000), then a refit on all training seasons.
+  Robustness at d = 6: hidden 16 and 64; seeds 1 and 2.
+- `M0`, `M0+B` (AR(1) kicks, c = 1) from earlier, extended to h = 12.
+
+| arm | d | L (h=1..4) | WIS h=1/4/8/12 | spread ratio h=1/4/8/12 |
+| --- | --- | --- | --- | --- |
+| GP_pkg | 2 | 34.9 | 18.9/44.4/27.2/9.9 | 0.90/1.06/1.20/1.17 |
+| GP_pkg | 6 | 36.2 | 22.7/43.8/31.3/12.4 | 1.21/1.90/2.15/1.98 |
+| GP_pkg | 12 | 36.6 | 23.0/44.4/32.8/13.5 | 1.18/1.87/2.13/2.02 |
+| M0 | 6 | 37.3 | 22.5/46.0/31.0/12.7 | 1.23/1.70/1.62/1.39 |
+| M0+B | 6 | 36.6 | 22.4/45.3/40.5/90.3 | 1.16/0.96/0.69/0.45 |
+| M0+B | 12 | 37.0 | 22.6/45.6/36.2/27.7 | 1.14/1.04/0.82/0.58 |
+| RNN | 2 | 51.0 | 26.5/66.4/47.2/26.0 | 0.85/1.54/1.99/2.21 |
+| RNN | 6 | 53.2 | 32.5/63.7/41.3/21.4 | 1.19/1.87/2.09/2.07 |
+| RNN | 12 | 59.8 | 35.2/73.0/47.2/23.4 | 1.05/1.88/2.16/2.24 |
+
+- RNN robustness at d = 6: L 47.8–60.4 across hidden size and seed; h = 4 ratio 1.43–1.87.
+  The chosen iterations range from 100 to 2800. Validation NLL at 3000 iterations is 5–100×
+  worse than at the best iteration (strong overfitting).
+- d-sensitivity, per-season (max − min)/mean of L: M0 0.20, M0+B 0.18, GP_pkg 0.26, RNN 0.35.
+- Wall time per season (fit / forecast): GP_pkg 7.3 / 1.6 s; RNN 21 / 1.6 s.
+
+Reading.
+1. The package GP is the best arm overall (lowest L at every d) and is calibrated at d = 2
+   (h = 4 ratio 1.06). At d ≥ 6 it is the most overconfident at long h (ratio about 2 at h = 8, 12).
+2. The RNN is 40–60% worse in WIS at every d, is not better calibrated, and is the most
+   sensitive to d and to its own hyperparameters. On this data it does not beat the GP.
+3. AR(1) kicks with c = 1 are too wide beyond h = 4 (ratio 0.45–0.82 at h = 8, 12; WIS at h = 12
+   up to 7× worse). The memory must decay or oscillate, not persist.

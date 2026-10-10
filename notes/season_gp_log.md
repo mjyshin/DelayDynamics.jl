@@ -312,3 +312,67 @@ Stability (block d + H / 26 / 52; mean over seasons):
   single-point LOO), the h = 4 ratio is 0.96 (d = 6) and 1.04 (d = 12), cov90 0.83–0.88, and
   WIS is slightly better. At d = 2, ϕ ≈ 0.05; B ≈ A, and h = 4 stays at 1.21–1.27.
   h = 1 stays 1.09–1.16 for every arm.
+
+## 2026-10-10 — One-step noise model with memory: gate (fails; refit not run)
+
+Script `srs.jl` (stage `gate`; the `refit` stage is written and smoke-tested on one
+season, but not run, because the gate failed). `rollout` gained an optional kick split `c`,
+default off. Results `results/srs_gate{,_params}.csv`, `results/srs_gate_summary.txt`,
+`results/srs_gate.log`. 300 trajectories; runtime about 15 min. Rule: fit only one-step
+quantities; nothing is tuned on h.
+
+Kick model: `s(x)(√c a_t + √(1 − c) w_t)`. `s(x)` = A_het noise sd (calib.jl). `a` unit
+AR(1) with ϕ, `a_1 ~ N(0, 1)`; `w` white; the f draw stays independent per step. (c, ϕ) =
+least squares of `ρ_k = c ϕ^k`, k = 1..4 (grid on ϕ, c in closed form, clamped to [0, 1]),
+on the 52-week leave-block-out residuals standardized by their model-implied sd.
+Block-bootstrap SEs (300 resamples).
+
+**G1, training (c, ϕ).**
+
+| d | mean ρ₁..₄ | model-implied ρ₁..₄ | c (mean, SE) | ϕ (mean, SE) | 12-season fit c, ϕ |
+| --- | --- | --- | --- | --- | --- |
+| 2 | 0.08, −0.03, 0.02, 0.05 | 0.09, 0.04, 0.02, 0.01 | 0.64 (0.40) | 0.33 (0.32) | 0.17 ± 0.25, 0.54 ± 0.25 |
+| 6 | 0.14, 0.09, 0.09, 0.03 | 0.16, 0.07, 0.03, 0.01 | 0.22 (0.24) | 0.74 (0.25) | 0.24 ± 0.14, 0.66 ± 0.16 |
+| 12 | 0.15, 0.09, 0.09, 0.03 | 0.18, 0.09, 0.04, 0.02 | 0.24 (0.25) | 0.71 (0.25) | 0.26 ± 0.17, 0.60 ± 0.16 |
+
+The empirical block-residual correlation is at or below what M0 itself implies at lag 1
+(shared f uncertainty within a block). So the training data show little or no extra kick
+memory; the fitted (c, ϕ) mostly reflect the model-implied part.
+
+**G1 rollouts** (ratio = RMS realized / RMS forecast sd [season-bootstrap 90% CI], cov90):
+
+| d | h | M0 | B (calib.jl) | G1 |
+| --- | --- | --- | --- | --- |
+| 2 | 1 | 1.14 [0.98, 1.25], 0.87 | 1.09 [0.93, 1.21], 0.87 | 1.09 [0.93, 1.21], 0.88 |
+| 2 | 4 | 1.32 [1.05, 1.54], 0.75 | 1.21 [0.94, 1.46], 0.76 | 1.23 [0.97, 1.44], 0.77 |
+| 6 | 1 | 1.23 [1.07, 1.36], 0.80 | 1.16 [1.00, 1.29], 0.82 | 1.16 [0.99, 1.30], 0.81 |
+| 6 | 4 | 1.70 [1.35, 2.07], 0.68 | 0.96 [0.78, 1.14], 0.88 | 1.46 [1.13, 1.81], 0.75 |
+| 12 | 1 | 1.22 [1.07, 1.35], 0.82 | 1.14 [0.96, 1.28], 0.82 | 1.14 [0.97, 1.27], 0.82 |
+| 12 | 4 | 1.76 [1.45, 2.05], 0.67 | 1.04 [0.85, 1.24], 0.83 | 1.49 [1.21, 1.76], 0.71 |
+
+h = 2, 3 are in the summary file. G1 fails: its h = 4 CI excludes 1 at d = 6 and 12.
+
+**G2, held-out one-step errors** (M0 from `tscv.csv`, `e = (truth − median)/sd` at
+consecutive origins within a season, 114 errors per d, season-bootstrap SE):
+
+| d | ρ₁..₄ | c ± SE | ϕ ± SE |
+| --- | --- | --- | --- |
+| 2 | 0.30, 0.11, −0.01, −0.23 | 1.00 ± 0.11 | 0.28 ± 0.08 |
+| 6 | 0.53, 0.13, −0.12, −0.26 | 1.00 ± 0.00 | 0.38 ± 0.08 |
+| 12 | 0.53, 0.14, −0.12, −0.33 | 1.00 ± 0.00 | 0.38 ± 0.07 |
+
+G2 fails: c = 1.0 held-out against 0.22–0.26 in training (difference > 3 SE). ϕ is closer
+(0.38 ± 0.08 against 0.60–0.74 ± 0.16–0.25). The held-out ρ turns negative at lags 3–4, so
+the held-out errors are not AR(1)-shaped. ρ is uncentred, so a per-season mean error
+also adds to it.
+
+**Verdict: both gate conditions fail. Stop; R1/R2 not run.**
+
+**Reading.**
+- Kick memory exists in held-out errors (ρ₁ = 0.53 at d ≥ 6) but not beyond the model-implied
+  level in training residuals, even leave-block-out. One-step training statistics cannot see
+  it, so a one-step-only fit cannot set it.
+- This matches the analog result: in-sample, f follows each training season, and the
+  persistence appears only out-of-sample. B's success at d ≥ 6 came from its ϕ rule
+  (ρ₂/ρ₁ ≈ 0.6–0.7 applied to the whole kick, c = 1). That rule was not tuned on h, but
+  c = 1 is what the held-out errors show, not what the training residuals show.

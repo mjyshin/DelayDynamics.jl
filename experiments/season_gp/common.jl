@@ -192,9 +192,11 @@ Sample `N` trajectories of `H` steps from origin index `k` (last observed `u_k`)
 `ϕ ≠ 0` the unit-variance kicks are AR(1) per trajectory: `ξ_1 = ν_1`,
 `ξ_j = ϕ ξ_{j−1} + √(1 − ϕ²) ν_j` (no kick memory before the origin). `ϵfun`, if given,
 maps the standardized input matrix to per-point noise sd (standardized units) in place of
-`θ.ϵ`; the signal posterior is unchanged.
+`θ.ϵ`; the signal posterior is unchanged. With `c` set, the f draw stays independent per
+step and only the noise kick has memory: `s(x)(√c a_j + √(1 − c) w_j)`, `a` unit AR(1) with
+`ϕ` (`a_1 ~ N(0, 1)`), `w` white.
 """
-function rollout(f::GPFit, inp::Inputs, data, k, H, N; rng_ξ, rng_g, ϕ = 0.0, ϵfun = nothing,
+function rollout(f::GPFit, inp::Inputs, data, k, H, N; rng_ξ, rng_g, ϕ = 0.0, ϵfun = nothing, c = nothing,
         gpost0 = g_origin_posterior(f, inp, data, k))
     d = inp.d
     U = Matrix{Float64}(undef, d + H, N)
@@ -210,7 +212,11 @@ function rollout(f::GPFit, inp::Inputs, data, k, H, N; rng_ξ, rng_g, ϕ = 0.0, 
         ν = randn(rng_ξ, N)
         ξ .= j == 1 ? ν : ϕ .* ξ .+ sqrt(1 - ϕ^2) .* ν
         ϵ² = ϵfun === nothing ? f.θ.ϵ^2 : ϵfun(Xs) .^ 2
-        Δ̃ = μ .+ sqrt.(v .+ ϵ²) .* ξ
+        Δ̃ = if c === nothing
+            μ .+ sqrt.(v .+ ϵ²) .* ξ
+        else
+            μ .+ sqrt.(v) .* randn(rng_ξ, N) .+ sqrt.(ϵ²) .* (sqrt(c) .* ξ .+ sqrt(1 - c) .* randn(rng_ξ, N))
+        end
         if gpost0 !== nothing
             for n in 1:N
                 gn, gposts[n] = g_step(rng_g, gposts[n], Xs[:, n])

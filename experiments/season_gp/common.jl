@@ -52,16 +52,25 @@ end
 struct Inputs
     enc::Any
     d::Int
+    week::Symbol               # season-week covariate: :raw (w), :none, :cos (cos, sin of 2πw/52)
     Xraw::Matrix{Float64}      # (1 + dim z) × n, column i ↔ index i (NaN before d)
     μx::Vector{Float64}
     sx::Vector{Float64}
 end
 
-function make_inputs(data, n_tr, d)
-    Ytr = StateSpaceSet(hcat(data.u[1:n_tr], Float64.(data.w[1:n_tr])))
+# Encoder input rows [u; covariate rows] at indices `idx`, as an n × rows matrix
+function enc_rows(u, w, week)
+    week == :raw && return hcat(u, Float64.(w))
+    week == :none && return reshape(collect(u), :, 1)
+    week == :cos && return hcat(u, cos.(2π .* w ./ 52), sin.(2π .* w ./ 52))
+    throw(ArgumentError("week = $week"))
+end
+
+function make_inputs(data, n_tr, d; week = :raw)
+    Ytr = StateSpaceSet(enc_rows(data.u[1:n_tr], data.w[1:n_tr], week))
     emb = Embedding(Ytr, d; delay = 1, reduce_delay = PCAReducer(pratio = 0.9))
     enc = emb.encoder
-    Z = Matrix(predict(enc, StateSpaceSet(hcat(data.u, Float64.(data.w)))))'   # P_z × (n − d + 1)
+    Z = Matrix(predict(enc, StateSpaceSet(enc_rows(data.u, data.w, week))))'   # P_z × (n − d + 1)
     n = length(data.u)
     Xraw = fill(NaN, 1 + size(Z, 1), n)
     Xraw[1, d:n] .= data.u[d:n]
@@ -69,7 +78,7 @@ function make_inputs(data, n_tr, d)
     tr = d:(n_tr - 1)
     μx = vec(mean(Xraw[:, tr]; dims = 2))
     sx = vec(std(Xraw[:, tr]; dims = 2))
-    return Inputs(enc, d, Xraw, μx, sx)
+    return Inputs(enc, d, week, Xraw, μx, sx)
 end
 
 nphase(inp::Inputs) = size(inp.Xraw, 1)
@@ -79,8 +88,8 @@ gp_input(inp::Inputs, i) = vcat((inp.Xraw[:, i] .- inp.μx) ./ inp.sx, Float64(i
 
 # Raw input for a trajectory window `uwin` (length d) ending at index i
 function window_input(inp::Inputs, data, uwin, i)
-    W = permutedims(hcat(uwin, Float64.(data.w[(i - inp.d + 1):i])))     # 2 × d
-    z = Matrix(predict(inp.enc, StateSpaceSet(permutedims(W))))[end, :]
+    W = enc_rows(uwin, data.w[(i - inp.d + 1):i], inp.week)            # d × rows
+    z = Matrix(predict(inp.enc, StateSpaceSet(W)))[end, :]
     return vcat((vcat(uwin[end], z) .- inp.μx) ./ inp.sx, Float64(i))
 end
 

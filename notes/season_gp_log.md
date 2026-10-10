@@ -548,3 +548,63 @@ WIS by h changes by ≤ 4% either way (in the summary file).
 - One-step calibration does not improve (h = 1 ratio 1.13–1.26 against 1.14–1.23).
 - Nothing carries to h = 12: RMSE is about 1–2% lower, but the spread ratio is slightly
   worse at d ≥ 6 (h = 12: 1.44–1.45 against 1.37–1.39).
+
+## 2026-10-10 — How the season-week covariate enters (W_raw, W_none, W_cos)
+
+Script `weekcov.jl`; `common.jl` gained `make_inputs(...; week = :raw | :none | :cos)`
+(default `:raw`, unchanged). Results `results/weekcov_{fits,resid,s3}.csv`,
+`results/weekcov_summary.txt`, `results/weekcov.log`. Runtime about 30 min. M0 setup
+otherwise. W_raw reproduces the earlier M0 numbers exactly.
+
+Hypothesis tested: f is mostly a calendar-week model (w lengthscale ≈ 0.2 against ≈ 2 on z).
+Averaging seasons that peak at different weeks would then flatten the predicted peak, which
+would explain both the peak bias and the oscillating residual correlation.
+
+**1. Lengthscales (12-season fit) and ϵ.** W_none: ϵ rises from 0.14 to 0.175–0.186.
+W_cos: the cos/sin rows get lengthscales 0.42–0.63 and 0.63–2030 (the sin row is often off);
+ϵ = 0.14, as W_raw.
+
+**2. Peak bias (in-sample / block-LOO / held-out h = 1) at bins −2..−1 and 0:**
+
+| arm | d = 2 | d = 6 | d = 12 |
+| --- | --- | --- | --- |
+| W_raw | .08/.11/.10, .03/.04/.09 | .04/.07/.05, .07/.10/.14 | .04/.07/.05, .07/.09/.13 |
+| W_none | .16/.17/.18, .02/.02/.11 | .17/.20/.23, .10/.11/.20 | .17/.20/.21, .11/.12/.17 |
+| W_cos | .07/.10/.08, .02/.04/.09 | .03/.06/.04, .07/.10/.13 | .04/.07/.04, .07/.09/.13 |
+
+W_none also over-predicts after the peak (bin 1..2: −0.05 to −0.13).
+
+**3. Centred ρ₁..₄** (training block-LOO in epidemic windows | held-out):
+- W_raw: d = 12: 0.36, −0.10, −0.29, −0.32 | 0.46, 0.01, −0.30, −0.52.
+- W_none: d = 12: 0.46, −0.18, −0.54, −0.49 | 0.52, −0.09, −0.51, −0.64 (stronger at every
+  d ≥ 6).
+- W_cos: d = 12: 0.35, −0.11, −0.30, −0.32 | 0.45, −0.01, −0.30, −0.50 (as W_raw).
+
+**4. Held-out.**
+
+| arm | d | RMSE h = 1/4/8/12 | ratio h = 1 [CI] | ratio h = 4 [CI] | ratio h = 8/12 | WIS h = 1/4/12 |
+| --- | --- | --- | --- | --- | --- | --- |
+| W_raw | 2 | .196/.587/.765/.701 | 1.14 [.98, 1.25] | 1.32 [1.05, 1.54] | 1.25/1.11 | 20.1/49.5/12.2 |
+| W_raw | 6 | .219/.604/.768/.683 | 1.23 [1.07, 1.36] | 1.70 [1.35, 2.07] | 1.62/1.39 | 22.5/46.0/12.7 |
+| W_raw | 12 | .218/.607/.797/.703 | 1.22 [1.07, 1.35] | 1.76 [1.45, 2.05] | 1.67/1.37 | 22.5/46.7/13.3 |
+| W_none | 2 | .202/.685/.963/1.285 | 1.02 [.93, 1.09] | 1.06 [.97, 1.14] | 1.00/1.13 | 21.1/53.5/26.3 |
+| W_none | 6 | .250/.715/.918/.825 | 1.29 [1.17, 1.39] | 1.62 [1.38, 1.85] | 1.38/1.09 | 26.3/57.9/13.9 |
+| W_none | 12 | .257/.667/.796/.733 | 1.34 [1.13, 1.53] | 1.75 [1.35, 2.11] | 1.50/1.31 | 27.2/55.0/12.3 |
+| W_cos | 2 | .193/.601/.751/.668 | 1.14 [.99, 1.25] | 1.38 [1.11, 1.62] | 1.27/1.12 | 19.9/51.1/12.4 |
+| W_cos | 6 | .216/.592/.760/.688 | 1.21 [1.03, 1.35] | 1.70 [1.32, 2.07] | 1.72/1.57 | 22.0/44.5/12.6 |
+| W_cos | 12 | .215/.590/.776/.704 | 1.20 [1.04, 1.35] | 1.74 [1.41, 2.09] | 1.80/1.67 | 22.1/45.2/13.1 |
+
+**5. Sensitivity to d** (L = mean WIS over h = 1..4):
+- W_raw: L by d 36.9 / 36.1 / 36.9; per-season (max − min)/mean 0.20; h = 4 ratio range 0.44.
+- W_none: L 40.8 / 46.1 / 43.9; 0.36; range 0.69.
+- W_cos: L 37.6 / 35.3 / 36.0; 0.22; range 0.36.
+
+**Reading.**
+- The hypothesis is rejected. Removing w makes the flattened peak and the streaks worse
+  (peak-approach bias 0.17–0.23 against 0.05–0.11; ρ₃,₄ down to −0.5 to −0.6). Smoothing w
+  (cos/sin) changes nothing. So w helps f place the peak; it is not the cause of the
+  flattening.
+- W_none at d = 2 is the only well-calibrated case (h = 1/4/8 ratios 1.02/1.06/1.00), but
+  only because its errors are larger (RMSE h = 12: 1.29 against 0.70; WIS +7–115%).
+- W_none is more d-sensitive (L spread 0.36; h = 4 ratio range 0.69). W_cos is as
+  d-sensitive as W_raw (0.22 against 0.20).

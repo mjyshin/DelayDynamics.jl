@@ -140,10 +140,14 @@ d = 12 is best (WIS 61 against M0 111; cov90 0.83). One season only.
 
 1. The fit does learn a time-persistent deviation, and its size grows with the number of
    seasons, as the user expected. But it does not widen the fan.
-2. Reason (to check): `g` is conditioned on the last `m` residuals, and with `l_t` ≫ 4
-   weeks its posterior at the origin is tight. So `g` mostly shifts the forecast mean (by
-   the recent residuals) and adds little variance over 4 steps. The shift is wrong often
-   enough to raise WIS.
+2. Checked (`gcheck.jl`, `results/gcheck.log`; M2 `g` posterior along the observed path,
+   summed over h = 1..4, mean over origins). At d = 2, `g` is negligible (sd of Σg 0.04–0.09
+   against 2ϵ = 0.27). At d = 12, `g` is **not** tight: sd of Σg is 0.23–0.40, about the size
+   of the 4-step noise (2ϵ = 0.24–0.26). But its mean |E Σg| is 0.13–0.36, about as large as
+   its sd. So `g` is mostly a confident correction of the forecast mean from the recent
+   residuals; `ϵ` shrinks at the same time (0.145 → 0.117), and the feedback through `f`
+   damps the added variance (IRF < 1 at large d, forecast-calibration log). The net
+   widening is small, and the mean correction is often wrong.
 3. The h = 1 overconfidence (1.17–1.26) says the homoscedastic `ϵ` is too small in epidemic
    weeks: it is pooled over all 52 weeks, most of them quiet. This is a per-step defect
    that no `g` term can fix. The package's heteroscedastic noise (`ImprovedMLHGP`) is the

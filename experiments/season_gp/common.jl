@@ -93,7 +93,10 @@ kf(θ, P) = θ.σ^2 * kz(θ, P)
 kg(::Val{:M1}, θ, P) = θ.σ_g^2 * kt(θ, P)
 kg(::Val{:M2}, θ, P) = θ.σ_g^2 * (kz(θ, P) * kt(θ, P))
 kfull(::Val{:M0}, θ, P) = kf(θ, P)
+kfull(::Val{:K1}, θ, P) = kf(θ, P) + θ.σ_lin^2 * (LinearKernel() ∘ SelectTransform(1:P))
+kfull(::Val{:K2}, θ, P) = θ.σ^2 * (RationalQuadraticKernel(; α = θ.α) ∘ (ARDTransform(inv.(θ.l)) ∘ SelectTransform(1:P)))
 kfull(arm::Val, θ, P) = kf(θ, P) + kg(arm, θ, P)
+has_g(arm::Symbol) = arm in (:M1, :M2)
 
 const PRIOR_σg = LogNormal(log(0.2), 1.0)      # on the standardized target scale
 const LT_BOUNDS = (2.0, 520.0)                  # weeks
@@ -102,12 +105,14 @@ function θ_init(::Val{:M0}, P; θ0 = nothing)
     θ0 === nothing && return (σ = positive(1.0), l = positive(ones(P)), ϵ = positive(0.1))
     return (σ = positive(θ0.σ), l = positive(copy(θ0.l)), ϵ = positive(θ0.ϵ))
 end
+θ_init(::Val{:K1}, P; θ0 = nothing, kw...) = (θ_init(Val(:M0), P; θ0)..., σ_lin = positive(0.1))
+θ_init(::Val{:K2}, P; θ0 = nothing, kw...) = (θ_init(Val(:M0), P; θ0)..., α = positive(1.0))
 function θ_init(::Val, P; θ0 = nothing, σ_g = 0.2, l_t = 10.0)
     base = θ_init(Val(:M0), P; θ0)
     return (base..., σ_g = positive(σ_g), l_t = bounded(l_t, LT_BOUNDS...))
 end
 
-logprior(::Val{:M0}, θ) = 0.0
+logprior(::Union{Val{:M0}, Val{:K1}, Val{:K2}}, θ) = 0.0
 logprior(::Val, θ) = logpdf(PRIOR_σg, θ.σ_g)
 
 ## Fit ##
@@ -155,21 +160,21 @@ function fit_arm(arm::Symbol, X::Matrix{Float64}, Δ::Vector{Float64}; θ0 = not
     end
     k = kfull(A, θ, P)
     post = posterior(GP(k)(x, θ.ϵ^2), ỹ)
-    postf = AbstractGPs.PosteriorGP(GP(kf(θ, P)), post.data)
+    postf = AbstractGPs.PosteriorGP(GP(has_g(arm) ? kf(θ, P) : k), post.data)
     return GPFit(arm, θ, post, postf, X, ỹ, mΔ, sΔ, P, nlp(θ, 0.0), iters)
 end
 
 ## Rollout ##
 
 # Prior GP of g alone (nothing for M0)
-gprior(f::GPFit) = f.arm == :M0 ? nothing : GP(kg(Val(f.arm), f.θ, f.P))
+gprior(f::GPFit) = has_g(f.arm) ? GP(kg(Val(f.arm), f.θ, f.P)) : nothing
 
 # Truncation length: Matérn-5/2 k_t(r) < 1e-3 beyond r ≈ 5 l_t
-mwindow(f::GPFit; cap = 156) = f.arm == :M0 ? 0 : clamp(ceil(Int, 5 * f.θ.l_t), 8, cap)
+mwindow(f::GPFit; cap = 156) = !has_g(f.arm) ? 0 : clamp(ceil(Int, 5 * f.θ.l_t), 8, cap)
 
 # Posterior of g given the last m one-step residuals r_i = ỹ_i − μ_f(x_i), i + 1 ≤ k
 function g_origin_posterior(f::GPFit, inp::Inputs, data, k)
-    f.arm == :M0 && return nothing
+    has_g(f.arm) || return nothing
     m = mwindow(f)
     rows = max(inp.d, k - m):(k - 1)
     X = reduce(hcat, gp_input(inp, i) for i in rows)

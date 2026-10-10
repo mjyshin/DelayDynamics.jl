@@ -435,3 +435,71 @@ season's observed peak week; season-bootstrap 90% CI; counts in brackets.
   week; h = 4: +0.26 to +0.44) and slightly too high after it. This is a lag or
   damped-peak bias. It is systematic on average, but only about half of the seasons flip
   sign from positive to negative.
+
+## 2026-10-10 — The one-step mean at epidemic peaks (S1–S3)
+
+Script `peak.jl`; results `results/peak_s1{.csv,_summary.txt,.log}`,
+`results/peak_s3{.csv,_fits.csv,_summary.txt,.log}`. `common.jl` gained two kernel arms
+(K1, K2); the g-related code now keys on M1/M2 explicitly, and earlier arms behave as
+before. Homoscedastic noise and independent kicks in all arms; evidence fits only.
+Runtime: S1 3 min, S3 about 35 min (300 trajectories, h = 1..min(12, data left)). Weeks
+are aligned by target week − the season's observed peak week. Training rows are kept only
+in each training season's epidemic window, and pooled over the TSCV fits.
+
+**S1, M0, mean residual (log units) by bin.**
+
+| d | quantity | ≤ −3 | −2..−1 | 0 | 1..2 | ≥ 3 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2 | in-sample | 0.019 | 0.076 | 0.025 | −0.016 | −0.019 |
+| 2 | block-LOO (52 w) | 0.036 | 0.110 | 0.036 | −0.017 | −0.031 |
+| 2 | held-out h = 1 | 0.060 | 0.099 | 0.091 | −0.050 | −0.035 |
+| 6 | in-sample | 0.016 | 0.038 | 0.070 | −0.025 | −0.007 |
+| 6 | block-LOO | 0.026 | 0.071 | 0.103 | −0.023 | −0.013 |
+| 6 | held-out | 0.024 | 0.054 | 0.135 | −0.046 | 0.025 |
+| 12 | in-sample | 0.017 | 0.044 | 0.070 | −0.025 | −0.010 |
+| 12 | block-LOO | 0.031 | 0.074 | 0.094 | −0.026 | −0.017 |
+| 12 | held-out | 0.033 | 0.046 | 0.132 | −0.036 | 0.017 |
+
+f posterior sd is flat across bins (0.061–0.068). The median distance to the nearest
+other-season training point (k_f metric) is not larger at the peak (0.08–0.15) than off it
+(0.16–0.23). Peak states are not sparse.
+
+**S2, fitted hyperparameters** (means; full lines in `peak_s3_summary.txt`). K1: σ_lin =
+0.04 / 0.08 / 0.07 (d = 2 / 6 / 12; several fits at 0); −log ML better than M0 by 0.3–1.0.
+K2: α → 10⁵–10⁷ in most fits (the RQ kernel collapses to SE; minimum 0.46–1.08); −log ML
+within ±0.2 of M0.
+
+**S3, mean error at the peak bin (truth − median) and RMSE.**
+
+| d | arm | bias h = 1 (peak) | RMSE h = 1 | bias h = 4 (peak) | RMSE h = 4 / 8 / 12 |
+| --- | --- | --- | --- | --- | --- |
+| 2 | M0 | 0.091 | 0.196 | 0.445 | 0.587 / 0.765 / 0.701 |
+| 2 | K1 | 0.092 | 0.191 | 0.467 | 0.559 / 0.717 / 0.658 |
+| 2 | K2 | 0.096 | 0.196 | 0.445 | 0.579 / 0.747 / 0.681 |
+| 6 | M0 | 0.135 | 0.219 | 0.266 | 0.604 / 0.768 / 0.683 |
+| 6 | K1 | 0.140 | 0.228 | 0.273 | 0.602 / 0.770 / 0.686 |
+| 6 | K2 | 0.138 | 0.221 | 0.266 | 0.627 / 0.823 / 0.713 |
+| 12 | M0 | 0.132 | 0.218 | 0.261 | 0.607 / 0.797 / 0.703 |
+| 12 | K1 | 0.134 | 0.224 | 0.262 | 0.590 / 0.761 / 0.681 |
+| 12 | K2 | 0.131 | 0.220 | 0.264 | 0.616 / 0.806 / 0.706 |
+
+Spread ratio, h = 1 / 4 / 8 / 12:
+- d = 2: M0 1.14 / 1.32 / 1.25 / 1.11; K1 1.12 / 1.27 / 1.25 / 1.18; K2 ≈ M0.
+- d = 6: M0 1.23 / 1.70 / 1.62 / 1.39; K1 1.28 / 1.84 / 1.91 / 1.71; K2 1.25 / 1.74 / 1.59 / 1.23.
+- d = 12: M0 1.22 / 1.76 / 1.67 / 1.37; K1 1.26 / 1.84 / 1.91 / 1.75; K2 1.24 / 1.78 / 1.69 / 1.38.
+
+WIS by h: K1 is 1–6% lower than M0 at d = 2 for all h, and within ±2% at d ≥ 6. K2 is up to
++9% (h = 12, d = 6). CIs and cov90 are in the summary file.
+
+**Reading.**
+- The peak under-prediction is learnable from training data. The block-LOO residual at the
+  peak bin (0.09–0.10 at d ≥ 6) is close to the held-out bias (0.13). The in-sample fit
+  already under-predicts the peak (0.07). The f sd and the nearest-neighbour distances are
+  not worse at the peak. So this is shrinkage of a smooth, stationary f at the fastest
+  rise, not sparse data.
+- Neither remedy reduces it at h = 1 (peak bias 0.09–0.14 in every arm). K2's evidence fit
+  goes to α → ∞ (plain SE), so it adds no reach. K1 adds only a small linear term; it
+  improves RMSE and WIS a little at d = 2, but widens the spread ratio at d ≥ 6 (its mean
+  error goes up after the peak).
+- Nothing carries to longer h: the h = 4 peak bias (0.26–0.47) and the spread ratios are
+  unchanged or worse.

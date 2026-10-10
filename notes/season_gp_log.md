@@ -1,0 +1,152 @@
+# Time-indexed signal deviation — results log
+
+Dated results, oldest first. Plan: [season_gp.md](season_gp.md) §3a; agreed design:
+[season_gp_review.md](season_gp_review.md). Scripts and results: `experiments/season_gp/`.
+
+## Setup (all runs)
+
+- **Data.** Oscour, `age == "all"`, `region == "National"`. Seasons 2019-20, 2020-21 and
+  2021-22 are dropped; the rest is spliced, and `t` is the contiguous week index (661 weeks,
+  2010-11 to 2025-26, the last one partial). No zeros, no NaN.
+- **Inputs.** `u = log y`. The package `Embedding` (delay on `u` only, `PCAReducer(pratio =
+  0.9)`) is fit on the training rows; it encodes the full series. GP input
+  `x_i = [u_i; z_i]` (z includes the raw season week `w`, as in the notebook), standardized
+  with training statistics; `t_i = i` is appended for `k_t`.
+- **Target.** `Δu_{i+1} = u_{i+1} − u_i` (delta mode only; the package default is the
+  delta/value mixture `JointMode`). Standardized.
+- **Kernels.** Matérn 5/2 everywhere. `k_f = σ² k_z`, `k_z` with ARD lengthscales `l` on the
+  `x` rows (`SelectTransform`). M1: `k_f + σ_g² k_t`. M2: `k_f + σ_g² k_z k_t` (`l_g = l_f`).
+  `k_t` on the `t` row only, with its own `ScaleTransform`.
+- **Fit.** MAP with ParameterHandling + the package's `optimize_loss` (LBFGS, Zygote,
+  `default_g_tol`). Prior `σ_g ~ LogNormal(log 0.2, 1)` on the standardized scale;
+  `l_t ∈ [2, 520]` weeks (`bounded`). Homoscedastic noise. M1/M2 start from M0's `θ`.
+- **Rollout.** Per step: `Δ = μ_f(x) + √(σ_f²(x) + ϵ²) ξ + g`. `μ_f`, `σ_f²` come from the
+  f-component posterior (`PosteriorGP(GP(k_f), post.data)`). M0 has no `g` (package
+  behaviour). M1/M2: `g` is conditioned on the last `m = clamp(⌈5 l_t⌉, 8, 156)` one-step
+  residuals `r = ỹ − μ_f` before the origin, then drawn per trajectory step by step
+  (`posterior(post(x, 1e-9), g)`). These residuals include in-season weeks; M0 does not
+  use them.
+- **Compute.** One Julia process, `BLAS.set_num_threads(1)`.
+
+## 2026-10-10 — Step 1: label-free residual diagnostic
+
+Script `diag.jl`; `results/diag_loo_corr.{csv,png}`, `results/diag_block_corr.csv`,
+`results/diag.log`. M0 fit on all weeks before 2024-25 (11 seasons). Runtime 1 min.
+
+| d | n | σ | ϵ (Δ log y) | lengthscales `[u, z…, w]` (standardized) |
+| --- | --- | --- | --- | --- |
+| 2 | 571 | 1.19 | 0.53 (std. units) | 3808, 2.0, 3.9, 0.20 |
+| 12 | 561 | 1.33 | 0.55 (std. units) | 1.66, 1.70, 2.94, 0.24 |
+
+**Single-point LOO residuals** (standardized, `e_i = α_i/√[C⁻¹]_ii`), binned by `|Δt|` and by
+the distance in the `k_f` metric:
+
+- Lag 1: −0.10 (d = 2) and −0.09 (d = 12). This is the measurement-noise bounce.
+- Lags 2–58: all bins within ±0.06, except small bins (≤ 61 pairs).
+- No pattern of "high at small `|Δt|` and small distance" (M2) or "high at small
+  `|Δt|` for all distances" (M1).
+
+Single-point LOO keeps the neighbours `i ± 1`. Their delay windows nearly coincide, so f
+absorbs a smooth in-visit deviation (review C1). So I add a **leave-block-out** check: fixed
+26-week blocks (not season labels), `r_B = [C⁻¹]_BB⁻¹ α_B`, compared with the correlation
+that M0 itself implies for these residuals.
+
+- All weeks: empirical − implied is within ±0.1 at lags 1–12 for both `d`. No excess
+  persistence.
+- Weeks with `u` above its 75th percentile (epidemic weeks, label-free): excess correlation at
+  lags 1–3 is +0.14, +0.10, +0.11 (d = 2; 114, 94, 77 pairs) and +0.36, +0.06, −0.12
+  (d = 12; 127, 115, 105 pairs). Lags 4–8 are negative (−0.04 to −0.31). SE ≈ 0.1.
+
+**Reading.** The real-flu one-step residuals show little persistence overall. There is a
+short (1–3 week) positive persistence in epidemic weeks, strongest at d = 12. This supports
+a small `σ_g` with a short `l_t`, not a slow, year-scale deviation. It does not separate
+M1 from M2.
+
+## 2026-10-10 — Step 2: unit checks
+
+Script `unit_checks.jl`; `results/unit_checks.log`. Runtime 1 min. All pass.
+
+1. M0 fit here against the package `fit(AbstractHomoscedasticGP, …; kernel =
+   Matern52Kernel())` on a toy series: max relative difference in `σ, l, ϵ` = 2.5e-12.
+2. M2 at `σ_g = 1e-6` against M0: max |Δμ_f| = 1.5e-11, max |Δσ_f²| = 7e-13; max |g| =
+   1.2e-4 (the 1e-9 jitter per draw). Full flu rollout (300 × 4 steps, same RNGs): max
+   |Δ log y| = 1.1e-4.
+3. Sequential `g` draw (`g_step`) against the joint posterior along a fixed 4-step path,
+   20,000 draws: max |Δmean|/SE = 0.99; max |ΔΣ|/max|Σ| = 0.006; corr(g₁, g₄) 0.597 against
+   0.601.
+4. Recovery on a toy series with `η ~ GP(0, 0.3² Matérn52(6))`: M1 `σ_g` = 0.25, `l_t` = 5.7;
+   M2 `σ_g` = 0.24, `l_t` = 5.6. Without `η`: M2 `σ_g` = 0.016 (prior median 0.2·sΔ = 0.16).
+   Log posterior gain of M1 over M0: 148 nats with `η`, 0.7 without.
+
+## 2026-10-10 — Step 3: flu TSCV, M0 / M1 / M2
+
+Scripts `tscv.jl`, `summarize.jl`; `results/tscv.csv` (per origin × h × arm),
+`results/tscv_fits.csv`, `results/summary.txt`, `results/summary_*.csv`,
+`results/summary.png`, `results/tscv.log`.
+
+Config: validation seasons 2012-13 to 2025-26 (2 to 12 training seasons; 11 seasons);
+each is trained once on every earlier season. Origins: epidemic period, weeks
+`start − 1 … end − 1`. `H = 4`; 300 trajectories per arm; common `ξ` random numbers across
+arms. `d ∈ {2, 4, 6, 8, 12}`. Runtime: 25 min in all (fits 0.1–18 s, rollouts 1–5 s per
+season). 2024-25 is excluded from the summaries below (10 seasons, 114 origins).
+
+**Spread ratio** (sd of actual log errors / forecast sd from the 80% width) and 90% coverage:
+
+| d | M0 spread h = 1, 4 | M2 spread h = 1, 4 | M0 h = 4, 90% CI (season bootstrap) | M0 cov90 h = 4 | M2 cov90 h = 4 |
+| --- | --- | --- | --- | --- | --- |
+| 2 | 1.17, 1.38 | 1.12, 1.37 | 1.08–1.60 | 0.75 | 0.75 |
+| 4 | 1.22, 1.71 | 1.12, 1.61 | 1.35–1.98 | 0.64 | 0.70 |
+| 6 | 1.26, 1.81 | 1.15, 1.70 | 1.41–2.14 | 0.68 | 0.73 |
+| 8 | 1.25, 1.90 | 1.15, 1.76 | 1.52–2.19 | 0.65 | 0.68 |
+| 12 | 1.25, 1.86 | 1.18, 1.81 | 1.51–2.14 | 0.67 | 0.68 |
+
+M1 is between the two (h = 4: 1.38, 1.63, 1.71, 1.73, 1.77).
+
+- **The real-data problem is reproduced.** M0 is overconfident at every `d`, and more so at
+  `d ≥ 4` (h = 4: 1.38 at d = 2, 1.71–1.90 at d ≥ 4). Unlike the SIRS (Phase 0), it is
+  already overconfident at h = 1 (1.17–1.26).
+- **M2 does not fix it.** It lowers the h = 4 spread ratio by 0.01–0.14, far from 1, and it
+  keeps the d-dependence. M1 does the same.
+- **M2 makes WIS worse at d ≥ 4.** L(M2)/L(M0) over seasons: 1.01 (d = 2), 1.05, 1.07, 1.11,
+  1.12 (d = 12); range 0.86–1.50. M1: 1.00 to 1.11. Single bad seasons: 2018-19 at d ≥ 6
+  (M2 72–80 against M0 53–54) and 2016-17 at d = 4.
+
+**L(d)** (mean WIS over origins and h = 1..4, ×10⁻⁴): see `results/summary.txt`.
+
+| arm | mean (max − min)/mean across d | sd log L between seasons | sd log L between d | ΔL(12 − 2) ± SE |
+| --- | --- | --- | --- | --- |
+| M0 | 0.23 | 0.40 | 0.10 | −0.02 ± 2.09 |
+| M1 | 0.31 | 0.39 | 0.13 | 3.2 ± 2.8 |
+| M2 | 0.31 | 0.42 | 0.13 | 4.3 ± 3.6 |
+
+The best `d` changes from season to season in every arm. M1/M2 make L more sensitive to `d`,
+not less.
+
+**Fitted parameters** (σ_g, ϵ in Δlog y per week; full table in `summary.txt`):
+
+- M2 `σ_g` grows with training seasons at d ≥ 4: ~0.02 (2–4 seasons) → 0.07–0.13 (5–9)
+  → 0.12–0.15 (12). At d = 2 it stays 0.01–0.07.
+- M2 `l_t`: at the lower bound (2 weeks) with 2–3 seasons; 130–430 weeks with 5–9 seasons;
+  17–43 weeks once 2022-23 is in the training set (10–12 seasons). This is the C2 ridge
+  plus a real change after the splice.
+- M1 `l_t` is 4–11 weeks (a short, in-season driver), `σ_g` 0.02 → 0.18–0.22 (d ≥ 4).
+- `ϵ`: M0 0.13–0.16, flat with training seasons. M2 lowers it by ≤ 0.03 (0.117 at 12
+  seasons, d = 12, against 0.145).
+
+**2024-25** (separate): every arm fails at d ≥ 4 (M0 cov90 h = 4: 0.08–0.33). M1 at
+d = 12 is best (WIS 61 against M0 111; cov90 0.83). One season only.
+
+**Reading.**
+
+1. The fit does learn a time-persistent deviation, and its size grows with the number of
+   seasons, as the user expected. But it does not widen the fan.
+2. Reason (to check): `g` is conditioned on the last `m` residuals, and with `l_t` ≫ 4
+   weeks its posterior at the origin is tight. So `g` mostly shifts the forecast mean (by
+   the recent residuals) and adds little variance over 4 steps. The shift is wrong often
+   enough to raise WIS.
+3. The h = 1 overconfidence (1.17–1.26) says the homoscedastic `ϵ` is too small in epidemic
+   weeks: it is pooled over all 52 weeks, most of them quiet. This is a per-step defect
+   that no `g` term can fix. The package's heteroscedastic noise (`ImprovedMLHGP`) is the
+   first thing to add back in stage 2.
+4. Step 1 agrees: excess residual persistence exists only in epidemic weeks and only at
+   lags 1–3.

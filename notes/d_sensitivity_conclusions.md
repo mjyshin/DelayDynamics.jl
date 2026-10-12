@@ -81,3 +81,11 @@ mainly from the GP hyperparameter fit landing in different optima of the margina
 likelihood from one fixed start. This is not a property of the embedding. Candidate fixes:
 multi-start that keeps the best evidence (makes L consistent), or evidence-weighted
 averaging over basins (also hedges when the best-evidence basin forecasts worse). Untested.
+
+## Decision on the selection criterion (2026-10-13)
+
+For the recursive GP model (trained on t → t+1), select d by the one-step out-of-sample risk
+(TSCV, log weights): this is Markov-order selection, as AIC is for ARIMA. Report h-step WIS and
+calibration as diagnostics of the Markov assumption, not as the criterion. A horizon-matched
+criterion suits direct, per-horizon methods (e.g. KCDE). With the cos/sin week, this selects
+PCA d = 2 and DMaps d = 3 for s = 2017–2024.

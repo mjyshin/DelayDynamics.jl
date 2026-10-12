@@ -27,7 +27,7 @@ function main()
     data = flu_data()
     n = findfirst(==(season_name(2025)), data.season) - 1
     c = cos.(2π .* data.w[1:n] ./ (365.25 / 7))
-    enc = ("raw" => (hcat(data.u[1:n], data.w[1:n]), 1),
+    enc = (
         "cossin" => (hcat(data.u[1:n], c, sin.(2π .* data.w[1:n] ./ (365.25 / 7))), 1),
         "cosdelay" => (hcat(data.u[1:n], c), [1, 2]))
     for (name, (Y, del)) in enc
@@ -36,13 +36,14 @@ function main()
         g = gpleaf(dyn, :value, :signal)
         P = size(g.X, 1)
         st = [(σ = 1, l = 1, ϵ = 0.1); random_starts(3; P)]
-        r = [fit_prior(g.X, g.y, θ0, Inf) for θ0 in st]
+        fit_prior(g.X, g.y, st[1], Inf)  # compile
+        for s in (Inf, 2.0)
+        t = [@elapsed(fit_prior(g.X, g.y, θ0, s)) for θ0 in st]
+        r = [fit_prior(g.X, g.y, θ0, s) for θ0 in st]
         lml = round.([x.lml for x in r]; digits = 2)
-        println("$name (P = $P): lml = $lml; default reaches best: $(lml[1] ≥ maximum(lml) - 0.2); l = ",
+        println("$name s = $s: iters = $([x.iters for x in r]), time = $(round.(t; digits = 2)) s; lml = $lml; default reaches best: $(lml[1] ≥ maximum(lml) - 0.2); l = ",
             join([string(round.(x.l; sigdigits = 2)) for x in r], " "))
         flush(stdout)
-        if name == "raw" && !(any(isapprox.(lml, 392.73; atol = 0.3)) && any(isapprox.(lml, 397.52; atol = 0.3)))
-            println("STOP: raw does not reproduce the two optima"); return
         end
     end
 end

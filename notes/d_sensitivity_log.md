@@ -185,3 +185,12 @@ Stop check triggered; 2023 not run. A stateless fix would need one-input-short s
 Smooth periodic encodings raise the evidence by ~15 nats (same targets) and remove the distinct
 second optimum. Some lengthscales still run off (88–560), so the prior remains useful. Forecast
 effect and other d/seasons untested.
+
+## 2026-10-12 — Prior × smooth week encoding: speed and uniqueness (`week.jl`, ~2 min)
+
+Same GP; 4 starts; s = ∞ vs s = 2. Iterations / time (s) / log evidence spread across starts:
+- cos, sin: s = ∞ 28–51 it, 2.3–4.3 s, spread 0.37 | s = 2 28–36 it, 2.3–3.6 s, spread 0.02.
+- cos delayed: s = ∞ 30–40 it, 2.5–3.5 s, spread 0.18 | s = 2 26–34 it, 2.2–2.7 s, spread 0.05.
+Default start: 28 → 36 it (cos, sin) and 31 → 34 it (cos delayed), so not faster. Mean over
+starts falls by about 10–15%. With s = 2 all starts end at the same lengthscales (runoffs bounded
+at 20–41); evidence cost 0.1–1.4 nats. Gain = a unique, reproducible optimum, not speed.

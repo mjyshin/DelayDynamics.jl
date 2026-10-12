@@ -222,3 +222,7 @@ week, PCA log weights pick d = 8/9 in 10 of 11 seasons (linear: 2–15) and scor
 (linear) and 35.4 (equal). DMaps: log = linear. Raw week PCA: log 35.4 vs linear 34.6.
 2022 PCA cos/sin, d = 6 → 7: default 26.8 → 32.1 (cluster 26.8 → 32.0); all 4 GPs refit with the
 prior (s = 2): 28.1 → 32.6. The prior does not remove this jump and costs ~5% at d = 6.
+- Selection criterion horizon (saved runs; changes of selected d over 11 targets; mean L h1–4 excl. 2024):
+  PCA cos: h1 lin/log 3 changes (d → 2), L 36.1; h1–4 lin 8 / log 4 changes, L 36.4 / 35.0; h4 lin 7 / log 3
+  changes (d → 8), L 35.9 / 35.4. PCA raw similar. DMaps: 1–4 changes for every criterion, L 36.5–38.0.
+  Linear weights are the main source of PCA instability; the horizon mainly decides which d (h1 → 2, h4 → 8).

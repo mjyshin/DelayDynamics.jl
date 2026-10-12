@@ -167,3 +167,11 @@ Lengthscales u/PC1/PC2/week and log evidence (data term):
 The prior stops the PC1 runoff and cuts iterations (34 → 16–21), but the two optima remain.
 They differ mainly in the week lengthscale (~3 vs ~0.65), both plausible, ~5 nats apart. The
 default start (all l = 1) does not reach the better one. A prior alone does not remove the switch.
+
+## 2026-10-12 — Deterministic second start l = 0.3 (`starts.jl`, ~1 min, stopped after 2025)
+
+2025 PCA d = 2, value-signal GP. Start l = 0.3 (all inputs) reaches the same optimum as l = 1:
+lml 392.73 (no prior; l = 3.53/53.8/20.6/3.59) and 392.48 (s = 2). The better optimum (397.5)
+needs a short week lengthscale relative to the others; a uniform start cannot target it.
+Stop check triggered; 2023 not run. A stateless fix would need one-input-short starts
+(~P + 1 fits per GP).

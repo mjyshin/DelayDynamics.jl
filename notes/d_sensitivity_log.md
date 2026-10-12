@@ -201,3 +201,6 @@ Package defaults, no prior, N = 1000. L×1e4 at d = 2..5: cos delayed 28.3 / 29.
 (steps ≤ 2.5%) vs raw week (E0) 24.1 / 28.2 / 25.8 / 26.7 (2→3 +17%). The curve is flat, but its
 level sits near the raw d = 3 value: the raw d = 2 optimum that forecast best in 2025 is gone.
 Mean over d: 28.4 vs 26.2 (+8%).
+- 2023 (same script, `ld.jl 2023`): cos delayed 22.2 / 19.6 / 19.3 / 18.8 vs raw 27.7 / 19.9 / 20.5 / 19.6.
+  2→3 step −12% (raw −28%); other steps ≤ 3%. Mean over d 20.0 vs 21.9 (−9%); best 18.8 vs 19.6.
+  Across the two seasons: steadier in d, mean L about even (+8% in 2025, −9% in 2023).

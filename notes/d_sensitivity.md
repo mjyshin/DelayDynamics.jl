@@ -57,3 +57,6 @@ fix n_components (e.g. 3); recompute risk with relative / log-scale WIS.
 - Rules: `CLAUDE.md`, `CONTRIBUTING.md`; one Julia process, BLAS threads = 1; GP AD is
   reverse-mode (Zygote), never ForwardDiff; no src/ changes during the investigation;
   commits with `[skip ci]`.
+- Compute: the full validation runs (d = 2..15, all seasons, 10k trajectories) were run on a
+  cluster because they take long. Locally, analyse the saved outputs first; new runs must be
+  targeted (one or two seasons, a few d, fewer trajectories, few origins) on this laptop.

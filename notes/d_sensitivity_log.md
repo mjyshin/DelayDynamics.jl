@@ -194,3 +194,10 @@ Same GP; 4 starts; s = ∞ vs s = 2. Iterations / time (s) / log evidence spread
 Default start: 28 → 36 it (cos, sin) and 31 → 34 it (cos delayed), so not faster. Mean over
 starts falls by about 10–15%. With s = 2 all starts end at the same lengthscales (runoffs bounded
 at 20–41); evidence cost 0.1–1.4 nats. Gain = a unique, reproducible optimum, not speed.
+
+## 2026-10-12 — L(d) with delay-embedded cos week, 2025 PCA (`ld.jl`, ~2 min)
+
+Package defaults, no prior, N = 1000. L×1e4 at d = 2..5: cos delayed 28.3 / 29.0 / 28.2 / 28.2
+(steps ≤ 2.5%) vs raw week (E0) 24.1 / 28.2 / 25.8 / 26.7 (2→3 +17%). The curve is flat, but its
+level sits near the raw d = 3 value: the raw d = 2 optimum that forecast best in 2025 is gone.
+Mean over d: 28.4 vs 26.2 (+8%).

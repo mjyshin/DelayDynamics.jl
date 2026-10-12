@@ -175,3 +175,13 @@ lml 392.73 (no prior; l = 3.53/53.8/20.6/3.59) and 392.48 (s = 2). The better op
 needs a short week lengthscale relative to the others; a uniform start cannot target it.
 Stop check triggered; 2023 not run. A stateless fix would need one-input-short starts
 (~P + 1 fits per GP).
+
+## 2026-10-12 — Week encoding vs. GP optima (`week.jl`, ~2 min)
+
+2025 PCA d = 2, value-signal GP, 4 starts (default + 3 random), no prior. Log evidence by start:
+- raw week: 392.73, 397.52, 392.73, 392.73. Two optima 4.8 nats apart; default misses the better one.
+- cos, sin (undelayed): 412.68, 413.05 ×3. Spread 0.37 nats; similar lengthscales (cos off, sin 1.5).
+- cos delay-embedded, not propagated: 412.39–412.57. Spread 0.18 nats; default within 0.2 of best.
+Smooth periodic encodings raise the evidence by ~15 nats (same targets) and remove the distinct
+second optimum. Some lengthscales still run off (88–560), so the prior remains useful. Forecast
+effect and other d/seasons untested.

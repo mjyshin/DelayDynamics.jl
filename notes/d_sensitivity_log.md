@@ -100,3 +100,59 @@ L values are ×1e-4 unless stated. "5→6" means the step from d = 5 to d = 6.
   physically defined coordinates such as u_t and a fixed-width slope), or regularize the ARD
   lengthscales (priors) so PCA coordinates cannot switch on and off between d. 2013 with PC1
   off is better than every d (11.1 vs 13.6–21.4).
+
+## 2026-10-12 (later seasons, small d)
+
+Question: why do later seasons jump at small d (2023, 2025 at d = 2→3)? Same config and rules
+as above. Scripts: `h1.jl` (H1), `h3.jl` (H3), `e0.jl`, `e3e5.jl`. Fits take about 10 s at
+n ≈ 520; one H3 case takes 15–22 min.
+
+### Reproduction (e0.jl)
+
+- 2023 d = 2..5: 27.7 / 19.9 / 20.5 / 19.6 against saved 27.5 / 19.8 / 20.4 / 19.4 (≤ 0.9 %).
+- 2025 d = 2..5: 24.1 / 28.2 / 25.8 / 26.7 against saved 24.1 / 28.3 / 26.5 / 26.6 (≤ 2.7 %).
+- Teacher-forced (e3e5.jl): 2023 2→3 is −28 % recursive but only −4 % teacher-forced, so
+  the rollout makes this step. 2025 2→3 is +17 % recursive and +23 % teacher-forced.
+
+### H1 — lossless vs PCA-2 (h1.jl)
+
+| season | PCA-2 (production) | PCA, all d components | no reducer |
+| --- | --- | --- | --- |
+| 2023 | 27.7 19.9 20.5 19.6 (2→3 −28 %) | 27.7 23.9 26.0 25.2 (−14 %) | 40.9 20.8 20.8 19.5 |
+| 2025 | 24.1 28.2 25.8 26.7 (+17 %) | 24.1 23.1 24.5 24.4 (−4 %) | 26.1 27.1 29.0 29.2 |
+
+- With all d components, the step gets smaller: 2025 has no jump (−4 %), 2023 is half (−14 %).
+- The value GP of the all-components fit keeps the d = 2 lengthscale pattern at d ≥ 3 (level
+  and week effectively off: 2023 d = 3 l = 3.4/162/17/31/3.4). See H3: the effect is that
+  regime, not lost information.
+- "No reducer" at d = 2 has unrotated inputs (u_t, u_{t−1}) and is a different model
+  (ARD is not rotation invariant).
+
+### H3 — basins and continuation (h3.jl)
+
+- Production lengthscales (value signal, inputs u/PC1/PC2/week):
+  2023 d = 2: 3.7/198/20/3.8; d = 3: 4.1/6.0/10/0.61. 2025 d = 2: 3.5/170/21/3.6; d = 3: 4.5/5.4/13/0.62.
+  At d = 2, the default fit turns off PC1 (the level) and almost turns off the week. At d ≥ 3
+  both are on. The delta GP changes less (2025 d = 2 turns off u, l_u 39).
+- At d = 2 the value signal GP has two basins: A (level off, week l ≈ 3.7), reached from the
+  default start and 6–8 of 9 starts; B (level on, week l ≈ 0.7), reached from 1–2 starts.
+  B has the higher evidence: +1.65 (2023), +4.79 (2025). At d = 3, all 9 starts reach B.
+- L pinned to basin B at d = 2: 2023 23.2 (default 27.7); 2025 27.7 (default 24.1).
+  With B at d = 2, 2→3 becomes 2023 23.2→19.9 (−14 %) and 2025 27.7→28.2 (+2 %).
+- Continuation shows hysteresis:
+  2023 up (from d = 2): 27.7 27.0 20.4 19.8; down (from d = 5): 23.2 19.9 20.4 19.6.
+  2025 up: 24.1 22.4 26.7 26.5; down: 28.6 27.4 28.0 26.7.
+  The jump moves to another d when the start changes.
+- Noise GP basins: Δlml up to ±7, but pinned L changes are ≤ 2.5 (most ≤ 1).
+- Verdict: H3 confirmed for both seasons. The small-d jump is a basin switch of the value
+  GP between A and B. The default start finds the lower-evidence basin A at d = 2. The sign
+  of the jump depends on which basin forecasts better in that season (A in 2025, B in 2023).
+
+### Extra runs done before the scope cut (not analysed further)
+
+- `h2.jl` (continuous window), 2022 (d = 4..8), and DMaps (`dm.jl`, `h3.jl … dmaps`) ran
+  before the user dropped them. Results are in `results/h2_*`, `*_2022*`, `dm_*`, `h3_*_dmaps.csv`.
+  Short notes: in the free fit, the value GP changes regime between window lengths 2 and 2.5,
+  and after that L is smooth in the window length. DMaps reproduces (≤ 3.4 %). With the
+  bandwidth fixed, the DMaps jumps stay. The DMaps jumps occur together with the same
+  "week on, ψ1 off" lengthscale switch.

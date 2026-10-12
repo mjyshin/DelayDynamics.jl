@@ -214,3 +214,11 @@ Later seasons (2017+) mostly steadier: PCA max adjacent step 2023 35→10%, 2024
 (2022 worse, 20→29%); DMaps 2023 45→16%, 2024 21→14%, 2025 13→9% (2016 worse, 19→39%).
 Early seasons (2011–2014) are not steadier. Mean L over seasons and d: PCA 44.1→43.1, DMaps 44.6→43.1.
 Best d still varies by season.
+
+## 2026-10-12 — d-selection weights; prior on 2022 (`prior_L.jl`, ~3 min)
+
+Selection from past seasons (saved runs, target seasons 2012+, mean L excl. 2024): with the cos/sin
+week, PCA log weights pick d = 8/9 in 10 of 11 seasons (linear: 2–15) and score 35.0 vs 36.4
+(linear) and 35.4 (equal). DMaps: log = linear. Raw week PCA: log 35.4 vs linear 34.6.
+2022 PCA cos/sin, d = 6 → 7: default 26.8 → 32.1 (cluster 26.8 → 32.0); all 4 GPs refit with the
+prior (s = 2): 28.1 → 32.6. The prior does not remove this jump and costs ~5% at d = 6.

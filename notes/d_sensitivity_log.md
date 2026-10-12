@@ -1,0 +1,102 @@
+# d-sensitivity experiment log
+
+Plan and readings: `notes/d_sensitivity_plan.md` §3. Code: `experiments/d_sensitivity/`.
+Results: `experiments/d_sensitivity/results/` (CSV; the `.jls` fits are not committed, `e0.jl` remakes them).
+L values are ×1e-4 unless stated. "5→6" means the step from d = 5 to d = 6.
+
+## 2026-10-12
+
+### Set-up
+
+- Config: production pipeline of `flu-fr_valid.ipynb` cell 30 on the current package API.
+  y = [log incidence; raw season week] (notebook `delay_week = false` → week is `identity`),
+  `delay = 1`, `PCAReducer(pratio = 0.9)`, `DataSpace(propagate = 1, extend_phase = true)`,
+  JointMode, ImprovedMLHGP, Matérn 5/2, Mixture, Float32, h = 4. One fit per season on all
+  earlier seasons. Data: `Oscour_data_fixed.csv` (equal to `Oscour_data_20260401.csv` for
+  seasons before 2024 except number format). N = 1000 trajectories.
+- GP inputs (P = 4): z-scored u, PC1, PC2, week. PCA keeps 1 component, the floor makes it 2.
+- One Julia process, BLAS threads = 1, Zygote. A fit takes about 1 s, a season of
+  forecasts about 1.6 s (after 25 s of compilation).
+- Internal code (experiment only, no src/ change): `replay` reruns `HGP.optimize_loss` to
+  read iterations, convergence and jitter; `fit_imlhgp`/`rebuild` copy
+  `fit(AbstractImprovedMLHGP)` so each GP gets its own starts or frozen θ.
+
+### E0 — reproduce (e0.jl)
+
+| case | d | L | saved L | diff |
+| --- | --- | --- | --- | --- |
+| 2014 | 4 / 5 / 6 / 7 | 36.7 / 30.1 / 19.4 / 16.4 | 36.5 / 29.9 / 19.4 / 16.5 | ≤ 0.9 % |
+| 2013 | 7 / 8 / 9 / 10 | 21.4 / 20.4 / 13.6 / 13.7 | 21.6 / 19.6 / 13.9 / 14.0 | −2.2 … +4.1 % |
+
+- Pass for 2014. 2013 d = 8 is 4.1 % off (h = 4 cell); the 8→9 drop is present (−33 % vs −29 %).
+- Per-horizon values also match (`e0_L_*.csv`).
+- All 16 sub-fits per case converged (LBFGS, 16–99 iterations). Jitter stayed at 1e-9.
+- 2014: delta signal l = (0.92, 39, 2.5, 0.26) at d = 5; PC1 is irrelevant (l 11–39).
+  The noise GPs are flat (σ ≈ 1e-4, homoscedastic) for d ≤ 5. At d = 6 the delta noise GP
+  becomes week-dependent (σ 0.016, l_week 0.19); ϵ range 0.103–0.150.
+- 2013: PC2 is off in the delta GP (l 220–550). The value signal GP turns PC2 off at 8→9
+  (l 7.6 → 340), l_week 0.6 → 1.6, and its noise range widens to 0.055–0.42.
+
+### E1 — multi-start and warm start (e1.jl)
+
+- 8 shared log-uniform starts, a per-GP best-lml selection over 9 starts, and a warm-start
+  path (each GP starts at the warm θ̂(d − 1)).
+- Signal GPs are unimodal: lml spread over 9 starts ≤ 0.6 (one case 3.0). Only the PC1
+  lengthscale wanders (flat direction).
+- Noise GPs are multimodal: lml spread 1–5 nats; the default start is 0.6–4.6 below the best.
+  Basins: flat, week-dependent, and near-interpolating (l ≈ 0.01). The best-lml noise basin
+  interpolates and lifts the final signal lml from ~60 to ~135.
+- 2014 5→6: default −36 %, best −30 %, warm −34 %. Start spread at one d: about ±10 %.
+- 2013 8→9: default −33 %, best −6 %, warm −34 %. Start spread at d = 8: 13.7–21.4 (as large
+  as the jump).
+- Verdict: multiple optima exist (noise GP), but the plan's confirm reading fails for 2014.
+  Basin choice is not the main cause. In 2013 the start choice alone moves L as much as d does.
+
+### E2 — frozen hyperparameters (e2.jl, e2b.jl, e2c.jl)
+
+| arm | 2014 L(4..7) | 5→6 | 2013 L(7..10) | 8→9 |
+| --- | --- | --- | --- | --- |
+| A free (Delta, Homosc.) | 36.8 30.5 22.9 24.1 | −25 % | 17.7 18.2 18.4 18.2 | +1 % |
+| A frozen θ̂(5)/θ̂(8) | 36.9 30.5 23.3 21.7 | −23 % | 17.2 18.2 19.0 19.7 | +4 % |
+| B free (production) | 36.7 30.1 19.4 16.4 | −36 % | 21.4 20.4 13.6 13.7 | −33 % |
+| B frozen θ̂(5)/θ̂(8) | 36.8 30.1 21.3 18.1 | −29 % | 18.4 20.4 21.9 23.1 | +7 % |
+| B frozen θ̂(6)/θ̂(9) | 35.3 28.2 19.4 16.8 | −31 % | 12.1 12.8 13.6 14.1 | +6 % |
+| B signal frozen, noise free | 36.8 30.1 20.7 16.5 | −31 % | 17.2 20.4 22.0 23.4 | +8 % |
+| B noise frozen, signal free | 36.7 30.1 19.8 18.4 | −34 % | 20.9 20.4 14.0 14.1 | −31 % |
+
+- 2014: refute. Frozen θ keeps 80–95 % of the jump. The cause is the inputs at fixed θ.
+- 2013: confirm. Frozen θ makes L smooth (steps ≤ 8 %). The signal GP θ (value mode) carries
+  the jump, not the noise GP (E2b).
+- E2c (A frozen, one input switched off with l = 1e6):
+  2014 PC2 off → 44.4 44.3 44.2 44.1 (flat, and 45 % worse at d = 6); PC1 off → no change.
+  2013 PC1 off → 11.1 at every d (flat, and better than any d); PC2 off → no change (already off).
+- So at fixed θ, all of the d-dependence enters through the active PCA coordinate.
+
+### E3 — recursive vs teacher-forced (e3e5.jl)
+
+- Teacher-forced (TF) score at (k, h): one-step forecast from the true history at k + h − 1.
+- 2014 TF L: 18.2 16.6 12.2 11.3 (5→6 −26 %); recursive −36 %; h = 1 −26 %.
+- 2013 TF L: 10.3 9.2 7.6 7.4 (8→9 −17 %); recursive −33 %.
+- Verdict: both are rough, as expected. Compounding amplifies the step (×1.4–2) but does not
+  make it.
+
+### E5 — scoring (e3e5.jl)
+
+- 2014: log-WIS 0.141 0.116 0.079 0.070 (5→6 −31 %); WIS/y 0.122 0.103 0.074 0.068 (−28 %).
+- 2013: log-WIS 0.157 0.145 0.115 0.112 (8→9 −21 %); WIS/y 0.186 0.171 0.134 0.131 (−22 %).
+- Verdict: refute. The step does not drop by half on a log or relative scale.
+
+### Reading
+
+- MC noise, aggregator, scoring scale and rollout are not the source (findings 1–6, E3, E5).
+- The source is the one-step GP map from the PCA delay coordinates. Two routes:
+  (1) at fixed θ, the active PCA coordinate (PC2 in 2014: window slope) changes meaning
+  with d, and the forecast follows it (2014);
+  (2) with θ refit per d, the ARD lengthscales on the PCA coordinates move sharply (a
+  single, unimodal optimum that turns a coordinate on or off) (2013, n ≈ 150).
+- Optimizer basins (noise GP) add start-dependent noise of about ±10 % (up to ±25 % in 2013),
+  but continuation in d does not remove the jumps.
+- Lead for a fix: make the GP input independent of d's arbitrary PCA basis (e.g. fixed
+  physically defined coordinates such as u_t and a fixed-width slope), or regularize the ARD
+  lengthscales (priors) so PCA coordinates cannot switch on and off between d. 2013 with PC1
+  off is better than every d (11.1 vs 13.6–21.4).

@@ -59,3 +59,25 @@ C6. **Implication for a fix (conjecture).** Give the GP inputs whose meaning doe
   hyperparameter optima is the better-motivated candidate for the 2013 type of jump.
 - Both cases were picked as the largest steps, and each is in effect one epidemic rise
   (7 and 11 origins). The generality of either mechanism is unknown.
+
+## Later seasons: 2023 and 2025, PCA, d = 2..5 (2026-10-12, log commit 264d60b)
+
+- The 2→3 jump comes from the value-mode signal GP at d = 2. Its default start lands in a
+  lower-evidence basin (level off, week weak). A higher-evidence basin (level and week on;
+  +1.65 nats in 2023, +4.79 in 2025) exists, but only 1–2 of 9 starts reach it. At d = 3, all
+  starts reach it. Pinning that basin at d = 2 shrinks the 2→3 step from −28% to −14% (2023)
+  and from +17% to +2% (2025). Continuation in d shows hysteresis.
+- Keeping all PCA components does not test information loss cleanly. That fit keeps the
+  d = 2 basin pattern, so its smaller step is a side effect of the basin.
+- The sign of the jump depends on which basin forecasts better that season: the
+  higher-evidence basin in 2023, the default one in 2025. So best evidence makes L
+  consistent in d, but not always lower.
+- In 2023 the step is almost all rollout amplification: −28% recursive, −4% teacher-forced.
+- Reproduction note: the cluster "new" files (n_samp) were reproduced within 0.9–2.7%.
+  The 2025 figures quoted earlier (23.8 → 29.0) came from the old-format files.
+
+Conclusion: in the cases tested (2013, 2023, 2025), the jumps between neighbouring d come
+mainly from the GP hyperparameter fit landing in different optima of the marginal
+likelihood from one fixed start. This is not a property of the embedding. Candidate fixes:
+multi-start that keeps the best evidence (makes L consistent), or evidence-weighted
+averaging over basins (also hedges when the best-evidence basin forecasts worse). Untested.

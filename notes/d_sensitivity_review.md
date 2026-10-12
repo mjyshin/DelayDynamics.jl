@@ -51,9 +51,7 @@ R6. **In 2014, longer windows give a steadier slope at the test origins.** Test 
 **C2 (rollout amplifies, does not create): supported.**
 - E3 teacher-forced scores use the same targets and fits. TF 5→6 −26 % vs recursive −36 %;
   2013 −17 % vs −33 %. Ratio 1.4–1.9.
-- Minor: "65–88 %" is 63–88 % in the plan table (PaCMAP 0.66/1.04).
-- Objection: for 2013 the TF step is also a start artefact (R2). C2 says nothing about the
-  source.
+- Objection: 2013's TF step is also a start artefact (R2). ("65–88 %" is 63–88 %.)
 
 **C3a (2014: PC2 meaning changes, map is steep): partly supported.**
 - E2 is a fair freeze. Arm A freezes the one GP. Arm B freezes every θ (signal and noise,

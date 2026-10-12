@@ -42,3 +42,20 @@ C6. **Implication for a fix (conjecture).** Give the GP inputs whose meaning doe
     d (for example u_t and the latest weekly change, plus slower coordinates), and/or put
     priors on the ARD lengthscales; use multi-start for the noise GP. 2013 with PC1 switched off
     already beats every d.
+
+## Status after independent review (2026-10-12, `notes/d_sensitivity_review.md`)
+
+- C1 and C2 stand (C1 for PCA only; DMaps and UMAP were not tested).
+- C3b and C4 are wrong as stated. In 2013 the value-mode signal GP has two optima 0.1 nat apart
+  (l_PC2 7.6 with l_week 0.60, against l_PC2 1140 with l_week 1.77). Which one the default start
+  reaches decides the jump, and with best-evidence starts the jump moves from 8→9 to 7→8.
+  So the 2013 jump is a switch between near-tied type-II ML optima of the signal GP.
+- C3a is descriptive only. The PC2 input changes evenly with d (|cor(PC2, Δu_t)| 0.76, 0.69,
+  0.63, 0.59 for d = 4..7), but the L steps are uneven (−18%, −36%, −15%). The 2014 profile is a
+  smooth trend with one steep section, not raggedness. Its cause is open.
+- C5 is withdrawn. No experiment tested it, and in 2014 L improves as PC2 moves away from Δu_t.
+- C6 partly follows. Inputs that do not depend on d are flat by construction, and the two
+  seasons disagree on whether dropping the slope helps. Evidence-weighted averaging over
+  hyperparameter optima is the better-motivated candidate for the 2013 type of jump.
+- Both cases were picked as the largest steps, and each is in effect one epidemic rise
+  (7 and 11 origins). The generality of either mechanism is unknown.

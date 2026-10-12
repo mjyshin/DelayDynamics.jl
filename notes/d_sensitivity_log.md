@@ -204,3 +204,13 @@ Mean over d: 28.4 vs 26.2 (+8%).
 - 2023 (same script, `ld.jl 2023`): cos delayed 22.2 / 19.6 / 19.3 / 18.8 vs raw 27.7 / 19.9 / 20.5 / 19.6.
   2→3 step −12% (raw −28%); other steps ≤ 3%. Mean over d 20.0 vs 21.9 (−9%); best 18.8 vs 19.6.
   Across the two seasons: steadier in d, mean L about even (+8% in 2025, −9% in 2023).
+
+## 2026-10-12 — Cluster run with cos/sin week (`cosweek_cluster.py`, saved outputs only)
+
+User's cluster run, files `*cos_week-true*` (PCA, DMaps; d = 2..15; 12 seasons). Same origins and
+horizons as the baseline; no identical cells. PCA 2023/2025 at d = 2..5 match the local
+delayed-cos run within ~1–3% (2023: 22.0/19.9/19.3/18.7; 2025: 28.5/29.0/28.9/28.3).
+Later seasons (2017+) mostly steadier: PCA max adjacent step 2023 35→10%, 2024 40→17%, 2025 16→9%
+(2022 worse, 20→29%); DMaps 2023 45→16%, 2024 21→14%, 2025 13→9% (2016 worse, 19→39%).
+Early seasons (2011–2014) are not steadier. Mean L over seasons and d: PCA 44.1→43.1, DMaps 44.6→43.1.
+Best d still varies by season.

@@ -156,3 +156,14 @@ n ≈ 520; one H3 case takes 15–22 min.
   and after that L is smooth in the window length. DMaps reproduces (≤ 3.4 %). With the
   bandwidth fixed, the DMaps jumps stay. The DMaps jumps occur together with the same
   "week on, ψ1 off" lengthscale switch.
+
+## 2026-10-12 — Log-lengthscale prior, 2025 PCA d = 2, value-signal GP (`prior.jl`, ~1 min)
+
+Penalty Σ(log lᵢ)²/(2s²) on standardized inputs; starts 0 (default) and 1 (h3).
+Lengthscales u/PC1/PC2/week and log evidence (data term):
+- s = ∞: 3.51/170/20.6/3.58, 392.73 | 6.95/7.78/24.7/0.694, 397.52 (reproduces h3).
+- s = 2: 3.50/7.15/18.5/3.23, 392.47 | 6.09/6.53/20.2/0.674, 397.38.
+- s = 1: 3.18/4.34/13.9/2.72, 391.36 | 4.61/4.59/14.5/0.638, 396.18.
+The prior stops the PC1 runoff and cuts iterations (34 → 16–21), but the two optima remain.
+They differ mainly in the week lengthscale (~3 vs ~0.65), both plausible, ~5 nats apart. The
+default start (all l = 1) does not reach the better one. A prior alone does not remove the switch.

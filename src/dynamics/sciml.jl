@@ -311,12 +311,12 @@ end
 
 """
     solve(prob::DiscreteProblem, aggregator=Mixture(); saveat=tspan[1]:tspan[2],
-          rng=Random.default_rng()) -> DiscreteDelaySolution
+          rng=Random.default_rng()) -> DelaySolution
 
 Single-trajectory solve. `aggregator` is an optional second positional
 argument (mirroring `solve(prob, Tsit5())`), choosing the lag-combination
 strategy. `saveat` and `sol.t` are absolute times in `prob.tspan`. `rng` seeds the rollout.
-Returns a [`DiscreteDelaySolution`](@ref).
+Returns a [`DelaySolution`](@ref).
 """
 function SciMLBase.solve(
         prob::_DelayDiscreteProblem, aggregator::AbstractAggregator = Mixture();
@@ -325,8 +325,7 @@ function SciMLBase.solve(
     sys = DynamicalSystem(prob; aggregator, rng)
     t0, horizon, rel = _solve_times(prob, saveat)
     ens = trajectory(sys, horizon; trajectories = 1, saveat = rel)
-    return DiscreteDelaySolution(
-        getfield(ens, :_y), getfield(ens, :_z), 1, ens.t .+ t0, ens.idxs)
+    return DelaySolution(_ydata(ens)[:, :, 1], _zdata(ens)[:, :, 1], ens.t .+ t0, ens.save_idxs)
 end
 
 # `prob.tspan`'s start, the horizon, and `saveat` relative to the start
@@ -369,9 +368,8 @@ with threads (`julia -t N`) for it to have an effect, and consider
 A custom `prob_func`, `output_func` or `reduction` on `prob` throws, since this path does
 not call them.
 
-`sol.y`, `sol.z`, `sol.t` give clean access to the rollout. `sol[k]` is a
-zero-copy [`DelaySolution`](@ref) view of trajectory `k`. `sol.elapsedTime`
-reports total wall-clock seconds.
+`sol.u[k]` is the [`DelaySolution`](@ref) of trajectory `k`; `sol.elapsedTime` reports
+total wall-clock seconds.
 """
 function SciMLBase.solve(
         prob::EnsembleProblem{<:_DelayDiscreteProblem}, aggregator::AbstractAggregator = Mixture(),
@@ -386,8 +384,7 @@ function SciMLBase.solve(
     t0, horizon, rel = _solve_times(prob.prob, saveat)
     ens = trajectory(sys, horizon; trajectories, saveat = rel)
     return EnsembleDelaySolution(
-        getfield(ens, :_y), getfield(ens, :_z),
-        ens.t .+ t0, ens.idxs, time() - clock_start, true
+        _ydata(ens), _zdata(ens), ens.t .+ t0, ens.save_idxs, time() - clock_start, true
     )
 end
 

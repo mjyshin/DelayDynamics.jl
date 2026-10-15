@@ -8,12 +8,10 @@
 #
 # Layout of the returned `EnsembleDelaySolution` object:
 #
-#     sol.y       :: EnsembleDataSolution{T,D}    # (D, n_t, n_traj) — data trajectories
-#     sol.z       :: EnsemblePhaseSolution{T,P}   # (P, n_t, n_traj) — phase trajectories
-#     sol.t       :: AbstractRange{Int}            # shared time indices (0:horizon by default)
-#     sol.idxs    :: Vector{Int}                   # which original data dims appear in `y`
-#     sol[k]                                       # DelaySolution view of sample k
-#     length(sol) == trajectories
+#     sol.u[k]       :: DelaySolution     # trajectory k
+#     sol.t          :: AbstractRange{Int} # shared time indices (0:horizon by default)
+#     sol.save_idxs  :: Vector{Int}        # which original data dims appear in `y`
+#     length(sol.u) == trajectories
 #
 # This resembles `DynamicalSystemsBase.ParallelDynamicalSystem`. Each copy's state is
 # a rolling-buffer `ComponentArray`. Each copy also gets its own stochastic draws
@@ -654,7 +652,7 @@ default. So it has `horizon + 1` time points per trajectory.
 
 This call **mutates** `sys`. After it returns, the system holds the state at time
 `horizon` for every trajectory — `step!` always runs the full `horizon` ticks regardless
-of `saveat`. So `current_state(sys).z[k]` matches `sol[k].z[end]` only when `saveat`'s
+of `saveat`. So `current_state(sys).z[k]` matches `sol.u[k].z[end]` only when `saveat`'s
 last element is `horizon` (true for the default `saveat=0:horizon`).
 
 `ensemble` (`EnsembleSerial()` or `EnsembleThreads()`) replaces `sys.ensemble`; see

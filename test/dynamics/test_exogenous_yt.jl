@@ -43,7 +43,7 @@ const DD = DelayDynamics
 
     @testset "rollout takes exogenous rows from yt" begin
         sys = DynamicalSystem(dyn, y; yt = ColVecs(yt_ok), trajectories = 3)
-        Y = Array(trajectory(sys, h).y)
+        Y = Array(trajectory(sys, h))
         for k in 1:3
             @test Y[2, 2:end, k] == yt_ok[2, :]
             @test all(isfinite, Y[:, :, k])
@@ -129,7 +129,7 @@ const DD = DelayDynamics
         @test (dyn_z isa Dynamics && dyn_z.decoder !== nothing)
 
         @test_throws "row(s) [2] are not modelled" DynamicalSystem(dyn_z, y)
-        Y = Array(trajectory(DynamicalSystem(dyn_z, y; yt = ColVecs(yt_ok)), h).y)
+        Y = Array(trajectory(DynamicalSystem(dyn_z, y; yt = ColVecs(yt_ok)), h))
         @test Y[2, 2:end, 1] == yt_ok[2, :]
 
         z0 = dyn_z.embedding.z[(end - 2):end]
@@ -145,7 +145,7 @@ const DD = DelayDynamics
         dyn_all = Dynamics(emb, prop_all)
         yt_short = fill(NaN, 2, 1)
         yt_short[2, 1] = 0.3
-        Y = Array(trajectory(DynamicalSystem(dyn_all, y; yt = ColVecs(yt_short)), h).y)
+        Y = Array(trajectory(DynamicalSystem(dyn_all, y; yt = ColVecs(yt_short)), h))
         @test Y[2, 2, 1] == 0.3
         @test all(isfinite, Y)
     end

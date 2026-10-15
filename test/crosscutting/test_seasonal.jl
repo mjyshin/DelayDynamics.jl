@@ -142,14 +142,14 @@ const DD = DelayDynamics
         dyn = Dynamics(emb, Propagator(emb, y; prop_mode = ValueMode(), gp_kw...))
         y0 = y[(end - 9):end]
         sol = trajectory(DynamicalSystem(dyn, y0; rng = MersenneTwister(1)), 5)
-        @test Array(sol.y)[2, :, 1] == 160.0:165.0
-        @test all(isfinite, Array(sol.y)[1, :, 1])
+        @test Array(sol; var = :y)[2, :, 1] == 160.0:165.0
+        @test all(isfinite, Array(sol; var = :y)[1, :, 1])
 
         # A yt reset, then the increment continues from it
         yt = fill(NaN, 2, 5)
         yt[2, 2] = 10.0
         sol = trajectory(DynamicalSystem(dyn, y0; yt = ColVecs(yt), rng = MersenneTwister(1)), 5)
-        @test Array(sol.y)[2, :, 1] == [160.0, 161.0, 10.0, 11.0, 12.0, 13.0]
+        @test Array(sol; var = :y)[2, :, 1] == [160.0, 161.0, 10.0, 11.0, 12.0, 13.0]
 
         # Increment other than 1
         t7 = 7.0 .* t
@@ -157,7 +157,7 @@ const DD = DelayDynamics
         e7 = Embedding(y7, 3; transform = 2 => Seasonal(182, increment = 7))
         d7 = Dynamics(e7, Propagator(e7, y7; prop_mode = ValueMode(), gp_kw...))
         sol = trajectory(DynamicalSystem(d7, y7[(end - 9):end]; rng = MersenneTwister(1)), 3)
-        @test Array(sol.y)[2, :, 1] == 7.0 .* (160:163)
+        @test Array(sol; var = :y)[2, :, 1] == 7.0 .* (160:163)
 
         # No anchor for the clock
         y0n = Matrix(y0)
@@ -170,11 +170,11 @@ const DD = DelayDynamics
             DynamicalSystem(dyn, y0; yt = ColVecs(yt), trajectories = 3,
                 rng = MersenneTwister(1)),
             4)
-        @test all(==([160.0, 161.0, 10.0, 11.0, 12.0]), eachcol(Array(sol.y)[2, :, :]))
+        @test all(==([160.0, 161.0, 10.0, 11.0, 12.0]), eachcol(Array(sol; var = :y)[2, :, :]))
 
         # SciML path
         prob = DiscreteProblem(dyn, y0, (0, 3))
-        @test Matrix(solve(prob).y)[2, :] == 160.0:163.0
+        @test Matrix(solve(prob).y)[:, 2] == 160.0:163.0
     end
 
     # Exact clock coordinates of z at clock values `ts`
@@ -209,8 +209,8 @@ const DD = DelayDynamics
                     DynamicalSystem(dyn, y0f; yt = ColVecs(yt), filter_phase,
                         rng = MersenneTwister(1), kw...),
                     4)
-                @test Array(sol.y)[2, :, 1] == ts
-                @test Array(sol.z)[rows, :, 1] ≈ clock_z(emb, ts)
+                @test Array(sol; var = :y)[2, :, 1] == ts
+                @test Array(sol; var = :z)[rows, :, 1] ≈ clock_z(emb, ts)
             end
         end
         @test_throws "phase coordinate(s) [3] are not modelled" rand(
@@ -231,8 +231,8 @@ const DD = DelayDynamics
             DynamicalSystem(dyn, [NaN, t[end]]; z0, filter_phase = false,
                 rng = MersenneTwister(1)),
             2)
-        @test Array(sol.y)[2, :, 1] == 160.0:162.0
-        @test all(isfinite, Array(sol.y)[1, :, 1])
+        @test Array(sol; var = :y)[2, :, 1] == 160.0:162.0
+        @test all(isfinite, Array(sol; var = :y)[1, :, 1])
         @test_throws "expected the reported rows" DynamicalSystem(
             dyn, [1.0, 2.0, 3.0]; z0, filter_phase = false)
 
@@ -241,7 +241,7 @@ const DD = DelayDynamics
             DynamicalSystem(dyn, [x[end], 5.0]; z0, filter_phase = false,
                 rng = MersenneTwister(1)),
             2)
-        @test Array(sol.z)[rows, :, 1] ≈ clock_z(emb, [5.0, 6.0, 7.0])
+        @test Array(sol; var = :z)[rows, :, 1] ≈ clock_z(emb, [5.0, 6.0, 7.0])
 
         pj = Propagator(emb; prop_mode = JointMode(), gp_kw...)
         @test size(pj) == (outdim(emb.encoder), outdim(emb.encoder) - 2, 1)
@@ -256,6 +256,6 @@ const DD = DelayDynamics
         @test predict(emb, y32) == emb.z
         dyn = Dynamics(emb, Propagator(emb, y32; prop_mode = ValueMode(), gp_kw...))
         sol = trajectory(DynamicalSystem(dyn, y32[(end - 9):end]; rng = MersenneTwister(1)), 3)
-        @test Array(sol.y)[2, :, 1] == Float32.(160:163)
+        @test Array(sol; var = :y)[2, :, 1] == Float32.(160:163)
     end
 end

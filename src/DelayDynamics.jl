@@ -153,13 +153,7 @@ export PropSpace, DataSpace, PhaseSpace
 include("dynamics/step.jl")
 
 include("dynamics/solution.jl")   # All solution types — must precede sciml.jl and dynsys.jl
-# Abstract solution base types
-export DelaySolution, DataSolution, PhaseSolution
-# Concrete solution types
-export DiscreteDelaySolution, EnsembleDelaySolution
-export DiscreteDataSolution, EnsembleDataSolution
-export DiscretePhaseSolution, EnsemblePhaseSolution
-export DelayEnsembleStatistic, DelayEnsembleSummary, DelaySummaryStatistics
+export AbstractDelaySolution, DelaySolution, EnsembleDelaySolution, EnsembleDelaySummary
 
 include("dynamics/sciml.jl")    # DelayStepParams + DiscreteProblem/EnsembleProblem + solve
 

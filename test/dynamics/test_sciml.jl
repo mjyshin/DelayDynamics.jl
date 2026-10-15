@@ -9,8 +9,8 @@ function _test_dynamicalsystem_bridge(prob_disc)
     sys = DynamicalSystem(prob_disc)
     @test sys isa DelayDynamicalSystem
     sol = trajectory(sys, 3; trajectories = 2)
-    @test sol isa EnsembleDelaySolution && sol isa DelaySolution
-    @test all(isfinite, Array(sol.y))
+    @test sol isa EnsembleDelaySolution
+    @test all(isfinite, Array(sol; var = :y))
 end
 
 # Shared fixture: noisy sin/cos data, its PCA embedding, and a Delta propagator on it
@@ -47,27 +47,27 @@ end
         prob_ens = EnsembleProblem(prob_disc)
         @test prob_ens isa EnsembleProblem
         sol = solve(prob_ens; trajectories = 3)
-        @test sol isa EnsembleDelaySolution && sol isa DelaySolution
-        @test length(sol) == 3
-        @test size(sol.y, 3) == 3       # n_traj is dim 3
-        @test size(sol.y, 2) == 5       # n_t is dim 2 (0:4 → 5 points)
+        @test sol isa EnsembleDelaySolution
+        @test length(sol.u) == 3
+        @test size(Array(sol; var = :y), 3) == 3       # n_traj is dim 3
+        @test size(Array(sol; var = :y), 2) == 5       # n_t is dim 2 (0:4 → 5 points)
         @test sol.t == 0:4
         @test sol.elapsedTime ≥ 0.0
         @test sol.converged == true
         # Per-trajectory slice → DiscreteDelaySolution
-        s1 = sol[1]
-        @test s1 isa DiscreteDelaySolution && s1 isa DelaySolution
-        @test length(s1) == 5
+        s1 = sol.u[1]
+        @test s1 isa DelaySolution && s1 isa DelaySolution
+        @test length(s1.t) == 5
         @test s1(2).y isa SVector
     end
 
     @testset "solve(prob_disc) — single trajectory" begin
         prob_disc = DiscreteProblem(dyn, y, 4)
         sol = solve(prob_disc)
-        @test sol isa DiscreteDelaySolution && sol isa DelaySolution
-        @test length(sol) == 5           # time steps (0:4)
+        @test sol isa DelaySolution
+        @test length(sol.t) == 5           # time steps (0:4)
         @test length(sol.t) == 5
-        @test size(Matrix(sol.y)) == (2, 5)   # (D, n_t)
+        @test size(Matrix(sol.y)) == (5, 2)   # (n_t, D)
     end
 
     @testset "DynamicalSystem(prob_disc) bridge" begin
@@ -80,16 +80,16 @@ end
 
         sol_default = solve(prob_disc)
         sol_mm = solve(prob_disc, MomentMatching())
-        @test sol_mm isa DiscreteDelaySolution && sol_mm isa DelaySolution
+        @test sol_mm isa DelaySolution && sol_mm isa DelaySolution
         @test length(sol_mm.t) == length(sol_default.t)
 
         sol_wb = solve(prob_disc, Wasserstein())
-        @test sol_wb isa DiscreteDelaySolution && sol_wb isa DelaySolution
+        @test sol_wb isa DelaySolution && sol_wb isa DelaySolution
 
         prob_ens = EnsembleProblem(DiscreteProblem(dyn, y, 4))
         sol_ens_mm = solve(prob_ens, MomentMatching(); trajectories = 3)
         @test sol_ens_mm isa EnsembleDelaySolution
-        @test length(sol_ens_mm) == 3
+        @test length(sol_ens_mm.u) == 3
 
         sys_mm = DynamicalSystem(DiscreteProblem(dyn, y, 3); aggregator = MomentMatching())
         @test sys_mm isa DelayDynamicalSystem
@@ -124,17 +124,17 @@ end
         prob = DiscreteProblem(dyn, y, 5)
         @test prob isa DiscreteProblem
         sol = solve(prob)
-        @test sol isa DiscreteDelaySolution && sol isa DelaySolution
-        @test length(sol) == 6
+        @test sol isa DelaySolution
+        @test length(sol.t) == 6
         @test all(isfinite, Matrix(sol.y))
     end
 
     @testset "EnsembleProblem + solve" begin
         prob_ens = EnsembleProblem(DiscreteProblem(dyn, y, 4))
         sol = solve(prob_ens; trajectories = 3)
-        @test sol isa EnsembleDelaySolution && sol isa DelaySolution
-        @test length(sol) == 3
-        @test all(isfinite, Array(sol.y))
+        @test sol isa EnsembleDelaySolution
+        @test length(sol.u) == 3
+        @test all(isfinite, Array(sol; var = :y))
     end
 
     @testset "DynamicalSystem(prob_disc) bridge" begin
@@ -177,7 +177,7 @@ end
     @test size(dyn.propagator)[1] == 1 + outdim(dyn.embedding.encoder)
 
     sol = solve(DiscreteProblem(dyn, y, 5))
-    @test sol isa DiscreteDelaySolution && sol isa DelaySolution
+    @test sol isa DelaySolution
     @test all(isfinite, Matrix(sol.y))
 end
 
@@ -282,8 +282,8 @@ end
         prob = DiscreteProblem(dyn, y, (0, 5); filter_phase = true)
         @test prob isa DiscreteProblem
         sol = solve(prob)
-        @test sol isa DiscreteDelaySolution && sol isa DelaySolution
-        @test length(sol) == 6
+        @test sol isa DelaySolution
+        @test length(sol.t) == 6
         @test all(isfinite, Matrix(sol.y))
         @test all(isfinite, Matrix(sol.z))
     end
@@ -292,8 +292,8 @@ end
         prob = DiscreteProblem(dyn, nothing, (0, 5); z0 = z0_window, filter_phase = false)
         @test prob isa DiscreteProblem
         sol = solve(prob)
-        @test sol isa DiscreteDelaySolution && sol isa DelaySolution
-        @test length(sol) == 6
+        @test sol isa DelaySolution
+        @test length(sol.t) == 6
         @test all(isfinite, Matrix(sol.y))
         @test all(isfinite, Matrix(sol.z))
     end
@@ -301,7 +301,7 @@ end
     @testset "ensemble solve resamples a NaN y0 per trajectory" begin
         prob = DiscreteProblem(dyn, nothing, (0, 2); z0 = z0_window, filter_phase = false)
         sol = solve(EnsembleProblem(prob); trajectories = 3, rng = MersenneTwister(1))
-        y_start = Array(sol.y)[:, 1, :]
+        y_start = Array(sol; var = :y)[:, 1, :]
         @test !(y_start[:, 1] ≈ y_start[:, 2])
     end
 
@@ -332,16 +332,16 @@ end
     @testset "EnsembleProblem + solve" begin
         prob_ens_f = EnsembleProblem(DiscreteProblem(dyn, y, (0, 4); filter_phase = true))
         sol_f = solve(prob_ens_f; trajectories = 3)
-        @test sol_f isa EnsembleDelaySolution && sol_f isa DelaySolution
-        @test length(sol_f) == 3
-        @test all(isfinite, Array(sol_f.y))
+        @test sol_f isa EnsembleDelaySolution
+        @test length(sol_f.u) == 3
+        @test all(isfinite, Array(sol_f; var = :y))
 
         prob_ens_u = EnsembleProblem(
             DiscreteProblem(dyn, nothing, (0, 4); z0 = z0_window, filter_phase = false))
         sol_u = solve(prob_ens_u; trajectories = 3)
-        @test sol_u isa EnsembleDelaySolution && sol_u isa DelaySolution
-        @test length(sol_u) == 3
-        @test all(isfinite, Array(sol_u.y))
+        @test sol_u isa EnsembleDelaySolution
+        @test length(sol_u.u) == 3
+        @test all(isfinite, Array(sol_u; var = :y))
     end
 
     @testset "DynamicalSystem + trajectory" begin
@@ -349,13 +349,13 @@ end
         @test sys_f isa DelayDynamicalSystem
         sol_f = trajectory(sys_f, 3; trajectories = 2)
         @test sol_f isa EnsembleDelaySolution
-        @test all(isfinite, Array(sol_f.y))
+        @test all(isfinite, Array(sol_f; var = :y))
 
         sys_u = DynamicalSystem(dyn, nothing; z0 = z0_window, filter_phase = false)
         @test sys_u isa DelayDynamicalSystem
         sol_u = trajectory(sys_u, 3; trajectories = 2)
         @test sol_u isa EnsembleDelaySolution
-        @test all(isfinite, Array(sol_u.y))
+        @test all(isfinite, Array(sol_u; var = :y))
     end
 
     @testset "DynamicalSystem(prob_disc) bridge" begin
@@ -482,10 +482,10 @@ end
 
     @testset "EnsembleSummary and slicing keep t and metadata" begin
         sol = solve(ens; trajectories = 4)
-        @test sol[1:2].elapsedTime == sol.elapsedTime
+        @test sol(11:13).elapsedTime == sol.elapsedTime
         summ = EnsembleSummary(sol, 11:13)
         @test summ.t == 11:13
-        @test length(summ.y.mean) == 3
+        @test length(summ.u.y) == 3
         @test_throws "2 entries" EnsembleSummary(sol; quantiles = [0.1, 0.5, 0.9])
     end
 

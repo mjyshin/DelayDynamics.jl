@@ -39,24 +39,23 @@ using Test
         horizon = 5
         sol = trajectory(sys, horizon; trajectories = 4)
         @test sol isa EnsembleDelaySolution
-        @test sol isa DelaySolution                             # abstract parent
-        @test length(sol) == 4                                  # n_trajectories
+        @test sol isa AbstractDelaySolution                     # abstract parent
+        @test length(sol.u) == 4                                  # n_trajectories
         @test length(sol.t) == horizon + 1                      # includes IC at t=0
 
         # 3D-array storage: (D, n_t, n_traj) — dims × time × trajectory
-        @test size(sol.y) == (2, horizon + 1, 4)
-        @test size(sol.z) == (outdim(emb.encoder), horizon + 1, 4)
+        @test size(Array(sol; var = :y)) == (2, horizon + 1, 4)
+        @test size(Array(sol; var = :z)) == (outdim(emb.encoder), horizon + 1, 4)
         @test sol.t == 0:horizon
-        @test sol.idxs == [1, 2]
+        @test sol.save_idxs == [1, 2]
 
-        # Per-trajectory slice: sol[k] → DiscreteDelaySolution (zero-copy)
-        slice = sol[2]
-        @test slice isa DiscreteDelaySolution
-        @test slice isa DelaySolution                           # abstract parent
-        @test slice.y isa DiscreteDataSolution
-        @test slice.y isa DataSolution                          # abstract parent
-        @test slice.z isa DiscretePhaseSolution
-        @test slice.z isa PhaseSolution                         # abstract parent
+        # Per-trajectory solution: sol.u[k] → DelaySolution with StateSpaceSet y, z
+        slice = sol.u[2]
+        @test slice isa DelaySolution
+        @test slice isa AbstractDelaySolution                   # abstract parent
+        @test slice.y isa StateSpaceSet
+        @test slice.z isa StateSpaceSet
+        @test Matrix(slice.y) == permutedims(Array(sol)[:, :, 2])
         @test length(slice.y) == horizon + 1
         @test dimension(slice.y) == 2
         @test dimension(slice.z) == outdim(emb.encoder)
@@ -67,8 +66,8 @@ using Test
         @test length(ens.y[1]) == 2                             # Ny
         @test ens.t == 0
 
-        # Chained: sol[i](t) → single point at time t
-        pt = sol[3](2)
+        # Chained: sol.u[i](t) → single point at time t
+        pt = sol.u[3](2)
         @test length(pt.y) == 2                                 # Ny
         @test length(pt.z) == outdim(emb.encoder)               # Nz
         @test pt.t == 2
@@ -79,11 +78,11 @@ using Test
         @test length(snap.z) == 4
         for k in 1:4
             # (D, n_t, n_traj) layout: last time step is dim-2 end
-            @test snap.z[k] ≈ Vector(getfield(sol, :_z)[:, end, k])
-            @test snap.y[k] ≈ Vector(getfield(sol, :_y)[:, end, k])
+            @test snap.z[k] ≈ Vector(Array(sol; var = :z)[:, end, k])
+            @test snap.y[k] ≈ Vector(Array(sol)[:, end, k])
         end
 
-        @test Vector(sol[1](horizon).z) ≈ snap.z[1]
+        @test Vector(sol.u[1](horizon).z) ≈ snap.z[1]
     end
 
     @testset "StateSpaceSet input (samples × dims)" begin
@@ -94,8 +93,8 @@ using Test
 
         sys = DynamicalSystem(dyn, y_sss)
         sol = trajectory(sys, 3; trajectories = 2)
-        @test sol isa EnsembleDelaySolution && sol isa DelaySolution
-        @test length(sol) == 2
+        @test sol isa EnsembleDelaySolution
+        @test length(sol.u) == 2
         @test length(sol.t) == 4
     end
 
@@ -133,14 +132,14 @@ using Test
             sys2 = DynamicalSystem(dyn, y_sss; rng = MersenneTwister(42))
             sol2 = trajectory(sys2, 5; trajectories = 4)
 
-            @test Array(sol1.y) == Array(sol2.y)
-            @test Array(sol1.z) == Array(sol2.z)
+            @test Array(sol1; var = :y) == Array(sol2; var = :y)
+            @test Array(sol1; var = :z) == Array(sol2; var = :z)
         end
 
         @testset "different trajectories in one ensemble are not identical draws" begin
             sys = DynamicalSystem(dyn, y_sss; rng = MersenneTwister(7))
             sol = trajectory(sys, 5; trajectories = 5)
-            Y = Array(sol.y)   # (D, n_t, n_traj)
+            Y = Array(sol; var = :y)   # (D, n_t, n_traj)
             for i in 1:4, j in (i + 1):5
 
                 @test Y[:, :, i] != Y[:, :, j]
@@ -151,7 +150,7 @@ using Test
             sys = DynamicalSystem(dyn, y_sss; rng = MersenneTwister(11))
             sol_a = trajectory(sys, 5; trajectories = 3)
             sol_b = trajectory(sys, 5; trajectories = 3)   # same sys, no rng= passed
-            @test Array(sol_a.y) != Array(sol_b.y)
+            @test Array(sol_a; var = :y) != Array(sol_b; var = :y)
         end
 
         @testset "reinit!(sys; rng=...) reseeds deterministically" begin
@@ -165,7 +164,7 @@ using Test
             reinit!(sys2; rng = MersenneTwister(99))
             sol_b = trajectory(sys2, 5; trajectories = 3)
 
-            @test Array(sol_a.y) == Array(sol_b.y)
+            @test Array(sol_a; var = :y) == Array(sol_b; var = :y)
         end
     end
 

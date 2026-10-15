@@ -21,8 +21,8 @@ A per-variable dimensionality reducer applied after delay embedding. Variable `i
 reducer per entry; the rest pass through as raw `d[i]`-row blocks (see
 [`apply_delay_reducer!`](@ref)).
 
-`R` is typically `PCA{T}`, `DiffusionMap{T}`, or `UMAP.UMAPResult` — a small
-`Union` of these when different variables use different reducer specs.
+`R` is typically `PCA{T}`, `DiffusionMap{T}`, `UMAP.UMAPResult` or (for a `d = 1` clock row)
+[`SeasonalFeatures{T}`](@ref), or a wider type when variables use different reducers.
 """
 struct DelayReducer{T <: AbstractFloat, R}
     vars_reduced_delay::Vector{Int}
@@ -298,6 +298,23 @@ The variables reduced by either reducer: the complement of [`_vars_unreduced`](@
 `Propagator(emb, y; extend_phase=true)` prepends alongside `emb.z`.
 """
 _vars_reduced(enc::Encoder) = sort(setdiff(1:enc.dim_data, _vars_unreduced(enc)))
+
+## Seasonal clock rows ##
+
+_vars_seasonal(enc::Encoder) = _vars_seasonal(enc.reducer_delay)
+_vars_seasonal(::NoStage) = Int[]
+function _vars_seasonal(dr::DelayReducer)
+    dr.vars_reduced_delay[findall(r -> r isa SeasonalFeatures, dr.reducers)]
+end
+
+# `(row, increment)` of every Seasonal clock row of `enc`
+_clock_increments(enc::Encoder{T}) where {T} = _clock_increments(T, enc.reducer_delay)
+_clock_increments(::Type{T}, ::NoStage) where {T} = Tuple{Int, T}[]
+function _clock_increments(::Type{T}, dr::DelayReducer) where {T}
+    Tuple{Int, T}[(v, r.increment)
+                  for (v, r) in zip(dr.vars_reduced_delay, dr.reducers)
+                  if r isa SeasonalFeatures]
+end
 
 ## UMAP usage detection ##
 

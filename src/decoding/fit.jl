@@ -77,7 +77,8 @@ end
 
 Convenience wrapper around `Decoder(embedding.z, y; ...)`. It inherits `embedding`'s
 fitted `transform` (`embedding.encoder.transform`), so `y` is raw data, as for `Embedding`;
-passing a `transform` here throws `ArgumentError`.
+passing a `transform` here throws `ArgumentError`. [`Seasonal`](@ref) clock rows are left out
+of the default `decode`; naming one throws.
 
 GP training: `noise::`[`NoiseModel`](@ref), `θ_init`, `kernel`, `δ`, `δ_max`,
 `optimizer`, `backend`, `iterations`, `g_tol`, `show_trace`.
@@ -102,6 +103,8 @@ function Decoder(
     _check_inherited_transform(transform, "Decoder")
     gp_kw = _gp_kw(;
         θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
+    enc = embedding.encoder
+    decode = _rows_without_seasonal(decode, _vars_seasonal(enc), indim(enc), "decode")
     return Decoder(embedding.z, y; decode, correlate, noise,
         transform = embedding.encoder.transform, gp_kw...)
 end

@@ -108,6 +108,8 @@ export delay_window, uses_umap
 
 # Needs `NoStage` from encoding/types.jl; the encoder, propagators and decoders all use it.
 include("preproc/transform.jl")
+include("preproc/seasonal.jl")
+export Seasonal
 
 include("encoding/apply.jl")     # shared stage-application primitives (used by both fit and predict below)
 include("encoding/predict.jl")

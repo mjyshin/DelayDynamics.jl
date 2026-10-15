@@ -247,8 +247,11 @@ function phase_step!(du, u, p, t)
     j_z = _lag_columns(n_z, Δt)
     Z_past = ColVecs(view(u.Z_buf, :, j_z))
 
-    # Propose the next phase point.
+    # Propose the next phase point; Seasonal clock coordinates are computed, not proposed.
     z_prop = only(rand(p.rng, prop(Z_past); aggregator = p.aggregator))
+    if !isempty(p.clock)
+        z_prop = _with_clock(z_prop, u, p, t)
+    end
 
     # Decode to data. A NaN proposal (no usable lag) is not sent to the decoder GP: its
     # output rows stay NaN, and the checks below report them.
@@ -268,19 +271,46 @@ function phase_step!(du, u, p, t)
 
         _shift_write_z!(du, u, cache.z_step)
     else
-        # No yt overlay here: this branch never touches ambient data (unlike
-        # _shift_write_y!'s callers), so there's nothing to rescue a NaN z_prop with.
+        # `yt` here only resets Seasonal clocks, so nothing rescues a NaN z_prop
         _check_informative(z_prop, t, prop.Δt)
         @views du.Z_buf[:, 1:(end - 1)] .= u.Z_buf[:, 2:end]
         du.Z_buf[:, end] .= z_prop
-        du.y_last .= y_sv
-        _bound!(du.y_last, p.dynamics.transform, dec.vars_decoded)
+        vars = _vars_reported(p.dynamics)
+        for (j, v) in enumerate(dec.vars_decoded)
+            du.y_last[searchsortedfirst(vars, v)] = y_sv[j]
+        end
+        for (i, inc) in p.clock
+            du.y_last[searchsortedfirst(vars, i)] = _next_clock(u, p, t, i, inc)
+        end
+        _bound!(du.y_last, p.dynamics.transform, vars)
     end
 
     return du
 end
 
 ## Step helpers ##
+
+# The full phase point: `z_prop` on the modelled coordinates, and the Seasonal clock
+# coordinates at the next clock value (the `yt` reset if given, else last + increment)
+function _with_clock(z_prop, u, p, t)
+    enc = p.dynamics.rollout_encoder
+    T = eltype(u.Z_buf)
+    z = Vector{T}(undef, outdim(enc))
+    z[_phase_vars_out(p.dynamics.propagator)] .= z_prop
+    clock = fill(T(NaN), indim(enc))
+    for (i, inc) in p.clock
+        clock[i] = _next_clock(u, p, t, i, inc)
+    end
+    return _clock_phase!(z, enc, clock)
+end
+
+# Clock row `i` at step `t`: the finite `yt` reset if given, else its last value + `inc`
+function _next_clock(u, p, t, i, inc)
+    reset = p.Yt === nothing || t > size(p.Yt, 2) ? NaN : p.Yt[i, t]
+    isnan(reset) || return reset
+    hasproperty(u, :Y_buf) && return u.Y_buf[i, end] + inc
+    return u.y_last[searchsortedfirst(_vars_reported(p.dynamics), i)] + inc
+end
 
 # Copy the non-NaN entries of column `t` of `yt` into the last column of `Y_buf`. No-op when
 # no `yt` is supplied, or when `yt` has no column `t`.
@@ -329,9 +359,10 @@ end
     _shift_write_y!(du, u, p, t, vars, y_sv)
 
 Shift `Y_buf` left by one column. Fill the new last column with `NaN`, write `y_sv` into
-rows `vars`, clamp them to the data bounds ([`_bound!`](@ref)), and apply any `yt`
-overlay. Then throw if a row `vars` is still NaN (see [`_check_informative`](@ref)), or if
-any other row is (`yt` gave no value for it).
+rows `vars`, clamp them to the data bounds ([`_bound!`](@ref)), advance each
+[`Seasonal`](@ref) clock row by its increment, and apply any `yt` overlay. Then throw if a
+row `vars` is still NaN (see [`_check_informative`](@ref)), or if any other row is (`yt`
+gave no value for it).
 
 Shared tail of every step function that produces a new ambient-data sample each
 tick.
@@ -342,6 +373,9 @@ function _shift_write_y!(du, u, p, t, vars, y_sv)
     fill!(y_new, NaN)
     y_new[vars] .= y_sv
     _bound!(y_new, p.dynamics.transform, 1:length(y_new))   # censor at the data bounds
+    for (i, inc) in p.clock
+        y_new[i] = u.Y_buf[i, end] + inc
+    end
     _overlay_yt!(du.Y_buf, p.Yt, t)
     _check_informative(view(y_new, vars), t, p.dynamics.propagator.Δt, vars)
     _check_exogenous(y_new, t)

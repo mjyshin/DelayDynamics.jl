@@ -14,7 +14,8 @@ plot(sol; var=:y, idxs=nothing, t0=0, sig=(0.5, 0.9), samp=false,
 
 - `var`: `:y` (data) or `:z` (phase).
 - `idxs`: variables to plot. Under `:y`, entries of `sol.idxs` (default all); under `:z`, phase coordinates (default all).
-- `t0`: time of the first saved step; the solution is drawn at `t0 .+ sol.t`.
+- `t0`: offset added to the time axis; the solution is drawn at `t0 .+ sol.t`. `solve` already
+  returns `sol.t` in `tspan` time.
 - `sig`: central interval levels drawn as nested quantile ribbons around a median line; `true` uses the default levels, `()` draws the median only, `false` neither.
 - `samp`: number of trajectories drawn as thin lines, taken from the start of the ensemble; `true` draws all, `false` none.
 - `transform`: elementwise map applied to every trajectory before the median and quantiles are taken. Solutions are already in raw units (see `Embedding`'s `transform`), so this is for display only, e.g. `log10`.

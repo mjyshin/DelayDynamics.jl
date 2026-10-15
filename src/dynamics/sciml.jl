@@ -44,8 +44,8 @@ buffers, `rng` is this trajectory's own independent RNG (see [`_spawn_rng`](@ref
 around so a later trajectory can be spawned (`make_step_params_like`) consistently with
 the ones already built.
 
-`ic` is the per-trajectory IC resampling spec from `DiscreteProblem`, so an ensemble
-solve resamples each trajectory's IC as `DynamicalSystem(dyn, y0)` does.
+`ic` is the per-trajectory IC resampling spec from `DiscreteProblem`, so this package's
+ensemble `solve` resamples each trajectory's IC as `DynamicalSystem(dyn, y0)` does.
 
 `filter_phase` only affects [`PhaseDynamics`](@ref)'s step function. It is fixed at
 `DiscreteProblem`/`DynamicalSystem` construction time, unlike `aggregator` — see
@@ -277,7 +277,7 @@ end
 function (f::_RespawnParams)(prob, i::Integer, _repeat)
     remake(prob; p = make_step_params_like(f.p, i))
 end
-(f::_RespawnParams)(prob, ctx) = f(prob, ctx.i, ctx.repeat)
+(f::_RespawnParams)(prob, ctx) = f(prob, ctx.sim_id, ctx.repeat)
 
 ## DynamicalSystem(prob) ##
 
@@ -304,7 +304,7 @@ function DynamicalSystemsBase.DynamicalSystem(
     # from its own `rng` kwarg, matching `_build_system`'s single-trajectory case.
     root_seed = rand(rng, UInt64)
     p = make_step_params(dyn; aggregator = aggregator, Yt = prob.p.Yt,
-        filter_phase = prob.p.filter_phase, root_seed = root_seed)
+        filter_phase = prob.p.filter_phase, root_seed = root_seed, ic = prob.p.ic)
     return DelayDynamicalSystem(
         dyn, prob.u0, [copy(prob.u0)], [copy(prob.u0)],
         [p],

@@ -137,7 +137,8 @@ Algorithm per iteration:
 5. Refit the signal GP with diagonal noise `Diagonal(g̃²)`.
 6. Convergence: `‖log.(g̃²_new) − log.(g̃²_prev)‖ / (‖log.(g̃²_prev)‖ + ϵ) < tol`.
 
-Stops after `max_iter` iterations, with a warning if step 6 has not converged.
+Stops after `max_iter` iterations, with a warning (once per session) if step 6 has not
+converged.
 
 At a training point `σ²_fi = Hᵢ·Dᵢ`, so `E[g²ᵢ] = Dᵢ` with the raw residual. The noise GP
 is fit to `log g²`, whose expectation is lower by `κ(Hᵢ)`; step 2 removes that offset. See

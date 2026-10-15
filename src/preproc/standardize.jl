@@ -34,9 +34,11 @@ function _fit_std(Y::AbstractMatrix{T}) where {T <: AbstractFloat}
 end
 
 function _check_scale(std_t::ZScoreTransform)
-    rows = findall(iszero, std_t.scale)
+    T = eltype(std_t.scale)
+    rows = findall(i -> std_t.scale[i] ≤ 100 * eps(T) * abs(std_t.mean[i]),
+        eachindex(std_t.scale))
     isempty(rows) || throw(ArgumentError(
-        "row(s) $rows are constant (zero standard deviation), so they cannot be " *
+        "row(s) $rows are constant to working precision, so they cannot be " *
         "standardized; remove them from the data"))
     return nothing
 end

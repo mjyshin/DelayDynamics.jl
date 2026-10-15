@@ -459,7 +459,7 @@ end
 
     @testset "prob_func takes the SciMLBase 2 and 3 signatures" begin
         p2 = ens.prob_func(prob, 2, 1).p
-        p3 = ens.prob_func(prob, (; i = 2, repeat = 1)).p
+        p3 = ens.prob_func(prob, (; sim_id = 2, repeat = 1)).p
         @test p2.root_seed == p3.root_seed == prob.p.root_seed
         @test rand(copy(p2.rng)) == rand(copy(p3.rng))
         @test p2.cache !== prob.p.cache

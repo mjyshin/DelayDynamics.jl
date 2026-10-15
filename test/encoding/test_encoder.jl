@@ -903,4 +903,6 @@ end
 @testset "Encoder: a constant row cannot be standardized" begin
     y = StateSpaceSet(hcat(sin.(1:40), fill(2.0, 40)))
     @test_throws "row(s) [2] are constant" Embedding(y, 2)
+    y01 = StateSpaceSet(hcat(sin.(1:1000), fill(0.1, 1000)))
+    @test_throws "row(s) [2] are constant" Embedding(y01, 2)
 end

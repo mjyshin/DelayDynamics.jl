@@ -770,8 +770,7 @@ end
         -> DelayEnsembleSummary
 
 Compute a full summary of the ensemble at the saved times `t` (a range of saved times, or
-`sol.t`). This function computes statistics for y and z directly from the pre-allocated 3D
-arrays. Each uses one vectorised pass.
+`sol.t`), directly from the pre-allocated 3D arrays, in one vectorised pass per statistic.
 """
 function SciMLBase.EnsembleSummary(
         sol::EnsembleDelaySolution{T, D, P, R},

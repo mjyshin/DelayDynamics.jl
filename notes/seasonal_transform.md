@@ -171,6 +171,5 @@ Only papers read in full are cited here.
   GP-NARX; output lags fed back as estimates, exogenous input u fed as given through its own
   delays. Fig. 6: GP variance grows away from training data.
 
-Inference, not cited: a phase GP forecasting clock coordinates would add their error to the
-forecast variance through eq. (9) of Girard et al. Untested: phase drift of a learned clock
-in unfiltered rollouts. Pending: Deyle et al. (2016), PNAS (influenza drivers).
+The design never forecasts a clock, so the cost of a learned clock is not measured. By
+eq. (9) of Girard et al. it would add the clock's error to the forecast variance.

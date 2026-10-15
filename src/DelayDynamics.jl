@@ -19,6 +19,7 @@ using OrdinaryDiffEq                      # provides FunctionMap solver for Disc
 using ProgressMeter
 using Random
 using Logging
+using LoggingExtras: MinLevelLogger
 import LinearAlgebra
 using RecipesBase
 import AbstractGPs: ColVecs, RowVecs    # import before @reexport to allow constructor extension in preproc/types.jl

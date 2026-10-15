@@ -34,7 +34,7 @@ mutable struct DelayCache{T <: AbstractFloat}
 end
 
 """
-    DelayStepParams{D, F, M, C, R}
+    DelayStepParams{D, F, M, C, R, K, I}
 
 Parameters passed to the SciML step function. `dynamics`, `aggregator`, `Yt`, and
 `filter_phase` are shared (same reference/value) across all trajectories. `cache` and
@@ -44,13 +44,16 @@ buffers, `rng` is this trajectory's own independent RNG (see [`_spawn_rng`](@ref
 around so a later trajectory can be spawned (`make_step_params_like`) consistently with
 the ones already built.
 
+`ic` is the per-trajectory IC resampling spec from `DiscreteProblem`, so an ensemble
+solve resamples each trajectory's IC as `DynamicalSystem(dyn, y0)` does.
+
 `filter_phase` only affects [`PhaseDynamics`](@ref)'s step function. It is fixed at
 `DiscreteProblem`/`DynamicalSystem` construction time, unlike `aggregator` — see
 [`PhaseDynamics`](@ref)'s docstring for how late each can still be supplied.
 """
 struct DelayStepParams{
     D <: Dynamics, F, M <: Union{Nothing, AbstractMatrix}, C <: DelayCache,
-    R <: Random.AbstractRNG, K <: AbstractVector}
+    R <: Random.AbstractRNG, K <: AbstractVector, I}
     dynamics::D
     aggregator::F
     Yt::M
@@ -59,11 +62,12 @@ struct DelayStepParams{
     root_seed::UInt64
     rng::R
     clock::K
+    ic::I
 end
 
 """
     make_step_params(dyn; aggregator=Mixture(), Yt=nothing, filter_phase=true,
-                      root_seed, index=1) -> DelayStepParams
+                      root_seed, index=1, ic=NoICSpec()) -> DelayStepParams
 
 `root_seed`/`index` are required (no default) — every caller must consciously supply a
 seed, rather than silently sharing one RNG across trajectories. `index` picks this
@@ -73,11 +77,11 @@ trajectory's RNG out of the `root_seed`-derived family via [`_spawn_rng`](@ref).
 function make_step_params(
         dyn::Dynamics; aggregator::AbstractAggregator = Mixture(),
         Yt::Union{Nothing, AbstractMatrix} = nothing,
-        filter_phase::Bool = true, root_seed::UInt64, index::Integer = 1
+        filter_phase::Bool = true, root_seed::UInt64, index::Integer = 1, ic = NoICSpec()
 )
     return DelayStepParams(
         dyn, aggregator, Yt, filter_phase, _make_cache(dyn),
-        root_seed, _spawn_rng(root_seed, index), _clock_increments(dyn.embedding.encoder))
+        root_seed, _spawn_rng(root_seed, index), _clock_increments(dyn.embedding.encoder), ic)
 end
 
 ## yt validation ##
@@ -168,7 +172,7 @@ trajectory from the *same* family `p` already belongs to (e.g. the `EnsembleProb
 function make_step_params_like(p::DelayStepParams, index::Integer; root_seed::UInt64 = p.root_seed)
     DelayStepParams(
         p.dynamics, p.aggregator, p.Yt, p.filter_phase, _make_cache(p.dynamics),
-        root_seed, _spawn_rng(root_seed, index), p.clock)
+        root_seed, _spawn_rng(root_seed, index), p.clock, p.ic)
 end
 
 # Every `Dynamics` type now carries a real `.embedding.encoder` (PhaseDynamics
@@ -201,12 +205,10 @@ required state shape. `aggregator` isn't fixed here: it's chosen later, at
 `solve(prob, aggregator)` or `DynamicalSystem(prob; aggregator=...)`
 (see [`PhaseDynamics`](@ref)'s docstring).
 
-`rng` seeds this trajectory's stochastic draws (both the IC's, if any, and the
-step function's). `DynamicalSystem(prob)`/`solve(prob)` rebuild `p` fresh with
-their own `rng` before stepping (matching how they already rebuild `aggregator`),
-so this `rng` mainly matters if you feed the raw `EnsembleProblem(prob_disc)` into
-SciML's own ensemble solvers instead of this package's `solve` — see
-[`DelayStepParams`](@ref).
+`rng` seeds the IC's own draws and `p.root_seed`. `DynamicalSystem(prob)` and
+`solve(prob; rng)` draw the rollout from their own `rng` instead, so this `rng` sets the
+rollout only when the raw `EnsembleProblem(prob_disc)` goes to SciML's own ensemble
+solvers — see [`DelayStepParams`](@ref).
 
 The returned object is a plain `SciMLBase.DiscreteProblem`. Wrap it with
 `EnsembleProblem(prob_disc)` to run ensembles, or promote it to
@@ -222,12 +224,12 @@ function SciMLBase.DiscreteProblem(
         rng::Random.AbstractRNG = Random.default_rng()
 )
     yt_prepared = _prepare_yt(dyn, yt, filter_phase)
-    u0, _ = _dynamics_initial_state(dyn, y0, z0, filter_phase, rng)
+    u0, ic = _dynamics_initial_state(dyn, y0, z0, filter_phase, rng)
     # aggregator here is a structural placeholder; see file header for when the
     # real one binds.
     root_seed = rand(rng, UInt64)
     p = make_step_params(
-        dyn; Yt = yt_prepared, filter_phase = filter_phase, root_seed = root_seed)
+        dyn; Yt = yt_prepared, filter_phase = filter_phase, root_seed = root_seed, ic = ic)
     step_fn = dyn isa ExtendedDataDynamics ? extended_data_step! :
               dyn isa PhaseDynamics ? phase_step! : simple_data_step!
     return DiscreteProblem(step_fn, u0, tspan, p)
@@ -259,31 +261,23 @@ for ensemble solves. The default `prob_func` gives trajectory `i` its own `cache
     shares one `cache` and one `rng`, and an `EnsembleThreads()` solve corrupts both.
 """
 function SciMLBase.EnsembleProblem(
-        prob::_DelayDiscreteProblem;
-        prob_func = nothing,
-        output_func = SciMLBase.DEFAULT_OUTPUT_FUNC,
-        reduction = SciMLBase.DEFAULT_REDUCTION,
-        u_init = nothing,
-        safetycopy = false
-)
-    # Every spawned trajectory `i` derives its own rng from the same `prob.p.root_seed`
-    # (pure function of `(root_seed, i)`, see `_spawn_rng`) — safe even if this prob_func
-    # is ever invoked concurrently by a real `EnsembleThreads()` solve.
-    pf = isnothing(prob_func) ?
-         ((prob_in, i, _repeat) -> remake(prob_in; p = make_step_params_like(prob.p, i))) :
-         prob_func
+        prob::_DelayDiscreteProblem; prob_func = nothing, safetycopy = false, kwargs...)
+    pf = isnothing(prob_func) ? _RespawnParams(prob.p) : prob_func
     # Bypass our own method by invoking the SciMLBase fallback signature.
-    return invoke(
-        EnsembleProblem,
-        Tuple{SciMLBase.AbstractDEProblem},
-        prob;
-        prob_func = pf,
-        output_func = output_func,
-        reduction = reduction,
-        u_init = u_init,
-        safetycopy = safetycopy
-    )
+    return invoke(EnsembleProblem, Tuple{SciMLBase.AbstractDEProblem}, prob;
+        prob_func = pf, safetycopy, kwargs...)
 end
+
+# Default `prob_func`: trajectory `i` gets its own cache and an rng derived from
+# `(p.root_seed, i)`, so concurrent calls are safe. Accepts the SciMLBase 2 signature
+# `(prob, i, repeat)` and the SciMLBase 3 signature `(prob, ctx)`.
+struct _RespawnParams{P <: DelayStepParams}
+    p::P
+end
+function (f::_RespawnParams)(prob, i::Integer, _repeat)
+    remake(prob; p = make_step_params_like(f.p, i))
+end
+(f::_RespawnParams)(prob, ctx) = f(prob, ctx.i, ctx.repeat)
 
 ## DynamicalSystem(prob) ##
 
@@ -314,36 +308,58 @@ function DynamicalSystemsBase.DynamicalSystem(
     return DelayDynamicalSystem(
         dyn, prob.u0, [copy(prob.u0)], [copy(prob.u0)],
         [p],
-        rng, 0, NoICSpec(), _check_ensemble(ensemble)
+        rng, 0, prob.p.ic, _check_ensemble(ensemble)
     )
 end
 
 ## solve overrides ##
 
 """
-    solve(prob::DiscreteProblem, aggregator=Mixture(), ...; saveat=nothing) -> DiscreteDelaySolution
+    solve(prob::DiscreteProblem, aggregator=Mixture(); saveat=tspan[1]:tspan[2],
+          rng=Random.default_rng()) -> DiscreteDelaySolution
 
 Single-trajectory solve. `aggregator` is an optional second positional
 argument (mirroring `solve(prob, Tsit5())`), choosing the lag-combination
-strategy. Returns a [`DiscreteDelaySolution`](@ref).
+strategy. `saveat` and `sol.t` are absolute times in `prob.tspan`. `rng` seeds the rollout.
+Returns a [`DiscreteDelaySolution`](@ref).
 """
 function SciMLBase.solve(
-        prob::_DelayDiscreteProblem, aggregator::AbstractAggregator = Mixture(), args...;
-        saveat = nothing, kwargs...
+        prob::_DelayDiscreteProblem, aggregator::AbstractAggregator = Mixture();
+        saveat = nothing, rng::Random.AbstractRNG = Random.default_rng()
 )
-    sys = DynamicalSystem(prob; aggregator = aggregator)
-    horizon = prob.tspan[2] - prob.tspan[1]
-    ens = trajectory(
-        sys, horizon;
-        trajectories = 1,
-        saveat = isnothing(saveat) ? (0:horizon) : saveat
-    )
-    return DiscreteDelaySolution(getfield(ens, :_y), getfield(ens, :_z), 1, ens.t, ens.idxs)
+    sys = DynamicalSystem(prob; aggregator, rng)
+    t0, horizon, rel = _solve_times(prob, saveat)
+    ens = trajectory(sys, horizon; trajectories = 1, saveat = rel)
+    return DiscreteDelaySolution(
+        getfield(ens, :_y), getfield(ens, :_z), 1, ens.t .+ t0, ens.idxs)
+end
+
+# `prob.tspan`'s start, the horizon, and `saveat` relative to the start
+function _solve_times(prob, saveat)
+    t0, t1 = prob.tspan
+    horizon = t1 - t0
+    rel = isnothing(saveat) ? (0:horizon) : saveat .- t0
+    return t0, horizon, rel
+end
+
+# `solve(::EnsembleProblem)` rolls out through `trajectory`, which calls no
+# `prob_func`/`output_func`/`reduction`; reject non-default ones
+function _check_ensemble_defaults(prob::EnsembleProblem)
+    ref = EnsembleProblem(prob.prob)
+    prob.prob_func isa _RespawnParams || throw(ArgumentError(
+        "solve(::EnsembleProblem, aggregator) does not call a custom prob_func; build " *
+        "one DiscreteProblem per variant instead"))
+    (prob.output_func === ref.output_func && prob.reduction === ref.reduction) ||
+        throw(ArgumentError(
+            "solve(::EnsembleProblem, aggregator) does not call output_func or reduction; " *
+            "post-process the returned EnsembleDelaySolution instead"))
+    return nothing
 end
 
 """
     solve(prob::EnsembleProblem, aggregator=Mixture(), ensemble=EnsembleSerial();
-          trajectories=1, saveat=nothing) -> EnsembleDelaySolution
+          trajectories=1, saveat=tspan[1]:tspan[2], rng=Random.default_rng())
+        -> EnsembleDelaySolution
 
 Ensemble solve returning an [`EnsembleDelaySolution`](@ref). Delegates to
 `DynamicalSystem` + `trajectory` internally. This bypasses the SciML ODE loop,
@@ -354,6 +370,10 @@ step's batched GP predictions over Julia threads; results do not depend on it. S
 with threads (`julia -t N`) for it to have an effect, and consider
 `BLAS.set_num_threads(1)` so BLAS threads do not compete with them.
 
+`saveat` and `sol.t` are absolute times in `prob.prob.tspan`. `rng` seeds the rollout.
+A custom `prob_func`, `output_func` or `reduction` on `prob` throws, since this path does
+not call them.
+
 `sol.y`, `sol.z`, `sol.t` give clean access to the rollout. `sol[k]` is a
 zero-copy [`DelaySolution`](@ref) view of trajectory `k`. `sol.elapsedTime`
 reports total wall-clock seconds.
@@ -363,19 +383,16 @@ function SciMLBase.solve(
         ensemble::SciMLBase.EnsembleAlgorithm = EnsembleSerial();
         trajectories::Int = 1,
         saveat = nothing,
-        kwargs...
+        rng::Random.AbstractRNG = Random.default_rng()
 )
-    t0 = time()
-    sys = DynamicalSystem(prob.prob; aggregator, ensemble)
-    horizon = prob.prob.tspan[2] - prob.prob.tspan[1]
-    ens = trajectory(
-        sys, horizon;
-        trajectories = trajectories,
-        saveat = isnothing(saveat) ? (0:horizon) : saveat
-    )
+    clock_start = time()
+    _check_ensemble_defaults(prob)
+    sys = DynamicalSystem(prob.prob; aggregator, ensemble, rng)
+    t0, horizon, rel = _solve_times(prob.prob, saveat)
+    ens = trajectory(sys, horizon; trajectories, saveat = rel)
     return EnsembleDelaySolution(
         getfield(ens, :_y), getfield(ens, :_z),
-        ens.t, ens.idxs, time() - t0, true
+        ens.t .+ t0, ens.idxs, time() - clock_start, true
     )
 end
 

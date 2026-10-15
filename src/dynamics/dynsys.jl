@@ -502,7 +502,8 @@ end
 
 function _with_rng(p::DelayStepParams, rng)
     DelayStepParams(
-        p.dynamics, p.aggregator, p.Yt, p.filter_phase, p.cache, p.root_seed, rng, p.clock)
+        p.dynamics, p.aggregator, p.Yt, p.filter_phase, p.cache, p.root_seed, rng, p.clock,
+        p.ic)
 end
 
 """
@@ -668,8 +669,18 @@ function trajectory(
     horizon ≥ 0 || throw(ArgumentError("horizon must be non-negative, got $horizon"))
     sys.ensemble = _check_ensemble(ensemble)
     _check_yt_horizon(first(sys.p), horizon)
+    _check_saveat(saveat, horizon)
     reinit!(sys; trajectories = trajectories)
     return _rollout!(sys, horizon, saveat)
+end
+
+function _check_saveat(saveat::AbstractVector{<:Integer}, horizon::Integer)
+    isempty(saveat) && throw(ArgumentError("saveat must not be empty"))
+    all(t -> 0 ≤ t ≤ horizon, saveat) ||
+        throw(ArgumentError("saveat must lie in 0:$horizon, got $(extrema(saveat))"))
+    (issorted(saveat) && allunique(saveat)) ||
+        throw(ArgumentError("saveat must be strictly increasing (sorted, no duplicates)"))
+    return nothing
 end
 
 # `saveat` is preserved as-passed (kept as `AbstractRange{Int}` when possible).

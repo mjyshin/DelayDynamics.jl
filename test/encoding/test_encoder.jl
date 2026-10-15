@@ -899,3 +899,8 @@ end
         @test length(emb.z) == N7
     end
 end
+
+@testset "Encoder: a constant row cannot be standardized" begin
+    y = StateSpaceSet(hcat(sin.(1:40), fill(2.0, 40)))
+    @test_throws "row(s) [2] are constant" Embedding(y, 2)
+end

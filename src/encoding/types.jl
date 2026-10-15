@@ -98,7 +98,7 @@ _reducer_outdim(model::PaCMAP) = outdim(model)
 ## Encoder ##
 
 """
-    Encoder{T, A0, R0, R1}
+    Encoder{T, A0, R0, S1, R1}
 
 A typed pipeline of encoding stages, from `dim_data`-dimensional raw data to
 a phase-space representation:
@@ -112,6 +112,7 @@ absent, so `predict!` specializes to the exact pipeline at compile time.
 - `T`: element type (e.g. `Float32`, `Float64`)
 - `A0`: per-variable data transform ([`RowTransform`](@ref) or `NoStage`)
 - `R0`: per-variable reducer (`DelayReducer{T,R}` or `NoStage`)
+- `S1`: z-score between the two reducers (`ZScoreTransform` or `NoStage`)
 - `R1`: phase reducer (`PhaseReducer{T,R}` or `NoStage`)
 
 # Fields

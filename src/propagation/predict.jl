@@ -242,6 +242,9 @@ end
 
 function _select_vars(vars_out::Vector{Int}, idxs::Union{Int, AbstractVector{Int}})
     vars_query = idxs isa Int ? [idxs] : idxs
+    missed = setdiff(vars_query, vars_out)
+    isempty(missed) || throw(ArgumentError(
+        "data row(s) $missed are not propagated by this propagator (it propagates $vars_out)"))
     vars_selected = intersect(vars_out, vars_query)
     pos_selected = [findfirst(==(v), vars_out) for v in vars_selected]
     return vars_selected, pos_selected
@@ -303,7 +306,7 @@ end
 
 function Base.rand(
         fp::FiniteDataPropagator{<:Any, <:Any, <:Any, <:Any, <:_DataProp},
-        y = nothing; kwargs...
+        y::Union{Nothing, _Input} = nothing; kwargs...
 )
     rand(Random.default_rng(), fp, y; kwargs...)
 end
@@ -505,7 +508,7 @@ end
 
 function Base.rand(
         fp::FiniteDataPropagator{<:Any, <:Any, <:Any, <:Any, <:JointDataPropagator},
-        Y = nothing; kwargs...
+        Y::Union{Nothing, _Input} = nothing; kwargs...
 )
     rand(Random.default_rng(), fp, Y; kwargs...)
 end
@@ -559,7 +562,7 @@ end
 
 function Base.rand(
         fp::FiniteDataPropagator{<:Any, <:Any, <:Any, <:Any, <:JointExtendedDataPropagator},
-        Y = nothing; kwargs...
+        Y::Union{Nothing, _Input} = nothing; kwargs...
 )
     rand(Random.default_rng(), fp, Y; kwargs...)
 end

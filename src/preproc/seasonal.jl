@@ -1,7 +1,7 @@
 ## Seasonal clock features ##
 
 """
-    Seasonal(; period, harmonics=1, increment=1)
+    Seasonal(period; harmonics=1, increment=1)
 
 An [`Embedding`](@ref) `transform` value that turns a clock row `t` into the known
 covariates `cos(2πk t / T)`, `sin(2πk t / T)` for each period `T` in `period` and
@@ -15,7 +15,7 @@ struct Seasonal
     harmonics::Int
     increment::Float64
 
-    function Seasonal(; period::Union{Real, AbstractVector{<:Real}},
+    function Seasonal(period::Union{Real, AbstractVector{<:Real}};
             harmonics::Integer = 1, increment::Real = 1)
         periods = period isa Real ? [Float64(period)] : Float64.(collect(period))
         isempty(periods) && throw(ArgumentError("Seasonal needs at least one period"))

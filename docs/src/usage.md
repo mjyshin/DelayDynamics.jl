@@ -97,8 +97,8 @@ A clock row, such as the day or week number, enters as known seasonal covariates
 with `Seasonal`:
 
 ```julia
-emb = Embedding(y, d; transform = [1 => log, 2 => Seasonal(period = [7, 365.25])])  # daily t
-emb = Embedding(y, d; transform = 2 => Seasonal(period = 365.25 / 7))               # weekly t
+emb = Embedding(y, d; transform = [1 => log, 2 => Seasonal([7, 365.25])])  # daily t
+emb = Embedding(y, d; transform = 2 => Seasonal(365.25 / 7))               # weekly t
 ```
 
 Each period `T` turns `t` into `cos(2πt/T)` and `sin(2πt/T)` (with `harmonics = K`, also

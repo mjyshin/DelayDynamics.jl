@@ -14,8 +14,8 @@ flat in d (2025 and 2023, d = 2..5). Users should not have to pick a delay d for
 
 ## Proposed interface
 
-    transform = [1 => log, 2 => Seasonal(period = [7, 365.25/12, 365.25])]   # daily t
-    transform = 2 => Seasonal(period = 365.25/7)                             # weekly t
+    transform = [1 => log, 2 => Seasonal([7, 365.25/12, 365.25])]   # daily t
+    transform = 2 => Seasonal(365.25/7)                             # weekly t
 
 For each period T, variable t becomes the pair `cos.(2π .* t ./ T)`, `sin.(2π .* t ./ T)`.
 
@@ -62,7 +62,7 @@ bounds lengthscale runoffs (88–560 → 20–41) and makes the optimum unique a
    `d > 1`, or a `reduce_delay` entry, on a Seasonal row throws: for a uniform clock the delayed
    pair is a rotation of the current pair, so it adds no information.
 3. Numeric clock only. Docs show `Dates.value.(dates .- origin)` for dates.
-4. `Seasonal(; period, harmonics = 1, increment = 1)`; one `harmonics` for all periods.
+4. `Seasonal(period; harmonics = 1, increment = 1)`; one `harmonics` for all periods.
    Duplicate features are found by frequency, `isapprox(k₁/T₁, k₂/T₂; rtol = √eps(Float64))`
    (robust to the rounding of `365.25/12`); the duplicate is dropped with one `@warn`.
 5. Seasonal rows are left out of the defaults of `propagate`, `decode` and `extend_phase`
@@ -122,7 +122,7 @@ ExtendedDataDynamics, filtered PhaseDynamics; unfiltered PhaseDynamics throws; F
 Full `Pkg.test()`, formatter, docs build locally (no CI until 2026-11-05).
 
 **H. Check on data (small, one process, BLAS threads 1).** Synthetic: seasonal signal with a
-sawtooth season-week clock vs `Seasonal(period = 52.18)` — one fit each, compare evidence and
+sawtooth season-week clock vs `Seasonal(52.18)` — one fit each, compare evidence and
 a 20-step forecast. Then flu (2025, d = 2..5) as in the d-sensitivity log, if cheap.
 
 **I. Docs.** `Seasonal` docstring (contract + reset caveat + Dates recipe); one line in the

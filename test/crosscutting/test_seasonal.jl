@@ -12,17 +12,17 @@ const DD = DelayDynamics
     t = collect(1.0:N)
     x = sin.(2π .* t ./ 26) .+ 0.1 .* randn(rng, N)
     y = StateSpaceSet(hcat(x, t))
-    sea = Seasonal(period = 26)
+    sea = Seasonal(26)
 
     @testset "spec and features" begin
-        @test_throws "finite and positive" Seasonal(period = -1)
-        @test_throws "at least one period" Seasonal(period = Float64[])
-        @test_throws "harmonics must be" Seasonal(period = 7, harmonics = 0)
-        @test_throws "increment must be" Seasonal(period = 7, increment = 0)
-        @test Seasonal(period = [7, 365.25]) == Seasonal(period = [7.0, 365.25])
+        @test_throws "finite and positive" Seasonal(-1)
+        @test_throws "at least one period" Seasonal(Float64[])
+        @test_throws "harmonics must be" Seasonal(7, harmonics = 0)
+        @test_throws "increment must be" Seasonal(7, increment = 0)
+        @test Seasonal([7, 365.25]) == Seasonal([7.0, 365.25])
 
         tt = collect(0.0:100.0)
-        m = DD._fit_seasonal(Float64, Seasonal(period = [7, 365.25], harmonics = 2), tt, 1)
+        m = DD._fit_seasonal(Float64, Seasonal([7, 365.25], harmonics = 2), tt, 1)
         F = DD.predict(m, permutedims(tt))
         @test size(F) == (8, length(tt))
         @test F[1, :] ≈ cos.(2π .* tt ./ 7)
@@ -33,31 +33,31 @@ const DD = DelayDynamics
         @test all(isnan, DD.predict(m, [NaN]))
 
         # Float32 phases are reduced mod the period in Float64
-        m32 = DD._fit_seasonal(Float32, Seasonal(period = 7), tt, 1)
+        m32 = DD._fit_seasonal(Float32, Seasonal(7), tt, 1)
         big = Float32[7.0f6 + 3]
         @test DD.predict(m32, big) ≈ Float32[cos(6π / 7), sin(6π / 7)] atol = 1.0f-6
 
         # Duplicates and aliases on the increment grid
         @test_logs (:warn, r"dropped") match_mode = :any DD._fit_seasonal(
-            Float64, Seasonal(period = [365.25, 365.25 / 2], harmonics = 2), tt, 1)
+            Float64, Seasonal([365.25, 365.25 / 2], harmonics = 2), tt, 1)
         m7 = @test_logs (:warn, r"dropped") match_mode = :any DD._fit_seasonal(
-            Float64, Seasonal(period = 7, harmonics = 4), tt, 1)
+            Float64, Seasonal(7, harmonics = 4), tt, 1)
         @test m7.harmonic == [1, 2, 3]
-        @test_throws "is constant" DD._fit_seasonal(Float64, Seasonal(period = 1), tt, 1)
-        @test_throws "sin is zero" DD._fit_seasonal(Float64, Seasonal(period = 2), tt, 1)
+        @test_throws "is constant" DD._fit_seasonal(Float64, Seasonal(1), tt, 1)
+        @test_throws "sin is zero" DD._fit_seasonal(Float64, Seasonal(2), tt, 1)
 
         # Clock checks
         @test_logs (:warn, r"median step") match_mode = :any DD._fit_seasonal(
-            Float64, Seasonal(period = 365.25), collect(0.0:7.0:2000.0), 1)
+            Float64, Seasonal(365.25), collect(0.0:7.0:2000.0), 1)
         @test_logs (:warn, r"covers") match_mode = :any DD._fit_seasonal(
-            Float64, Seasonal(period = 365.25), tt, 1)
-        @test_logs DD._fit_seasonal(Float64, Seasonal(period = 52), collect(1.0:52.0), 1)
-        @test_logs DD._fit_seasonal(Float64, Seasonal(period = 365.25 / 7),
+            Float64, Seasonal(365.25), tt, 1)
+        @test_logs DD._fit_seasonal(Float64, Seasonal(52), collect(1.0:52.0), 1)
+        @test_logs DD._fit_seasonal(Float64, Seasonal(365.25 / 7),
             collect(1.0:52.0), 1)
         @test_logs (:warn, r"covers") match_mode = :any DD._fit_seasonal(
-            Float64, Seasonal(period = 52), collect(1.0:51.0), 1)
+            Float64, Seasonal(52), collect(1.0:51.0), 1)
         @test_logs DD._fit_seasonal(Float64,
-            Seasonal(period = 26),
+            Seasonal(26),
             [1.0, 2.0, NaN, 4.0,
                 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0,
                 19.0, 20.0, 21.0, 22.0, 23.0, 24.0, 25.0, 26.0, 27.0],
@@ -154,7 +154,7 @@ const DD = DelayDynamics
         # Increment other than 1
         t7 = 7.0 .* t
         y7 = StateSpaceSet(hcat(x, t7))
-        e7 = Embedding(y7, 3; transform = 2 => Seasonal(period = 182, increment = 7))
+        e7 = Embedding(y7, 3; transform = 2 => Seasonal(182, increment = 7))
         d7 = Dynamics(e7, Propagator(e7, y7; prop_mode = ValueMode(), gp_kw...))
         sol = trajectory(DynamicalSystem(d7, y7[(end - 9):end]; rng = MersenneTwister(1)), 3)
         @test Array(sol.y)[2, :, 1] == 7.0 .* (160:163)

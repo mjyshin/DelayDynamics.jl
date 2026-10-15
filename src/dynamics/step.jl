@@ -329,8 +329,8 @@ end
     _shift_write_y!(du, u, p, t, vars, y_sv)
 
 Shift `Y_buf` left by one column. Fill the new last column with `NaN`, write `y_sv` into
-rows `vars`, clamp them to the data bounds ([`_bound!`](@ref)), and apply any `yt`
-overlay. Then throw if a row `vars` is still NaN (see [`_check_informative`](@ref)), or if
+rows `vars`, clamp them to the data bounds ([`_bound!`](@ref)), advance each
+[`Seasonal`](@ref) clock row by its increment, and apply any `yt` overlay. Then throw if a row `vars` is still NaN (see [`_check_informative`](@ref)), or if
 any other row is (`yt` gave no value for it).
 
 Shared tail of every step function that produces a new ambient-data sample each
@@ -342,6 +342,9 @@ function _shift_write_y!(du, u, p, t, vars, y_sv)
     fill!(y_new, NaN)
     y_new[vars] .= y_sv
     _bound!(y_new, p.dynamics.transform, 1:length(y_new))   # censor at the data bounds
+    for (i, inc) in _clock_increments(p.dynamics.rollout_encoder)
+        y_new[i] = u.Y_buf[i, end] + inc
+    end
     _overlay_yt!(du.Y_buf, p.Yt, t)
     _check_informative(view(y_new, vars), t, p.dynamics.propagator.Δt, vars)
     _check_exogenous(y_new, t)

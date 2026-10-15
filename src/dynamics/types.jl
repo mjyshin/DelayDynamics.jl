@@ -92,6 +92,7 @@ struct DataDynamics{F <: AbstractFloat, Di, P, Do, K} <:
             throw(ArgumentError("indim(embedding.encoder)=$Di must be ≥ propagator output Do=$Do"))
         all(propagator.vars_propagated .≤ Di) ||
             throw(ArgumentError("propagator vars_propagated exceed indim(embedding.encoder)=$Di"))
+        _check_not_seasonal(embedding, propagator.vars_propagated, "propagated rows")
         tr = _shared_transf(embedding, propagator, "propagator")
         return new{F, Di, P, Do, K}(
             embedding, propagator, tr, _untransformed(embedding.encoder))
@@ -145,6 +146,8 @@ struct ExtendedDataDynamics{F <: AbstractFloat, Di, P, Do, K} <:
             throw(ArgumentError("propagator output Do=$Do must be ≤ indim(embedding.encoder)=$Di"))
         all(propagator.vars_propagated .≤ Di) ||
             throw(ArgumentError("propagator vars_propagated exceed indim(embedding.encoder)=$Di"))
+        _check_not_seasonal(embedding, propagator.vars_propagated, "propagated rows")
+        _check_not_seasonal(embedding, vars_extended, "extended rows")
         tr = _shared_transf(embedding, propagator, "propagator")
         return new{F, Di, P, Do, K}(
             embedding, propagator, tr, _untransformed(embedding.encoder))
@@ -190,6 +193,7 @@ struct PhaseDynamics{F <: AbstractFloat, Di, P, D, K} <: Dynamics{F, P, K}
     ) where {F, Di, P, D, K}
         all(decoder.vars_decoded .≤ Di) ||
             throw(ArgumentError("decoder vars_decoded exceed indim(embedding.encoder)=$Di"))
+        _check_not_seasonal(embedding, decoder.vars_decoded, "decoded rows")
         tr = _shared_transf(embedding, decoder, "decoder")
         return new{F, Di, P, D, K}(
             embedding, propagator, decoder, tr, _untransformed(embedding.encoder))

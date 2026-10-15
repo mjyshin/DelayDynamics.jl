@@ -85,7 +85,10 @@ _vars_sampled(dyn::AbstractDataDynamics) = dyn.propagator.vars_propagated
 _vars_sampled(dyn::PhaseDynamics) = dyn.decoder.vars_decoded
 
 # Rows of `dyn`'s ambient buffer that its step does not sample (they come from `yt`)
-_vars_exogenous(dyn::Dynamics) = setdiff(1:indim(dyn.embedding.encoder), _vars_sampled(dyn))
+function _vars_exogenous(dyn::Dynamics)
+    setdiff(1:indim(dyn.embedding.encoder), _vars_sampled(dyn),
+        _vars_seasonal(dyn.embedding.encoder))
+end
 
 """
     _prepare_yt(dyn, yt, filter_phase) -> Union{Nothing, Matrix}
@@ -97,6 +100,9 @@ or if such rows exist and `yt === nothing`, or if `yt` is given for the unfilter
 """
 function _prepare_yt(dyn::Dynamics, yt, filter_phase::Bool)
     if _z0_is_primary(dyn, filter_phase)
+        isempty(_vars_seasonal(dyn.embedding.encoder)) || throw(ArgumentError(
+            "filter_phase=false is not supported with Seasonal clock rows: the unfiltered " *
+            "rollout would forecast the clock features instead of computing them"))
         yt === nothing || throw(ArgumentError(
             "`yt` is not used when filter_phase=false: the unfiltered PhaseDynamics rollout " *
             "has no ambient-data buffer to overlay"))

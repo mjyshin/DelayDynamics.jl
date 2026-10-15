@@ -127,3 +127,23 @@ a 20-step forecast. Then flu (2025, d = 2..5) as in the d-sensitivity log, if ch
 
 **I. Docs.** `Seasonal` docstring (contract + reset caveat + Dates recipe); one line in the
 `transform` keyword docs of `_fit_embedding`; `usage.md` example.
+
+## Plan review (2026-10-15)
+
+Independent expert: APPROVE WITH CONDITIONS. All seven conditions adopted:
+1. Seasonal rows are added to the `DelayReducer` even when `reduce_delay` builds nothing.
+2. Only `Embedding` takes `Seasonal`; the shared `_fit_transf` throws on it.
+3. `DataDynamics`/`ExtendedDataDynamics`/`PhaseDynamics` throw when propagated, extended
+   or decoded rows include a clock row (e.g. a propagator fit on `emb.z` directly).
+4. Aliasing on the increment grid: features are compared by folded frequency
+   `min(a, 1 − a)`, `a = f·increment mod 1`; an alias (4/7 vs 3/7) is dropped with a
+   `@warn`; folded 0 (constant) or ½ (sin ≡ 0) throws.
+5. A scalar `bound` skips clock rows; a named one throws. Reusing `emb.encoder.transform`
+   carries no Seasonal rows (documented).
+6. `transform = Seasonal(...)` for every row, or a clock-only embedding, throws.
+7. The `extend_phase` default removes clock rows before its emptiness check.
+Optional items taken: Float64 `sincospi` of `mod(t, T)` (exact for large t in Float32);
+spacing check on finite `diff(t)`; short-span warning; NaN clock in `y0`'s last column
+throws when the initial state is built (z at the anchor is NaN, so `yt` cannot rescue it).
+Not taken: dropping clock rows from `plot(sol)` defaults (a solution does not know its
+clock rows; use `idxs`).

@@ -91,6 +91,23 @@ and `wis` stay exact. Training data, `y0` and `yt` outside a bound throw an erro
 `transform` also clamps at the edge of its own domain (for example `sqrt` at 0), so a
 forecast stays where it can be mapped back to raw units.
 
+### Seasonal clocks
+
+A clock row, such as the day or week number, enters as known seasonal covariates. Mark it
+with `Seasonal`:
+
+```julia
+emb = Embedding(y, d; transform = [1 => log, 2 => Seasonal(period = [7, 365.25])])  # daily t
+emb = Embedding(y, d; transform = 2 => Seasonal(period = 365.25 / 7))               # weekly t
+```
+
+Each period `T` turns `t` into `cos(2πt/T)` and `sin(2πt/T)` (with `harmonics = K`, also
+the multiples `2πkt/T` up to `K`). Use a uniform clock in the units of `period`; for dates,
+`t = Dates.value.(dates .- origin)` gives days. The clock row takes no delay and no bound,
+and it is never forecast: `Propagator(emb, y)` and `Decoder(emb, y)` leave it out, and each
+rollout step adds `increment` (default 1) to it. You do not need to give it in `yt`. A
+finite `yt` value for the row resets the clock, and it continues from there.
+
 ## Training the encoder
 
 ```julia

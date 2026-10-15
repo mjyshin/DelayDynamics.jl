@@ -189,6 +189,10 @@ function _dynamics_initial_state(
             "to start from."
         ))
         Y0 = Matrix{F}(_to_colmajor(y0))
+        clocks = filter(i -> isnan(Y0[i, end]), _vars_seasonal(dyn.embedding.encoder))
+        isempty(clocks) || throw(ArgumentError(
+            "the Seasonal clock row(s) $clocks are missing in y0's last column; the " *
+            "rollout starts the clock there"))
         _check_bound(Y0, dyn.transform, axes(Y0, 1), "y0")
         Y0 = _forward(dyn.transform, Y0)   # raw y → u
         u0 = build_initial_state(dyn, Y0)

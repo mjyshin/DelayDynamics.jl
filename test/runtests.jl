@@ -57,6 +57,7 @@ Random.seed!(20260525)
 
     @testset "Cross-cutting" begin
         include("crosscutting/test_transform.jl")
+        include("crosscutting/test_seasonal.jl")
         include("crosscutting/test_float32.jl")
         include("crosscutting/test_missing_data.jl")
     end

@@ -391,10 +391,13 @@ here throws `ArgumentError`. `extend_phase` defaults to `nothing` here:
 
 | `extend_phase` | Rows prepended |
 |---|---|
-| `nothing` (default) | the variables `embedding.encoder` reduced; none (plain propagator) if it reduced nothing |
+| `nothing` (default) | the variables `embedding.encoder` reduced, except [`Seasonal`](@ref) clock rows; none (plain propagator) if that leaves nothing |
 | `true` | the same, but with a `@warn` if `embedding.encoder` reduced nothing |
 | `false` | none |
 | rows | exactly those rows (a `@warn` names any row already raw in `embedding.z`) |
+
+Seasonal clock rows are left out of the default `propagate`; naming one in `propagate` or
+`extend_phase` throws.
 
 `Propagator(embedding; ...)` fits a phase propagator on `embedding.z`.
 
@@ -507,6 +510,9 @@ function Propagator(
     _check_inherited_transform(transform, "Propagator")
     gp_kw = _gp_kw(;
         θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
+    enc = embedding.encoder
+    vars_seasonal = _vars_seasonal(enc)
+    propagate = _rows_without_seasonal(propagate, vars_seasonal, indim(enc), "propagate")
     kw = (; prop_mode, propagate, correlate,
         transform = embedding.encoder.transform, Δt, noise,
         gp_kw...)
@@ -514,6 +520,7 @@ function Propagator(
     extend_phase === false && return Propagator(embedding.z, y; extend_phase = false, kw...)
     if extend_phase isa _Rows
         vars_extended = _parse_extend_phase(extend_phase)
+        _rows_without_seasonal(vars_extended, vars_seasonal, indim(enc), "extend_phase")
         raw = setdiff(vars_extended, _vars_reduced(embedding.encoder))
         isempty(raw) ||
             @warn "extend_phase rows $raw already appear unreduced in the phase " *
@@ -521,7 +528,7 @@ function Propagator(
         return _extended_data_propagator(embedding.z, y; vars_extended, kw...)
     end
 
-    vars_extended = _vars_reduced(embedding.encoder)
+    vars_extended = setdiff(_vars_reduced(enc), vars_seasonal)
     if isempty(vars_extended)
         if extend_phase === true
             @warn "extend_phase=true has no effect for this Embedding: every input " *

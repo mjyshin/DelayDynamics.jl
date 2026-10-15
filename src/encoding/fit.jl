@@ -372,24 +372,29 @@ end
 """
     _fit_delay_reducer(X, vars, d, specs) -> (DelayReducer or NoStage, Z)
 
-Fit `specs[i]` independently on the `d[vars[i]]`-row delay block of `vars[i]`. Return
-`NoStage`/`X` unchanged if `vars` is empty.
+Fit `specs[i]` independently on the `d[vars[i]]`-row delay block of `vars[i]`, and add the
+fitted `seasonal` clock rows as they are. Return `NoStage`/`X` unchanged if both are empty.
 """
 function _fit_delay_reducer(
         X::AbstractMatrix{T},
         vars::Vector{Int},
         d::Vector{Int},
-        specs::Vector{<:Reducer}
+        specs::Vector{<:Reducer},
+        seasonal::AbstractDict{Int} = Dict{Int, SeasonalFeatures{T}}()
 ) where {T <: AbstractFloat}
-    if isempty(vars)
+    if isempty(vars) && isempty(seasonal)
         return _NO, copy(X)
     end
     blocks = _extract_delay_blocks(X, vars, d)
-    reducers = [_fit_one_reducer(specs[i],
-                    _finite_columns(blocks[i],
-                        "variable $(vars[i]) (see `Embedding`'s docstring)"))
-                for i in eachindex(vars)]
-    dr = DelayReducer(T, vars, reducers)
+    reducers = Any[_fit_one_reducer(specs[i],
+                       _finite_columns(blocks[i],
+                           "variable $(vars[i]) (see `Embedding`'s docstring)"))
+                   for i in eachindex(vars)]
+    all_vars = [vars; collect(keys(seasonal))]
+    append!(reducers, values(seasonal))
+    perm = sortperm(all_vars)
+    reducers = [r for r in reducers[perm]]
+    dr = DelayReducer(T, all_vars[perm], reducers)
     Z_out = _apply_delay_reducer_alloc(dr, X, d)
     return dr, Z_out
 end
@@ -679,7 +684,9 @@ dropped with a `@warn`.
   `log`, for data with zeros). [`Propagator`](@ref)`(emb, y)`, [`Decoder`](@ref)`(emb, y)`
   and every `Dynamics` inherit it (`emb.encoder.transform`) and return raw units. The
   inverse comes from `InverseFunctions.inverse` (or `setinverse(f, finv)`), else it is
-  numerical (see the warning below).
+  numerical (see the warning below). `rows => Seasonal(...)` ([`Seasonal`](@ref)) marks a
+  clock row instead: it becomes cos/sin covariates, takes no delay and no `bound`, and is
+  never forecast. A fitted `emb.encoder.transform` passed back here carries no Seasonal rows.
 - `bound=nothing`: per-variable bounds on the data, with the grammar of `transform`: a
   number is a lower bound, `(lo, hi)` both, e.g. `bound = [1:3 => 0, 4 => (0, 1)]`. Every
   forecast sample is clamped to them inside the rollout (censoring: a point mass at the
@@ -707,27 +714,43 @@ function _fit_embedding(
     N = size(Y, 2)
     specs_phase, vars_reduced_phase = _parse_reduce_phase(reduce_phase, dim_data)
 
+    transform, seasonal = _split_seasonal(transform, dim_data)
+    vars_seasonal = sort!(collect(keys(seasonal)))
+    bound = _bound_without(bound, vars_seasonal, dim_data)
+
     d_vec = _parse_delay(d, dim_data, "d")
     τ_vec = _parse_delay(τ, dim_data, "τ")
+    if d isa Integer
+        d_vec[vars_seasonal] .= 1
+    elseif any(>(1), d_vec[vars_seasonal])
+        throw(ArgumentError("d: Seasonal clock row(s) $vars_seasonal take no delay: the " *
+                            "delayed cos/sin pair is a rotation of the current one"))
+    end
     τ_vec[d_vec .== 1] .= 1
 
     n = N - (delay_window(d_vec, τ_vec) - 1)
     n > 0 || throw(ArgumentError("Y must have more than delay_window(d,τ)-1 = " *
                         "$(delay_window(d_vec, τ_vec) - 1) columns"))
 
+    _, rows_delay = _split_reduce_delay(reduce_delay)
+    rows_delay === nothing || isdisjoint(rows_delay, vars_seasonal) ||
+        throw(ArgumentError("reduce_delay: Seasonal clock row(s) " *
+                            "$(intersect(rows_delay, vars_seasonal)) take no delay reducer"))
     specs_delay, vars_reduced_delay = _parse_reduce_delay(reduce_delay, d_vec)
+    isnothing(specs_delay) && (specs_delay = Reducer[])
 
     a0 = _fit_transf(Y, transform; bound)
     s0, Y_std = _fit_std(_forward(a0, Y))
+    s0.mean[vars_seasonal] .= 0    # the features read the raw clock
+    s0.scale[vars_seasonal] .= 1
+    Y_std[vars_seasonal, :] .= view(Y, vars_seasonal, :)
+    features = Dict(r => _fit_seasonal(T, seasonal[r], view(Y, r, :), r)
+    for r in vars_seasonal)
 
     X = Matrix{T}(undef, delay_rows(d_vec), n)
     delay_embed!(X, Y_std, d_vec, τ_vec)
 
-    r0, Z_delay = if isnothing(specs_delay)
-        (_NO, copy(X))
-    else
-        _fit_delay_reducer(X, vars_reduced_delay, d_vec, specs_delay)
-    end
+    r0, Z_delay = _fit_delay_reducer(X, vars_reduced_delay, d_vec, specs_delay, features)
 
     # Standardize between the two reducers only when it earns its keep: a real delay
     # reduction happened AND a phase reducer follows. Otherwise the mandatory std_phase

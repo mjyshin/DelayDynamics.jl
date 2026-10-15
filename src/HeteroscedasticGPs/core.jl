@@ -206,8 +206,8 @@ function _fit_with_jitter(builder, δ_start::Real, max_jitter::Real)
         end
     end
     error("Cholesky decomposition failed at all jitter levels up to max_jitter=$max_jitter. " *
-          "max_jitter is a user-configurable keyword on `fit`/`Propagator`/`PhaseValuePropagator`/" *
-          "`JointPhasePropagator` (default 1e-3) — consider passing a larger max_jitter if this persists.")
+          "max_jitter is a keyword on `fit`, `Propagator`, `Decoder` and `Dynamics` (default " *
+          "1e-3); consider passing a larger max_jitter if this persists.")
 end
 
 """

@@ -4,7 +4,7 @@
     AbstractDecoder{T, P, D}
 
 Common supertype for [`Decoder`](@ref) and [`TransformedDecoder`](@ref), so
-`PhaseDynamics` can hold either.
+phase-space `Dynamics` can hold either.
 """
 abstract type AbstractDecoder{T <: AbstractFloat, P, D} end
 

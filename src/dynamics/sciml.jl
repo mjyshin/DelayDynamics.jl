@@ -47,9 +47,9 @@ the ones already built.
 `ic` is the per-trajectory IC resampling spec from `DiscreteProblem`, so this package's
 ensemble `solve` resamples each trajectory's IC as `DynamicalSystem(dyn, y0)` does.
 
-`filter_phase` only affects [`PhaseDynamics`](@ref)'s step function. It is fixed at
+`filter_phase` only affects phase-space [`Dynamics`](@ref)'s step function. It is fixed at
 `DiscreteProblem`/`DynamicalSystem` construction time, unlike `aggregator` — see
-[`PhaseDynamics`](@ref)'s docstring for how late each can still be supplied.
+[`Dynamics`](@ref)'s docstring for how late each can still be supplied.
 """
 struct DelayStepParams{
     D <: Dynamics, F, M <: Union{Nothing, AbstractMatrix}, C <: DelayCache,
@@ -86,11 +86,11 @@ end
 
 ## yt validation ##
 
-_vars_sampled(dyn::AbstractDataDynamics) = dyn.propagator.vars_propagated
-_vars_sampled(dyn::PhaseDynamics) = dyn.decoder.vars_decoded
+_vars_sampled(dyn::_DataDynamics) = _vars_propagated(dyn.propagator)
+_vars_sampled(dyn::_PhaseDynamics) = dyn.decoder.vars_decoded
 
-# Rows of the unfiltered `PhaseDynamics` state `y_last`: decoded rows and Seasonal clocks
-function _vars_reported(dyn::PhaseDynamics)
+# Rows of the unfiltered phase-space state `y_last`: decoded rows and Seasonal clocks
+function _vars_reported(dyn::_PhaseDynamics)
     clocks = _vars_seasonal(dyn.embedding.encoder)
     isempty(clocks) ? dyn.decoder.vars_decoded :
     sort(union(dyn.decoder.vars_decoded, clocks))
@@ -107,7 +107,7 @@ end
 
 Normalize `yt` (raw units) to a `dims × steps` matrix in transformed units `u`. Throw if
 it has the wrong row count, an infinite entry, or a `NaN` in a row `dyn` does not sample,
-or if such rows exist and `yt === nothing`. The unfiltered `PhaseDynamics` rollout takes
+or if such rows exist and `yt === nothing`. The unfiltered phase-space rollout takes
 `yt` only to reset [`Seasonal`](@ref) clock rows.
 """
 function _prepare_yt(dyn::Dynamics, yt, filter_phase::Bool)
@@ -116,7 +116,7 @@ function _prepare_yt(dyn::Dynamics, yt, filter_phase::Bool)
         clocks = _vars_seasonal(dyn.embedding.encoder)
         yt === nothing && return nothing
         isempty(clocks) && throw(ArgumentError(
-            "`yt` is not used when filter_phase=false: the unfiltered PhaseDynamics rollout " *
+            "`yt` is not used when filter_phase=false: the unfiltered phase-space rollout " *
             "has no ambient-data buffer to overlay"))
         Yt = _normalize_yt(yt, eltype(dyn))
         size(Yt, 1) == Di || throw(DimensionMismatch(
@@ -143,8 +143,8 @@ function _prepare_yt(dyn::Dynamics, yt, filter_phase::Bool)
         j === nothing || throw(ArgumentError(
             "yt is NaN at row $i, step $j, but " * _exogenous_msg(exog)))
     end
-    _check_bound(Yt, dyn.transform, 1:Di, "yt")
-    return _forward(dyn.transform, Yt)   # raw y → u, as the rollout buffers hold
+    _check_bound(Yt, _transform(dyn), 1:Di, "yt")
+    return _forward(_transform(dyn), Yt)   # raw y → u, as the rollout buffers hold
 end
 
 # Throw if `yt` has too few columns for a `horizon`-step rollout that needs its exogenous rows
@@ -175,14 +175,10 @@ function make_step_params_like(p::DelayStepParams, index::Integer; root_seed::UI
         root_seed, _spawn_rng(root_seed, index), p.clock, p.ic)
 end
 
-# Every `Dynamics` type now carries a real `.embedding.encoder` (PhaseDynamics
-# included), so one method suffices. Unfiltered `phase_step!` simply doesn't use
-# `p.cache`.
+# Unfiltered `phase_step!` does not use `p.cache`
 function _make_cache(dyn::Dynamics)
     F = eltype(dyn)
-    z_len = dyn isa ExtendedDataDynamics ?
-            length(_vars_extended(dyn.propagator)) + outdim(dyn.embedding.encoder) :
-            outdim(dyn.embedding.encoder)
+    z_len = _n_extended(_input(dyn.propagator)) + outdim(dyn.embedding.encoder)
     return DelayCache{F}(make_step_cache(dyn.embedding.encoder), Vector{F}(undef, z_len))
 end
 
@@ -203,7 +199,7 @@ contract. If `z0` is the one required, pass `y0=nothing` explicitly, e.g.
 `filter_phase` is fixed here, at construction time, since it changes the
 required state shape. `aggregator` isn't fixed here: it's chosen later, at
 `solve(prob, aggregator)` or `DynamicalSystem(prob; aggregator=...)`
-(see [`PhaseDynamics`](@ref)'s docstring).
+(see [`Dynamics`](@ref)'s docstring).
 
 `rng` seeds the IC's own draws and `p.root_seed`. `DynamicalSystem(prob)` and
 `solve(prob; rng)` draw the rollout from their own `rng` instead, so this `rng` sets the
@@ -230,8 +226,7 @@ function SciMLBase.DiscreteProblem(
     root_seed = rand(rng, UInt64)
     p = make_step_params(
         dyn; Yt = yt_prepared, filter_phase = filter_phase, root_seed = root_seed, ic = ic)
-    step_fn = dyn isa ExtendedDataDynamics ? extended_data_step! :
-              dyn isa PhaseDynamics ? phase_step! : simple_data_step!
+    step_fn = dyn.decoder === nothing ? data_step! : phase_step!
     return DiscreteProblem(step_fn, u0, tspan, p)
 end
 

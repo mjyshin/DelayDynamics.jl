@@ -127,7 +127,7 @@ const DD = DelayDynamics
         emb = Embedding(y, 3; transform = log, emb_kw...)
         prop_e = Propagator(emb, y; gp_kw...)
         prop_z = Propagator(emb.z, y; transform = log, gp_kw...)
-        @test prop_e isa TransformedDataPropagator
+        @test prop_e isa TransformedPropagator
         @test prop_e.transform == prop_z.transform == emb.encoder.transform
         @test_throws "inherits the embedding" Propagator(emb, y; transform = log, gp_kw...)
         @test_throws "inherits the embedding" Decoder(emb, y; transform = log, gp_kw...)
@@ -140,13 +140,13 @@ const DD = DelayDynamics
         @test_throws "different `transform`s" Dynamics(emb, Propagator(emb; gp_kw...), dec_raw)
         # ...and stores the one shared transform
         dyn = Dynamics(emb, prop_e)
-        @test dyn.transform == emb.encoder.transform
+        @test DelayDynamics._transform(dyn) == emb.encoder.transform
         # ...and keeps the parts as given, in raw units; only the rollout runs in u
         @test dyn.embedding === emb && dyn.propagator === prop_e
         @test dyn.embedding.encoder.transform == emb.encoder.transform
         @test dyn.rollout_encoder.transform isa DD.NoStage
         @test Matrix(predict(dyn.embedding, y)) ≈ Matrix(dyn.embedding.z) atol = 1.0e-10
-        @test Dynamics(emb, prop_z) isa DataDynamics      # same f and s: accepted
+        @test Dynamics(emb, prop_z).decoder === nothing      # same f and s: accepted
 
         # A fitted transform is reused as is, never refit: a truncated y or a lambda
         # embedding still gives a part that a Dynamics with `emb` accepts
@@ -154,16 +154,16 @@ const DD = DelayDynamics
         y_al = StateSpaceSet(Y[(end - n + 1):end, :])
         prop_f = Propagator(emb.z, y_al; transform = emb.encoder.transform, gp_kw...)
         @test prop_f.transform === emb.encoder.transform
-        @test Dynamics(emb, prop_f) isa DataDynamics
+        @test Dynamics(emb, prop_f).decoder === nothing
         @test_throws "different `transform`s" Dynamics(
             emb, Propagator(emb.z, y_al; transform = log, gp_kw...))   # refit on fewer points
         emb_l = Embedding(y, 3; transform = x -> log(x), emb_kw...)
         dec_f = Decoder(emb_l.z, y; transform = emb_l.encoder.transform, gp_kw...)
-        @test Dynamics(emb_l, Propagator(emb_l; gp_kw...), dec_f) isa PhaseDynamics
+        @test Dynamics(emb_l, Propagator(emb_l; gp_kw...), dec_f).decoder !== nothing
         # no transform (`NoStage`) passes through as no transform
         emb_0 = Embedding(y, 3; emb_kw...)
         @test !(Propagator(emb_0.z, y; transform = emb_0.encoder.transform, gp_kw...) isa
-                TransformedDataPropagator)
+                TransformedPropagator)
         @test_throws "only 1 rows" Decoder(emb.z, StateSpaceSet(Y[:, 1:1]);
             transform = emb.encoder.transform, gp_kw...)
     end
@@ -175,7 +175,7 @@ const DD = DelayDynamics
     yu = StateSpaceSet(U)
     back(A) = exp.(A) .* s     # u → raw, rows = variables
 
-    @testset "DataDynamics (extend_phase = $extend) rollout ≡ hand-transformed" for extend in (false, true)
+    @testset "Data-space Dynamics (extend_phase = $extend) rollout ≡ hand-transformed" for extend in (false, true)
         # `extend_phase` needs a delay reducer to have anything to prepend
         kw = extend ? (; reduce_delay = PCAReducer()) : emb_kw
         dyn = Dynamics(
@@ -183,7 +183,9 @@ const DD = DelayDynamics
             kw..., gp_kw...)
         dyn_u = Dynamics(
             yu, 3; prop_space = DataSpace(; extend_phase = extend), kw..., gp_kw...)
-        @test (dyn isa ExtendedDataDynamics) == extend
+        @test ((dyn.decoder === nothing &&
+                DelayDynamics._input(dyn.propagator) isa DelayDynamics.ExtendedInput)) ==
+              extend
         # the user's case: the stored embedding keeps its transform and maps raw data
         @test dyn.embedding.encoder.transform isa DD.RowTransform
         @test Matrix(predict(dyn.embedding, y)) ≈ Matrix(dyn.embedding.z) atol = 1.0e-10
@@ -213,10 +215,10 @@ const DD = DelayDynamics
               permutedims(median(Array(sol.y); dims = 3)[:, :, 1])
     end
 
-    @testset "PhaseDynamics rollouts in raw units" begin
+    @testset "Phase-space Dynamics rollouts in raw units" begin
         dyn = Dynamics(
             y, 3; prop_space = PhaseSpace(), transform = log, emb_kw..., gp_kw...)
-        @test dyn.transform ==
+        @test DelayDynamics._transform(dyn) ==
               Embedding(y, 3; transform = log, emb_kw...).encoder.transform
         A = Array(trajectory(DynamicalSystem(dyn, y; trajectories = 3), 5).y)
         @test size(A, 1) == 2 && all(>(0), A)

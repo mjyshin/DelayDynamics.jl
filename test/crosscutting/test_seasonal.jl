@@ -116,7 +116,7 @@ const DD = DelayDynamics
     @testset "propagate / decode / extend_phase" begin
         emb = Embedding(y, 3; transform = 2 => sea)
         prop = Propagator(emb, y; prop_mode = ValueMode(), gp_kw...)
-        @test prop.vars_propagated == [1]
+        @test DelayDynamics._vars_propagated(prop) == [1]
         @test DD._vars_extended(prop) == [1]
         @test_throws "Seasonal clocks" Propagator(emb, y; propagate = [1, 2], gp_kw...)
         @test_throws "Seasonal clocks" Propagator(emb, y; extend_phase = [2], gp_kw...)
@@ -196,7 +196,8 @@ const DD = DelayDynamics
         ts = [160.0, 161.0, 10.0, 11.0, 12.0]
         for mode in (ValueMode(), DeltaMode(), JointMode())
             prop = Propagator(emb; prop_mode = mode, gp_kw...)
-            @test DD._phase_vars_out(prop) == setdiff(1:outdim(emb.encoder), rows)
+            @test DelayDynamics._vars_propagated(prop) ==
+                  setdiff(1:outdim(emb.encoder), rows)
             @test dimension(rand(prop(emb.z[end:end]))) == outdim(emb.encoder) - 2
             @test size(prop(emb.z[end:end])) == size(prop)
             @test outdim(prop(emb.z[end:end])) == outdim(emb.encoder) - 2
@@ -212,7 +213,7 @@ const DD = DelayDynamics
                 @test Array(sol.z)[rows, :, 1] ≈ clock_z(emb, ts)
             end
         end
-        @test_throws "phase coordinate 3 is not modelled" rand(
+        @test_throws "phase coordinate(s) [3] are not modelled" rand(
             Propagator(emb; prop_mode = ValueMode(), gp_kw...)(emb.z[end:end]); idxs = 3)
 
         # A phase propagator fit on z directly models the clock

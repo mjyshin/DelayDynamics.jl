@@ -27,8 +27,10 @@ using Test
         @test emb isa Embedding
         @test emb.z isa StateSpaceSet
         @test length(emb.z) > 0
-        @test prop isa JointDataPropagator
-        @test dyn isa DataDynamics
+        @test prop isa JointPropagator{<:Any,
+            <:Propagator{
+                <:Any, DeltaMode, DelayDynamics.DataOutput, DelayDynamics.PhaseInput}}
+        @test (dyn isa Dynamics && dyn.decoder === nothing)
 
         sys = DynamicalSystem(dyn, y_sss)
         @test sys isa DelayDynamicalSystem
@@ -87,7 +89,8 @@ using Test
     @testset "StateSpaceSet input (samples × dims)" begin
         y_sss, emb, prop, dyn = _build(DeltaMode())   # y is N×M; SSS treats rows as samples
         @test y_sss isa StateSpaceSet
-        @test prop isa DataDeltaPropagator
+        @test prop isa Propagator{
+            <:Any, DeltaMode, DelayDynamics.DataOutput, DelayDynamics.PhaseInput}
 
         sys = DynamicalSystem(dyn, y_sss)
         sol = trajectory(sys, 3; trajectories = 2)

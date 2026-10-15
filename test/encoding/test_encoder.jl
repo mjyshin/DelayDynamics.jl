@@ -582,7 +582,7 @@ end
         same(c, Embedding(ys, 1, 1))
         @test length(c.z) == length(ys) && c.encoder.reducer_delay isa DelayDynamics.NoStage
         prop = Propagator(c, ys; noise = Homoscedastic(), iterations = 2)
-        @test Dynamics(c, prop) isa DelayDynamics.AbstractDataDynamics
+        @test Dynamics(c, prop) isa Dynamics
     end
 
     @testset "explicit empty reduce_phase skips silently (no warning)" begin
@@ -755,7 +755,7 @@ end
     yv = randn(60)
     dyn = Dynamics(yv, 3, 1;
         reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.5), iterations = 2)
-    @test dyn isa DelayDynamics.AbstractDataDynamics
+    @test dyn isa Dynamics
     @test DelayDynamics.indim(dyn.embedding.encoder) == 1
 end
 

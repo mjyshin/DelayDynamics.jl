@@ -37,7 +37,7 @@ degrade one output independently of the others. A `yt` override supplying real d
 that step avoids the throw.
 
 A variable left out of the propagator's `propagate` rows (the decoder's `decode` rows, for
-`PhaseDynamics`) is not forecast. Its future values come from `yt` only, so `yt` must give a
+a phase-space `Dynamics`) is not forecast. Its future values come from `yt` only, so `yt` must give a
 finite value for it at every forecast step, or the forecast throws. If such a variable can be
 unknown at some future step, keep it in `propagate` (or `decode`), and give its known values in
 `yt`; the model samples the rest.

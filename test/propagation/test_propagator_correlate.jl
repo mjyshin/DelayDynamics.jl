@@ -15,18 +15,20 @@ using Test
     z_sss = StateSpaceSet(z_raw')
     y_sss = StateSpaceSet(y_raw')
     # Full iterations: the aggregator-flip test needs a well-fitted correlation
-    prop_v = DataValuePropagator(
-        z_sss, y_sss; dt = 1, correlate = ResidualCopula(), noise = Homoscedastic())
+    prop_v = Propagator(
+        z_sss, y_sss; prop_mode = ValueMode(), dt = 1,
+        correlate = ResidualCopula(), noise = Homoscedastic())
 
     @testset "DataValuePropagator correlate=ResidualCopula() — types and shapes" begin
         prop = prop_v
-        @test prop isa DataValuePropagator
-        @test prop isa AbstractDataPropagator
-        @test isempty(prop.vars_independent)
-        @test prop.vars_correlated == [1, 2, 3]
+        @test prop isa Propagator{
+            <:Any, ValueMode, DelayDynamics.DataOutput, DelayDynamics.PhaseInput}
+        @test prop isa AbstractPropagator
+        @test isempty(prop.predictor.vars_independent)
+        @test prop.predictor.vars_correlated == [1, 2, 3]
         @test size(prop) == (2, 3, 1)
 
-        @test prop.gps_correlated[1] isa ResidualCopulaGP
+        @test prop.predictor.gps_correlated[1] isa ResidualCopulaGP
 
         fp = prop(z_raw[:, end])
         @test size(fp) == (2, 3, 1)
@@ -46,13 +48,16 @@ using Test
     end
 
     @testset "JointDataPropagator correlate=ResidualCopula() — types and shapes" begin
-        prop = JointDataPropagator(
-            z_sss, y_sss; dt = 1, correlate = ResidualCopula(),
+        prop = Propagator(
+            z_sss, y_sss; prop_mode = JointMode(), dt = 1, correlate = ResidualCopula(),
             noise = Homoscedastic(), iterations = 5)
-        @test prop isa JointDataPropagator
+        @test prop isa JointPropagator{<:Any,
+            <:Propagator{
+                <:Any, DeltaMode, DelayDynamics.DataOutput, DelayDynamics.PhaseInput}}
         @test size(prop) == (2, 3, 1)
-        @test prop.delta isa DataDeltaPropagator
-        @test isempty(prop.delta.vars_independent)
+        @test prop.delta isa Propagator{
+            <:Any, DeltaMode, DelayDynamics.DataOutput, DelayDynamics.PhaseInput}
+        @test isempty(prop.delta.predictor.vars_independent)
         @test size(prop.delta) == (2, 3, 1)
 
         y0 = StateSpaceSet(y_raw[:, end]')
@@ -67,8 +72,9 @@ using Test
         prop = Propagator(z_sss, y_sss;
             correlate = ResidualCopula(), prop_mode = ValueMode(),
             dt = 1, noise = Homoscedastic(), iterations = 5)
-        @test prop isa DataValuePropagator
-        @test isempty(prop.vars_independent)
+        @test prop isa Propagator{
+            <:Any, ValueMode, DelayDynamics.DataOutput, DelayDynamics.PhaseInput}
+        @test isempty(prop.predictor.vars_independent)
         @test size(prop) == (2, 3, 1)
     end
 
@@ -76,15 +82,16 @@ using Test
         prop = Propagator(z_sss, y_sss;
             correlate = nothing, prop_mode = ValueMode(),
             dt = 1, noise = Homoscedastic(), iterations = 5)
-        @test prop isa DataValuePropagator
-        @test isempty(prop.vars_correlated)
-        @test !isempty(prop.vars_independent)
+        @test prop isa Propagator{
+            <:Any, ValueMode, DelayDynamics.DataOutput, DelayDynamics.PhaseInput}
+        @test isempty(prop.predictor.vars_correlated)
+        @test !isempty(prop.predictor.vars_independent)
     end
 
     @testset "pratio < 1 — dropped components kept" begin
-        prop = DataValuePropagator(z_sss, y_sss;
+        prop = Propagator(z_sss, y_sss; prop_mode = ValueMode(),
             dt = 1, correlate = ResidualPCA(pratio = 0.8), noise = Homoscedastic(), iterations = 5)
-        gp = prop.gps_correlated[1]
+        gp = prop.predictor.gps_correlated[1]
         @test size(gp.W, 2) < 3
         @test size(gp.W_res, 2) == 3 - size(gp.W, 2)
 
@@ -149,15 +156,17 @@ using Test
     end
 
     @testset "JointPhasePropagator correlate=ResidualCopula()" begin
-        prop = JointPhasePropagator(
-            z_sss; dt = 1, correlate = ResidualCopula(), noise = Homoscedastic(), iterations = 5)
-        @test prop isa JointPhasePropagator
-        @test prop isa AbstractPhasePropagator
+        prop = Propagator(
+            z_sss; prop_mode = JointMode(), dt = 1, correlate = ResidualCopula(),
+            noise = Homoscedastic(), iterations = 5)
+        @test prop isa JointPropagator{
+            <:Any, <:Propagator{<:Any, DeltaMode, DelayDynamics.PhaseOutput}}
+        @test prop isa AbstractPropagator
         @test size(prop) == (2, 2, 1)
-        @test prop.value isa PhaseValuePropagator
-        @test prop.delta isa PhaseDeltaPropagator
-        @test isempty(prop.value.vars_independent)
-        @test isempty(prop.delta.vars_independent)
+        @test prop.value isa Propagator{<:Any, ValueMode, DelayDynamics.PhaseOutput}
+        @test prop.delta isa Propagator{<:Any, DeltaMode, DelayDynamics.PhaseOutput}
+        @test isempty(prop.value.predictor.vars_independent)
+        @test isempty(prop.delta.predictor.vars_independent)
 
         for fp in (prop(z_raw[:, end]), prop.value(z_raw[:, end]),
             prop.delta(z_raw[:, end]))

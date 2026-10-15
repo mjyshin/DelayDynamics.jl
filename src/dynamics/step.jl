@@ -35,7 +35,7 @@ before "now": the `k`-th per-lag GP was trained on pairs
 from `s = now - (dt[k]-1)`.
 
 Shared by every step function that reads lagged history
-(`simple_data_step!`/`extended_data_step!`/`phase_step!`).
+(`data_step!`/`phase_step!`).
 """
 _lag_columns(n::Int, dt::AbstractVector{Int}) = n .- dt .+ 1
 
@@ -47,89 +47,51 @@ _lag_columns(n::Int, dt::AbstractVector{Int}) = n .- dt .+ 1
 Construct the initial flattened state vector for `dynamics` from the observed history
 matrix `Y` (ambient rows × time columns), in transformed units `u` (see `Dynamics`).
 The returned `ComponentArray` exposes:
-
 - `Y_buf::Matrix{T}`  — recent ambient-data window for both encoding and propagation
-- `Z_buf::Matrix{T}`  — recent phase window for the propagator
+- `Z_buf::Matrix{T}`  — recent input window for the propagator: the phase point, below the
+  standardized extended rows of an [`ExtendedInput`](@ref)
 
-For `PhaseDynamics`, only `Z_buf` is carried plus a single `y_last` vector for
-the decoded output.
+An unfiltered phase-space rollout carries `Z_buf` and a single `y_last` vector instead
+(the `(dynamics, Z, y0)` method).
 """
-function build_initial_state(
-        dynamics::_NonExtendedDynamics{
-            F, Di, P, Do, K}, Y::AbstractMatrix) where {F, Di, P, Do, K}
-    size(Y, 1) == Di || throw(
-        DimensionMismatch(
-        "Y has $(size(Y, 1)) rows, expected indim(enc) = $Di"
-    )
-    )
+function build_initial_state(dynamics::Dynamics, Y::AbstractMatrix)
+    F = eltype(dynamics)
     enc = dynamics.rollout_encoder   # u-space: the buffers hold transformed data
-    dt_max = maximum(dynamics.propagator.dt)
+    size(Y, 1) == indim(enc) ||
+        throw(DimensionMismatch("Y has $(size(Y, 1)) rows, expected indim(enc) = $(indim(enc))"))
+    dt_max = maximum(_dt(dynamics.propagator))
     n_y = max(dt_max, delay_window(enc.d, enc.τ))
     n_z = dt_max
     n_hist = delay_window(enc.d, enc.τ) - 1 + dt_max
-    size(Y, 2) ≥ n_hist || throw(
-        DimensionMismatch(
-        "Y has $(size(Y, 2)) time columns, need at least $n_hist"
-    )
-    )
-
+    size(Y, 2) ≥ n_hist ||
+        throw(DimensionMismatch("Y has $(size(Y, 2)) time columns, need at least $n_hist"))
     Y_buf = Matrix{F}(view(Y, :, (size(Y, 2) - n_y + 1):size(Y, 2)))
-
     Y_hist = view(Y, :, (size(Y, 2) - n_hist + 1):size(Y, 2))
-    Z_buf = Matrix{F}(undef, enc.dim_phase, n_z)
-    predict!(Z_buf, enc, Y_hist)
-
+    input = _input(dynamics.propagator)
+    n_ext = _n_extended(input)
+    Z_buf = Matrix{F}(undef, n_ext + enc.dim_phase, n_z)
+    predict!(view(Z_buf, (n_ext + 1):size(Z_buf, 1), :), enc, Y_hist)
+    _extend_rows!(Z_buf, input, Y_hist)
     return ComponentArray(Y_buf = Y_buf, Z_buf = Z_buf)
 end
 
-function build_initial_state(dynamics::ExtendedDataDynamics{F, Di, P, Do, K},
-        Y::AbstractMatrix) where {F, Di, P, Do, K}
-    size(Y, 1) == Di || throw(
-        DimensionMismatch(
-        "Y has $(size(Y, 1)) rows, expected indim(enc) = $Di"
-    )
-    )
-    enc = dynamics.rollout_encoder   # u-space: the buffers hold transformed data
-    dt_max = maximum(dynamics.propagator.dt)
-    n_y = max(dt_max, delay_window(enc.d, enc.τ))
-    n_z = dt_max
-    n_hist = delay_window(enc.d, enc.τ) - 1 + dt_max
-    size(Y, 2) ≥ n_hist || throw(
-        DimensionMismatch(
-        "Y has $(size(Y, 2)) time columns, need at least $n_hist"
-    )
-    )
-
-    Y_buf = Matrix{F}(view(Y, :, (size(Y, 2) - n_y + 1):size(Y, 2)))
-
-    Y_hist = view(Y, :, (size(Y, 2) - n_hist + 1):size(Y, 2))
-    vars_extended = _vars_extended(dynamics.propagator)
-    Dr = length(vars_extended)
-    Z_buf = Matrix{F}(undef, Dr + P, n_z)
-
-    # Bottom Dr+1:end rows: phase, via the encoder (Y → Z only, no `extend_phase` awareness).
-    predict!(view(Z_buf, (Dr + 1):(Dr + P), :), enc, Y_hist)
-
-    # Top 1:Dr rows: the propagator's own reduced-variable subset (`vars_extended`).
-    # Run through the *propagator's own* input z-score (not the encoder's).
-    _apply_input_transform!(
-        view(Z_buf, 1:Dr, :), dynamics.propagator,
-        view(Y_hist, vars_extended, (size(Y_hist, 2) - n_z + 1):size(Y_hist, 2))
-    )
-
-    return ComponentArray(Y_buf = Y_buf, Z_buf = Z_buf)
+# Write the standardized extended rows into the top of `Z_buf`, from the last columns of `Y`
+_extend_rows!(Z_buf, ::PhaseInput, Y) = nothing
+function _extend_rows!(Z_buf, input::ExtendedInput, Y)
+    n, n_z = length(input.vars_extended), size(Z_buf, 2)
+    _apply_input_transform!(view(Z_buf, 1:n, :), input,
+        view(Y, input.vars_extended, (size(Y, 2) - n_z + 1):size(Y, 2)))
 end
 
-function build_initial_state(
-        dynamics::PhaseDynamics{F, Di, P, D, K}, Z::AbstractMatrix,
-        y0::AbstractVector
-) where {F, Di, P, D, K}
+function build_initial_state(dynamics::_PhaseDynamics{F}, Z::AbstractMatrix,
+        y0::AbstractVector) where {F}
+    P = outdim(dynamics.embedding.encoder)
     size(Z, 1) == P || throw(
         DimensionMismatch(
         "Z has $(size(Z, 1)) rows, expected phase dim P = $P"
     )
     )
-    dt_max = maximum(dynamics.propagator.dt)
+    dt_max = maximum(_dt(dynamics.propagator))
     size(Z, 2) ≥ dt_max || throw(
         DimensionMismatch(
         "Z has $(size(Z, 2)) time columns, need at least dt_max = $dt_max"
@@ -145,88 +107,49 @@ end
 ## Step functions ##
 
 """
-    simple_data_step!(du, u, p, t)
+    data_step!(du, u, p, t)
 
-In-place discrete-time step for [`DataDynamics`](@ref). Shifts the rolling
-`Y_buf`/`Z_buf` left and writes the new `y′` / `z′` to the last column of each.
+In-place discrete-time step for a data-space [`Dynamics`](@ref). Shifts the rolling
+`Y_buf`/`Z_buf` left and writes the new `y′` / `z′` to the last column of each. The new
+input column is the encoded phase point, below the standardized extended rows of an
+[`ExtendedInput`](@ref).
 """
-function simple_data_step!(du, u, p, t)
+function data_step!(du, u, p, t)
     prop = _untransformed(p.dynamics.propagator)   # samples in u, as the buffers hold
     enc = p.dynamics.rollout_encoder
-    cache = p.cache
-    dt = prop.dt
-
-    n_y = size(u.Y_buf, 2)
-    n_z = size(u.Z_buf, 2)
+    dt = _dt(prop)
 
     # Past Y/Z values at the propagator's time lags (see `_lag_columns`).
     # ColVecs wraps the view without copying — _to_colmajor(ColVecs) returns cv.X.
-    j_y = _lag_columns(n_y, dt)
-    j_z = _lag_columns(n_z, dt)
-    Y_past = ColVecs(view(u.Y_buf, :, j_y))
-    Z_past = ColVecs(view(u.Z_buf, :, j_z))
+    Y_past = ColVecs(view(u.Y_buf, :, _lag_columns(size(u.Y_buf, 2), dt)))
+    Z_past = ColVecs(view(u.Z_buf, :, _lag_columns(size(u.Z_buf, 2), dt)))
 
-    # Sample next data state for the predicted variables.
-    y_sss = rand(p.rng, prop(Z_past), Y_past; aggregator = p.aggregator)    # StateSpaceSet{D}
-    y_sv = only(y_sss)                                              # SVector{D}
+    y_sv = only(rand(p.rng, prop(Z_past), Y_past; aggregator = p.aggregator))
+    _shift_write_y!(du, u, p, t, _vars_propagated(prop), y_sv)
 
-    _shift_write_y!(du, u, p, t, prop.vars_propagated, y_sv)
-
-    # Encode new phase column from the last delay_window columns of Y_buf.
     w = delay_window(enc.d, enc.τ)
     Yw = view(du.Y_buf, :, (size(du.Y_buf, 2) - w + 1):size(du.Y_buf, 2))
-    predict_step!(cache.z_step, enc, Yw; cache = cache.enc_cache)
-
-    _shift_write_z!(du, u, cache.z_step)
-
+    _encode_step!(p.cache, enc, _input(prop), Yw)
+    _shift_write_z!(du, u, p.cache.z_step)
     return du
 end
 
-"""
-    extended_data_step!(du, u, p, t)
-
-In-place step for `ExtendedDataDynamics`. Same as `simple_data_step!`, but
-`Z_buf` carries the `(length(vars_extended) + P)`-dimensional extended phase.
-The bottom `P` rows come from the encoder (via `predict_step!`, Y → Z only).
-The top rows are the latest raw data column, restricted to the
-propagator's own `vars_extended` subset, run through the propagator's own
-input transform (`_apply_input_transform!`), not the encoder's.
-"""
-function extended_data_step!(du, u, p, t)
-    prop = _untransformed(p.dynamics.propagator)   # samples in u, as the buffers hold
-    enc = p.dynamics.rollout_encoder
-    cache = p.cache
-    dt = prop.dt
-    vars_extended = _vars_extended(prop)
-    Dr = length(vars_extended)
-
-    n_y = size(u.Y_buf, 2)
-    n_z = size(u.Z_buf, 2)
-
-    j_y = _lag_columns(n_y, dt)
-    j_z = _lag_columns(n_z, dt)
-    Y_past = ColVecs(view(u.Y_buf, :, j_y))
-    Z_past = ColVecs(view(u.Z_buf, :, j_z))
-
-    y_sss = rand(p.rng, prop(Z_past), Y_past; aggregator = p.aggregator)
-    y_sv = only(y_sss)
-
-    _shift_write_y!(du, u, p, t, prop.vars_propagated, y_sv)
-
-    w = delay_window(enc.d, enc.τ)
-    Yw = view(du.Y_buf, :, (size(du.Y_buf, 2) - w + 1):size(du.Y_buf, 2))
-    predict_step!(view(cache.z_step, (Dr + 1):length(cache.z_step)), enc, Yw; cache = cache.enc_cache)
-    _apply_input_transform!(view(cache.z_step, 1:Dr), prop, view(Yw, vars_extended, size(Yw, 2)))
-
-    _shift_write_z!(du, u, cache.z_step)
-
-    return du
+# Encode the newest window `Yw` into `cache.z_step`, the propagator's next input column
+function _encode_step!(cache, enc, ::PhaseInput, Yw)
+    predict_step!(cache.z_step, enc, Yw; cache = cache.enc_cache)
+end
+function _encode_step!(cache, enc, input::ExtendedInput, Yw)
+    n = length(input.vars_extended)
+    predict_step!(view(cache.z_step, (n + 1):length(cache.z_step)), enc, Yw;
+        cache = cache.enc_cache)
+    _apply_input_transform!(
+        view(cache.z_step, 1:n), input, view(Yw, input.vars_extended, size(Yw, 2)))
 end
 
 """
     phase_step!(du, u, p, t)
 
-In-place step for `PhaseDynamics`. Proposes the next phase point via the
+In-place step for a phase-space [`Dynamics`](@ref). Proposes the next phase point via the
 phase propagator, and decodes it into (a subset of) the ambient data.
 
 If `p.filter_phase` is `false`, the proposal is committed directly, and
@@ -235,13 +158,13 @@ carry `Z_buf`+`y_last`). If `true` (the default), the decoded value is
 written into `Y_buf` and the re-encoded window is committed instead — the
 proposal itself is discarded (`u`/`du` carry `Z_buf`+`Y_buf`, re-encoding
 via the shared `_shift_write_y!`/`_shift_write_z!` helpers, as in
-`simple_data_step!`). The state shape is fixed, together with
+[`data_step!`](@ref)). The state shape is fixed, together with
 `filter_phase`, at `DynamicalSystem`/`DiscreteProblem` construction time.
 """
 function phase_step!(du, u, p, t)
     prop = p.dynamics.propagator
     dec = _untransformed(p.dynamics.decoder)
-    dt = prop.dt
+    dt = _dt(prop)
 
     n_z = size(u.Z_buf, 2)
     j_z = _lag_columns(n_z, dt)
@@ -267,12 +190,12 @@ function phase_step!(du, u, p, t)
         # Re-encode the corrected window into the phase point that gets committed.
         w = delay_window(enc.d, enc.τ)
         Yw = view(du.Y_buf, :, (size(du.Y_buf, 2) - w + 1):size(du.Y_buf, 2))
-        predict_step!(cache.z_step, enc, Yw; cache = cache.enc_cache)
+        _encode_step!(cache, enc, PhaseInput(), Yw)
 
         _shift_write_z!(du, u, cache.z_step)
     else
         # `yt` here only resets Seasonal clocks, so nothing rescues a NaN z_prop
-        _check_informative(z_prop, t, prop.dt)
+        _check_informative(z_prop, t, dt)
         @views du.Z_buf[:, 1:(end - 1)] .= u.Z_buf[:, 2:end]
         du.Z_buf[:, end] .= z_prop
         vars = _vars_reported(p.dynamics)
@@ -282,7 +205,7 @@ function phase_step!(du, u, p, t)
         for (i, inc) in p.clock
             du.y_last[searchsortedfirst(vars, i)] = _next_clock(u, p, t, i, inc)
         end
-        _bound!(du.y_last, p.dynamics.transform, vars)
+        _bound!(du.y_last, _transform(p.dynamics), vars)
     end
 
     return du
@@ -296,7 +219,7 @@ function _with_clock(z_prop, u, p, t)
     enc = p.dynamics.rollout_encoder
     T = eltype(u.Z_buf)
     z = Vector{T}(undef, outdim(enc))
-    z[_phase_vars_out(p.dynamics.propagator)] .= z_prop
+    z[_vars_propagated(p.dynamics.propagator)] .= z_prop
     clock = fill(T(NaN), indim(enc))
     for (i, inc) in p.clock
         clock[i] = _next_clock(u, p, t, i, inc)
@@ -372,12 +295,12 @@ function _shift_write_y!(du, u, p, t, vars, y_sv)
     y_new = view(du.Y_buf, :, lastindex(du.Y_buf, 2))
     fill!(y_new, NaN)
     y_new[vars] .= y_sv
-    _bound!(y_new, p.dynamics.transform, 1:length(y_new))   # censor at the data bounds
+    _bound!(y_new, _transform(p.dynamics), 1:length(y_new))   # censor at the data bounds
     for (i, inc) in p.clock
         y_new[i] = u.Y_buf[i, end] + inc
     end
     _overlay_yt!(du.Y_buf, p.Yt, t)
-    _check_informative(view(y_new, vars), t, p.dynamics.propagator.dt, vars)
+    _check_informative(view(y_new, vars), t, _dt(p.dynamics.propagator), vars)
     _check_exogenous(y_new, t)
     return du
 end

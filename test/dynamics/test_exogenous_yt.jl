@@ -15,7 +15,7 @@ const DD = DelayDynamics
         emb, y; prop_mode = DeltaMode(), extend_phase = false,
         propagate = [1], dt = 1, gp_kw...)
     dyn = Dynamics(emb, prop)
-    @test dyn isa DataDynamics
+    @test (dyn isa Dynamics && dyn.decoder === nothing)
 
     h = 4
     yt_ok = fill(NaN, 2, h)              # row 1 is modelled, so NaN there is allowed
@@ -65,8 +65,8 @@ const DD = DelayDynamics
     @testset "paths that skip the constructor check still throw" begin
         p = DD.make_step_params(dyn; root_seed = UInt64(1))   # no yt
         u = DD.build_initial_state(dyn, Matrix(DD._to_colmajor(y)))
-        @test_throws "at step 1, ambient row(s) [2]" DD.simple_data_step!(copy(u), u, p, 1)
-        @test_throws "at step 0, ambient row(s) [2]" DD.simple_data_step!(copy(u), u, p, 0)
+        @test_throws "at step 1, ambient row(s) [2]" DD.data_step!(copy(u), u, p, 1)
+        @test_throws "at step 0, ambient row(s) [2]" DD.data_step!(copy(u), u, p, 0)
     end
 
     @testset "solve(prob) with a prepared yt does not warn" begin
@@ -101,11 +101,12 @@ const DD = DelayDynamics
         end
     end
 
-    @testset "ExtendedDataDynamics: an exogenous row feeds the extended phase" begin
+    @testset "Data-space Dynamics with an extended input: an exogenous row feeds the extended phase" begin
         prop_ext = Propagator(emb, y; prop_mode = DeltaMode(), extend_phase = true,
             propagate = [1], dt = 1, gp_kw...)
         dyn_ext = Dynamics(emb, prop_ext)
-        @test dyn_ext isa ExtendedDataDynamics
+        @test (dyn_ext.decoder === nothing &&
+               DelayDynamics._input(dyn_ext.propagator) isa DelayDynamics.ExtendedInput)
         @test_throws "row(s) [2] are not modelled" DynamicalSystem(dyn_ext, y)
         sys = DynamicalSystem(dyn_ext, y; yt = ColVecs(yt_ok))
         Dr = length(DD._vars_extended(prop_ext))
@@ -115,16 +116,17 @@ const DD = DelayDynamics
             @test u.Y_buf[2, end] == yt_ok[2, j]
             z_top = similar(u.Z_buf, Dr)
             DD._apply_input_transform!(
-                z_top, prop_ext, view(u.Y_buf, DD._vars_extended(prop_ext), size(u.Y_buf, 2)))
+                z_top, DD._input(prop_ext),
+                view(u.Y_buf, DD._vars_extended(prop_ext), size(u.Y_buf, 2)))
             @test u.Z_buf[1:Dr, end] ≈ z_top
         end
     end
 
-    @testset "PhaseDynamics" begin
+    @testset "Phase-space Dynamics" begin
         prop_z = Propagator(emb; prop_mode = DeltaMode(), dt = 1, gp_kw...)
         dec = Decoder(emb, y; decode = [1], gp_kw...)
         dyn_z = Dynamics(emb, prop_z, dec)
-        @test dyn_z isa PhaseDynamics
+        @test (dyn_z isa Dynamics && dyn_z.decoder !== nothing)
 
         @test_throws "row(s) [2] are not modelled" DynamicalSystem(dyn_z, y)
         Y = Array(trajectory(DynamicalSystem(dyn_z, y; yt = ColVecs(yt_ok)), h).y)

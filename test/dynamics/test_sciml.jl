@@ -98,7 +98,7 @@ end
     end
 end
 
-@testset "ExtendedDataDynamics rollout" begin
+@testset "Data-space Dynamics with an extended input rollout" begin
     # extend_phase's input block is standardized by the propagator's own fitted
     # transform (not the encoder's) at both build_initial_state and each step — this
     # exercises that path end-to-end and would surface a train/inference mismatch as
@@ -114,9 +114,11 @@ end
         emb.z, y; prop_mode = DeltaMode(), extend_phase = true, propagate = 1:2, dt = 1,
         noise = Homoscedastic(), iterations = 5
     )
-    @test prop isa ExtendedDataDeltaPropagator
+    @test prop isa Propagator{
+        <:Any, DeltaMode, DelayDynamics.DataOutput, <:DelayDynamics.ExtendedInput}
     dyn = Dynamics(emb, prop)
-    @test dyn isa ExtendedDataDynamics
+    @test (dyn.decoder === nothing &&
+           DelayDynamics._input(dyn.propagator) isa DelayDynamics.ExtendedInput)
 
     @testset "DiscreteProblem + solve — single trajectory" begin
         prob = DiscreteProblem(dyn, y, 5)
@@ -154,7 +156,7 @@ end
     # ("extend_phase's input transform …") and test_float32.jl ("round trip").
 end
 
-@testset "ExtendedDataDynamics rollout — partially-reduced embedding (vars_extended fix)" begin
+@testset "Data-space Dynamics with an extended input rollout — partially-reduced embedding (vars_extended fix)" begin
     # Regression test for the extend_phase duplication fix: only var 1 is reduced by
     # reducer_delay (var 2 stays as raw, delayed-but-unreduced) — vars_extended must be [1],
     # not [1,2], and the whole rollout stack (build_initial_state/extended_data_step!/
@@ -169,7 +171,8 @@ end
         y, 3; prop_space = DataSpace(; extend_phase = true), prop_mode = DeltaMode(),
         reduce_delay = [1] => PCAReducer(), reduce_phase = nothing,
         dt = 1, noise = Homoscedastic(), iterations = 5)
-    @test dyn isa ExtendedDataDynamics
+    @test (dyn.decoder === nothing &&
+           DelayDynamics._input(dyn.propagator) isa DelayDynamics.ExtendedInput)
     @test DelayDynamics._vars_extended(dyn.propagator) == [1]
     @test size(dyn.propagator)[1] == 1 + outdim(dyn.embedding.encoder)
 
@@ -178,7 +181,7 @@ end
     @test all(isfinite, Matrix(sol.y))
 end
 
-@testset "ExtendedDataDynamics rejects a non-extended propagator" begin
+@testset "Dynamics checks its parts" begin
     Random.seed!(20260525)
     n_vars, N = 2, 80
     t = range(0, 4π, length = N)
@@ -188,7 +191,11 @@ end
     plain_prop = Propagator(
         emb, y; prop_mode = DeltaMode(), extend_phase = false,
         noise = Homoscedastic(), iterations = 5)
-    @test_throws ArgumentError ExtendedDataDynamics(emb, plain_prop)
+    @test Dynamics(emb, plain_prop).decoder === nothing
+    phase_prop = Propagator(emb; prop_mode = DeltaMode(), noise = Homoscedastic(), iterations = 5)
+    @test_throws "needs a decoder" Dynamics(emb, phase_prop)
+    emb_wide = Embedding(y, 4; reduce_delay = nothing)
+    @test_throws DimensionMismatch Dynamics(emb_wide, plain_prop)
 end
 
 @testset "extend_phase default — extend when the encoder reduced something" begin
@@ -199,18 +206,19 @@ end
 
     dyn = Dynamics(
         y, 3, 1; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99), kw...)
-    @test dyn isa ExtendedDataDynamics
+    @test (dyn.decoder === nothing &&
+           DelayDynamics._input(dyn.propagator) isa DelayDynamics.ExtendedInput)
 
     dyn_off = Dynamics(y, 3, 1; prop_space = DataSpace(; extend_phase = false),
         reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99), kw...)
-    @test dyn_off isa DataDynamics
+    @test (dyn_off isa Dynamics && dyn_off.decoder === nothing)
 
     # Nothing reduced: the default falls back to a plain propagator without a warning.
     logger = Test.TestLogger()
     dyn_raw = Base.CoreLogging.with_logger(logger) do
         Dynamics(y, 3, 1; reduce_delay = nothing, reduce_phase = nothing, kw...)
     end
-    @test dyn_raw isa DataDynamics
+    @test (dyn_raw isa Dynamics && dyn_raw.decoder === nothing)
     @test !any(l -> occursin("extend", string(l.message)), logger.logs)
 end
 
@@ -224,7 +232,7 @@ end
     @test DelayDynamics._lag_columns(20, [1, 3]) == [20, 18]             # non-contiguous
 end
 
-@testset "DataDynamics rollout with non-contiguous dt" begin
+@testset "Data-space Dynamics rollout with non-contiguous dt" begin
     # End-to-end smoke test exercising the fixed _lag_columns through a real multi-lag
     # rollout (simple_data_step!) — would previously have silently fed the wrong history
     # column to the dt=3 lag's GP without erroring or producing non-finite output.
@@ -237,14 +245,14 @@ end
     prop = Propagator(
         emb.z, y; prop_mode = JointMode(), dt = [1, 3], noise = Homoscedastic(), iterations = 5)
     dyn = Dynamics(emb, prop)
-    @test dyn isa DataDynamics
+    @test (dyn isa Dynamics && dyn.decoder === nothing)
 
     sol = solve(DiscreteProblem(dyn, y, 6))
     @test all(isfinite, Matrix(sol.y))
 end
 
-@testset "PhaseDynamics: filtered vs. unfiltered" begin
-    # Both sampling strategies now live on the same PhaseDynamics object — filter_phase is
+@testset "Phase-space Dynamics: filtered vs. unfiltered" begin
+    # Both sampling strategies now live on the same phase-space Dynamics — filter_phase is
     # resolved at DiscreteProblem/DynamicalSystem construction time (it determines the
     # required IC and state shape); aggregator can still be supplied later, at solve
     # time. This also exercises
@@ -262,10 +270,10 @@ end
         emb; prop_mode = DeltaMode(), dt = 1, noise = Homoscedastic(), iterations = 5)
     dec = Decoder(emb, y; decode = 1:2, noise = Homoscedastic(), iterations = 5)
     dyn = Dynamics(emb, prop, dec)
-    @test dyn isa PhaseDynamics
+    @test (dyn isa Dynamics && dyn.decoder !== nothing)
 
     # The exact capability gap that motivated this redesign: every Dynamics type can now
-    # encode fresh ambient data into a phase point, PhaseDynamics included.
+    # encode fresh ambient data into a phase point, phase space included.
     @test predict(dyn.embedding.encoder, y) isa StateSpaceSet
 
     z0_window = dyn.embedding.z[(end - 4):end]
@@ -302,12 +310,12 @@ end
         @test_throws ArgumentError DiscreteProblem(dyn, nothing, (0, 5))
     end
 
-    @testset "filter_phase is a no-op (not an error) for non-PhaseDynamics" begin
+    @testset "filter_phase is a no-op (not an error) for data-space Dynamics" begin
         prop_data = Propagator(
             emb, y; prop_mode = DeltaMode(), extend_phase = false, propagate = 1:2, dt = 1,
             noise = Homoscedastic(), iterations = 5)
         dyn_data = Dynamics(emb, prop_data)
-        @test dyn_data isa DataDynamics
+        @test (dyn_data isa Dynamics && dyn_data.decoder === nothing)
         @test DiscreteProblem(dyn_data, y, (0, 5); filter_phase = true) isa DiscreteProblem
         @test DynamicalSystem(dyn_data, y; filter_phase = true) isa DelayDynamicalSystem
     end
@@ -360,7 +368,7 @@ end
             reduce_phase = PCAReducer(pratio = 0.99),
             noise = Homoscedastic(), iterations = 5
         )
-        @test dyn2 isa PhaseDynamics
+        @test (dyn2 isa Dynamics && dyn2.decoder !== nothing)
         sol2_f = solve(DiscreteProblem(dyn2, y, (0, 5); filter_phase = true))
         @test all(isfinite, Matrix(sol2_f.y))
         sol2_u = solve(DiscreteProblem(
@@ -377,14 +385,14 @@ end
         @test dyn_p.decoder.vars_decoded == [2]
         @test isempty(dyn_p.decoder.vars_correlated)
         @test P ≥ 2
-        @test dyn_p.propagator.vars_correlated == collect(1:P)
+        @test dyn_p.propagator.predictor.vars_correlated == collect(1:P)
         dyn_c = Dynamics(
             y, 3, 1; prop_space = PhaseSpace(; correlate_dec = ResidualCopula()),
             kw...)
         @test dyn_c.decoder.vars_correlated == [1, 2]
-        @test isempty(dyn_c.propagator.vars_correlated)
+        @test isempty(dyn_c.propagator.predictor.vars_correlated)
         dyn_d = Dynamics(y, 3, 1; prop_space = DataSpace(; propagate = 1), kw...)
-        @test dyn_d.propagator.vars_propagated == [1]
+        @test DelayDynamics._vars_propagated(dyn_d.propagator) == [1]
         @test_throws "not among the decoder rows" Dynamics(
             y, 3, 1; prop_space = PhaseSpace(; correlate_dec = [1, 9]), kw...)
         @test_throws "not among the phase propagator coordinates" Dynamics(
@@ -419,7 +427,7 @@ end
 
     @testset "Dynamics(embedding, propagator) rejects a dimension-incompatible pair" begin
         # propagator built to output more variables (Do=3) than the embedding's ambient
-        # input dim (Di=2) — DataDynamics's constructor must reject this combination
+        # input dim (Di=2) — Dynamics's constructor must reject this combination
         # rather than silently truncating or erroring somewhere deep in a step function.
         y3 = StateSpaceSet(hcat(Matrix(y), sin.(t .+ 1) .+ 0.05randn(N)))
         prop3 = Propagator(

@@ -232,22 +232,19 @@ using AbstractGPs: ColVecs, RowVecs
         Y_dead2[2, :] .= NaN   # dimension 2's offset is permanently unavailable
 
         rng = Random.default_rng()
-        D_out = length(fp.propagator.vars_propagated)
 
-        samp_mix = DelayDynamics._rand_single(
-            rng, fp.propagator, fp.Z, DeltaMode, ColVecs(Y_dead2), D_out, Mixture())
+        samp_mix = DelayDynamics._rand_vec(rng, fp.propagator, fp.Z, Y_dead2, Mixture())
         @test all(isnan, samp_mix)
 
         for agg in (MomentMatching(), Wasserstein())
-            samp = DelayDynamics._rand_single(
-                rng, fp.propagator, fp.Z, DeltaMode, ColVecs(Y_dead2), D_out, agg)
+            samp = DelayDynamics._rand_vec(rng, fp.propagator, fp.Z, Y_dead2, agg)
             @test isfinite(samp[1])
             @test isnan(samp[2])
             @test_throws "output row(s) [2]" DelayDynamics._check_informative(
-                samp, 1, fp.propagator.dt)
+                samp, 1, DelayDynamics._dt(fp.propagator))
         end
 
-        DelayDynamics._check_informative([1.0, 2.0], 1, fp.propagator.dt)   # fully-finite: no throw
+        DelayDynamics._check_informative([1.0, 2.0], 1, DelayDynamics._dt(fp.propagator))   # fully-finite: no throw
     end
 
     @testset "GP training drops NaN pairs" begin
@@ -336,7 +333,7 @@ using AbstractGPs: ColVecs, RowVecs
             emb; prop_mode = ValueMode(), dt = 1, noise = Homoscedastic(), iterations = 5)
         dec = Decoder(emb, RowVecs(y); noise = Homoscedastic(), iterations = 5)
         dyn = Dynamics(emb, prop, dec)
-        @test dyn isa PhaseDynamics
+        @test (dyn isa Dynamics && dyn.decoder !== nothing)
 
         z0_window = dyn.embedding.z[(end - 2):end]
         y0_clean = y[end, :]

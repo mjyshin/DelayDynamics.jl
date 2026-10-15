@@ -1,7 +1,7 @@
 ## Embedding ##
 
 """
-    Embedding{T<:AbstractFloat, Di, P}
+    Embedding{T<:AbstractFloat, Di, P, E}
 
 A fitted encoder paired with its phase-space representation
 `z = predict(encoder, y)`.
@@ -13,6 +13,7 @@ A fitted encoder paired with its phase-space representation
 - `T`: floating-point element type.
 - `Di`: input (ambient) dimension — `indim(encoder)`.
 - `P`: phase-space dimension — `outdim(encoder)`.
+- `E`: the concrete [`Encoder`](@ref) type.
 
 # Fields
 - `encoder::Encoder{T}` — the fitted encoder pipeline
@@ -26,8 +27,8 @@ A fitted encoder paired with its phase-space representation
     `reduce_delay`/`reduce_phase` fitting, and comes out as a `NaN` phase coordinate in
     `z` — no out-of-sample extension is attempted on incomplete input.
 """
-struct Embedding{T <: AbstractFloat, Di, P}
-    encoder::Encoder{T}
+struct Embedding{T <: AbstractFloat, Di, P, E <: Encoder{T}}
+    encoder::E
     z::StateSpaceSet{P, T}
 
     function Embedding(
@@ -40,7 +41,7 @@ struct Embedding{T <: AbstractFloat, Di, P}
             "z has dim $P but outdim(encoder) = $(outdim(encoder))"
         )
         )
-        return new{T, Di, P}(encoder, z)
+        return new{T, Di, P, typeof(encoder)}(encoder, z)
     end
 end
 

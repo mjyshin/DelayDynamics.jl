@@ -124,17 +124,9 @@ include("propagation/specs.jl")
 export AbstractAggregator, AbstractGaussianAggregator, Mixture, MomentMatching, Wasserstein
 
 include("propagation/types.jl")
-export Propagator
+export AbstractPropagator, Propagator, JointPropagator, TransformedPropagator
+export FinitePropagator
 export PropMode, DeltaMode, ValueMode, JointMode
-export AbstractDataPropagator, AbstractPhasePropagator
-# Concrete data propagators
-export DataDeltaPropagator, DataValuePropagator, JointDataPropagator
-export ExtendedDataDeltaPropagator, ExtendedDataValuePropagator, JointExtendedDataPropagator
-export TransformedDataPropagator
-# Concrete phase propagators
-export PhaseDeltaPropagator, PhaseValuePropagator, JointPhasePropagator
-# Finite (evaluated) propagators
-export FiniteDataPropagator, FinitePhasePropagator
 
 include("propagation/predict.jl")
 
@@ -155,11 +147,8 @@ include("decoding/fit.jl")
 ## Stage 4: dynamics ##
 
 include("dynamics/types.jl")
-export Dynamics
+export AbstractDynamics, Dynamics
 export PropSpace, DataSpace, PhaseSpace
-export DataDynamics
-export ExtendedDataDynamics
-export PhaseDynamics
 
 include("dynamics/step.jl")
 

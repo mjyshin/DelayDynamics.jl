@@ -147,3 +147,30 @@ spacing check on finite `diff(t)`; short-span warning; NaN clock in `y0`'s last 
 throws when the initial state is built (z at the anchor is NaN, so `yt` cannot rescue it).
 Not taken: dropping clock rows from `plot(sol)` defaults (a solution does not know its
 clock rows; use `idxs`).
+
+## Literature (read and verified, 2026-10-15)
+
+Only papers read in full are cited here.
+
+- **Stark (1999)**, Delay embeddings for forced systems I, *J. Nonlinear Sci.* 9, 255–332.
+  Thm 3.1 (p. 264): from the forced variable alone, d ≥ 2(m+n)+1 embeds system and forcing.
+  Thm 3.2 and §3.3 (pp. 265–266): with the forcing state y known independently, d ≥ 2m+1;
+  the predictor takes y as a separate argument, φᵢ₊d = G_{yᵢ}(φᵢ, …, φᵢ₊d₋₁) — "we do not
+  waste resources in trying to reconstruct the dynamics of g". Basis for clocks as exact,
+  separate inputs. Caveat (§3.4, Thm 3.3, pp. 266–268): a rotation with sampling step /
+  period rational of small denominator (q < d) breaks the hypotheses; only the q phases are
+  reconstructed (same degeneracy as the constant / Nyquist alias checks). Says nothing about
+  GPs, forecast error growth, or pooling.
+- **Girard, Rasmussen, Quiñonero-Candela, Murray-Smith (2003)**, GP priors with uncertain
+  inputs, NIPS 15. §4: iterated k-step forecasts treat lagged outputs as random inputs;
+  ignoring their variance gives unrealistically small error bars (pH example, §4.1.2: L₃
+  1980.2 naive vs 0.62 propagated). Eq. (7)/(9): input variance adds ∂μ/∂x Σₓ ∂μ/∂x to the
+  output variance; eq. (14) is the Monte Carlo form our ensemble rollout uses.
+- **Kocijan, Girard, Banko, Murray-Smith**, Dynamic systems identification with Gaussian
+  processes (preprint version read; not the 2005 journal version). Eq. (10)–(11), Fig. 2:
+  GP-NARX; output lags fed back as estimates, exogenous input u fed as given through its own
+  delays. Fig. 6: GP variance grows away from training data.
+
+Inference, not cited: a phase GP forecasting clock coordinates would add their error to the
+forecast variance through eq. (9) of Girard et al. Untested: phase drift of a learned clock
+in unfiltered rollouts. Pending: Deyle et al. (2016), PNAS (influenza drivers).

@@ -49,8 +49,13 @@ const DD = DelayDynamics
         # Clock checks
         @test_logs (:warn, r"median step") match_mode = :any DD._fit_seasonal(
             Float64, Seasonal(period = 365.25), collect(0.0:7.0:2000.0), 1)
-        @test_logs (:warn, r"spans") match_mode = :any DD._fit_seasonal(
+        @test_logs (:warn, r"covers") match_mode = :any DD._fit_seasonal(
             Float64, Seasonal(period = 365.25), tt, 1)
+        @test_logs DD._fit_seasonal(Float64, Seasonal(period = 52), collect(1.0:52.0), 1)
+        @test_logs DD._fit_seasonal(Float64, Seasonal(period = 365.25 / 7),
+            collect(1.0:52.0), 1)
+        @test_logs (:warn, r"covers") match_mode = :any DD._fit_seasonal(
+            Float64, Seasonal(period = 52), collect(1.0:51.0), 1)
         @test_logs DD._fit_seasonal(Float64,
             Seasonal(period = 26),
             [1.0, 2.0, NaN, 4.0,

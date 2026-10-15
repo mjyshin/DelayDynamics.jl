@@ -56,8 +56,8 @@ Build the features of `spec` for the training clock `t` of row `row`. On the clo
 `t₀ + n·increment`, frequency `f` acts as `f·increment mod 1` (aliasing): drop a feature
 whose folded frequency repeats an earlier one, with a `@warn`, and throw for one that is
 constant (folded frequency 0) or has `sin ≡ 0` up to sign (folded frequency ½). Warn when
-the clock's median step is not `increment`, or the training clock spans less than the
-longest period.
+the clock's median step is not `increment`, or the training clock (each value covering one
+`increment`) leaves at least one whole step of the longest period unseen.
 """
 function _fit_seasonal(
         ::Type{T}, spec::Seasonal, t::AbstractVector, row::Int) where {T <: AbstractFloat}
@@ -99,11 +99,11 @@ function _check_clock(t::AbstractVector, spec::Seasonal, row::Int)
                   "increment per step"
     end
     tf = filter(isfinite, t)
-    span = isempty(tf) ? 0.0 : Float64(maximum(tf) - minimum(tf))
+    covered = isempty(tf) ? 0.0 : Float64(maximum(tf) - minimum(tf)) + spec.increment
     P = maximum(spec.period)
-    span < P &&
-        @warn "Seasonal on row $row: the training clock spans $span, less than the " *
-              "period $P"
+    P - covered ≥ spec.increment * (1 - 1e-6) &&
+        @warn "Seasonal on row $row: the training clock covers $covered of the period $P; " *
+              "forecasts at phases it has not seen extrapolate"
     return nothing
 end
 

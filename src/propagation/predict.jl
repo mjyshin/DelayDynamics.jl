@@ -592,6 +592,19 @@ end
 const _PhaseProp{T, P, K} = Union{
     PhaseDeltaPropagator{T, P, K}, PhaseValuePropagator{T, P, K}}
 
+# The phase coordinates `prop` models (all of `1:P` unless some are known, e.g. clocks)
+_phase_vars_out(prop::_PhaseProp) = sort(union(prop.vars_independent, prop.vars_correlated))
+_phase_vars_out(prop::JointPhasePropagator) = _phase_vars_out(prop.value)
+
+function _phase_positions(vars_out, idxs)
+    map(idxs isa Int ? (idxs:idxs) : idxs) do v
+        i = findfirst(==(v), vars_out)
+        i === nothing && throw(ArgumentError(
+            "phase coordinate $v is not modelled by this propagator (it models $vars_out)"))
+        i
+    end
+end
+
 function _rand_phase_single(rng, prop, Z, vars_out, M, ::Mixture)
     valid = _valid_lag_cols(Z)
     T = eltype(Z)
@@ -613,7 +626,7 @@ end
 function Base.rand(
         rng::Random.AbstractRNG,
         fp::FinitePhasePropagator{T, P, K, <:_PhaseProp{T, P, K}};
-        idxs::Union{Int, AbstractVector{Int}} = 1:P,
+        idxs::Union{Int, AbstractVector{Int}} = _phase_vars_out(fp.propagator),
         aggregator::AbstractAggregator = Mixture()
 ) where {T, P, K}
     M = _propmode(fp.propagator)
@@ -621,7 +634,7 @@ function Base.rand(
 
     z_out = _rand_phase_single(rng, fp.propagator, fp.Z, vars_out, M, aggregator)
     vars_selected = idxs isa Int ? (idxs:idxs) : idxs
-    pos_selected = [findfirst(==(v), vars_out) for v in vars_selected]
+    pos_selected = _phase_positions(vars_out, vars_selected)
     out = z_out[pos_selected]
     return StateSpaceSet(reshape(T.(out), 1, length(vars_selected)); warn = false)
 end
@@ -635,7 +648,7 @@ end
 
 function Statistics.mean(
         fp::FinitePhasePropagator{T, P, K, <:_PhaseProp{T, P, K}};
-        idxs::Union{Int, AbstractVector{Int}} = 1:P,
+        idxs::Union{Int, AbstractVector{Int}} = _phase_vars_out(fp.propagator),
         aggregator::AbstractAggregator = Mixture()
 ) where {T, P, K}
     M = _propmode(fp.propagator)
@@ -643,20 +656,20 @@ function Statistics.mean(
     offset = M === DeltaMode ? fp.Z[vars_out, :] : nothing
     𝒩 = _collect_valid_normals(fp.propagator, fp.Z, offset)
     vars_selected = idxs isa Int ? (idxs:idxs) : idxs
-    pos_selected = [findfirst(==(v), vars_out) for v in vars_selected]
+    pos_selected = _phase_positions(vars_out, vars_selected)
     out = [_aggregate_mean(view(𝒩, ii, :)) for ii in pos_selected]
     return StateSpaceSet(reshape(T.(out), 1, length(vars_selected)); warn = false)
 end
 
 function Statistics.var(
         fp::FinitePhasePropagator{T, P, K, <:_PhaseProp{T, P, K}};
-        idxs::Union{Int, AbstractVector{Int}} = 1:P,
+        idxs::Union{Int, AbstractVector{Int}} = _phase_vars_out(fp.propagator),
         aggregator::AbstractAggregator = Mixture()
 ) where {T, P, K}
     vars_out = sort(union(fp.propagator.vars_independent, fp.propagator.vars_correlated))
     𝒩 = _collect_valid_normals(fp.propagator, fp.Z)
     vars_selected = idxs isa Int ? (idxs:idxs) : idxs
-    pos_selected = [findfirst(==(v), vars_out) for v in vars_selected]
+    pos_selected = _phase_positions(vars_out, vars_selected)
     out = Vector{T}(undef, length(vars_selected))
     @inbounds for (i, ii) in enumerate(pos_selected)
         out[i] = _aggregate_variance(aggregator, view(𝒩, ii, :))
@@ -666,7 +679,7 @@ end
 
 function Statistics.std(
         fp::FinitePhasePropagator{T, P, K, <:_PhaseProp{T, P, K}};
-        idxs::Union{Int, AbstractVector{Int}} = 1:P,
+        idxs::Union{Int, AbstractVector{Int}} = _phase_vars_out(fp.propagator),
         aggregator::AbstractAggregator = Mixture()
 ) where {T, P, K}
     StateSpaceSet(sqrt.(Matrix(var(fp; idxs, aggregator))); warn = false)
@@ -674,7 +687,7 @@ end
 
 function StatsBase.mean_and_var(
         fp::FinitePhasePropagator{T, P, K, <:_PhaseProp{T, P, K}};
-        idxs::Union{Int, AbstractVector{Int}} = 1:P,
+        idxs::Union{Int, AbstractVector{Int}} = _phase_vars_out(fp.propagator),
         aggregator::AbstractAggregator = Mixture()
 ) where {T, P, K}
     M = _propmode(fp.propagator)
@@ -682,7 +695,7 @@ function StatsBase.mean_and_var(
     offset = M === DeltaMode ? fp.Z[vars_out, :] : nothing
     𝒩 = _collect_valid_normals(fp.propagator, fp.Z, offset)
     vars_selected = idxs isa Int ? (idxs:idxs) : idxs
-    pos_selected = [findfirst(==(v), vars_out) for v in vars_selected]
+    pos_selected = _phase_positions(vars_out, vars_selected)
     μv = Vector{T}(undef, length(vars_selected))
     σ²v = Vector{T}(undef, length(vars_selected))
     @inbounds for (i, ii) in enumerate(pos_selected)
@@ -696,7 +709,7 @@ end
 
 function StatsBase.mean_and_std(
         fp::FinitePhasePropagator{T, P, K, <:_PhaseProp{T, P, K}};
-        idxs::Union{Int, AbstractVector{Int}} = 1:P,
+        idxs::Union{Int, AbstractVector{Int}} = _phase_vars_out(fp.propagator),
         aggregator::AbstractAggregator = Mixture()
 ) where {T, P, K}
     μ, σ² = mean_and_var(fp; idxs, aggregator)
@@ -711,7 +724,7 @@ function _rand_joint_phase(
     zs_delta = view(Z, :, Δt_delta)
     Kv = sum(Δt_value)
     candidates = vcat(_valid_lag_cols(zs_value), Kv .+ _valid_lag_cols(zs_delta))
-    isempty(candidates) && return fill(T(NaN), P)
+    isempty(candidates) && return fill(T(NaN), length(vars_out_value))
     idx = rand(rng, candidates)
     if idx ≤ Kv
         return _phase_sample_at_lag(rng, prop.value, zs_value, idx)
@@ -727,8 +740,8 @@ function _rand_joint_phase(rng, prop, Z, Δt_delta, Δt_value, vars_out_delta,
     𝒩_delta = _collect_valid_normals(
         prop.delta, Z[:, Δt_delta], Z[vars_out_delta, Δt_delta])
     𝒩_value = _collect_valid_normals(prop.value, Z[:, Δt_value])
-    out = Vector{T}(undef, P)
-    @inbounds for (k, v) in enumerate(1:P)
+    out = Vector{T}(undef, length(vars_out_value))
+    @inbounds for (k, v) in enumerate(vars_out_value)
         d_idx = findfirst(==(v), vars_out_delta)
         v_idx = findfirst(==(v), vars_out_value)
         𝒩 = vcat(
@@ -743,7 +756,7 @@ end
 function Base.rand(
         rng::Random.AbstractRNG,
         fp::FinitePhasePropagator{T, P, K, <:JointPhasePropagator{T, P, K}};
-        idxs::Union{Int, AbstractVector{Int}} = 1:P,
+        idxs::Union{Int, AbstractVector{Int}} = _phase_vars_out(fp.propagator),
         aggregator::AbstractAggregator = Mixture()
 ) where {T, P, K}
     prop = fp.propagator
@@ -755,7 +768,8 @@ function Base.rand(
 
     z_out = _rand_joint_phase(
         rng, prop, fp.Z, Δt_delta, Δt_value, vars_out_delta, vars_out_value, T, P, aggregator)
-    return StateSpaceSet(reshape(T.(z_out[vars_selected]), 1, length(vars_selected)); warn = false)
+    pos_selected = _phase_positions(vars_out_value, vars_selected)
+    return StateSpaceSet(reshape(T.(z_out[pos_selected]), 1, length(vars_selected)); warn = false)
 end
 
 function Base.rand(
@@ -767,7 +781,7 @@ end
 
 function Statistics.mean(
         fp::FinitePhasePropagator{T, P, K, <:JointPhasePropagator{T, P, K}};
-        idxs::Union{Int, AbstractVector{Int}} = 1:P,
+        idxs::Union{Int, AbstractVector{Int}} = _phase_vars_out(fp.propagator),
         aggregator::AbstractAggregator = Mixture()
 ) where {T, P, K}
     prop = fp.propagator
@@ -794,7 +808,7 @@ end
 
 function Statistics.var(
         fp::FinitePhasePropagator{T, P, K, <:JointPhasePropagator{T, P, K}};
-        idxs::Union{Int, AbstractVector{Int}} = 1:P,
+        idxs::Union{Int, AbstractVector{Int}} = _phase_vars_out(fp.propagator),
         aggregator::AbstractAggregator = Mixture()
 ) where {T, P, K}
     prop = fp.propagator
@@ -876,7 +890,7 @@ end
 
 function Statistics.std(
         fp::FinitePhasePropagator{T, P, K, <:JointPhasePropagator{T, P, K}};
-        idxs::Union{Int, AbstractVector{Int}} = 1:P,
+        idxs::Union{Int, AbstractVector{Int}} = _phase_vars_out(fp.propagator),
         aggregator::AbstractAggregator = Mixture()
 ) where {T, P, K}
     StateSpaceSet(sqrt.(Matrix(var(fp; idxs, aggregator))); warn = false)
@@ -884,7 +898,7 @@ end
 
 function StatsBase.mean_and_var(
         fp::FinitePhasePropagator{T, P, K, <:JointPhasePropagator{T, P, K}};
-        idxs::Union{Int, AbstractVector{Int}} = 1:P,
+        idxs::Union{Int, AbstractVector{Int}} = _phase_vars_out(fp.propagator),
         aggregator::AbstractAggregator = Mixture()
 ) where {T, P, K}
     return mean(fp; idxs, aggregator), var(fp; idxs, aggregator)
@@ -892,7 +906,7 @@ end
 
 function StatsBase.mean_and_std(
         fp::FinitePhasePropagator{T, P, K, <:JointPhasePropagator{T, P, K}};
-        idxs::Union{Int, AbstractVector{Int}} = 1:P,
+        idxs::Union{Int, AbstractVector{Int}} = _phase_vars_out(fp.propagator),
         aggregator::AbstractAggregator = Mixture()
 ) where {T, P, K}
     μ, σ² = mean_and_var(fp; idxs, aggregator)

@@ -93,6 +93,16 @@ const DD = DelayDynamics
         @test_throws "one clock row" Embedding(y, 3; transform = sea)
         @test_throws "nothing is left" Embedding(t, 1; transform = 1 => sea)
         @test_throws "names row 2 twice" Embedding(y, 3; transform = [2 => sea, 2 => sea])
+        @test_throws "names row 2 twice" Embedding(y, 3; transform = [2 => log, 2 => sea])
+        @test_throws "names row 2 twice" Embedding(y, 3; transform = [1:2 => log, 2 => sea])
+
+        # reduce_phase: one reducer for every row skips the clock; a named group throws
+        y3 = StateSpaceSet(hcat(x, x .^ 2, t))
+        e6 = Embedding(y3, 3; transform = 3 => sea, reduce_phase = PCAReducer())
+        @test DD._clock_phase_rows(e6.encoder) == [(3, 5:6, outdim(e6.encoder) .+ (-1:0))]
+        @test predict(e6, y3) == e6.z
+        @test_throws "cannot be pooled" Embedding(y3, 3; transform = 3 => sea,
+            reduce_phase = [1, 3])
 
         # Only `Embedding` takes Seasonal
         @test_throws "are set in `Embedding`" Propagator(emb.z, y; transform = 2 => sea)
@@ -150,13 +160,71 @@ const DD = DelayDynamics
         @test_throws "missing in y0's last column" DynamicalSystem(
             dyn, StateSpaceSet(y0n); rng = MersenneTwister(1))
 
-        # Filtered PhaseDynamics computes the clock; unfiltered throws
-        dynp = Dynamics(emb, Propagator(emb; gp_kw...), Decoder(emb, y; gp_kw...))
-        sol = trajectory(DynamicalSystem(dynp, y0; rng = MersenneTwister(1)), 3)
-        @test Array(sol.y)[2, :, 1] == 160.0:163.0
-        z0 = emb.z[(end - 2):end]
-        @test_throws "filter_phase=false is not supported" DynamicalSystem(
-            dynp, nothing; z0, filter_phase = false)
+        # Several trajectories share the clock and its reset
+        sol = trajectory(
+            DynamicalSystem(dyn, y0; yt = ColVecs(yt), trajectories = 3,
+                rng = MersenneTwister(1)),
+            4)
+        @test all(==([160.0, 161.0, 10.0, 11.0, 12.0]), eachcol(Array(sol.y)[2, :, :]))
+
+        # SciML path
+        prob = DiscreteProblem(dyn, y0, (0, 3))
+        @test Matrix(solve(prob).y)[2, :] == 160.0:163.0
+    end
+
+    # Exact clock coordinates of z at clock values `ts`
+    function clock_z(emb, ts)
+        P = outdim(emb.encoder)
+        rows = only(DD._clock_phase_rows(emb.encoder))[3]
+        reduce(hcat, (DD._clock_phase!(zeros(P), emb.encoder, [NaN, tc])[rows]
+        for tc in ts))
+    end
+
+    @testset "phase models compute the clock" begin
+        emb = Embedding(y, 3; transform = 2 => sea)
+        rows = only(DD._clock_phase_rows(emb.encoder))[3]
+        @test clock_z(emb, [160.0]) ≈ reshape(Vector(emb.z[end])[rows], :, 1)
+        dec = Decoder(emb, y; gp_kw...)
+        y0 = y[(end - 9):end]
+        yt = fill(NaN, 2, 4)
+        yt[2, 2] = 10.0
+        ts = [160.0, 161.0, 10.0, 11.0, 12.0]
+        for mode in (ValueMode(), DeltaMode(), JointMode())
+            prop = Propagator(emb; prop_mode = mode, gp_kw...)
+            @test DD._phase_vars_out(prop) == setdiff(1:outdim(emb.encoder), rows)
+            @test dimension(rand(prop(emb.z[end:end]))) == outdim(emb.encoder) - 2
+            dyn = Dynamics(emb, prop, dec)
+            for filter_phase in (true, false)
+                y0f = filter_phase ? y0 : [x[end], t[end]]
+                kw = filter_phase ? (;) : (; z0 = emb.z[end:end])
+                sol = trajectory(
+                    DynamicalSystem(dyn, y0f; yt = ColVecs(yt), filter_phase,
+                        rng = MersenneTwister(1), kw...),
+                    4)
+                @test Array(sol.y)[2, :, 1] == ts
+                @test Array(sol.z)[rows, :, 1] ≈ clock_z(emb, ts)
+            end
+        end
+        @test_throws "phase coordinate 3 is not modelled" rand(
+            Propagator(emb; prop_mode = ValueMode(), gp_kw...)(emb.z[end:end]); idxs = 3)
+
+        # A phase propagator fit on z directly models the clock
+        @test_throws "models the Seasonal clock" Dynamics(
+            emb, Propagator(emb.z; gp_kw...), dec)
+
+        # Unfiltered: the clock comes from y0; yt only resets clocks
+        dyn = Dynamics(emb, Propagator(emb; prop_mode = ValueMode(), gp_kw...), dec)
+        z0 = emb.z[end:end]
+        @test_throws "must give the Seasonal clock" DynamicalSystem(
+            dyn, nothing; z0, filter_phase = false)
+        @test_throws "only resets" DynamicalSystem(dyn, [x[end], t[end]]; z0,
+            filter_phase = false, yt = ColVecs(ones(2, 3)))
+        sol = trajectory(
+            DynamicalSystem(dyn, [NaN, t[end]]; z0, filter_phase = false,
+                rng = MersenneTwister(1)),
+            2)
+        @test Array(sol.y)[2, :, 1] == 160.0:162.0
+        @test all(isfinite, Array(sol.y)[1, :, 1])
     end
 
     @testset "Float32" begin

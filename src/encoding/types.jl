@@ -308,11 +308,12 @@ function _vars_seasonal(dr::DelayReducer)
 end
 
 # `(row, increment)` of every Seasonal clock row of `enc`
-_clock_increments(enc::Encoder) = _clock_increments(enc.reducer_delay)
-_clock_increments(::NoStage) = ()
-function _clock_increments(dr::DelayReducer)
-    Tuple((v, r.increment)
-    for (v, r) in zip(dr.vars_reduced_delay, dr.reducers) if r isa SeasonalFeatures)
+_clock_increments(enc::Encoder{T}) where {T} = _clock_increments(T, enc.reducer_delay)
+_clock_increments(::Type{T}, ::NoStage) where {T} = Tuple{Int, T}[]
+function _clock_increments(::Type{T}, dr::DelayReducer) where {T}
+    Tuple{Int, T}[(v, r.increment)
+                  for (v, r) in zip(dr.vars_reduced_delay, dr.reducers)
+                  if r isa SeasonalFeatures]
 end
 
 ## UMAP usage detection ##

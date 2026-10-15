@@ -686,7 +686,9 @@ dropped with a `@warn`.
   inverse comes from `InverseFunctions.inverse` (or `setinverse(f, finv)`), else it is
   numerical (see the warning below). `rows => Seasonal(...)` ([`Seasonal`](@ref)) marks a
   clock row instead: it becomes cos/sin covariates, takes no delay and no `bound`, and is
-  never forecast. A fitted `emb.encoder.transform` passed back here carries no Seasonal rows.
+  never forecast. A `reduce_phase` reducer for every row leaves clock rows out; a group
+  that names one throws. A fitted `emb.encoder.transform` passed back here carries no
+  Seasonal rows.
 - `bound=nothing`: per-variable bounds on the data, with the grammar of `transform`: a
   number is a lower bound, `(lo, hi)` both, e.g. `bound = [1:3 => 0, 4 => (0, 1)]`. Every
   forecast sample is clamped to them inside the rollout (censoring: a point mass at the
@@ -717,6 +719,16 @@ function _fit_embedding(
     transform, seasonal = _split_seasonal(transform, dim_data)
     vars_seasonal = sort!(collect(keys(seasonal)))
     bound = _bound_without(bound, vars_seasonal, dim_data)
+    if !isempty(vars_seasonal) && !isnothing(specs_phase)
+        if _split_reduce_phase(reduce_phase)[2] === nothing   # one reducer for every row
+            vars_reduced_phase = [setdiff(g, vars_seasonal) for g in vars_reduced_phase]
+        else
+            pooled = intersect(reduce(vcat, vars_reduced_phase), vars_seasonal)
+            isempty(pooled) || throw(ArgumentError(
+                "reduce_phase: Seasonal clock row(s) $pooled cannot be pooled; their phase " *
+                "coordinates must stay known"))
+        end
+    end
 
     d_vec = _parse_delay(d, dim_data, "d")
     τ_vec = _parse_delay(τ, dim_data, "τ")

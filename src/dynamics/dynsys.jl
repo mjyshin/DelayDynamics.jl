@@ -147,10 +147,11 @@ Shared IC-building logic for [`DynamicalSystem`](@ref) and [`DiscreteProblem`](@
 It covers every `Dynamics` type. Exactly one of `y0`/`z0` is required.
 [`_z0_is_primary`](@ref) decides which one:
 - `z0` primary (`PhaseDynamics` with `filter_phase=false`): `z0` (a phase-space window
-  or vector) is required. `y0` is an optional override of the reported `y` (a
-  `D`-length vector). `NaN` entries in `y0` are resampled from the decoder,
-  independently per trajectory. If `y0` is not given at all, the function decodes
-  `z0`'s last column instead.
+  or vector) is required. `y0` is an optional override of the reported `y`: the decoded
+  rows and any [`Seasonal`](@ref) clock rows, or every ambient row. `NaN` entries in
+  `y0` are resampled from the decoder, independently per trajectory. If `y0` is not
+  given at all, the function decodes `z0`'s last column instead. A clock row must be
+  given: the rollout advances it from there.
 - `y0` primary (everything else): `y0` (a real ambient-data window) is required. The
   propagator conditions on real ambient data. For `PhaseDynamics` with
   `filter_phase=true`, it also re-encodes the data every step. `z0` is an optional
@@ -171,11 +172,18 @@ function _dynamics_initial_state(
             "only used for the reported y."
         ))
         Z0 = Matrix{F}(_to_colmajor(z0))
-        D = outdim(dyn.decoder)
-        # `y0` holds the decoded rows, `vars_decoded`; map them to `u` as variables
-        y0_raw = y0 === nothing ? fill(F(NaN), D) : _normalize_phase_y0(y0, F)
-        _check_bound(y0_raw, dyn.transform, dyn.decoder.vars_decoded, "y0")
-        y0_u = _forward_rows(dyn.transform, y0_raw, dyn.decoder.vars_decoded)
+        vars = _vars_reported(dyn)
+        # `y0` holds the reported rows `vars` (or every ambient row); map them to `u`
+        y0_raw = y0 === nothing ? fill(F(NaN), length(vars)) : _normalize_phase_y0(y0, F)
+        Di = indim(dyn.embedding.encoder)
+        length(y0_raw) == Di && Di != length(vars) && (y0_raw = y0_raw[vars])
+        clocks = filter(i -> isnan(y0_raw[searchsortedfirst(vars, i)]),
+            _vars_seasonal(dyn.embedding.encoder))
+        isempty(clocks) || throw(ArgumentError(
+            "filter_phase=false: y0 must give the Seasonal clock row(s) $clocks, where the " *
+            "rollout starts the clock"))
+        _check_bound(y0_raw, dyn.transform, vars, "y0")
+        y0_u = _forward_rows(dyn.transform, y0_raw, vars)
         y0_init = _resolve_phase_y0(dyn, Z0, y0_u, rng)
         u0 = build_initial_state(dyn, Z0, y0_init)
 
@@ -347,7 +355,7 @@ function _resolve_phase_y0(dyn::PhaseDynamics, Z, y0, rng::Random.AbstractRNG)
         resample = findall(isnan, y0)
         z_last = Vector{F}(view(Z, :, size(Z, 2)))
         fd = _untransformed(dyn.decoder)(z_last)   # a sample in u, as `y_last` holds
-        y_sample = only(rand(rng, fd; idxs = fd.decoder.vars_decoded[resample]))
+        y_sample = only(rand(rng, fd; idxs = _vars_reported(dyn)[resample]))
         y0_resolved = Vector{F}(y0)
         y0_resolved[resample] .= y_sample
         return y0_resolved
@@ -474,7 +482,7 @@ end
 
 function _with_rng(p::DelayStepParams, rng)
     DelayStepParams(
-        p.dynamics, p.aggregator, p.Yt, p.filter_phase, p.cache, p.root_seed, rng)
+        p.dynamics, p.aggregator, p.Yt, p.filter_phase, p.cache, p.root_seed, rng, p.clock)
 end
 
 """
@@ -604,7 +612,7 @@ function _state_snapshot(dyn::PhaseDynamics, u)
         y = _inverse!(collect(u.Y_buf[:, end]), dyn.transform, 1:size(u.Y_buf, 1))
         return (y = y, z = collect(u.Z_buf[:, end]))
     else
-        y = _inverse!(collect(u.y_last), dyn.transform, dyn.decoder.vars_decoded)
+        y = _inverse!(collect(u.y_last), dyn.transform, _vars_reported(dyn))
         return (y = y, z = collect(u.Z_buf[:, end]))
     end
 end
@@ -709,9 +717,9 @@ function _rollout!(
     saveset = Set(saveat)
     filtered = hasproperty(sys.u[1], :Y_buf)
 
-    y_arr = Array{F, 3}(undef, filtered ? Di : D, n_save, n_traj)
+    idxs = filtered ? collect(1:Di) : _vars_reported(dynamics)
+    y_arr = Array{F, 3}(undef, length(idxs), n_save, n_traj)
     z_arr = Array{F, 3}(undef, P, n_save, n_traj)
-    idxs = filtered ? collect(1:Di) : collect(dynamics.decoder.vars_decoded)
 
     save_idx = 0
     if 0 ∈ saveset

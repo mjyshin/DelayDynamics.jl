@@ -570,6 +570,9 @@ struct JointPhasePropagator{T <: AbstractFloat, P, K} <: AbstractPhasePropagator
         K = length(Δt)
         Δt == sort(union(delta.Δt, value.Δt)) ||
             throw(ArgumentError("Invalid joint propagator time lags."))
+        _phase_vars_out(delta) == _phase_vars_out(value) || throw(ArgumentError(
+            "the delta and value parts of a joint phase propagator must model the same " *
+            "phase coordinates"))
         return new{T, P, K}(delta, value, Vector{Int}(Δt))
     end
 end

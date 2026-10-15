@@ -303,6 +303,7 @@ end
 function _phase_propagator(
         ::Type{PropType}, mode::PropMode,
         z::_Input;
+        vars_known::Vector{Int} = Int[],
         correlate = nothing,
         Δt::Union{Int, AbstractVector{Int}} = 1,
         noise::NoiseModel = ImprovedMLHGP(),
@@ -318,7 +319,7 @@ function _phase_propagator(
 ) where {PropType}
     Z = _to_colmajor(z)
     P = size(Z, 1)
-    vars_out = collect(1:P)
+    vars_out = setdiff(1:P, vars_known)
     Δt_vec = Δt isa Int ? [Δt] : sort(unique(collect(Int, Δt)))
     vars_independent, vars_correlated, coupling = _parse_correlate(
         vars_out, correlate, "phase propagator coordinates")
@@ -399,7 +400,9 @@ here throws `ArgumentError`. `extend_phase` defaults to `nothing` here:
 Seasonal clock rows are left out of the default `propagate`; naming one in `propagate` or
 `extend_phase` throws.
 
-`Propagator(embedding; ...)` fits a phase propagator on `embedding.z`.
+`Propagator(embedding; ...)` fits a phase propagator on `embedding.z`. It fits no GP for the
+phase coordinates of [`Seasonal`](@ref) clock rows: they are known, and its predictions
+cover the other coordinates only.
 
 !!! warning
     A `NaN`-contaminated training pair at a given lag (from `missing`/`NaN` in the input)
@@ -540,7 +543,14 @@ function Propagator(
     return _extended_data_propagator(embedding.z, y; vars_extended, kw...)
 end
 
-Propagator(embedding::Embedding; kwargs...) = Propagator(embedding.z; kwargs...)
+function Propagator(embedding::Embedding; prop_mode::PropMode = JointMode(), kwargs...)
+    vars_known = _clock_phase_coords(embedding.encoder)
+    prop_mode isa DeltaMode &&
+        return PhaseDeltaPropagator(embedding.z; vars_known, kwargs...)
+    prop_mode isa ValueMode &&
+        return PhaseValuePropagator(embedding.z; vars_known, kwargs...)
+    return JointPhasePropagator(embedding.z; vars_known, kwargs...)
+end
 
 function JointExtendedDataPropagator(embedding::Embedding, y::_Target; kwargs...)
     return Propagator(embedding, y; prop_mode = JointMode(), extend_phase = true, kwargs...)

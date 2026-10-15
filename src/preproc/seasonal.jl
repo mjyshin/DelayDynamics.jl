@@ -144,8 +144,8 @@ _reducer_outdim(m::SeasonalFeatures) = 2 * length(m.period)
     _split_seasonal(spec, D) -> (rest, seasonal::Dict{Int, Seasonal})
 
 Split the `Seasonal` rows out of an `Embedding` `transform` spec over `D` rows. `rest` is
-the spec of the other rows (`nothing` if none). Throw for a `Seasonal` given for every row,
-or for a spec that leaves no row to model.
+the spec of the other rows (`nothing` if none). Throw for a bare `Seasonal`, for a row
+named twice, or when no row is left to model.
 """
 function _split_seasonal(spec, D::Int)
     spec isa Seasonal && throw(ArgumentError(
@@ -164,6 +164,12 @@ function _split_seasonal(spec, D::Int)
     end
     length(seasonal) < D || throw(ArgumentError(
         "transform: every row is a Seasonal clock, so nothing is left to model"))
+    if rest !== nothing
+        twice = intersect(keys(_rowspec_map(rest, Function, "transform", "function", D)),
+            keys(seasonal))
+        isempty(twice) ||
+            throw(ArgumentError("transform names row $(minimum(twice)) twice"))
+    end
     return rest, seasonal
 end
 
@@ -213,3 +219,58 @@ function _check_not_seasonal(emb, rows, what::String)
         "`Propagator(emb, y)`/`Decoder(emb, y)`, which leave them out"))
     return nothing
 end
+
+## Clock coordinates in phase space ##
+
+"""
+    _clock_phase_rows(enc) -> Vector{Tuple{Int, UnitRange{Int}, UnitRange{Int}}}
+
+For each Seasonal clock row `v` of `enc`, return `(v, delay_rows, phase_rows)`: its feature
+rows after the delay stage and in the phase output `z`.
+"""
+function _clock_phase_rows(enc::Encoder)
+    vars = _vars_seasonal(enc)
+    out = Tuple{Int, UnitRange{Int}, UnitRange{Int}}[]
+    isempty(vars) && return out
+    dr = enc.reducer_delay
+    spans = _var_row_spans(dr.vars_reduced_delay, dr.outdims, enc.d)
+    for v in vars
+        push!(out, (v, spans[v], _passthrough_rows(enc.reducer_phase, spans[v])))
+    end
+    return out
+end
+
+_passthrough_rows(::NoStage, span::UnitRange{Int}) = span
+function _passthrough_rows(pr::PhaseReducer, span::UnitRange{Int})
+    row = sum(pr.outdims; init = 0)
+    for r in pr.pos_passthrough
+        if span.start ≥ r.start && span.stop ≤ r.stop
+            return (row + span.start - r.start + 1):(row + span.stop - r.start + 1)
+        end
+        row += length(r)
+    end
+    throw(ArgumentError("a reduce_phase group pools Seasonal clock features"))
+end
+
+function _clock_phase_coords(enc::Encoder)
+    reduce(vcat, (collect(p) for (_, _, p) in _clock_phase_rows(enc)); init = Int[])
+end
+
+"""
+    _clock_phase!(z, enc, t)
+
+Write the phase coordinates of `enc`'s clock rows at clock values `t` (a vector over the
+ambient rows; only clock rows are read) into `z`, through the encoder's own stages.
+"""
+function _clock_phase!(z::AbstractVector, enc::Encoder, t::AbstractVector)
+    dr = enc.reducer_delay
+    for (v, rows_delay, rows_phase) in _clock_phase_rows(enc)
+        f = predict(dr.reducers[searchsortedfirst(dr.vars_reduced_delay, v)], t[v:v])
+        f = _zscore_rows(enc.std_delay, f, rows_delay)
+        z[rows_phase] .= _zscore_rows(enc.std_phase, f, rows_phase)
+    end
+    return z
+end
+
+_zscore_rows(::NoStage, x, rows) = x
+_zscore_rows(s::ZScoreTransform, x, rows) = (x .- s.mean[rows]) ./ s.scale[rows]

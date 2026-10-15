@@ -50,7 +50,7 @@ the ones already built.
 """
 struct DelayStepParams{
     D <: Dynamics, F, M <: Union{Nothing, AbstractMatrix}, C <: DelayCache,
-    R <: Random.AbstractRNG}
+    R <: Random.AbstractRNG, K <: AbstractVector}
     dynamics::D
     aggregator::F
     Yt::M
@@ -58,6 +58,7 @@ struct DelayStepParams{
     cache::C
     root_seed::UInt64
     rng::R
+    clock::K
 end
 
 """
@@ -76,13 +77,20 @@ function make_step_params(
 )
     return DelayStepParams(
         dyn, aggregator, Yt, filter_phase, _make_cache(dyn),
-        root_seed, _spawn_rng(root_seed, index))
+        root_seed, _spawn_rng(root_seed, index), _clock_increments(dyn.embedding.encoder))
 end
 
 ## yt validation ##
 
 _vars_sampled(dyn::AbstractDataDynamics) = dyn.propagator.vars_propagated
 _vars_sampled(dyn::PhaseDynamics) = dyn.decoder.vars_decoded
+
+# Rows of the unfiltered `PhaseDynamics` state `y_last`: decoded rows and Seasonal clocks
+function _vars_reported(dyn::PhaseDynamics)
+    clocks = _vars_seasonal(dyn.embedding.encoder)
+    isempty(clocks) ? dyn.decoder.vars_decoded :
+    sort(union(dyn.decoder.vars_decoded, clocks))
+end
 
 # Rows of `dyn`'s ambient buffer that its step does not sample (they come from `yt`)
 function _vars_exogenous(dyn::Dynamics)
@@ -95,20 +103,27 @@ end
 
 Normalize `yt` (raw units) to a `dims × steps` matrix in transformed units `u`. Throw if
 it has the wrong row count, an infinite entry, or a `NaN` in a row `dyn` does not sample,
-or if such rows exist and `yt === nothing`, or if `yt` is given for the unfiltered
-`PhaseDynamics` rollout.
+or if such rows exist and `yt === nothing`. The unfiltered `PhaseDynamics` rollout takes
+`yt` only to reset [`Seasonal`](@ref) clock rows.
 """
 function _prepare_yt(dyn::Dynamics, yt, filter_phase::Bool)
+    Di = indim(dyn.embedding.encoder)
     if _z0_is_primary(dyn, filter_phase)
-        isempty(_vars_seasonal(dyn.embedding.encoder)) || throw(ArgumentError(
-            "filter_phase=false is not supported with Seasonal clock rows: the unfiltered " *
-            "rollout would forecast the clock features instead of computing them"))
-        yt === nothing || throw(ArgumentError(
+        clocks = _vars_seasonal(dyn.embedding.encoder)
+        yt === nothing && return nothing
+        isempty(clocks) && throw(ArgumentError(
             "`yt` is not used when filter_phase=false: the unfiltered PhaseDynamics rollout " *
             "has no ambient-data buffer to overlay"))
-        return nothing
+        Yt = _normalize_yt(yt, eltype(dyn))
+        size(Yt, 1) == Di || throw(DimensionMismatch(
+            "yt has $(size(Yt, 1)) rows, expected indim(enc) = $Di"))
+        other = setdiff(1:Di, clocks)
+        all(isnan, view(Yt, other, :)) || throw(ArgumentError(
+            "with filter_phase=false, `yt` only resets the Seasonal clock row(s) $clocks; " *
+            "give NaN in every other row"))
+        any(isinf, Yt) && throw(ArgumentError("yt has an infinite entry"))
+        return Yt
     end
-    Di = indim(dyn.embedding.encoder)
     exog = _vars_exogenous(dyn)
     if yt === nothing
         isempty(exog) || throw(ArgumentError("no `yt` given, but " * _exogenous_msg(exog)))
@@ -153,7 +168,7 @@ trajectory from the *same* family `p` already belongs to (e.g. the `EnsembleProb
 function make_step_params_like(p::DelayStepParams, index::Integer; root_seed::UInt64 = p.root_seed)
     DelayStepParams(
         p.dynamics, p.aggregator, p.Yt, p.filter_phase, _make_cache(p.dynamics),
-        root_seed, _spawn_rng(root_seed, index))
+        root_seed, _spawn_rng(root_seed, index), p.clock)
 end
 
 # Every `Dynamics` type now carries a real `.embedding.encoder` (PhaseDynamics

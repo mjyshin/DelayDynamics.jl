@@ -194,6 +194,10 @@ struct PhaseDynamics{F <: AbstractFloat, Di, P, D, K} <: Dynamics{F, P, K}
         all(decoder.vars_decoded .≤ Di) ||
             throw(ArgumentError("decoder vars_decoded exceed indim(embedding.encoder)=$Di"))
         _check_not_seasonal(embedding, decoder.vars_decoded, "decoded rows")
+        clock = intersect(_phase_vars_out(propagator), _clock_phase_coords(embedding.encoder))
+        isempty(clock) || throw(ArgumentError(
+            "the phase propagator models the Seasonal clock coordinate(s) $clock of the " *
+            "embedding; refit with `Propagator(emb)`, which leaves them out"))
         tr = _shared_transf(embedding, decoder, "decoder")
         return new{F, Di, P, D, K}(
             embedding, propagator, decoder, tr, _untransformed(embedding.encoder))

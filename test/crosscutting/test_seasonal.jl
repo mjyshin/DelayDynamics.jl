@@ -225,6 +225,20 @@ const DD = DelayDynamics
             2)
         @test Array(sol.y)[2, :, 1] == 160.0:162.0
         @test all(isfinite, Array(sol.y)[1, :, 1])
+        @test_throws "expected the reported rows" DynamicalSystem(
+            dyn, [1.0, 2.0, 3.0]; z0, filter_phase = false)
+
+        # z0's clock coordinates follow y0's clock
+        sol = trajectory(
+            DynamicalSystem(dyn, [x[end], 5.0]; z0, filter_phase = false,
+                rng = MersenneTwister(1)),
+            2)
+        @test Array(sol.z)[rows, :, 1] ≈ clock_z(emb, [5.0, 6.0, 7.0])
+
+        pj = Propagator(emb; prop_mode = JointMode(), gp_kw...)
+        @test size(pj) == (outdim(emb.encoder), outdim(emb.encoder) - 2, 1)
+        @test_throws "not modelled" mean(pj(emb.z[end:end]); idxs = 3)
+        @test_throws "not modelled" var(pj(emb.z[end:end]); idxs = 3)
     end
 
     @testset "Float32" begin

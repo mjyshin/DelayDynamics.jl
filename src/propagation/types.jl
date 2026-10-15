@@ -608,9 +608,11 @@ Base.size(::JointDataPropagator{T, P, D, K}) where {T, P, D, K} = (P, D, K)
 Base.size(::ExtendedDataDeltaPropagator{T, Pe, Do, K}) where {T, Pe, Do, K} = (Pe, Do, K)
 Base.size(::ExtendedDataValuePropagator{T, Pe, Do, K}) where {T, Pe, Do, K} = (Pe, Do, K)
 Base.size(::JointExtendedDataPropagator{T, Pe, Do, K}) where {T, Pe, Do, K} = (Pe, Do, K)
-Base.size(::PhaseDeltaPropagator{T, P, K}) where {T, P, K} = (P, P, K)
-Base.size(::PhaseValuePropagator{T, P, K}) where {T, P, K} = (P, P, K)
-Base.size(::JointPhasePropagator{T, P, K}) where {T, P, K} = (P, P, K)
+# The output count of a phase propagator leaves out its known (clock) coordinates
+function Base.size(p::Union{PhaseDeltaPropagator{T, P, K}, PhaseValuePropagator{T, P, K},
+        JointPhasePropagator{T, P, K}}) where {T, P, K}
+    (P, length(_phase_vars_out(p)), K)
+end
 Base.size(p::Propagator, i::Int) = size(p)[i]
 
 ## Finite propagators ##

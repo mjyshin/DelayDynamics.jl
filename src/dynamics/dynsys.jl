@@ -176,12 +176,16 @@ function _dynamics_initial_state(
         # `y0` holds the reported rows `vars` (or every ambient row); map them to `u`
         y0_raw = y0 === nothing ? fill(F(NaN), length(vars)) : _normalize_phase_y0(y0, F)
         Di = indim(dyn.embedding.encoder)
+        length(y0_raw) in (Di, length(vars)) || throw(DimensionMismatch(
+            "y0 has $(length(y0_raw)) entries, expected the reported rows $vars or all " *
+            "$Di ambient rows"))
         length(y0_raw) == Di && Di != length(vars) && (y0_raw = y0_raw[vars])
         clocks = filter(i -> isnan(y0_raw[searchsortedfirst(vars, i)]),
             _vars_seasonal(dyn.embedding.encoder))
         isempty(clocks) || throw(ArgumentError(
             "filter_phase=false: y0 must give the Seasonal clock row(s) $clocks, where the " *
             "rollout starts the clock"))
+        _clock_window!(Z0, dyn.embedding.encoder, y0_raw, vars)
         _check_bound(y0_raw, dyn.transform, vars, "y0")
         y0_u = _forward_rows(dyn.transform, y0_raw, vars)
         y0_init = _resolve_phase_y0(dyn, Z0, y0_u, rng)
@@ -345,6 +349,22 @@ function _build_u_vec(ic::PhaseICSpec, u0, dyn::PhaseDynamics, n, ic_root_seed::
                 u_k
             end
             for k in 1:n]
+end
+
+# Overwrite the clock coordinates of the phase window `Z0` from y0's clock, stepped back by
+# its increment per column, so the rollout's clock and its phase start together
+function _clock_window!(Z0::AbstractMatrix, enc::Encoder, y0, vars)
+    incs = _clock_increments(enc)
+    isempty(incs) && return Z0
+    n = size(Z0, 2)
+    clock = fill(eltype(Z0)(NaN), indim(enc))
+    for j in 1:n
+        for (i, inc) in incs
+            clock[i] = y0[searchsortedfirst(vars, i)] - (n - j) * inc
+        end
+        _clock_phase!(view(Z0, :, j), enc, clock)
+    end
+    return Z0
 end
 
 # Phase y0 resolver

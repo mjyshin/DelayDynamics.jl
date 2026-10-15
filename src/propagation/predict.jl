@@ -793,6 +793,7 @@ function Statistics.mean(
         prop.delta, fp.Z[:, Δt_delta], fp.Z[vars_out_delta, Δt_delta])
     𝒩_value = _collect_valid_normals(prop.value, fp.Z[:, Δt_value])
     vars_selected = idxs isa Int ? (idxs:idxs) : idxs
+    _phase_positions(vars_out_value, vars_selected)   # throw for an unmodelled coordinate
     out = Vector{T}(undef, length(vars_selected))
     @inbounds for (k, v) in enumerate(vars_selected)
         d_idx = findfirst(==(v), vars_out_delta)
@@ -819,6 +820,7 @@ function Statistics.var(
     𝒩_delta = _collect_valid_normals(prop.delta, fp.Z[:, Δt_delta])
     𝒩_value = _collect_valid_normals(prop.value, fp.Z[:, Δt_value])
     vars_selected = idxs isa Int ? (idxs:idxs) : idxs
+    _phase_positions(vars_out_value, vars_selected)   # throw for an unmodelled coordinate
     out = Vector{T}(undef, length(vars_selected))
     @inbounds for (k, v) in enumerate(vars_selected)
         d_idx = findfirst(==(v), vars_out_delta)

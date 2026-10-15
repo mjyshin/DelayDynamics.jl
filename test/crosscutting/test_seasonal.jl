@@ -121,7 +121,7 @@ const DD = DelayDynamics
         @test_throws "Seasonal clocks" Propagator(emb, y; propagate = [1, 2], gp_kw...)
         @test_throws "Seasonal clocks" Propagator(emb, y; extend_phase = [2], gp_kw...)
         dec = Decoder(emb, y; gp_kw...)
-        @test dec.vars_decoded == [1]
+        @test DelayDynamics._vars_decoded(dec) == [1]
         @test_throws "Seasonal clocks" Decoder(emb, y; decode = 2, gp_kw...)
 
         # The clock is the only "reduced" variable: no extension

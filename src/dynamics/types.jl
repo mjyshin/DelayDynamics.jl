@@ -119,7 +119,7 @@ Base.eltype(::AbstractDynamics{F}) where {F} = F
 function Base.size(dyn::Dynamics)
     enc = dyn.embedding.encoder
     n_out = dyn.decoder === nothing ? outdim(dyn.propagator) :
-            length(dyn.decoder.vars_decoded)
+            length(_vars_decoded(dyn.decoder))
     return (indim(enc), outdim(enc), n_out, length(_dt(dyn.propagator)))
 end
 Base.size(dyn::Dynamics, i::Int) = size(dyn)[i]
@@ -150,9 +150,9 @@ function _check_parts(embedding::Embedding, propagator, decoder::AbstractDecoder
     indim(propagator) == outdim(enc) || throw(DimensionMismatch(
         "the propagator reads $(indim(propagator)) phase coordinates, but the embedding " *
         "gives $(outdim(enc))"))
-    all(decoder.vars_decoded .≤ indim(enc)) || throw(ArgumentError(
+    all(_vars_decoded(decoder) .≤ indim(enc)) || throw(ArgumentError(
         "decoder vars_decoded exceed indim(embedding.encoder) = $(indim(enc))"))
-    _check_not_seasonal(embedding, decoder.vars_decoded, "decoded rows")
+    _check_not_seasonal(embedding, _vars_decoded(decoder), "decoded rows")
     clock = intersect(_vars_propagated(propagator), _clock_phase_coords(enc))
     isempty(clock) || throw(ArgumentError(
         "the phase propagator models the Seasonal clock coordinate(s) $clock of the " *

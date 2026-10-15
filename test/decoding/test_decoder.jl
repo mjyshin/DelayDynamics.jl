@@ -18,6 +18,12 @@ using Test
     @test indim(dec) == outdim(emb.encoder)
     @test outdim(dec) == n_vars
 
+    @testset "selecting a row the decoder does not decode throws" begin
+        fd = dec(Vector(z[end]))
+        @test_throws "not decoded" mean(fd; idxs = 3)
+        @test_throws "not decoded" rand(fd; idxs = [1, 3])
+    end
+
     @testset "rand produces n_vars outputs" begin
         z_last = z[end]              # SVector{P, T}: last point
         fd_single = dec(Vector(z_last))              # pin → FiniteDecoder (1-point batch)
@@ -68,8 +74,9 @@ using Test
         # positional Decoder(gp_independent, gp_correlated, vars_independent, vars_correlated) constructor
         # directly — still worth guarding since it's public API.
         dec_corr = Decoder(z, Yt; noise = Homoscedastic(), correlate = ResidualCopula())
-        @test dec_corr.gp_correlated !== nothing
-        gp_i, gp_c = dec.gp_independent, dec_corr.gp_correlated   # both outdim == n_vars == 2
+        @test only(dec_corr.predictor.gps_correlated) !== nothing
+        gp_i, gp_c = only(dec.predictor.gps_independent),
+        only(dec_corr.predictor.gps_correlated)   # both outdim == n_vars == 2
 
         @test_throws ArgumentError Decoder(nothing, nothing, Int[], Int[])
         @test_throws ArgumentError Decoder(gp_i, gp_c, [1, 2], [2, 3])   # not disjoint

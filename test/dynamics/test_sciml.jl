@@ -382,14 +382,14 @@ end
         dyn_p = Dynamics(y, 3, 1; prop_space = PhaseSpace(; decode = 2),
             correlate_prop = ResidualCopula(), kw...)
         P = size(Matrix(dyn_p.embedding.z), 2)
-        @test dyn_p.decoder.vars_decoded == [2]
-        @test isempty(dyn_p.decoder.vars_correlated)
+        @test DelayDynamics._vars_decoded(dyn_p.decoder) == [2]
+        @test isempty(dyn_p.decoder.predictor.vars_correlated)
         @test P ≥ 2
         @test dyn_p.propagator.predictor.vars_correlated == collect(1:P)
         dyn_c = Dynamics(
             y, 3, 1; prop_space = PhaseSpace(; correlate_dec = ResidualCopula()),
             kw...)
-        @test dyn_c.decoder.vars_correlated == [1, 2]
+        @test dyn_c.decoder.predictor.vars_correlated == [1, 2]
         @test isempty(dyn_c.propagator.predictor.vars_correlated)
         dyn_d = Dynamics(y, 3, 1; prop_space = DataSpace(; propagate = 1), kw...)
         @test DelayDynamics._vars_propagated(dyn_d.propagator) == [1]

@@ -5,14 +5,17 @@ const _PlainFiniteDecoder{T, P, D} = FiniteDecoder{T, P, D, <:Decoder}
 const _TransformedFiniteDecoder{T, P, D} = FiniteDecoder{T, P, D, <:TransformedDecoder}
 
 # _dec_finite_gp: evaluate one GP at a P×N matrix Z, giving a pinned finite GP.
-# _dec_fgp_*: extract a D_gp×N Float matrix from it. _dec_fill!: scatter those rows into
-# the right rows of the full D×N matrix. _dec_assemble_*: combine gp_independent + gp_correlated.
+# _dec_fgp_*: extract a D_gp×N Float matrix from it. _dec_assemble: scatter each GP
+# group's rows into the full D×N matrix.
 
+# Positions of the requested rows `idxs` among the decoded rows
 function _dec_pos(fd::FiniteDecoder, idxs::Union{Int, AbstractVector{<:Int}})
-    vars_query = idxs isa Int ? [idxs] : collect(Int, idxs)
-    vars_decoded = fd.decoder.vars_decoded
-    vars_selected = intersect(vars_decoded, vars_query)
-    return [findfirst(==(v), vars_decoded) for v in vars_selected]
+    vars = _vars_decoded(fd.decoder)
+    query = idxs isa Int ? [idxs] : collect(Int, idxs)
+    missed = setdiff(query, vars)
+    isempty(missed) || throw(ArgumentError(
+        "data row(s) $missed are not decoded by this decoder (it decodes $vars)"))
+    return [searchsortedfirst(vars, v) for v in query]
 end
 
 function _dec_sss(M::AbstractMatrix{T}, idx) where {T}
@@ -73,131 +76,73 @@ function _dec_gp_rand(rng, gp::SOGaussianProcess, Z)
     return reshape(samp, 1, :)
 end
 
-# m is untyped: its concrete type depends on MO/SO dispatch resolved at runtime.
-function _dec_fill!(M::AbstractMatrix, vars_gp::Vector{Int}, vars_decoded::Vector{Int}, m)
-    @inbounds for (j, v) in enumerate(vars_gp)
-        M[searchsortedfirst(vars_decoded, v), :] .= view(m, j, :)
+# Call `f(gp, pos)` for each GP group of the decoder's one-lag predictor
+function _each_group(f, pr::Predictor)
+    isnothing(pr.gps_independent) || f(only(pr.gps_independent), pr.pos_independent)
+    isnothing(pr.gps_correlated) || f(only(pr.gps_correlated), pr.pos_correlated)
+    return nothing
+end
+
+# The D×N matrices `stats(gp, Z)` returns, one per statistic, assembled over the GP groups
+function _dec_assemble(stats, fd::_PlainFiniteDecoder{T}, n::Int) where {T}
+    Ms = ntuple(_ -> Matrix{T}(undef, outdim(fd), size(fd.Z, 2)), n)
+    _each_group(fd.decoder.predictor) do gp, pos
+        for (M, m) in zip(Ms, stats(gp, fd.Z))
+            M[pos, :] .= m
+        end
+    end
+    return Ms
+end
+
+_dec_assemble_mean(fd) = only(_dec_assemble((gp, Z) -> (_dec_gp_mean(gp, Z),), fd, 1))
+_dec_assemble_var(fd) = only(_dec_assemble((gp, Z) -> (_dec_gp_var(gp, Z),), fd, 1))
+_dec_assemble_std(fd) = only(_dec_assemble((gp, Z) -> (_dec_gp_std(gp, Z),), fd, 1))
+function _dec_assemble_rand(rng, fd)
+    only(_dec_assemble((gp, Z) -> (_dec_gp_rand(rng, gp, Z),), fd, 1))
+end
+function _dec_assemble_mv(fd)
+    _dec_assemble(fd, 2) do gp, Z
+        fgp = _dec_finite_gp(gp, Z)
+        (_dec_fgp_mean(fgp), _dec_fgp_var(fgp))
+    end
+end
+function _dec_assemble_ms(fd)
+    _dec_assemble(fd, 2) do gp, Z
+        fgp = _dec_finite_gp(gp, Z)
+        (_dec_fgp_mean(fgp), _dec_fgp_std(fgp))
     end
 end
 
-function _dec_assemble_mean(fd::_PlainFiniteDecoder{T}) where {T}
-    M = Matrix{T}(undef, outdim(fd), size(fd.Z, 2))
-    if !isnothing(fd.decoder.gp_independent)
-        _dec_fill!(M, fd.decoder.vars_independent, fd.decoder.vars_decoded,
-            _dec_gp_mean(fd.decoder.gp_independent, fd.Z))
-    end
-    if !isnothing(fd.decoder.gp_correlated)
-        _dec_fill!(M, fd.decoder.vars_correlated, fd.decoder.vars_decoded,
-            _dec_gp_mean(fd.decoder.gp_correlated, fd.Z))
-    end
-    return M
-end
-
-function _dec_assemble_var(fd::_PlainFiniteDecoder{T}) where {T}
-    M = Matrix{T}(undef, outdim(fd), size(fd.Z, 2))
-    if !isnothing(fd.decoder.gp_independent)
-        _dec_fill!(M, fd.decoder.vars_independent, fd.decoder.vars_decoded,
-            _dec_gp_var(fd.decoder.gp_independent, fd.Z))
-    end
-    if !isnothing(fd.decoder.gp_correlated)
-        _dec_fill!(M, fd.decoder.vars_correlated, fd.decoder.vars_decoded,
-            _dec_gp_var(fd.decoder.gp_correlated, fd.Z))
-    end
-    return M
-end
-
-function _dec_assemble_std(fd::_PlainFiniteDecoder{T}) where {T}
-    M = Matrix{T}(undef, outdim(fd), size(fd.Z, 2))
-    if !isnothing(fd.decoder.gp_independent)
-        _dec_fill!(M, fd.decoder.vars_independent, fd.decoder.vars_decoded,
-            _dec_gp_std(fd.decoder.gp_independent, fd.Z))
-    end
-    if !isnothing(fd.decoder.gp_correlated)
-        _dec_fill!(M, fd.decoder.vars_correlated, fd.decoder.vars_decoded,
-            _dec_gp_std(fd.decoder.gp_correlated, fd.Z))
-    end
-    return M
-end
-
-function _dec_assemble_rand(rng, fd::_PlainFiniteDecoder{T}) where {T}
-    M = Matrix{T}(undef, outdim(fd), size(fd.Z, 2))
-    if !isnothing(fd.decoder.gp_independent)
-        _dec_fill!(M, fd.decoder.vars_independent, fd.decoder.vars_decoded,
-            _dec_gp_rand(rng, fd.decoder.gp_independent, fd.Z))
-    end
-    if !isnothing(fd.decoder.gp_correlated)
-        _dec_fill!(M, fd.decoder.vars_correlated, fd.decoder.vars_decoded,
-            _dec_gp_rand(rng, fd.decoder.gp_correlated, fd.Z))
-    end
-    return M
-end
-
-function _dec_assemble_mv(fd::_PlainFiniteDecoder{T}) where {T}
-    D = outdim(fd)
-    N = size(fd.Z, 2)
-    M = Matrix{T}(undef, D, N)
-    V = Matrix{T}(undef, D, N)
-    if !isnothing(fd.decoder.gp_independent)
-        fgp = _dec_finite_gp(fd.decoder.gp_independent, fd.Z)
-        _dec_fill!(M, fd.decoder.vars_independent, fd.decoder.vars_decoded, _dec_fgp_mean(fgp))
-        _dec_fill!(V, fd.decoder.vars_independent, fd.decoder.vars_decoded, _dec_fgp_var(fgp))
-    end
-    if !isnothing(fd.decoder.gp_correlated)
-        fgp = _dec_finite_gp(fd.decoder.gp_correlated, fd.Z)
-        _dec_fill!(M, fd.decoder.vars_correlated, fd.decoder.vars_decoded, _dec_fgp_mean(fgp))
-        _dec_fill!(V, fd.decoder.vars_correlated, fd.decoder.vars_decoded, _dec_fgp_var(fgp))
-    end
-    return M, V
-end
-
-function _dec_assemble_ms(fd::_PlainFiniteDecoder{T}) where {T}
-    D = outdim(fd)
-    N = size(fd.Z, 2)
-    M = Matrix{T}(undef, D, N)
-    S = Matrix{T}(undef, D, N)
-    if !isnothing(fd.decoder.gp_independent)
-        fgp = _dec_finite_gp(fd.decoder.gp_independent, fd.Z)
-        _dec_fill!(M, fd.decoder.vars_independent, fd.decoder.vars_decoded, _dec_fgp_mean(fgp))
-        _dec_fill!(S, fd.decoder.vars_independent, fd.decoder.vars_decoded, _dec_fgp_std(fgp))
-    end
-    if !isnothing(fd.decoder.gp_correlated)
-        fgp = _dec_finite_gp(fd.decoder.gp_correlated, fd.Z)
-        _dec_fill!(M, fd.decoder.vars_correlated, fd.decoder.vars_decoded, _dec_fgp_mean(fgp))
-        _dec_fill!(S, fd.decoder.vars_correlated, fd.decoder.vars_decoded, _dec_fgp_std(fgp))
-    end
-    return M, S
-end
-
-function Statistics.mean(fd::_PlainFiniteDecoder{T}; idxs = fd.decoder.vars_decoded) where {T}
+function Statistics.mean(fd::_PlainFiniteDecoder{T}; idxs = _vars_decoded(fd.decoder)) where {T}
     _dec_sss(_dec_assemble_mean(fd), _dec_pos(fd, idxs))
 end
 
-function Statistics.var(fd::_PlainFiniteDecoder{T}; idxs = fd.decoder.vars_decoded) where {T}
+function Statistics.var(fd::_PlainFiniteDecoder{T}; idxs = _vars_decoded(fd.decoder)) where {T}
     _dec_sss(_dec_assemble_var(fd), _dec_pos(fd, idxs))
 end
 
-function Statistics.std(fd::_PlainFiniteDecoder{T}; idxs = fd.decoder.vars_decoded) where {T}
+function Statistics.std(fd::_PlainFiniteDecoder{T}; idxs = _vars_decoded(fd.decoder)) where {T}
     _dec_sss(_dec_assemble_std(fd), _dec_pos(fd, idxs))
 end
 
 """
-    rand([rng,] fd::FiniteDecoder; idxs=fd.decoder.vars_decoded) -> StateSpaceSet
+    rand([rng,] fd::FiniteDecoder; idxs=_vars_decoded(fd.decoder)) -> StateSpaceSet
 
 Sample from the posterior predictive distribution of `fd`.
 """
 function Base.rand(rng::Random.AbstractRNG, fd::_PlainFiniteDecoder{T};
-        idxs = fd.decoder.vars_decoded) where {T}
+        idxs = _vars_decoded(fd.decoder)) where {T}
     _dec_sss(_dec_assemble_rand(rng, fd), _dec_pos(fd, idxs))
 end
 Base.rand(fd::_PlainFiniteDecoder; kwargs...) = rand(Random.default_rng(), fd; kwargs...)
 
-function StatsBase.mean_and_var(fd::_PlainFiniteDecoder{T}; idxs = fd.decoder.vars_decoded) where {T}
+function StatsBase.mean_and_var(fd::_PlainFiniteDecoder{T}; idxs = _vars_decoded(fd.decoder)) where {T}
     M, V = _dec_assemble_mv(fd)
     idx = _dec_pos(fd, idxs)
     return _dec_sss(M, idx), _dec_sss(V, idx)
 end
 
-function StatsBase.mean_and_std(fd::_PlainFiniteDecoder{T}; idxs = fd.decoder.vars_decoded) where {T}
+function StatsBase.mean_and_std(fd::_PlainFiniteDecoder{T}; idxs = _vars_decoded(fd.decoder)) where {T}
     M, S = _dec_assemble_ms(fd)
     idx = _dec_pos(fd, idxs)
     return _dec_sss(M, idx), _dec_sss(S, idx)
@@ -218,15 +163,15 @@ end
 function _dec_rand_mat(rng::Random.AbstractRNG, tfd::_TransformedFiniteDecoder, idx;
         warn::Bool = true)
     ζ = _dec_assemble_rand(rng, _inner_fd(tfd))[idx, :]
-    return _inverse!(ζ, tfd.decoder.transform, tfd.decoder.vars_decoded[idx]; warn)
+    return _inverse!(ζ, tfd.decoder.transform, _vars_decoded(tfd.decoder)[idx]; warn)
 end
 
 """
-    rand([rng,] tfd::FiniteDecoder{T,P,D,<:TransformedDecoder}; idxs=tfd.decoder.vars_decoded)
+    rand([rng,] tfd::FiniteDecoder{T,P,D,<:TransformedDecoder}; idxs=_vars_decoded(tfd.decoder))
 
 Sample from the posterior predictive distribution, in raw `y` units.
 """
-function Base.rand(rng::Random.AbstractRNG, tfd::_TransformedFiniteDecoder; idxs = tfd.decoder.vars_decoded)
+function Base.rand(rng::Random.AbstractRNG, tfd::_TransformedFiniteDecoder; idxs = _vars_decoded(tfd.decoder))
     idx = _dec_pos(tfd, idxs)
     return StateSpaceSet(Matrix{eltype(tfd)}(_dec_rand_mat(rng, tfd, idx)'); warn = false)
 end
@@ -249,14 +194,14 @@ function _dec_mc_mean_var(rng::Random.AbstractRNG, tfd::_TransformedFiniteDecode
 end
 
 """
-    mean_and_var(tfd::FiniteDecoder{T,P,D,<:TransformedDecoder}; idxs=tfd.decoder.vars_decoded, n_samples=1_000,
+    mean_and_var(tfd::FiniteDecoder{T,P,D,<:TransformedDecoder}; idxs=_vars_decoded(tfd.decoder), n_samples=1_000,
                  rng=Random.default_rng())
 
 Monte Carlo mean/variance in raw `y` units. Increase `n_samples` for a
 tighter estimate; pass `rng` for a reproducible draw.
 """
 function StatsBase.mean_and_var(
-        tfd::_TransformedFiniteDecoder; idxs = tfd.decoder.vars_decoded,
+        tfd::_TransformedFiniteDecoder; idxs = _vars_decoded(tfd.decoder),
         n_samples::Int = _TRANSFORMED_MC_SAMPLES, rng::Random.AbstractRNG = Random.default_rng()
 )
     idx = _dec_pos(tfd, idxs)

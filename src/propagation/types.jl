@@ -127,14 +127,26 @@ struct Predictor{
             length(gps_independent) == length(gps_correlated) ||
             throw(DimensionMismatch(
                 "gps_independent and gps_correlated must have one GP per lag each"))
+        all(v -> issorted(v) && allunique(v), (vars_independent, vars_correlated)) ||
+            throw(ArgumentError("vars_independent and vars_correlated must be sorted and unique"))
         isempty(intersect(vars_independent, vars_correlated)) ||
             throw(ArgumentError("vars_independent and vars_correlated must be disjoint"))
+        _check_gp_outdim(gps_independent, vars_independent, "vars_independent")
+        _check_gp_outdim(gps_correlated, vars_correlated, "vars_correlated")
         vars = sort(union(vars_independent, vars_correlated))
         all(vars .> 0) || throw(ArgumentError("output rows must be positive indices"))
         return new{GI, GC}(gps_independent, gps_correlated,
             Vector{Int}(vars_independent), Vector{Int}(vars_correlated), vars,
             _positions_in(vars, vars_independent), _positions_in(vars, vars_correlated))
     end
+end
+
+_check_gp_outdim(::Nothing, vars, name) = nothing
+function _check_gp_outdim(gps, vars, name)
+    all(gp -> HeteroscedasticGPs.outdim(gp) == length(vars), gps) ||
+        throw(DimensionMismatch(
+            "$name has length $(length(vars)), but a GP predicts a different number of outputs"))
+    return nothing
 end
 
 # Positions of `xs` in the sorted vector `sorted`

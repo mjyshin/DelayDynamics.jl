@@ -178,14 +178,14 @@ function phase_step!(du, u, p, t)
 
     # Decode to data. A NaN proposal (no usable lag) is not sent to the decoder GP: its
     # output rows stay NaN, and the checks below report them.
-    y_sv = any(isnan, z_prop) ? fill(eltype(z_prop)(NaN), length(dec.vars_decoded)) :
+    y_sv = any(isnan, z_prop) ? fill(eltype(z_prop)(NaN), length(_vars_decoded(dec))) :
            only(rand(p.rng, dec(z_prop)))
 
     if p.filter_phase
         enc = p.dynamics.rollout_encoder
         cache = p.cache
 
-        _shift_write_y!(du, u, p, t, dec.vars_decoded, y_sv)
+        _shift_write_y!(du, u, p, t, _vars_decoded(dec), y_sv)
 
         # Re-encode the corrected window into the phase point that gets committed.
         w = delay_window(enc.d, enc.τ)
@@ -199,7 +199,7 @@ function phase_step!(du, u, p, t)
         @views du.Z_buf[:, 1:(end - 1)] .= u.Z_buf[:, 2:end]
         du.Z_buf[:, end] .= z_prop
         vars = _vars_reported(p.dynamics)
-        for (j, v) in enumerate(dec.vars_decoded)
+        for (j, v) in enumerate(_vars_decoded(dec))
             du.y_last[searchsortedfirst(vars, v)] = y_sv[j]
         end
         for (i, inc) in p.clock

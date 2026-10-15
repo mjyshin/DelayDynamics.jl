@@ -119,7 +119,7 @@ const DD = DelayDynamics
 
         dec = Decoder(z, Yt; transform = asinh, correlate = ResidualCopula())
         fd = dec(ColVecs(Matrix(Matrix(z)[(end - 2):end, :]')))
-        idx = DD._dec_pos(fd, fd.decoder.vars_decoded)
+        idx = DD._dec_pos(fd, DelayDynamics._vars_decoded(fd.decoder))
         M = [DD._dec_rand_mat(rng, fd, idx) for _ in 1:4000]
         m, v = mean_and_var(fd; n_samples = 4000, rng = rng)
         @test all(abs.(Matrix(m)' .- mean(M)) .< 0.1 .* sqrt.(var(M)))

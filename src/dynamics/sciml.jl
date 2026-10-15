@@ -87,13 +87,13 @@ end
 ## yt validation ##
 
 _vars_sampled(dyn::_DataDynamics) = _vars_propagated(dyn.propagator)
-_vars_sampled(dyn::_PhaseDynamics) = dyn.decoder.vars_decoded
+_vars_sampled(dyn::_PhaseDynamics) = _vars_decoded(dyn.decoder)
 
 # Rows of the unfiltered phase-space state `y_last`: decoded rows and Seasonal clocks
 function _vars_reported(dyn::_PhaseDynamics)
     clocks = _vars_seasonal(dyn.embedding.encoder)
-    isempty(clocks) ? dyn.decoder.vars_decoded :
-    sort(union(dyn.decoder.vars_decoded, clocks))
+    isempty(clocks) ? _vars_decoded(dyn.decoder) :
+    sort(union(_vars_decoded(dyn.decoder), clocks))
 end
 
 # Rows of `dyn`'s ambient buffer that its step does not sample (they come from `yt`)

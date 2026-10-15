@@ -26,18 +26,18 @@ end
 ## Lag-window indexing ##
 
 """
-    _lag_columns(n, Δt) -> Vector{Int}
+    _lag_columns(n, dt) -> Vector{Int}
 
 Column indices into an `n`-column rolling buffer (last column = "now") at
-each time-lag in `Δt`. For lag `Δt[k]`, this is the column `Δt[k]-1` steps
+each time-lag in `dt`. For lag `dt[k]`, this is the column `dt[k]-1` steps
 before "now": the `k`-th per-lag GP was trained on pairs
-`(z(s), y(s+Δt[k]))`, so rolling forward from "now" needs the buffer column
-from `s = now - (Δt[k]-1)`.
+`(z(s), y(s+dt[k]))`, so rolling forward from "now" needs the buffer column
+from `s = now - (dt[k]-1)`.
 
 Shared by every step function that reads lagged history
 (`simple_data_step!`/`extended_data_step!`/`phase_step!`).
 """
-_lag_columns(n::Int, Δt::AbstractVector{Int}) = n .- Δt .+ 1
+_lag_columns(n::Int, dt::AbstractVector{Int}) = n .- dt .+ 1
 
 ## State builders ##
 
@@ -63,10 +63,10 @@ function build_initial_state(
     )
     )
     enc = dynamics.rollout_encoder   # u-space: the buffers hold transformed data
-    Δt_max = maximum(dynamics.propagator.Δt)
-    n_y = max(Δt_max, delay_window(enc.d, enc.τ))
-    n_z = Δt_max
-    n_hist = delay_window(enc.d, enc.τ) - 1 + Δt_max
+    dt_max = maximum(dynamics.propagator.dt)
+    n_y = max(dt_max, delay_window(enc.d, enc.τ))
+    n_z = dt_max
+    n_hist = delay_window(enc.d, enc.τ) - 1 + dt_max
     size(Y, 2) ≥ n_hist || throw(
         DimensionMismatch(
         "Y has $(size(Y, 2)) time columns, need at least $n_hist"
@@ -90,10 +90,10 @@ function build_initial_state(dynamics::ExtendedDataDynamics{F, Di, P, Do, K},
     )
     )
     enc = dynamics.rollout_encoder   # u-space: the buffers hold transformed data
-    Δt_max = maximum(dynamics.propagator.Δt)
-    n_y = max(Δt_max, delay_window(enc.d, enc.τ))
-    n_z = Δt_max
-    n_hist = delay_window(enc.d, enc.τ) - 1 + Δt_max
+    dt_max = maximum(dynamics.propagator.dt)
+    n_y = max(dt_max, delay_window(enc.d, enc.τ))
+    n_z = dt_max
+    n_hist = delay_window(enc.d, enc.τ) - 1 + dt_max
     size(Y, 2) ≥ n_hist || throw(
         DimensionMismatch(
         "Y has $(size(Y, 2)) time columns, need at least $n_hist"
@@ -129,14 +129,14 @@ function build_initial_state(
         "Z has $(size(Z, 1)) rows, expected phase dim P = $P"
     )
     )
-    Δt_max = maximum(dynamics.propagator.Δt)
-    size(Z, 2) ≥ Δt_max || throw(
+    dt_max = maximum(dynamics.propagator.dt)
+    size(Z, 2) ≥ dt_max || throw(
         DimensionMismatch(
-        "Z has $(size(Z, 2)) time columns, need at least Δt_max = $Δt_max"
+        "Z has $(size(Z, 2)) time columns, need at least dt_max = $dt_max"
     )
     )
 
-    Z_buf = Matrix{F}(view(Z, :, (size(Z, 2) - Δt_max + 1):size(Z, 2)))
+    Z_buf = Matrix{F}(view(Z, :, (size(Z, 2) - dt_max + 1):size(Z, 2)))
     y_last = Vector{F}(y0)
 
     return ComponentArray(Z_buf = Z_buf, y_last = y_last)
@@ -154,15 +154,15 @@ function simple_data_step!(du, u, p, t)
     prop = _untransformed(p.dynamics.propagator)   # samples in u, as the buffers hold
     enc = p.dynamics.rollout_encoder
     cache = p.cache
-    Δt = prop.Δt
+    dt = prop.dt
 
     n_y = size(u.Y_buf, 2)
     n_z = size(u.Z_buf, 2)
 
     # Past Y/Z values at the propagator's time lags (see `_lag_columns`).
     # ColVecs wraps the view without copying — _to_colmajor(ColVecs) returns cv.X.
-    j_y = _lag_columns(n_y, Δt)
-    j_z = _lag_columns(n_z, Δt)
+    j_y = _lag_columns(n_y, dt)
+    j_z = _lag_columns(n_z, dt)
     Y_past = ColVecs(view(u.Y_buf, :, j_y))
     Z_past = ColVecs(view(u.Z_buf, :, j_z))
 
@@ -196,15 +196,15 @@ function extended_data_step!(du, u, p, t)
     prop = _untransformed(p.dynamics.propagator)   # samples in u, as the buffers hold
     enc = p.dynamics.rollout_encoder
     cache = p.cache
-    Δt = prop.Δt
+    dt = prop.dt
     vars_extended = _vars_extended(prop)
     Dr = length(vars_extended)
 
     n_y = size(u.Y_buf, 2)
     n_z = size(u.Z_buf, 2)
 
-    j_y = _lag_columns(n_y, Δt)
-    j_z = _lag_columns(n_z, Δt)
+    j_y = _lag_columns(n_y, dt)
+    j_z = _lag_columns(n_z, dt)
     Y_past = ColVecs(view(u.Y_buf, :, j_y))
     Z_past = ColVecs(view(u.Z_buf, :, j_z))
 
@@ -241,10 +241,10 @@ via the shared `_shift_write_y!`/`_shift_write_z!` helpers, as in
 function phase_step!(du, u, p, t)
     prop = p.dynamics.propagator
     dec = _untransformed(p.dynamics.decoder)
-    Δt = prop.Δt
+    dt = prop.dt
 
     n_z = size(u.Z_buf, 2)
-    j_z = _lag_columns(n_z, Δt)
+    j_z = _lag_columns(n_z, dt)
     Z_past = ColVecs(view(u.Z_buf, :, j_z))
 
     # Propose the next phase point; Seasonal clock coordinates are computed, not proposed.
@@ -272,7 +272,7 @@ function phase_step!(du, u, p, t)
         _shift_write_z!(du, u, cache.z_step)
     else
         # `yt` here only resets Seasonal clocks, so nothing rescues a NaN z_prop
-        _check_informative(z_prop, t, prop.Δt)
+        _check_informative(z_prop, t, prop.dt)
         @views du.Z_buf[:, 1:(end - 1)] .= u.Z_buf[:, 2:end]
         du.Z_buf[:, end] .= z_prop
         vars = _vars_reported(p.dynamics)
@@ -326,17 +326,17 @@ function _overlay_yt!(Y_buf::AbstractMatrix, yt::AbstractMatrix, t::Integer)
 end
 
 """
-    _check_informative(x, t, Δt, labels = eachindex(x))
+    _check_informative(x, t, dt, labels = eachindex(x))
 
 Throw `ArgumentError` if any entry of `x` (a step's proposed data or phase-space vector)
 is `NaN`, naming the offending `labels` entries. Checked per-entry, after any `yt`
 overlay — see `test_missing_data.jl`'s "y0 gap" testset for why both matter.
 """
-function _check_informative(x, t, Δt, labels = eachindex(x))
+function _check_informative(x, t, dt, labels = eachindex(x))
     bad = findall(isnan, x)
     isempty(bad) && return nothing
     throw(ArgumentError(
-        "no usable lag remains at step $t (Δt=$Δt) for output row(s) $(collect(labels)[bad]) " *
+        "no usable lag remains at step $t (dt=$dt) for output row(s) $(collect(labels)[bad]) " *
         "— history is missing there, and no `yt` override supplied real data for this " *
         "step either"
     ))
@@ -377,7 +377,7 @@ function _shift_write_y!(du, u, p, t, vars, y_sv)
         y_new[i] = u.Y_buf[i, end] + inc
     end
     _overlay_yt!(du.Y_buf, p.Yt, t)
-    _check_informative(view(y_new, vars), t, p.dynamics.propagator.Δt, vars)
+    _check_informative(view(y_new, vars), t, p.dynamics.propagator.dt, vars)
     _check_exogenous(y_new, t)
     return du
 end

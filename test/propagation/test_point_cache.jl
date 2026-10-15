@@ -40,7 +40,7 @@ const DD = DelayDynamics
         rng = MersenneTwister(3)
         t = range(0, 6π, length = 120)
         y = StateSpaceSet(hcat(sin.(t), cos.(t), sin.(2t)) .+ 0.05 .* randn(rng, 120, 3))
-        kw = (; reduce_phase = PCAReducer(pratio = 0.99), Δt = [1, 2],
+        kw = (; reduce_phase = PCAReducer(pratio = 0.99), dt = [1, 2],
             noise = Homoscedastic(), iterations = 5)
         dyn_data = Dynamics(y, 3, 1; correlate_prop = ResidualCopula(), kw...)          # Joint propagator
         dyn_phase = Dynamics(y, 3, 1; prop_space = PhaseSpace(), kw...)

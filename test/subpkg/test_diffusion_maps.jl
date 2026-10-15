@@ -47,8 +47,8 @@ using Test
         @test issorted(model.λ; rev = true)
     end
 
-    @testset "FixedBwDiffusionMap — α=0 means q_α = ones" begin
-        model = fit(FixedBwDiffusionMap, X, 2; n_neighbors = 15, α = 0.0)
+    @testset "FixedBwDiffusionMap — alpha=0 means q_α = ones" begin
+        model = fit(FixedBwDiffusionMap, X, 2; n_neighbors = 15, alpha = 0.0)
         @test all(≈(1.0), model.q_α)
     end
 
@@ -102,9 +102,9 @@ using Test
         # predict(model) and predict(model, X) both use the same fitted λ/Ψ, so — absent a
         # stray self-term inflating the out-of-sample pilot density — reconstructing
         # the training points via the Nyström formula should closely track their
-        # native in-sample embedding. α is pinned explicitly (rather than left at the
+        # native in-sample embedding. alpha is pinned explicitly (rather than left at the
         # default) so this regression test stays focused on the self-term fix and
-        # isn't sensitive to unrelated future changes to α's default.
+        # isn't sensitive to unrelated future changes to alpha's default.
         #
         # The 0.1 tolerance is loose because this configuration is deliberately extreme:
         # k=30 neighbours out of n=80 points means most k-NN edges are one-directional, and
@@ -112,7 +112,7 @@ using Test
         # That asymmetry (documented on `predict(::VariableBwDiffusionMap, X)`) is inherent
         # to Nyström here and dominates the residual — measured 0.097. In a normal regime it
         # is far smaller: on the n=1000 sphere the same quantity is 0.0011.
-        model = fit(VariableBwDiffusionMap, X, 2; n_neighbors = 30, α = 0.5)
+        model = fit(VariableBwDiffusionMap, X, 2; n_neighbors = 30, alpha = 0.5)
         Z_train = predict(model)
         Z_oos = predict(model, X)
         @test norm(Z_oos .- Z_train) / norm(Z_train) < 0.1
@@ -123,9 +123,9 @@ using Test
         @test std(model.ρ) > 0
     end
 
-    @testset "VariableBwDiffusionMap — explicit ϵ bypasses BGH" begin
-        model = fit(VariableBwDiffusionMap, X, 2; n_neighbors = 15, ϵ = 1.0)
-        @test model.ϵ == 1.0
+    @testset "VariableBwDiffusionMap — explicit epsilon bypasses BGH" begin
+        model = fit(VariableBwDiffusionMap, X, 2; n_neighbors = 15, epsilon = 1.0)
+        @test model.epsilon == 1.0
         @test all(isfinite, predict(model))
     end
 

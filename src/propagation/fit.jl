@@ -12,23 +12,23 @@ function _fit_data_gps(
         Z::AbstractMatrix,
         Y::AbstractMatrix,
         vars::Vector{Int},
-        Δt::Vector{Int};
+        dt::Vector{Int};
         noise::NoiseModel,
         multi::MultiOutput,
-        θ_init::NamedTuple,
+        init_params::NamedTuple,
         kernel::Kernel,
-        δ::Real,
-        δ_max::Real,
+        jitter::Real,
+        max_jitter::Real,
         optimizer,
-        backend,
+        autodiff,
         iterations::Int,
         g_tol::Union{Nothing, Real},
         show_trace::Bool
 )
     n = size(Y, 2)
-    fit_kw = (; θ_init, kernel, δ, δ_max, iterations, g_tol, show_trace)
+    fit_kw = (; init_params, kernel, jitter, max_jitter, iterations, g_tol, show_trace)
     isnothing(optimizer) || (fit_kw = merge(fit_kw, (; optimizer)))
-    isnothing(backend) || (fit_kw = merge(fit_kw, (; backend)))
+    isnothing(autodiff) || (fit_kw = merge(fit_kw, (; autodiff)))
     return [begin
                 Z_in = Z[:, 1:(n - l)]
                 Y_out = _lag_target(mode, Y, vars, l, n)
@@ -36,7 +36,7 @@ function _fit_data_gps(
                 fit(GaussianProcess, ColVecs(Z_in_l),
                     ColVecs(Y_out_l); noise, multi, fit_kw...)
             end
-            for l in Δt]
+            for l in dt]
 end
 
 # Fit K MO GPs for phase propagators.
@@ -44,23 +44,23 @@ function _fit_phase_gps(
         mode::PropMode,
         Z::AbstractMatrix,
         vars::Vector{Int},
-        Δt::Vector{Int};
+        dt::Vector{Int};
         noise::NoiseModel,
         multi::MultiOutput,
-        θ_init::NamedTuple,
+        init_params::NamedTuple,
         kernel::Kernel,
-        δ::Real,
-        δ_max::Real,
+        jitter::Real,
+        max_jitter::Real,
         optimizer,
-        backend,
+        autodiff,
         iterations::Int,
         g_tol::Union{Nothing, Real},
         show_trace::Bool
 )
     n = size(Z, 2)
-    fit_kw = (; θ_init, kernel, δ, δ_max, iterations, g_tol, show_trace)
+    fit_kw = (; init_params, kernel, jitter, max_jitter, iterations, g_tol, show_trace)
     isnothing(optimizer) || (fit_kw = merge(fit_kw, (; optimizer)))
-    isnothing(backend) || (fit_kw = merge(fit_kw, (; backend)))
+    isnothing(autodiff) || (fit_kw = merge(fit_kw, (; autodiff)))
     return [begin
                 Z_in = Z[:, 1:(n - l)]
                 Z_out = _lag_target(mode, Z, vars, l, n)
@@ -68,73 +68,78 @@ function _fit_phase_gps(
                 fit(GaussianProcess, ColVecs(Z_in_l),
                     ColVecs(Z_out_l); noise, multi, fit_kw...)
             end
-            for l in Δt]
+            for l in dt]
 end
 
 function _build_gp_vectors(
         mode::PropMode,
         Z::AbstractMatrix, Y::AbstractMatrix,
         vars_independent::Vector{Int}, vars_correlated::Vector{Int}, coupling::MultiOutput,
-        Δt::Vector{Int};
-        noise::NoiseModel, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace
+        dt::Vector{Int};
+        noise::NoiseModel, init_params, kernel, jitter, max_jitter,
+        optimizer, autodiff, iterations, g_tol, show_trace
 )
     gp_kw = (;
-        noise, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
+        noise, init_params, kernel, jitter, max_jitter,
+        optimizer, autodiff, iterations, g_tol, show_trace)
     gps_independent = isempty(vars_independent) ? nothing :
                       _fit_data_gps(
-        mode, Z, Y, vars_independent, Δt; multi = Independent(), gp_kw...)
+        mode, Z, Y, vars_independent, dt; multi = Independent(), gp_kw...)
     gps_correlated = isempty(vars_correlated) ? nothing :
                      _fit_data_gps(
-        mode, Z, Y, vars_correlated, Δt; multi = coupling, gp_kw...)
+        mode, Z, Y, vars_correlated, dt; multi = coupling, gp_kw...)
     return gps_independent, gps_correlated
 end
 
 function _build_phase_gp_vectors(
         mode::PropMode, Z::AbstractMatrix,
         vars_independent::Vector{Int}, vars_correlated::Vector{Int}, coupling::MultiOutput,
-        Δt::Vector{Int};
-        noise::NoiseModel, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace
+        dt::Vector{Int};
+        noise::NoiseModel, init_params, kernel, jitter, max_jitter,
+        optimizer, autodiff, iterations, g_tol, show_trace
 )
     gp_kw = (;
-        noise, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
+        noise, init_params, kernel, jitter, max_jitter,
+        optimizer, autodiff, iterations, g_tol, show_trace)
     gps_independent = isempty(vars_independent) ? nothing :
                       _fit_phase_gps(
-        mode, Z, vars_independent, Δt; multi = Independent(), gp_kw...)
+        mode, Z, vars_independent, dt; multi = Independent(), gp_kw...)
     gps_correlated = isempty(vars_correlated) ? nothing :
                      _fit_phase_gps(
-        mode, Z, vars_correlated, Δt; multi = coupling, gp_kw...)
+        mode, Z, vars_correlated, dt; multi = coupling, gp_kw...)
     return gps_independent, gps_correlated
 end
 
 ## Data propagator constructors ##
 
-# Pure GP-fitting tail (resolves Δt/correlate, runs the fit, no transform decisions), shared
+# Pure GP-fitting tail (resolves dt/correlate, runs the fit, no transform decisions), shared
 # by every data-propagator constructor after it resolves `Yt`/`vars_propagated`.
 function _build_data_propagator(
         ::Type{PropType}, mode::PropMode, Z::AbstractMatrix,
         Yt::AbstractMatrix, vars_propagated::Vector{Int};
         correlate,
-        Δt::Union{Int, AbstractVector{Int}},
+        dt::Union{Int, AbstractVector{Int}},
         noise::NoiseModel,
-        θ_init::NamedTuple,
+        init_params::NamedTuple,
         kernel::Kernel,
-        δ::Real,
-        δ_max::Real,
+        jitter::Real,
+        max_jitter::Real,
         optimizer,
-        backend,
+        autodiff,
         iterations::Int,
         g_tol::Union{Nothing, Real},
         show_trace::Bool
 ) where {PropType}
-    Δt_vec = Δt isa Int ? [Δt] : sort(unique(collect(Int, Δt)))
+    dt_vec = dt isa Int ? [dt] : sort(unique(collect(Int, dt)))
     vars_independent, vars_correlated, coupling = _parse_correlate(
         vars_propagated, correlate, "data propagator rows")
     gps_independent, gps_correlated = _build_gp_vectors(
-        mode, Z, Yt, vars_independent, vars_correlated, coupling, Δt_vec;
-        noise, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace
+        mode, Z, Yt, vars_independent, vars_correlated, coupling, dt_vec;
+        noise, init_params, kernel, jitter, max_jitter,
+        optimizer, autodiff, iterations, g_tol, show_trace
     )
     return PropType(
-        gps_independent, gps_correlated, vars_independent, vars_correlated, Δt_vec)
+        gps_independent, gps_correlated, vars_independent, vars_correlated, dt_vec)
 end
 
 # Wrap a fully composed propagator so its public outputs are in raw `y` units
@@ -153,14 +158,14 @@ function _data_propagator(
         correlate = nothing,
         transform = nothing,
         bound = nothing,
-        Δt::Union{Int, AbstractVector{Int}} = 1,
+        dt::Union{Int, AbstractVector{Int}} = 1,
         noise::NoiseModel = ImprovedMLHGP(),
-        θ_init::NamedTuple = NamedTuple(),
+        init_params::NamedTuple = NamedTuple(),
         kernel::Kernel = Matern52Kernel(),
-        δ::Real = 1.0e-9,
-        δ_max::Real = 1.0e-3,
+        jitter::Real = 1.0e-9,
+        max_jitter::Real = 1.0e-3,
         optimizer = nothing,
-        backend = nothing,
+        autodiff = nothing,
         iterations::Int = 1_000,
         g_tol::Union{Nothing, Real} = nothing,
         show_trace::Bool = false
@@ -171,8 +176,8 @@ function _data_propagator(
     Yt = _align_yz(Z, _forward(tr, Y_raw))
     vars_propagated = _parse_vars(propagate, axes(Yt, 1), "propagate", "the rows of y")
     propagator = _build_data_propagator(PropType, mode, Z, Yt, vars_propagated;
-        correlate, Δt, noise, θ_init, kernel, δ, δ_max,
-        optimizer, backend, iterations, g_tol, show_trace)
+        correlate, dt, noise, init_params, kernel, jitter, max_jitter,
+        optimizer, autodiff, iterations, g_tol, show_trace)
     return propagator, tr
 end
 
@@ -192,14 +197,14 @@ function JointDataPropagator(
         correlate = nothing,
         transform = nothing,
         bound = nothing,
-        Δt::Union{Int, AbstractVector{Int}} = 1,
+        dt::Union{Int, AbstractVector{Int}} = 1,
         noise::NoiseModel = ImprovedMLHGP(),
-        θ_init::NamedTuple = NamedTuple(),
+        init_params::NamedTuple = NamedTuple(),
         kernel::Kernel = Matern52Kernel(),
-        δ::Real = 1.0e-9,
-        δ_max::Real = 1.0e-3,
+        jitter::Real = 1.0e-9,
+        max_jitter::Real = 1.0e-3,
         optimizer = nothing,
-        backend = nothing,
+        autodiff = nothing,
         iterations::Int = 1_000,
         g_tol::Union{Nothing, Real} = nothing,
         show_trace::Bool = false
@@ -209,8 +214,8 @@ function JointDataPropagator(
     tr = _fit_transf(Y_raw, transform; bound)
     Yt = _align_yz(Z, _forward(tr, Y_raw))
     vars_propagated = _parse_vars(propagate, axes(Yt, 1), "propagate", "the rows of y")
-    fit_kw = (; correlate, Δt, noise, θ_init, kernel, δ, δ_max,
-        optimizer, backend, iterations, g_tol, show_trace)
+    fit_kw = (; correlate, dt, noise, init_params, kernel, jitter, max_jitter,
+        optimizer, autodiff, iterations, g_tol, show_trace)
     delta = _build_data_propagator(
         DataDeltaPropagator, DeltaMode(), Z, Yt, vars_propagated; fit_kw...)
     value = _build_data_propagator(
@@ -233,14 +238,14 @@ function _extended_data_propagator(
         correlate = nothing,
         transform = nothing,
         bound = nothing,
-        Δt::Union{Int, AbstractVector{Int}} = 1,
+        dt::Union{Int, AbstractVector{Int}} = 1,
         noise::NoiseModel = ImprovedMLHGP(),
-        θ_init::NamedTuple = NamedTuple(),
+        init_params::NamedTuple = NamedTuple(),
         kernel::Kernel = Matern52Kernel(),
-        δ::Real = 1.0e-9,
-        δ_max::Real = 1.0e-3,
+        jitter::Real = 1.0e-9,
+        max_jitter::Real = 1.0e-3,
         optimizer = nothing,
-        backend = nothing,
+        autodiff = nothing,
         iterations::Int = 1_000,
         g_tol::Union{Nothing, Real} = nothing,
         show_trace::Bool = false
@@ -260,8 +265,8 @@ function _extended_data_propagator(
 
     vars_propagated = _parse_vars(propagate, axes(Y, 1), "propagate", "the rows of y")
     Yt = Y
-    fit_kw = (; correlate, Δt, noise, θ_init, kernel, δ, δ_max,
-        optimizer, backend, iterations, g_tol, show_trace)
+    fit_kw = (; correlate, dt, noise, init_params, kernel, jitter, max_jitter,
+        optimizer, autodiff, iterations, g_tol, show_trace)
 
     if prop_mode isa JointMode
         delta = _build_data_propagator(
@@ -305,14 +310,14 @@ function _phase_propagator(
         z::_Input;
         vars_known::Vector{Int} = Int[],
         correlate = nothing,
-        Δt::Union{Int, AbstractVector{Int}} = 1,
+        dt::Union{Int, AbstractVector{Int}} = 1,
         noise::NoiseModel = ImprovedMLHGP(),
-        θ_init::NamedTuple = NamedTuple(),
+        init_params::NamedTuple = NamedTuple(),
         kernel::Kernel = Matern52Kernel(),
-        δ::Real = 1.0e-9,
-        δ_max::Real = 1.0e-3,
+        jitter::Real = 1.0e-9,
+        max_jitter::Real = 1.0e-3,
         optimizer = nothing,
-        backend = nothing,
+        autodiff = nothing,
         iterations::Int = 1_000,
         g_tol::Union{Nothing, Real} = nothing,
         show_trace::Bool = false
@@ -320,15 +325,16 @@ function _phase_propagator(
     Z = _to_colmajor(z)
     P = size(Z, 1)
     vars_out = setdiff(1:P, vars_known)
-    Δt_vec = Δt isa Int ? [Δt] : sort(unique(collect(Int, Δt)))
+    dt_vec = dt isa Int ? [dt] : sort(unique(collect(Int, dt)))
     vars_independent, vars_correlated, coupling = _parse_correlate(
         vars_out, correlate, "phase propagator coordinates")
     gps_independent, gps_correlated = _build_phase_gp_vectors(
-        mode, Z, vars_independent, vars_correlated, coupling, Δt_vec;
-        noise, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace
+        mode, Z, vars_independent, vars_correlated, coupling, dt_vec;
+        noise, init_params, kernel, jitter, max_jitter,
+        optimizer, autodiff, iterations, g_tol, show_trace
     )
     return PropType(
-        gps_independent, gps_correlated, vars_independent, vars_correlated, Δt_vec)
+        gps_independent, gps_correlated, vars_independent, vars_correlated, dt_vec)
 end
 
 function PhaseDeltaPropagator(z::_Input; kwargs...)
@@ -349,8 +355,9 @@ end
 ## Shared GP kwarg bundler (avoids repetition across the three Propagator overloads) ##
 
 function _gp_kw(;
-        θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
-    (; θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
+        init_params, kernel, jitter, max_jitter, optimizer, autodiff, iterations, g_tol, show_trace)
+    (; init_params, kernel, jitter, max_jitter,
+        optimizer, autodiff, iterations, g_tol, show_trace)
 end
 
 """
@@ -381,8 +388,8 @@ Fit a propagator.
 - `bound=nothing`: per-variable data bounds, as for `Embedding`, fitted with `transform`.
 
 GP training: `noise::`[`NoiseModel`](@ref) (default
-[`Heteroscedastic`](@ref)`()`), `θ_init`, `kernel`, `δ`, `δ_max`,
-`optimizer`, `backend`, `iterations`, `g_tol`, `show_trace`.
+[`Heteroscedastic`](@ref)`()`), `init_params`, `kernel`, `jitter`, `max_jitter`,
+`optimizer`, `autodiff`, `iterations`, `g_tol`, `show_trace`.
 
 ## `Propagator(embedding::Embedding, y; ...)`
 
@@ -417,14 +424,14 @@ function Propagator(
         extend_phase::Union{Nothing, Bool, _Rows} = false,
         transform = nothing,
         bound = nothing,
-        Δt::Union{Int, AbstractVector{Int}} = 1,
+        dt::Union{Int, AbstractVector{Int}} = 1,
         noise::NoiseModel = ImprovedMLHGP(),
-        θ_init::NamedTuple = NamedTuple(),
+        init_params::NamedTuple = NamedTuple(),
         kernel::Kernel = Matern52Kernel(),
-        δ::Real = 1.0e-9,
-        δ_max::Real = 1.0e-3,
+        jitter::Real = 1.0e-9,
+        max_jitter::Real = 1.0e-3,
         optimizer = nothing,
-        backend = nothing,
+        autodiff = nothing,
         iterations::Int = 1_000,
         g_tol::Union{Nothing, Real} = nothing,
         show_trace::Bool = false
@@ -433,10 +440,10 @@ function Propagator(
         correlate,
         transform,
         bound,
-        Δt,
+        dt,
         noise,
-        _gp_kw(; θ_init, kernel, δ, δ_max, optimizer,
-            backend, iterations, g_tol, show_trace)...)
+        _gp_kw(; init_params, kernel, jitter, max_jitter, optimizer,
+            autodiff, iterations, g_tol, show_trace)...)
     if extend_phase isa _Rows
         return _extended_data_propagator(
             z, y; prop_mode, vars_extended = _parse_extend_phase(extend_phase), kw...)
@@ -464,23 +471,23 @@ function Propagator(
         z::_Input;
         prop_mode::PropMode = JointMode(),
         correlate = nothing,
-        Δt::Union{Int, AbstractVector{Int}} = 1,
+        dt::Union{Int, AbstractVector{Int}} = 1,
         noise::NoiseModel = ImprovedMLHGP(),
-        θ_init::NamedTuple = NamedTuple(),
+        init_params::NamedTuple = NamedTuple(),
         kernel::Kernel = Matern52Kernel(),
-        δ::Real = 1.0e-9,
-        δ_max::Real = 1.0e-3,
+        jitter::Real = 1.0e-9,
+        max_jitter::Real = 1.0e-3,
         optimizer = nothing,
-        backend = nothing,
+        autodiff = nothing,
         iterations::Int = 1_000,
         g_tol::Union{Nothing, Real} = nothing,
         show_trace::Bool = false
 )
     kw = (; correlate,
-        Δt,
+        dt,
         noise,
-        _gp_kw(; θ_init, kernel, δ, δ_max, optimizer,
-            backend, iterations, g_tol, show_trace)...)
+        _gp_kw(; init_params, kernel, jitter, max_jitter, optimizer,
+            autodiff, iterations, g_tol, show_trace)...)
     if prop_mode isa DeltaMode
         return PhaseDeltaPropagator(z; kw...)
     elseif prop_mode isa ValueMode
@@ -498,26 +505,26 @@ function Propagator(
         correlate = nothing,
         extend_phase::Union{Nothing, Bool, _Rows} = nothing,
         transform = nothing,
-        Δt::Union{Int, AbstractVector{Int}} = 1,
+        dt::Union{Int, AbstractVector{Int}} = 1,
         noise::NoiseModel = ImprovedMLHGP(),
-        θ_init::NamedTuple = NamedTuple(),
+        init_params::NamedTuple = NamedTuple(),
         kernel::Kernel = Matern52Kernel(),
-        δ::Real = 1.0e-9,
-        δ_max::Real = 1.0e-3,
+        jitter::Real = 1.0e-9,
+        max_jitter::Real = 1.0e-3,
         optimizer = nothing,
-        backend = nothing,
+        autodiff = nothing,
         iterations::Int = 1_000,
         g_tol::Union{Nothing, Real} = nothing,
         show_trace::Bool = false
 )
     _check_inherited_transform(transform, "Propagator")
     gp_kw = _gp_kw(;
-        θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
+        init_params, kernel, jitter, max_jitter, optimizer, autodiff, iterations, g_tol, show_trace)
     enc = embedding.encoder
     vars_seasonal = _vars_seasonal(enc)
     propagate = _rows_without_seasonal(propagate, vars_seasonal, indim(enc), "propagate")
     kw = (; prop_mode, propagate, correlate,
-        transform = embedding.encoder.transform, Δt, noise,
+        transform = embedding.encoder.transform, dt, noise,
         gp_kw...)
 
     extend_phase === false && return Propagator(embedding.z, y; extend_phase = false, kw...)

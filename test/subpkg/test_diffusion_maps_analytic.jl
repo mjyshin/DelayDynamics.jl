@@ -59,14 +59,14 @@ end
         # Octave and is tracked as follow-up work), so this stands in as the only
         # quantitative check on its operator.
         #
-        # At α=1 (Laplace-Beltrami) the limit operator is the plain Laplacian on S¹ *for
+        # At alpha=1 (Laplace-Beltrami) the limit operator is the plain Laplacian on S¹ *for
         # any sampling density*, whose eigenfunctions are cos kθ, sin kθ with eigenvalues
-        # -k². C&L's Markov eigenvalues are therefore λ_k ≈ 1 - (ϵ/4)k², k = 1,1,2,2 — so
-        # the *ratios* (1-λ)/(1-λ₁) are 1, 4, 4, independent of ϵ and of the density.
+        # -k². C&L's Markov eigenvalues are therefore λ_k ≈ 1 - (epsilon/4)k², k = 1,1,2,2 — so
+        # the *ratios* (1-λ)/(1-λ₁) are 1, 4, 4, independent of epsilon and of the density.
         # Measured 1.011 and 3.976; the tolerances below are ~4× the observed finite-N
         # discretization error, so this is a regression guard on the operator, not a
         # convergence test.
-        model_fx = fit(FixedBwDiffusionMap, X, 4; n_neighbors = 30, α = 1.0)
+        model_fx = fit(FixedBwDiffusionMap, X, 4; n_neighbors = 30, alpha = 1.0)
         gaps = 1 .- model_fx.λ
         @test isapprox(gaps[2] / gaps[1], 1.0; atol = 0.08)    # degenerate pair (cos θ, sin θ)
         @test isapprox(gaps[3] / gaps[1], 4.0; atol = 0.4)     # k=2 mode: (1-λ) scales as k²
@@ -126,9 +126,9 @@ end
         @test best_corr[VariableBwDiffusionMap] > best_corr[FixedBwDiffusionMap]
 
         # WHY the fixed-bandwidth kernel fails here, asserted rather than assumed. The
-        # median-heuristic ϵ is set by the dense bulk (ϵ = 8.5e-3), while the two extreme
+        # median-heuristic epsilon is set by the dense bulk (epsilon = 8.5e-3), while the two extreme
         # samples sit x = ±3.09 with a nearest-neighbour gap of 0.34 — kernel weight
-        # exp(-d²/ϵ) = 9.7e-7. Those points are effectively their own components of the
+        # exp(-d²/epsilon) = 9.7e-7. Those points are effectively their own components of the
         # k-NN graph, so the leading "non-trivial" eigenpairs are component indicators
         # localized on them (λ = 1 - 9.6e-7; participation ratio 2.0 out of N=500), not
         # geometric coordinates. This is exactly the non-compact failure mode variable

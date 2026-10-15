@@ -3,24 +3,24 @@
 const θ_default = (σ = 1, l = 1, ϵ = 1.0e-1)
 
 """
-    fit(::Type{AbstractHomoscedasticGP}, X, y; θ_init=NamedTuple(), kernel=SEKernel(), δ=1e-9, δ_max=1e-3, kwargs...)
+    fit(::Type{AbstractHomoscedasticGP}, X, y; init_params=NamedTuple(), kernel=SEKernel(), jitter=1e-9, max_jitter=1e-3, kwargs...)
 
 Train a single-output homoscedastic GP on inputs `X` and targets `y` (`n`).
 Returns a [`SOHomoscedasticGP`](@ref).
 
-`θ_init` sets starting values for `σ`, `l` and `ϵ` (defaults `1`, `1`, `0.1`). `l` is a
+`init_params` sets starting values for `σ`, `l` and `ϵ` (defaults `1`, `1`, `0.1`). `l` is a
 scalar (the same lengthscale for each input dimension) or a length-`P` vector.
 
 `X` can be `ColVecs(M)` (column-major, P×n), `RowVecs(M)` (row-major, n×P), or a plain
 `AbstractMatrix` (column-major assumed, with an ambiguity warning).
 
-`δ` is the initial jitter added to the diagonal of the kernel matrix. If Cholesky
+`jitter` is the initial jitter added to the diagonal of the kernel matrix. If Cholesky
 factorization fails, the jitter increases by 10× each retry, until it succeeds or
-`δ > δ_max`.
+`jitter > max_jitter`.
 
 `kwargs` go to the LBFGS hyperparameter optimizer (`iterations`, `g_tol`, `show_trace`,
-`backend`, …). `backend` is the reverse-mode AD backend, `AutoZygote()` by default; any
-other DifferentiationInterface reverse-mode backend works once its package is loaded.
+`autodiff`, …). `autodiff` is the reverse-mode AD autodiff, `AutoZygote()` by default; any
+other DifferentiationInterface reverse-mode autodiff works once its package is loaded.
 `g_tol` defaults to [`default_g_tol`](@ref)`(n)`, a gradient tolerance that grows like `√n`
 with the number of training points `n`; pass a number to fix it.
 
@@ -37,31 +37,31 @@ function fit(
         ::Type{AbstractHomoscedasticGP},
         X_raw::_GPInput,
         y::AbstractVector{<:Real};
-        θ_init::NamedTuple = NamedTuple(),
+        init_params::NamedTuple = NamedTuple(),
         kernel::Kernel = SEKernel(),
-        δ::Real = 1.0e-9,
-        δ_max::Real = 1.0e-3,
+        jitter::Real = 1.0e-9,
+        max_jitter::Real = 1.0e-3,
         kwargs...
 )
     X_mat = _to_colmajor(X_raw)
     X = ColVecs(X_mat)   # wrap once; passed to all internal GP calls — never re-wrapped
     P = size(X_mat, 1)
     # Working precision is driven by the DATA, not by the (possibly Float64) literal
-    # defaults on θ_init/δ/δ_max below — every one of those gets narrowed to T here. With
+    # defaults on init_params/jitter/max_jitter below — every one of those gets narrowed to T here. With
     # a Matern kernel, a Float32 fit still computes its kernel matrices in Float64 (see
     # `_as_eltype`).
     T = promote_type(eltype(X_mat), eltype(y))
-    δ = T(δ)
-    δ_max = T(δ_max)
-    θ_init = (; θ_default..., θ_init...)
+    jitter = T(jitter)
+    max_jitter = T(max_jitter)
+    init_params = (; θ_default..., init_params...)
     # `l` is one lengthscale for every input dimension, or a length-P vector (ARD)
-    l_init = θ_init.l isa Real ? fill(θ_init.l, P) : collect(θ_init.l)
+    l_init = init_params.l isa Real ? fill(init_params.l, P) : collect(init_params.l)
     length(l_init) == P || throw(DimensionMismatch(
-        "θ_init.l has length $(length(l_init)); expected a scalar or length $P"))
-    θ_init = (
-        σ = positive(T(θ_init.σ)),
+        "init_params.l has length $(length(l_init)); expected a scalar or length $P"))
+    init_params = (
+        σ = positive(T(init_params.σ)),
         l = positive(T.(l_init)),
-        ϵ = positive(T(θ_init.ϵ)),
+        ϵ = positive(T(init_params.ϵ)),
         m = fixed(zero(T))
     )
 
@@ -79,13 +79,13 @@ function fit(
     ỹ = (y .- m_y) ./ s_eff
 
     θ_opt = first(
-        _fit_with_jitter(δ, δ_max) do δ_curr
+        _fit_with_jitter(jitter, max_jitter) do δ_curr
         J = θ -> loss(kernel, θ, X, ỹ, δ_curr)
-        θ, result = optimize_loss(J, θ_init; kwargs..., g_tol)
+        θ, result = optimize_loss(J, init_params; kwargs..., g_tol)
         # `optimize_loss`'s inner `fg!` now absorbs transient Cholesky failures at
         # line-search trial points (returns Inf instead of throwing — see core.jl), so
         # `Optim.optimize` can return normally even when it never found a usable point:
-        # e.g. every step direction from θ_init leads only into infeasible territory, so
+        # e.g. every step direction from init_params leads only into infeasible territory, so
         # `LineSearches.LineSearchException` fires, `Optim.jl` catches it internally, and
         # LBFGS just stops. Without this check that non-finite/failed result would be
         # accepted silently as if it were a good fit. Route it into the same jitter-escalation
@@ -101,7 +101,7 @@ function fit(
 
     θ_opt = (θ_opt..., σ = θ_opt.σ * s_eff, ϵ = θ_opt.ϵ * s_eff, m = m_y)
 
-    ρ_post, δ_used = _fit_with_jitter(zero(T), δ_max) do δ_curr
+    ρ_post, δ_used = _fit_with_jitter(zero(T), max_jitter) do δ_curr
         build_post(kernel, θ_opt, X, y, δ_curr)
     end
     if δ_used > 0
@@ -117,8 +117,8 @@ end
 ## AbstractMLHGP training ##
 
 """
-    fit(::Type{AbstractMLHGP}, X, y; max_iter=20, tol=1e-4, refit=2, θ_init=NamedTuple(),
-        kernel=SEKernel(), δ=1e-9, δ_max=1e-3, kwargs...)
+    fit(::Type{AbstractMLHGP}, X, y; max_iter=20, tol=1e-4, refit=2, init_params=NamedTuple(),
+        kernel=SEKernel(), jitter=1e-9, max_jitter=1e-3, kwargs...)
 
 Train an AbstractMLHGP (Kersting et al. 2007) using the EM-like loop in Algorithm 1.
 Returns a [`SOMLHGP`](@ref).
@@ -154,10 +154,10 @@ function fit(
         max_iter::Int = 20,
         tol::Real = 1.0e-4,
         refit::Int = 2,
-        θ_init::NamedTuple = NamedTuple(),
+        init_params::NamedTuple = NamedTuple(),
         kernel::Kernel = SEKernel(),
-        δ::Real = 1.0e-9,
-        δ_max::Real = 1.0e-3,
+        jitter::Real = 1.0e-9,
+        max_jitter::Real = 1.0e-3,
         kwargs...
 )
     max_iter ≥ 1 ||
@@ -168,12 +168,12 @@ function fit(
     X = ColVecs(X_mat)   # wrap once; never re-wrapped inside primitives
     n = length(y)
     T = promote_type(eltype(X_mat), eltype(y))
-    δ_max = T(δ_max)
+    max_jitter = T(max_jitter)
     P = size(X_mat, 1)
 
     # Iteration 0: initial homoscedastic signal GP
-    gp_1 = fit(AbstractHomoscedasticGP, X, y; θ_init = θ_init,
-        kernel = kernel, δ = δ, δ_max = δ_max, kwargs...)
+    gp_1 = fit(AbstractHomoscedasticGP, X, y; init_params = init_params,
+        kernel = kernel, jitter = jitter, max_jitter = max_jitter, kwargs...)
     θ_f = gp_1.θ
     # Per-point noise for iteration 0: scalar ϵ broadcast to vector
     ϵ² = fill(θ_f.ϵ^2, n)
@@ -201,11 +201,11 @@ function fit(
 
         # Step 3: noise GP on log noise variances
         if iter ≤ refit
-            gp_2 = fit(AbstractHomoscedasticGP, X, z; θ_init = θ_init,
-                kernel = kernel, δ = δ, δ_max = δ_max, kwargs...)
+            gp_2 = fit(AbstractHomoscedasticGP, X, z; init_params = init_params,
+                kernel = kernel, jitter = jitter, max_jitter = max_jitter, kwargs...)
         else
             θ_z = (gp_2.θ..., m = mean(z))
-            ρ_z, δ_z = _fit_with_jitter(zero(T), δ_max) do δ_curr
+            ρ_z, δ_z = _fit_with_jitter(zero(T), max_jitter) do δ_curr
                 build_post(kernel, θ_z, X, z, δ_curr)
             end
             δ_z > 0 && (θ_z = (θ_z..., ϵ = sqrt(θ_z.ϵ^2 + δ_z)))
@@ -219,8 +219,8 @@ function fit(
         # Step 5: refit signal with diagonal het noise. θ.ϵ is a STD everywhere else in
         # this module (`build_het_post` squares it), and g̃² is a variance.
         θ_f = (gp_1.θ..., ϵ = sqrt.(g̃²))
-        # Try δ=0 first. Only absorb jitter into ϵ if Cholesky required it.
-        ρ_f, δ_used = _fit_with_jitter(zero(T), δ_max) do δ_curr
+        # Try jitter=0 first. Only absorb jitter into ϵ if Cholesky required it.
+        ρ_f, δ_used = _fit_with_jitter(zero(T), max_jitter) do δ_curr
             build_het_post(kernel, θ_f, X, y, δ_curr)
         end
         if δ_used > 0
@@ -246,8 +246,8 @@ end
 ## Improved AbstractMLHGP training ##
 
 """
-    fit(::Type{AbstractImprovedMLHGP}, X, y; v=1, loo_correct=true, θ_init=NamedTuple(),
-        kernel=SEKernel(), δ=1e-9, δ_max=1e-3, kwargs...)
+    fit(::Type{AbstractImprovedMLHGP}, X, y; v=1, loo_correct=true, init_params=NamedTuple(),
+        kernel=SEKernel(), jitter=1e-9, max_jitter=1e-3, kwargs...)
 
 Train an improved-AbstractMLHGP heteroscedastic GP (Zhang & Ni 2020) on inputs `X` and
 targets `y` (`n`). Returns a [`SOImprovedMLHGP`](@ref).
@@ -280,21 +280,21 @@ function fit(
         y::AbstractVector{<:Real};
         v::Int = 1,
         loo_correct::Bool = true,
-        θ_init::NamedTuple = NamedTuple(),
+        init_params::NamedTuple = NamedTuple(),
         kernel::Kernel = SEKernel(),
-        δ::Real = 1.0e-9,
-        δ_max::Real = 1.0e-3,
+        jitter::Real = 1.0e-9,
+        max_jitter::Real = 1.0e-3,
         kwargs...
 )
     X_mat = _to_colmajor(X_raw)
     X = ColVecs(X_mat)   # wrap once; never re-wrapped inside primitives
     T = promote_type(eltype(X_mat), eltype(y))
-    δ_max = T(δ_max)
+    max_jitter = T(max_jitter)
     s_v = T(correction_factor(v))
 
     # Step 1: GP1 — standard homoscedastic fit on signal
-    gp_1 = fit(AbstractHomoscedasticGP, X, y; θ_init = θ_init,
-        kernel = kernel, δ = δ, δ_max = δ_max, kwargs...)
+    gp_1 = fit(AbstractHomoscedasticGP, X, y; init_params = init_params,
+        kernel = kernel, jitter = jitter, max_jitter = max_jitter, kwargs...)
 
     # Step 2: pseudo-targets zᵢ ≔ |rᵢ|ᵛ
     # gp_1's kernel may return Float64 at these points (see `_as_eltype`); without the
@@ -309,8 +309,8 @@ function fit(
     z = abs.(r) .^ v
 
     # Step 3: GP2 — standard homoscedastic fit on pseudo-targets
-    gp_2 = fit(AbstractHomoscedasticGP, X, z; θ_init = θ_init,
-        kernel = kernel, δ = δ, δ_max = δ_max, kwargs...)
+    gp_2 = fit(AbstractHomoscedasticGP, X, z; init_params = init_params,
+        kernel = kernel, jitter = jitter, max_jitter = max_jitter, kwargs...)
 
     # Step 4: heteroscedastic noise at training points
     μ_z = _as_eltype(T, mean(gp_2.ρ(X)))
@@ -318,8 +318,8 @@ function fit(
 
     # Step 5: refit signal with diagonal het noise
     θ_f = (gp_1.θ..., ϵ = ϵ)
-    # Try δ=0 first. Only absorb jitter into ϵ if Cholesky required it.
-    ρ_f, δ_used = _fit_with_jitter(zero(T), δ_max) do δ_curr
+    # Try jitter=0 first. Only absorb jitter into ϵ if Cholesky required it.
+    ρ_f, δ_used = _fit_with_jitter(zero(T), max_jitter) do δ_curr
         build_het_post(kernel, θ_f, X, y, δ_curr)
     end
     if δ_used > 0

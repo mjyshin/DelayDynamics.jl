@@ -415,8 +415,8 @@ weight-schedule and Adam-trajectory parity
 
 `PaCMAPs`' loss/gradient kernel (`_pacmap_grad!`) and 3-phase weight schedule
 (`_phase_weights`) are checked bit-for-bit against the installed reference `pacmap` package
-directly — no k-NN backend involved (Julia's exact search and the reference's approximate
-ANN backend are not comparable bit-for-bit; see `test_pacmap_pairs_parity.jl`, not this
+directly — no k-NN autodiff involved (Julia's exact search and the reference's approximate
+ANN autodiff are not comparable bit-for-bit; see `test_pacmap_pairs_parity.jl`, not this
 section, for that). The Adam trajectory is checked to a tolerance, not bit for bit — see below.
 
 Dataset: first `N=300` rows of the already-checked-in `swissroll_x_ref.csv` (`D=3`). Fit with
@@ -428,7 +428,7 @@ intermediate_snapshots=[0,10,30,60,100,120,140,170,200,250,300,350,450])`.
 `pair_FP` from that fit (0-based COO, `random_state`-seeded so the MN/FP sampling is the
 reference's own reproducible path). Used to construct a `PaCMAPPairs` that bypasses Julia's
 own graph construction, isolating the kernel/schedule from the (unavoidably non-bit-portable)
-k-NN backend.
+k-NN autodiff.
 
 `pacmap_snapshots_ref.csv`: 13 stacked `N×2` embedding blocks at the fit's own
 `intermediate_snapshots` checkpoints; block 1 is `Y0` (already `0.01`-scaled PCA init).

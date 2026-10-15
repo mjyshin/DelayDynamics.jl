@@ -37,7 +37,7 @@ struct NoICSpec end   # deterministic IC — all u0 copies are identical
 
 struct DataICSpec{F, M <: AbstractMatrix{F}, Z <: AbstractMatrix{F}}
     Y0_hist::M          # last n_hist cols of Y0 needed to re-run the encoder
-    z0_raw::Z           # P × Δt_max matrix (NaN = use fresh per-trajectory encode)
+    z0_raw::Z           # P × dt_max matrix (NaN = use fresh per-trajectory encode)
 end
 
 struct PhaseICSpec{F}
@@ -100,20 +100,20 @@ _z0_to_colmajor(z0::StateSpaceSet) = _to_colmajor(z0)
 """
     _normalize_z0(dyn::Dynamics, z0) -> Matrix
 
-Normalize a `z0` override input to a `P × Δt_max` matrix.
+Normalize a `z0` override input to a `P × dt_max` matrix.
 
 `z0 === nothing` means "no override". The function returns an all-`NaN` matrix in
 this case, so every entry defers to the encoder.
 
 Otherwise, `z0` must be a `StateSpaceSet`, matrix, or vector. It must have exactly
-`P` rows and **at least `Δt_max` columns** (the function uses the last `Δt_max`
-columns). A single point is only accepted when `Δt_max == 1`. It no longer
+`P` rows and **at least `dt_max` columns** (the function uses the last `dt_max`
+columns). A single point is only accepted when `dt_max == 1`. It no longer
 broadcasts across multiple lags: repeating one point across a real multi-lag history
 would silently fabricate a stationary IC that the caller may not want.
 """
 function _normalize_z0(dyn::Dynamics{F, P}, z0) where {F, P}
-    Δt_max = maximum(dyn.propagator.Δt)
-    z0 === nothing && return fill(F(NaN), P, Δt_max)
+    dt_max = maximum(dyn.propagator.dt)
+    z0 === nothing && return fill(F(NaN), P, dt_max)
     Z = Matrix{F}(_z0_to_colmajor(z0))
     size(Z, 1) == P || throw(
         DimensionMismatch(
@@ -121,13 +121,13 @@ function _normalize_z0(dyn::Dynamics{F, P}, z0) where {F, P}
     )
     )
     n = size(Z, 2)
-    n ≥ Δt_max || throw(
+    n ≥ dt_max || throw(
         DimensionMismatch(
-        "z0 has $n time points, need ≥ Δt_max=$Δt_max — pass a full window (or `nothing` to " *
+        "z0 has $n time points, need ≥ dt_max=$dt_max — pass a full window (or `nothing` to " *
         "defer entirely to the encoder); a single point no longer broadcasts across lags"
     )
     )
-    return Matrix{F}(view(Z, :, (n - Δt_max + 1):n))
+    return Matrix{F}(view(Z, :, (n - dt_max + 1):n))
 end
 
 ## Constructor (direct) ##
@@ -221,7 +221,7 @@ function _dynamics_initial_state(
 
         ic = if any(isnan, z0_mat)
             enc = dyn.embedding.encoder
-            n_hist = delay_window(enc.d, enc.τ) - 1 + maximum(dyn.propagator.Δt)
+            n_hist = delay_window(enc.d, enc.τ) - 1 + maximum(dyn.propagator.dt)
             Y0_hist = Matrix{F}(view(Y0, :, (size(Y0, 2) - n_hist + 1):size(Y0, 2)))
             DataICSpec(Y0_hist, z0_mat)
         else
@@ -384,7 +384,7 @@ function _resolve_phase_y0(dyn::PhaseDynamics, Z, y0, rng::Random.AbstractRNG)
     end
 end
 
-# Override the phase rows of u0.Z_buf with z0 (P × Δt_max), skipping NaN entries.
+# Override the phase rows of u0.Z_buf with z0 (P × dt_max), skipping NaN entries.
 # Works for DataDynamics/PhaseDynamics (all rows are phase) and ExtendedDataDynamics
 # (last P rows are phase).
 function _apply_z0!(::Dynamics{F, P}, u0, z0::AbstractMatrix{F}) where {F, P}

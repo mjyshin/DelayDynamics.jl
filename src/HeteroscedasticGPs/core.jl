@@ -71,14 +71,14 @@ _to_colmajor_y(v::AbstractVector{<:Real}) = reshape(v, 1, length(v))
 build_prior(k::Kernel, θ::NamedTuple) = GP(θ.m, θ.σ^2 * with_lengthscale(k, θ.l))
 
 function build_post(
-        k::Kernel, θ::NamedTuple, X::ColVecs, y::AbstractVector{<:Real}, δ::Real)
+        k::Kernel, θ::NamedTuple, X::ColVecs, y::AbstractVector{<:Real}, jitter::Real)
     ρ_prior = build_prior(k, θ)
-    posterior(ρ_prior(X, θ.ϵ^2 + δ), y)
+    posterior(ρ_prior(X, θ.ϵ^2 + jitter), y)
 end
 
-function loss(k::Kernel, θ::NamedTuple, X::ColVecs, y::AbstractVector{<:Real}, δ::Real)
+function loss(k::Kernel, θ::NamedTuple, X::ColVecs, y::AbstractVector{<:Real}, jitter::Real)
     ρ_prior = build_prior(k, θ)
-    -logpdf(ρ_prior(X, θ.ϵ^2 + δ), y)    # negative log marginal likelihood
+    -logpdf(ρ_prior(X, θ.ϵ^2 + jitter), y)    # negative log marginal likelihood
 end
 
 ## Hyperparameter optimization ##
@@ -120,31 +120,31 @@ default_g_tol(n::Integer) = min(4.0e-5 * sqrt(n), 1.0e-2)
 # catching a hung fit mid-run: the live backtrace sat inside `_chol!`, reached
 # through ForwardDiff's `vector_mode_gradient!` — see git history around
 # 2026-07-03 for the incident.
-# Other reverse-mode backends work through the `backend` keyword, e.g. `using Mooncake`
-# then `backend = AutoMooncake(; config = nothing)`. Mooncake fits ran 1.3× faster once
+# Other reverse-mode backends work through the `autodiff` keyword, e.g. `using Mooncake`
+# then `autodiff = AutoMooncake(; config = nothing)`. Mooncake fits ran 1.3× faster once
 # compiled but compile per new argument-type signature (~10 s each), so it is not the
 # default.
-const default_backend = AutoZygote()
+const default_autodiff = AutoZygote()
 
 function optimize_loss(
         loss,
-        θ_init;
+        init_params;
         optimizer = default_optimizer,
-        backend = default_backend,
+        autodiff = default_autodiff,
         iterations = default_options.iterations,
         g_tol = default_options.g_tol,
         show_trace = default_options.show_trace
 )
     options = Optim.Options(; iterations = iterations, g_tol = g_tol, show_trace = show_trace)
 
-    θ_flat_init, unflatten = ParameterHandling.value_flatten(θ_init)
+    θ_flat_init, unflatten = ParameterHandling.value_flatten(init_params)
     loss_packed = loss ∘ unflatten
 
-    extras = DifferentiationInterface.prepare_gradient(loss_packed, backend, θ_flat_init)
+    extras = DifferentiationInterface.prepare_gradient(loss_packed, autodiff, θ_flat_init)
 
     function fg!(F, G, x)
         if G !== nothing
-            val, grad = DifferentiationInterface.value_and_gradient(loss_packed, extras, backend, x)
+            val, grad = DifferentiationInterface.value_and_gradient(loss_packed, extras, autodiff, x)
             G .= grad
             return F !== nothing ? val : nothing
         elseif F !== nothing
@@ -157,7 +157,7 @@ function optimize_loss(
             # backtracking. It is not a reason to abort the whole optimization. Catching
             # it here and returning Inf lets BackTracking shrink the step and keep
             # searching. Otherwise the exception would propagate out to
-            # `_fit_with_jitter` and force a full restart from θ_init at coarser jitter.
+            # `_fit_with_jitter` and force a full restart from init_params at coarser jitter.
             # It is safe to catch inside this closure, unlike the G!==nothing branch,
             # because no AD runs on this path.
             return try
@@ -176,38 +176,38 @@ end
 ## Jitter retry helper ##
 
 """
-    _fit_with_jitter(builder, δ_start, δ_max) -> (result, δ_used)
+    _fit_with_jitter(builder, δ_start, max_jitter) -> (result, δ_used)
 
-Call `builder(δ)` with increasing jitter until it succeeds (Cholesky does not
-throw `PosDefException`) or the jitter exceeds `δ_max`. Non-Cholesky exceptions
+Call `builder(jitter)` with increasing jitter until it succeeds (Cholesky does not
+throw `PosDefException`) or the jitter exceeds `max_jitter`. Non-Cholesky exceptions
 are re-thrown immediately.
 
 This was originally written for retrying a Cholesky-dependent GP *fit*. `builder`
 is generic: its try/catch wraps the entire call, not just a posterior construction.
 This lets it also retry a Cholesky-dependent posterior *sample* —
-`builder(δ) = rand(rng, gp(X, δ))`. See `_indep_rand` in `multi/predict.jl` and
+`builder(jitter) = rand(rng, gp(X, jitter))`. See `_indep_rand` in `multi/predict.jl` and
 `_dec_gp_rand` in `decoding/predict.jl`.
 """
-function _fit_with_jitter(builder, δ_start::Real, δ_max::Real)
-    # Use `oftype(δ_max, ...)`, not `float(...)` or a bare `1.0e-9` literal. If the
-    # caller already narrowed δ_max to the working precision (e.g. Float32), δ stays
+function _fit_with_jitter(builder, δ_start::Real, max_jitter::Real)
+    # Use `oftype(max_jitter, ...)`, not `float(...)` or a bare `1.0e-9` literal. If the
+    # caller already narrowed max_jitter to the working precision (e.g. Float32), jitter stays
     # in that precision. Otherwise it silently promotes to Float64.
-    δ = oftype(δ_max, δ_start)
-    while δ ≤ δ_max
+    jitter = oftype(max_jitter, δ_start)
+    while jitter ≤ max_jitter
         try
-            return builder(δ), δ
+            return builder(jitter), jitter
         catch e
             e isa LinearAlgebra.PosDefException || rethrow(e)
             # Multiply by 10 each retry. Treat exact zero as unset and use 1e-9 instead.
             # This matches the `δ_start` default below and AbstractGPs.jl's own
             # convention for a jitter value chosen "to avoid numerical issues" (e.g.
             # `SamplePlot`'s `gp(x, 1e-9)`).
-            δ = δ > 0 ? δ * 10 : oftype(δ_max, 1.0e-9)
+            jitter = jitter > 0 ? jitter * 10 : oftype(max_jitter, 1.0e-9)
         end
     end
-    error("Cholesky decomposition failed at all jitter levels up to δ_max=$δ_max. " *
-          "δ_max is a user-configurable keyword on `fit`/`Propagator`/`PhaseValuePropagator`/" *
-          "`JointPhasePropagator` (default 1e-3) — consider passing a larger δ_max if this persists.")
+    error("Cholesky decomposition failed at all jitter levels up to max_jitter=$max_jitter. " *
+          "max_jitter is a user-configurable keyword on `fit`/`Propagator`/`PhaseValuePropagator`/" *
+          "`JointPhasePropagator` (default 1e-3) — consider passing a larger max_jitter if this persists.")
 end
 
 """
@@ -219,7 +219,7 @@ outside its training manifold: the predicted noise variance clamps to exactly ze
 (see [`moment_to_noise_var`](@ref)), while the posterior covariance is a hair negative
 from floating-point roundoff.
 
-This reuses the fit-time `δ_max` default (`1e-3`). Both bound the same kind of additive
+This reuses the fit-time `max_jitter` default (`1e-3`). Both bound the same kind of additive
 diagonal loading needed to recover positive-definiteness, on the same standardized-target
 scale established at fit time. This applies the same way whether the query is a single
 point (N=1, the common autoregressive-rollout case) or a larger N-point batch (e.g.

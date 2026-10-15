@@ -25,10 +25,10 @@ function _indep_mean_and_var(fgp::FiniteMOGP)
 end
 function _indep_rand(rng::Random.AbstractRNG, fgp::FiniteMOGP)
     T = eltype(fgp.X)
-    δ_max = T(default_sample_δmax)
+    max_jitter = T(default_sample_δmax)
     stack(
         begin
-            samp, δ_used = _fit_with_jitter(zero(T), δ_max) do δ_curr
+            samp, δ_used = _fit_with_jitter(zero(T), max_jitter) do δ_curr
                 rand(rng, m(ColVecs(fgp.X), δ_curr))
             end
             δ_used > 0 &&

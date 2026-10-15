@@ -16,7 +16,7 @@ using Test
     y_sss = StateSpaceSet(y_raw')
     # Full iterations: the aggregator-flip test needs a well-fitted correlation
     prop_v = DataValuePropagator(
-        z_sss, y_sss; Δt = 1, correlate = ResidualCopula(), noise = Homoscedastic())
+        z_sss, y_sss; dt = 1, correlate = ResidualCopula(), noise = Homoscedastic())
 
     @testset "DataValuePropagator correlate=ResidualCopula() — types and shapes" begin
         prop = prop_v
@@ -47,7 +47,7 @@ using Test
 
     @testset "JointDataPropagator correlate=ResidualCopula() — types and shapes" begin
         prop = JointDataPropagator(
-            z_sss, y_sss; Δt = 1, correlate = ResidualCopula(),
+            z_sss, y_sss; dt = 1, correlate = ResidualCopula(),
             noise = Homoscedastic(), iterations = 5)
         @test prop isa JointDataPropagator
         @test size(prop) == (2, 3, 1)
@@ -66,7 +66,7 @@ using Test
     @testset "correlate=ResidualCopula() routes to the coupled GP via Propagator dispatcher" begin
         prop = Propagator(z_sss, y_sss;
             correlate = ResidualCopula(), prop_mode = ValueMode(),
-            Δt = 1, noise = Homoscedastic(), iterations = 5)
+            dt = 1, noise = Homoscedastic(), iterations = 5)
         @test prop isa DataValuePropagator
         @test isempty(prop.vars_independent)
         @test size(prop) == (2, 3, 1)
@@ -75,7 +75,7 @@ using Test
     @testset "correlate=nothing routes to indep via Propagator dispatcher" begin
         prop = Propagator(z_sss, y_sss;
             correlate = nothing, prop_mode = ValueMode(),
-            Δt = 1, noise = Homoscedastic(), iterations = 5)
+            dt = 1, noise = Homoscedastic(), iterations = 5)
         @test prop isa DataValuePropagator
         @test isempty(prop.vars_correlated)
         @test !isempty(prop.vars_independent)
@@ -83,7 +83,7 @@ using Test
 
     @testset "pratio < 1 — dropped components kept" begin
         prop = DataValuePropagator(z_sss, y_sss;
-            Δt = 1, correlate = ResidualPCA(pratio = 0.8), noise = Homoscedastic(), iterations = 5)
+            dt = 1, correlate = ResidualPCA(pratio = 0.8), noise = Homoscedastic(), iterations = 5)
         gp = prop.gps_correlated[1]
         @test size(gp.W, 2) < 3
         @test size(gp.W_res, 2) == 3 - size(gp.W, 2)
@@ -150,7 +150,7 @@ using Test
 
     @testset "JointPhasePropagator correlate=ResidualCopula()" begin
         prop = JointPhasePropagator(
-            z_sss; Δt = 1, correlate = ResidualCopula(), noise = Homoscedastic(), iterations = 5)
+            z_sss; dt = 1, correlate = ResidualCopula(), noise = Homoscedastic(), iterations = 5)
         @test prop isa JointPhasePropagator
         @test prop isa AbstractPhasePropagator
         @test size(prop) == (2, 2, 1)

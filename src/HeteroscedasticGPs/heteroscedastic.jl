@@ -15,14 +15,15 @@ abstract type AbstractHeteroscedasticGP{T <: AbstractFloat} <: GaussianProcess{T
 ## Shared het primitives ##
 
 function build_het_post(
-        k::Kernel, θ::NamedTuple, X::ColVecs, y::AbstractVector{<:Real}, δ::Real)
+        k::Kernel, θ::NamedTuple, X::ColVecs, y::AbstractVector{<:Real}, jitter::Real)
     ρ_prior = build_prior(k, θ)
-    posterior(ρ_prior(X, Diagonal(θ.ϵ .^ 2 .+ δ)), y)
+    posterior(ρ_prior(X, Diagonal(θ.ϵ .^ 2 .+ jitter)), y)
 end
 
-function het_loss(k::Kernel, θ::NamedTuple, X::ColVecs, y::AbstractVector{<:Real}, δ::Real)
+function het_loss(
+        k::Kernel, θ::NamedTuple, X::ColVecs, y::AbstractVector{<:Real}, jitter::Real)
     ρ_prior = build_prior(k, θ)
-    -logpdf(ρ_prior(X, Diagonal(θ.ϵ .^ 2 .+ δ)), y)
+    -logpdf(ρ_prior(X, Diagonal(θ.ϵ .^ 2 .+ jitter)), y)
 end
 
 """

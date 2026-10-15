@@ -9,11 +9,11 @@ using Test
     P, D, N = 3, 4, 80
     z_sss = StateSpaceSet(randn(N, P))
     y_sss = StateSpaceSet(randn(N, D))
-    Δt = [1]
+    dt = [1]
     # Shared fits: Delta propagators with one lag and with two lags
-    pd1 = DataDeltaPropagator(z_sss, y_sss; Δt, noise = Homoscedastic(), iterations = 5)
+    pd1 = DataDeltaPropagator(z_sss, y_sss; dt, noise = Homoscedastic(), iterations = 5)
     pd2 = DataDeltaPropagator(
-        z_sss, y_sss; Δt = [1, 2], noise = Homoscedastic(), iterations = 5)
+        z_sss, y_sss; dt = [1, 2], noise = Homoscedastic(), iterations = 5)
 
     @testset "DataDeltaPropagator — pure indep (default)" begin
         pd = pd1
@@ -23,8 +23,8 @@ using Test
         @test isempty(pd.vars_correlated)
         @test pd.vars_independent == collect(1:D)
 
-        Z_past = randn(P, length(Δt))
-        Y_past = randn(D, length(Δt))
+        Z_past = randn(P, length(dt))
+        Y_past = randn(D, length(dt))
         fp = pd(ColVecs(Z_past))
         @test fp isa FiniteDataPropagator
         out = rand(fp, ColVecs(Y_past))
@@ -46,15 +46,15 @@ using Test
         P1, D1, N1 = 1, 1, 80
         z1_sss = StateSpaceSet(randn(N1, P1))
         y1_sss = StateSpaceSet(randn(N1, D1))
-        Δt1 = [1]
+        dt1 = [1]
 
         pd_s = DataDeltaPropagator(
-            z1_sss, y1_sss; Δt = Δt1, noise = Homoscedastic(), iterations = 5)
+            z1_sss, y1_sss; dt = dt1, noise = Homoscedastic(), iterations = 5)
         @test isempty(pd_s.vars_correlated)
         @test pd_s.vars_independent == [1]
 
-        Z1_past = randn(P1, length(Δt1))
-        Y1_past = randn(D1, length(Δt1))
+        Z1_past = randn(P1, length(dt1))
+        Y1_past = randn(D1, length(dt1))
         fp1 = pd_s(ColVecs(Z1_past))
         out = rand(fp1, ColVecs(Y1_past))
         @test length(out) == 1
@@ -67,12 +67,12 @@ using Test
     end
 
     @testset "DataValuePropagator — pure indep" begin
-        pv = DataValuePropagator(z_sss, y_sss; Δt, noise = Homoscedastic(), iterations = 5)
+        pv = DataValuePropagator(z_sss, y_sss; dt, noise = Homoscedastic(), iterations = 5)
         @test pv isa DataValuePropagator
         @test pv isa AbstractDataPropagator
         @test isempty(pv.vars_correlated)
 
-        fp = pv(ColVecs(randn(P, length(Δt))))
+        fp = pv(ColVecs(randn(P, length(dt))))
         out = rand(fp)
         @test length(out) == 1
         @test dimension(out) == D
@@ -89,7 +89,7 @@ using Test
     @testset "DataDeltaPropagator — mixed indep+PCA" begin
         corr_sel = [1, 2]
         pd_mix = DataDeltaPropagator(
-            z_sss, y_sss; Δt, correlate = corr_sel => ResidualPCA(),
+            z_sss, y_sss; dt, correlate = corr_sel => ResidualPCA(),
             noise = Homoscedastic(), iterations = 5
         )
         @test pd_mix isa DataDeltaPropagator
@@ -97,8 +97,8 @@ using Test
         @test pd_mix.vars_independent == setdiff(collect(1:D), corr_sel)
         @test pd_mix.vars_propagated == collect(1:D)
 
-        fp = pd_mix(ColVecs(randn(P, length(Δt))))
-        out = rand(fp, ColVecs(randn(D, length(Δt))))
+        fp = pd_mix(ColVecs(randn(P, length(dt))))
+        out = rand(fp, ColVecs(randn(D, length(dt))))
         @test length(out) == 1
         @test dimension(out) == D
         @test all(isfinite, out[1])
@@ -106,7 +106,7 @@ using Test
 
     @testset "correlate degenerate and invalid rows" begin
         # Explicit correlate rows must be ≥2 outputs of the model
-        corr_kw = (; Δt, noise = Homoscedastic(), iterations = 5)
+        corr_kw = (; dt, noise = Homoscedastic(), iterations = 5)
         @test_throws "at least 2 rows" DataDeltaPropagator(
             z_sss, y_sss; correlate = [2] => ResidualPCA(), corr_kw...)
         @test_throws "not among the data propagator rows" DataDeltaPropagator(
@@ -115,7 +115,7 @@ using Test
 
         # A spec over a single-output model falls back to independent
         pd_v3 = DataDeltaPropagator(
-            z_sss, y_sss; Δt, propagate = [3], correlate = ResidualCopula(),
+            z_sss, y_sss; dt, propagate = [3], correlate = ResidualCopula(),
             noise = Homoscedastic(), iterations = 5)
         @test isempty(pd_v3.vars_correlated)
         @test pd_v3.vars_independent == [3]
@@ -128,13 +128,13 @@ using Test
     end
 
     @testset "JointDataPropagator" begin
-        jp = JointDataPropagator(z_sss, y_sss; Δt, noise = Homoscedastic(), iterations = 5)
+        jp = JointDataPropagator(z_sss, y_sss; dt, noise = Homoscedastic(), iterations = 5)
         @test jp isa JointDataPropagator
         @test jp isa AbstractDataPropagator
         @test jp.vars_propagated == collect(1:D)
 
-        fp_j = jp(ColVecs(randn(P, length(Δt))))
-        Y_past = randn(D, length(Δt))
+        fp_j = jp(ColVecs(randn(P, length(dt))))
+        Y_past = randn(D, length(dt))
         out = rand(fp_j, ColVecs(Y_past))
         @test length(out) == 1
         @test dimension(out) == D
@@ -193,8 +193,8 @@ using Test
 
         # rollout-shaped call: Z_ext = vcat(std(y), z), sized Pe = P + D
         Pe = P + D
-        Z_ext_past = randn(Pe, length(Δt))
-        Y_past = randn(D, length(Δt))
+        Z_ext_past = randn(Pe, length(dt))
+        Y_past = randn(D, length(dt))
         fp = p_joint(ColVecs(Z_ext_past))
         out = rand(fp, ColVecs(Y_past))
         @test length(out) == 1
@@ -321,29 +321,29 @@ using Test
 
     @testset "Variable selection" begin
         pd = DataDeltaPropagator(
-            z_sss, y_sss; Δt, propagate = [1, 3], noise = Homoscedastic(), iterations = 5)
+            z_sss, y_sss; dt, propagate = [1, 3], noise = Homoscedastic(), iterations = 5)
         @test pd.vars_propagated == [1, 3]
 
-        fp = pd(ColVecs(randn(P, length(Δt))))
+        fp = pd(ColVecs(randn(P, length(dt))))
         # Y must have enough rows to cover max(prop.vars_propagated)=3; use full D=4 here
-        out = rand(fp, ColVecs(randn(D, length(Δt))); idxs = 1)
+        out = rand(fp, ColVecs(randn(D, length(dt))); idxs = 1)
         @test length(out) == 1
         @test dimension(out) == 1
 
         @test_throws "propagate must be a subset of the rows of y, got [5]" DataDeltaPropagator(
-            z_sss, y_sss; Δt, propagate = 5, noise = Homoscedastic(), iterations = 5)
+            z_sss, y_sss; dt, propagate = 5, noise = Homoscedastic(), iterations = 5)
         @test_throws "extend_phase must be a subset of the rows of y, got [9]" Propagator(
             z_sss, y_sss; extend_phase = 9, noise = Homoscedastic(), iterations = 5)
     end
 
     @testset "PhaseDeltaPropagator — pure indep" begin
-        pp = PhaseDeltaPropagator(z_sss; Δt, noise = Homoscedastic(), iterations = 5)
+        pp = PhaseDeltaPropagator(z_sss; dt, noise = Homoscedastic(), iterations = 5)
         @test pp isa PhaseDeltaPropagator
         @test pp isa AbstractPhasePropagator
         @test isempty(pp.vars_correlated)
         @test pp.vars_independent == collect(1:P)
 
-        fp_p = pp(ColVecs(randn(P, length(Δt))))
+        fp_p = pp(ColVecs(randn(P, length(dt))))
         z_new = rand(fp_p)
         @test length(z_new) == 1
         @test dimension(z_new) == P
@@ -354,11 +354,11 @@ using Test
     # "JointPhasePropagator corr=ResidualCopula()".
 
     @testset "JointPhasePropagator" begin
-        jp = JointPhasePropagator(z_sss; Δt, noise = Homoscedastic(), iterations = 5)
+        jp = JointPhasePropagator(z_sss; dt, noise = Homoscedastic(), iterations = 5)
         @test jp isa JointPhasePropagator
         @test jp isa AbstractPhasePropagator
 
-        fp_p = jp(ColVecs(randn(P, length(Δt))))
+        fp_p = jp(ColVecs(randn(P, length(dt))))
         z_new = rand(fp_p)
         @test length(z_new) == 1
         @test dimension(z_new) == P
@@ -376,7 +376,7 @@ using Test
 
     @testset "mean_and_var — multiple lags" begin
         pd = DataValuePropagator(
-            z_sss, y_sss; Δt = [1, 2], noise = Homoscedastic(), iterations = 5)
+            z_sss, y_sss; dt = [1, 2], noise = Homoscedastic(), iterations = 5)
         fp = pd(randn(P, 2))
         μ, σ² = mean_and_var(fp)
         @test size(Matrix(μ)) == (1, D)
@@ -385,10 +385,10 @@ using Test
     end
 
     @testset "Aggregator dispatch" begin
-        Δt2 = [1, 2]
+        dt2 = [1, 2]
 
-        fp = pd2(ColVecs(randn(P, length(Δt2))))
-        Y_past = ColVecs(randn(D, length(Δt2)))
+        fp = pd2(ColVecs(randn(P, length(dt2))))
+        Y_past = ColVecs(randn(D, length(dt2)))
         out_mix = rand(fp, Y_past; aggregator = Mixture())
         out_mm = rand(fp, Y_past; aggregator = MomentMatching())
         out_wb = rand(fp, Y_past; aggregator = Wasserstein())
@@ -399,8 +399,8 @@ using Test
         @test_throws TypeError rand(fp, Y_past; aggregator = mean)
 
         jp = JointDataPropagator(
-            z_sss, y_sss; Δt = Δt2, noise = Homoscedastic(), iterations = 5)
-        fp_j = jp(ColVecs(randn(P, length(Δt2))))
+            z_sss, y_sss; dt = dt2, noise = Homoscedastic(), iterations = 5)
+        fp_j = jp(ColVecs(randn(P, length(dt2))))
         out_j_mix = rand(fp_j, Y_past; aggregator = Mixture())
         out_j_mm = rand(fp_j, Y_past; aggregator = MomentMatching())
         out_j_wb = rand(fp_j, Y_past; aggregator = Wasserstein())
@@ -408,8 +408,8 @@ using Test
         @test all(isfinite, out_j_mm[1])
         @test all(isfinite, out_j_wb[1])
 
-        pp = PhaseDeltaPropagator(z_sss; Δt = Δt2, noise = Homoscedastic(), iterations = 5)
-        fp_p = pp(ColVecs(randn(P, length(Δt2))))
+        pp = PhaseDeltaPropagator(z_sss; dt = dt2, noise = Homoscedastic(), iterations = 5)
+        fp_p = pp(ColVecs(randn(P, length(dt2))))
         z_mix = rand(fp_p; aggregator = Mixture())
         z_mm = rand(fp_p; aggregator = MomentMatching())
         z_wb = rand(fp_p; aggregator = Wasserstein())
@@ -417,8 +417,8 @@ using Test
         @test all(isfinite, z_mm[1])
         @test all(isfinite, z_wb[1])
 
-        jpp = JointPhasePropagator(z_sss; Δt = Δt2, noise = Homoscedastic(), iterations = 5)
-        fp_jp = jpp(ColVecs(randn(P, length(Δt2))))
+        jpp = JointPhasePropagator(z_sss; dt = dt2, noise = Homoscedastic(), iterations = 5)
+        fp_jp = jpp(ColVecs(randn(P, length(dt2))))
         zj_mix = rand(fp_jp; aggregator = Mixture())
         zj_mm = rand(fp_jp; aggregator = MomentMatching())
         zj_wb = rand(fp_jp; aggregator = Wasserstein())
@@ -448,13 +448,13 @@ using Test
 
     @testset "constructor validation" begin
         # Propagator(z, y; ...) always derives a disjoint vars_independent/vars_correlated and a
-        # sorted/deduped Δt internally, so these invariants can only be violated by calling
+        # sorted/deduped dt internally, so these invariants can only be violated by calling
         # the 5-arg positional constructor directly — still worth guarding since it's
         # public API. (The vars/D consistency check is not independently reachable this
         # way: vars is always re-derived as sort(union(vars_independent, vars_correlated)) before it
         # gets there, so it can never be unsorted/mismatched at that point.)
         pd_c1 = DataDeltaPropagator(
-            z_sss, y_sss; Δt = [1], correlate = ResidualCopula(),
+            z_sss, y_sss; dt = [1], correlate = ResidualCopula(),
             noise = Homoscedastic(), iterations = 5)
         gi1, gc1 = pd1.gps_independent, pd_c1.gps_correlated   # length-1 (K=1)
         gi2 = pd2.gps_independent                        # length-2 (K=2)
@@ -465,15 +465,15 @@ using Test
         @test_throws DimensionMismatch DataDeltaPropagator(
             gi1, nothing, collect(1:D), Int[], [1, 2])     # K=2 but only 1 gps_independent
         @test_throws ArgumentError DataDeltaPropagator(
-            gi2, nothing, collect(1:D), Int[], [2, 1])     # unsorted Δt
+            gi2, nothing, collect(1:D), Int[], [2, 1])     # unsorted dt
         @test_throws ArgumentError DataDeltaPropagator(
-            gi2, nothing, collect(1:D), Int[], [1, 1])     # duplicate Δt
+            gi2, nothing, collect(1:D), Int[], [1, 1])     # duplicate dt
     end
 
     @testset "var()/mean_and_var() aggregator consistency" begin
-        Δt2 = [1, 2]
-        fp = pd2(ColVecs(randn(P, length(Δt2))))
-        Y_past = ColVecs(randn(D, length(Δt2)))
+        dt2 = [1, 2]
+        fp = pd2(ColVecs(randn(P, length(dt2))))
+        Y_past = ColVecs(randn(D, length(dt2)))
 
         σ²_gm = var(fp; aggregator = Mixture())
         σ²_mm = var(fp; aggregator = MomentMatching())

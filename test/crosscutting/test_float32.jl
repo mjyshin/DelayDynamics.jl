@@ -43,7 +43,7 @@ using AbstractGPs: ColVecs
         for (noise, corr) in zip(noises, corrs)
             propagator = Propagator(
                 emb_t, y_sss; prop_mode = JointMode(), extend_phase = true,
-                propagate = 1:2, Δt = 1, noise = noise, correlate = corr
+                propagate = 1:2, dt = 1, noise = noise, correlate = corr
             )
             dyn = Dynamics(emb_t, propagator)
             sol = solve(DiscreteProblem(dyn, y_sss, 4))

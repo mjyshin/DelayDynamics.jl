@@ -79,7 +79,7 @@ _propmode(::PhaseValuePropagator) = ValueMode
 #
 # _fill_normals!: places D_gp Normals into the right rows of a D×j out matrix.
 # _collect_normals: builds the D×length(lags) Normal matrix from a propagator, querying
-# a GP only at `lags` (indices into `Z`/`prop.Δt`) — `lags` defaults to all of them, but
+# a GP only at `lags` (indices into `Z`/`prop.dt`) — `lags` defaults to all of them, but
 # every caller that can see a NaN lag passes the pre-filtered subset from
 # `_collect_valid_normals` below instead, so a GP is never queried with missing data.
 
@@ -107,7 +107,7 @@ end
     _collect_normals(prop, Z, lags = axes(Z, 2)) -> Matrix{Normal}
 
 Build the `D × length(lags)` `Normal` matrix from `prop`, querying a GP at each of
-`lags` (indices into `Z`/`prop.Δt`).
+`lags` (indices into `Z`/`prop.dt`).
 """
 function _collect_normals(
         prop::Union{DataDeltaPropagator, DataValuePropagator},
@@ -409,11 +409,11 @@ end
 # Normals (whichever of the two propagate it) via the aggregator-invariant mean formula.
 function _joint_mean_vec(
         prop, Z::AbstractMatrix, Ym::AbstractMatrix, vars_selected, T::Type)
-    Δt_delta = prop.Δt .∈ Ref(prop.delta.Δt)
-    Δt_value = prop.Δt .∈ Ref(prop.value.Δt)
+    dt_delta = prop.dt .∈ Ref(prop.delta.dt)
+    dt_value = prop.dt .∈ Ref(prop.value.dt)
     𝒩_delta = _collect_valid_normals(
-        prop.delta, Z[:, Δt_delta], Ym[prop.delta.vars_propagated, Δt_delta])
-    𝒩_value = _collect_valid_normals(prop.value, Z[:, Δt_value])
+        prop.delta, Z[:, dt_delta], Ym[prop.delta.vars_propagated, dt_delta])
+    𝒩_value = _collect_valid_normals(prop.value, Z[:, dt_value])
     out = Vector{T}(undef, length(vars_selected))
     @inbounds for (k, v) in enumerate(vars_selected)
         d_idx = findfirst(==(v), prop.delta.vars_propagated)
@@ -430,10 +430,10 @@ end
 # var, same combining shape as `_joint_mean_vec` but no `y`/offset (variance is
 # translation-invariant, so DeltaMode's offset doesn't affect it).
 function _joint_var_vec(prop, Z::AbstractMatrix, vars_selected, T::Type, aggregator)
-    Δt_delta = prop.Δt .∈ Ref(prop.delta.Δt)
-    Δt_value = prop.Δt .∈ Ref(prop.value.Δt)
-    𝒩_delta = _collect_valid_normals(prop.delta, Z[:, Δt_delta])
-    𝒩_value = _collect_valid_normals(prop.value, Z[:, Δt_value])
+    dt_delta = prop.dt .∈ Ref(prop.delta.dt)
+    dt_value = prop.dt .∈ Ref(prop.value.dt)
+    𝒩_delta = _collect_valid_normals(prop.delta, Z[:, dt_delta])
+    𝒩_value = _collect_valid_normals(prop.value, Z[:, dt_value])
     out = Vector{T}(undef, length(vars_selected))
     @inbounds for (k, v) in enumerate(vars_selected)
         d_idx = findfirst(==(v), prop.delta.vars_propagated)
@@ -447,10 +447,10 @@ function _joint_var_vec(prop, Z::AbstractMatrix, vars_selected, T::Type, aggrega
     return out
 end
 
-function _rand_joint(rng, prop, Z, Δt_delta, Δt_value, Ym, vars_selected, T, ::Mixture)
-    zs_value = view(Z, :, Δt_value)
-    zs_delta = view(Z, :, Δt_delta)
-    Kv = sum(Δt_value)
+function _rand_joint(rng, prop, Z, dt_delta, dt_value, Ym, vars_selected, T, ::Mixture)
+    zs_value = view(Z, :, dt_value)
+    zs_delta = view(Z, :, dt_delta)
+    Kv = sum(dt_value)
     valid_v = _valid_lag_cols(zs_value)
     valid_d = _finite_y_lags(_valid_lag_cols(zs_delta), Ym, prop.delta.vars_propagated)
     candidates = vcat(valid_v, Kv .+ valid_d)
@@ -472,10 +472,10 @@ function _rand_joint(rng, prop, Z, Δt_delta, Δt_value, Ym, vars_selected, T, :
     return out
 end
 function _rand_joint(
-        rng, prop, Z, Δt_delta, Δt_value, Ym, vars_selected, T, agg::AbstractGaussianAggregator)
+        rng, prop, Z, dt_delta, dt_value, Ym, vars_selected, T, agg::AbstractGaussianAggregator)
     𝒩_delta = _collect_valid_normals(
-        prop.delta, Z[:, Δt_delta], Ym[prop.delta.vars_propagated, Δt_delta])
-    𝒩_value = _collect_valid_normals(prop.value, Z[:, Δt_value])
+        prop.delta, Z[:, dt_delta], Ym[prop.delta.vars_propagated, dt_delta])
+    𝒩_value = _collect_valid_normals(prop.value, Z[:, dt_value])
     out = Vector{T}(undef, length(vars_selected))
     @inbounds for (k, v) in enumerate(vars_selected)
         d_idx = findfirst(==(v), prop.delta.vars_propagated)
@@ -500,9 +500,9 @@ function Base.rand(
     prop = fp.propagator
     vars_selected = intersect(prop.vars_propagated, idxs isa Int ? [idxs] : idxs)
     Ym = _to_colmajor(Y)
-    Δt_delta = prop.Δt .∈ Ref(prop.delta.Δt)
-    Δt_value = prop.Δt .∈ Ref(prop.value.Δt)
-    out = _rand_joint(rng, prop, fp.Z, Δt_delta, Δt_value, Ym, vars_selected, T, aggregator)
+    dt_delta = prop.dt .∈ Ref(prop.delta.dt)
+    dt_value = prop.dt .∈ Ref(prop.value.dt)
+    out = _rand_joint(rng, prop, fp.Z, dt_delta, dt_value, Ym, vars_selected, T, aggregator)
     return StateSpaceSet(reshape(out, 1, length(vars_selected)); warn = false)
 end
 
@@ -554,9 +554,9 @@ function Base.rand(
     prop = fp.propagator
     vars_selected = intersect(prop.vars_propagated, idxs isa Int ? [idxs] : idxs)
     Ym = _to_colmajor(Y)
-    Δt_delta = prop.Δt .∈ Ref(prop.delta.Δt)
-    Δt_value = prop.Δt .∈ Ref(prop.value.Δt)
-    out = _rand_joint(rng, prop, fp.Z, Δt_delta, Δt_value, Ym, vars_selected, T, aggregator)
+    dt_delta = prop.dt .∈ Ref(prop.delta.dt)
+    dt_value = prop.dt .∈ Ref(prop.value.dt)
+    out = _rand_joint(rng, prop, fp.Z, dt_delta, dt_value, Ym, vars_selected, T, aggregator)
     return StateSpaceSet(reshape(out, 1, length(vars_selected)); warn = false)
 end
 
@@ -722,10 +722,10 @@ end
 ## FinitePhasePropagator — JointPhasePropagator ##
 
 function _rand_joint_phase(
-        rng, prop, Z, Δt_delta, Δt_value, vars_out_delta, vars_out_value, T, P, ::Mixture)
-    zs_value = view(Z, :, Δt_value)
-    zs_delta = view(Z, :, Δt_delta)
-    Kv = sum(Δt_value)
+        rng, prop, Z, dt_delta, dt_value, vars_out_delta, vars_out_value, T, P, ::Mixture)
+    zs_value = view(Z, :, dt_value)
+    zs_delta = view(Z, :, dt_delta)
+    Kv = sum(dt_value)
     candidates = vcat(_valid_lag_cols(zs_value), Kv .+ _valid_lag_cols(zs_delta))
     isempty(candidates) && return fill(T(NaN), length(vars_out_value))
     idx = rand(rng, candidates)
@@ -738,11 +738,11 @@ function _rand_joint_phase(
         return samp
     end
 end
-function _rand_joint_phase(rng, prop, Z, Δt_delta, Δt_value, vars_out_delta,
+function _rand_joint_phase(rng, prop, Z, dt_delta, dt_value, vars_out_delta,
         vars_out_value, T, P, agg::AbstractGaussianAggregator)
     𝒩_delta = _collect_valid_normals(
-        prop.delta, Z[:, Δt_delta], Z[vars_out_delta, Δt_delta])
-    𝒩_value = _collect_valid_normals(prop.value, Z[:, Δt_value])
+        prop.delta, Z[:, dt_delta], Z[vars_out_delta, dt_delta])
+    𝒩_value = _collect_valid_normals(prop.value, Z[:, dt_value])
     out = Vector{T}(undef, length(vars_out_value))
     @inbounds for (k, v) in enumerate(vars_out_value)
         d_idx = findfirst(==(v), vars_out_delta)
@@ -765,12 +765,12 @@ function Base.rand(
     prop = fp.propagator
     vars_out_delta = sort(union(prop.delta.vars_independent, prop.delta.vars_correlated))
     vars_out_value = sort(union(prop.value.vars_independent, prop.value.vars_correlated))
-    Δt_delta = prop.Δt .∈ Ref(prop.delta.Δt)
-    Δt_value = prop.Δt .∈ Ref(prop.value.Δt)
+    dt_delta = prop.dt .∈ Ref(prop.delta.dt)
+    dt_value = prop.dt .∈ Ref(prop.value.dt)
     vars_selected = idxs isa Int ? (idxs:idxs) : idxs
 
     z_out = _rand_joint_phase(
-        rng, prop, fp.Z, Δt_delta, Δt_value, vars_out_delta, vars_out_value, T, P, aggregator)
+        rng, prop, fp.Z, dt_delta, dt_value, vars_out_delta, vars_out_value, T, P, aggregator)
     pos_selected = _phase_positions(vars_out_value, vars_selected)
     return StateSpaceSet(reshape(T.(z_out[pos_selected]), 1, length(vars_selected)); warn = false)
 end
@@ -790,11 +790,11 @@ function Statistics.mean(
     prop = fp.propagator
     vars_out_delta = sort(union(prop.delta.vars_independent, prop.delta.vars_correlated))
     vars_out_value = sort(union(prop.value.vars_independent, prop.value.vars_correlated))
-    Δt_delta = prop.Δt .∈ Ref(prop.delta.Δt)
-    Δt_value = prop.Δt .∈ Ref(prop.value.Δt)
+    dt_delta = prop.dt .∈ Ref(prop.delta.dt)
+    dt_value = prop.dt .∈ Ref(prop.value.dt)
     𝒩_delta = _collect_valid_normals(
-        prop.delta, fp.Z[:, Δt_delta], fp.Z[vars_out_delta, Δt_delta])
-    𝒩_value = _collect_valid_normals(prop.value, fp.Z[:, Δt_value])
+        prop.delta, fp.Z[:, dt_delta], fp.Z[vars_out_delta, dt_delta])
+    𝒩_value = _collect_valid_normals(prop.value, fp.Z[:, dt_value])
     vars_selected = idxs isa Int ? (idxs:idxs) : idxs
     _phase_positions(vars_out_value, vars_selected)   # throw for an unmodelled coordinate
     out = Vector{T}(undef, length(vars_selected))
@@ -818,10 +818,10 @@ function Statistics.var(
     prop = fp.propagator
     vars_out_delta = sort(union(prop.delta.vars_independent, prop.delta.vars_correlated))
     vars_out_value = sort(union(prop.value.vars_independent, prop.value.vars_correlated))
-    Δt_delta = prop.Δt .∈ Ref(prop.delta.Δt)
-    Δt_value = prop.Δt .∈ Ref(prop.value.Δt)
-    𝒩_delta = _collect_valid_normals(prop.delta, fp.Z[:, Δt_delta])
-    𝒩_value = _collect_valid_normals(prop.value, fp.Z[:, Δt_value])
+    dt_delta = prop.dt .∈ Ref(prop.delta.dt)
+    dt_value = prop.dt .∈ Ref(prop.value.dt)
+    𝒩_delta = _collect_valid_normals(prop.delta, fp.Z[:, dt_delta])
+    𝒩_value = _collect_valid_normals(prop.value, fp.Z[:, dt_value])
     vars_selected = idxs isa Int ? (idxs:idxs) : idxs
     _phase_positions(vars_out_value, vars_selected)   # throw for an unmodelled coordinate
     out = Vector{T}(undef, length(vars_selected))

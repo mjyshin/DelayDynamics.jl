@@ -25,7 +25,7 @@ end
 """
     predict(model::FixedBwDiffusionMap, X_new) -> Matrix{T}
 
-Nyström out-of-sample embedding. For each new point x̃: α-normalizes the Gaussian kernel
+Nyström out-of-sample embedding. For each new point x̃: alpha-normalizes the Gaussian kernel
 against training neighbors, row-normalizes to Markov weights, extends via:
 `ψ̃ₖ(x̃) = (1/λₖ) · Σᵢ p̃(xᵢ) · Ψₖ(xᵢ)`.
 Returns `n_out × m`.
@@ -65,19 +65,19 @@ function predict(
         nb = idx[i]
         dij = dist[i]
 
-        # K_ϵ(x̃,xⱼ) = exp(-‖x̃-xⱼ‖²/ϵ)
+        # K_ϵ(x̃,xⱼ) = exp(-‖x̃-xⱼ‖²/epsilon)
         # Coifman & Lafon (2006), §3, unnumbered isotropic kernel (p. 13).
         @simd for j in 1:k
-            k_vals[j] = exp(-T(dij[j])^2 / model.ϵ)
+            k_vals[j] = exp(-T(dij[j])^2 / model.epsilon)
         end
 
         # q_ϵ(x̃) = Σⱼ k_vals[j]
         # Coifman & Lafon (2006), §3.1 "Construction of the family of diffusions",
         # unnumbered step (2) (p. 14).
         q_new = sum(k_vals)
-        q_new_α = _floor_eps(q_new^model.α)
+        q_new_α = _floor_eps(q_new^model.alpha)
 
-        # K̃(x̃,xⱼ) = k(x̃,xⱼ)/(q_ϵ(x̃)^α·q_ϵ(xⱼ)^α), then row-normalize
+        # K̃(x̃,xⱼ) = k(x̃,xⱼ)/(q_ϵ(x̃)^alpha·q_ϵ(xⱼ)^alpha), then row-normalize
         # Coifman & Lafon (2006), §3.1 "Construction of the family of diffusions",
         # unnumbered steps (2)-(3) (p. 14).
         ksum = zero(T)
@@ -111,7 +111,7 @@ end
 Nyström out-of-sample embedding. For each new point x̃:
 1. Recomputes pilot density to find normalized bandwidth ρ(x̃).
 2. Evaluates main kernel and main density q(x̃).
-3. α-normalizes and row-normalizes to yield Markov weights.
+3. alpha-normalizes and row-normalizes to yield Markov weights.
 4. Extends via Nyström: ψ̃ₖ(x̃) = Σⱼ p̃(xⱼ)·Ψₖ(xⱼ) / (1 + (λₖ-1)·ρ(x̃)²).
 Returns `n_out × m`.
 
@@ -142,7 +142,7 @@ Two structural asymmetries, each individually correct, remain after the above:
   * **The `q₀` self-term.** A training point contributes its own `exp(0)=1` to the fit-time
     pilot density (BGH Eq. (A5) sums `l = 1…N` over the training set); a genuinely new
     point does not. In-sample and out-of-sample `q₀` at the *same* location therefore
-    differ by a relative `≈ 1/N_eff`, hence `ρ` by `≈ 1/(2k)` at `β = -1/2`. Small, but
+    differ by a relative `≈ 1/N_eff`, hence `ρ` by `≈ 1/(2k)` at `beta = -1/2`. Small, but
     systematic and one-signed. "Fixing" it either way would break agreement with one of
     the two papers.
 """
@@ -173,7 +173,7 @@ function predict(
     # query, i.e. O(m·n) for an all-duplicate query matrix.
     ρ0_floor = minimum(model.ρ0)
     # `q₀`'s `(2πϵ₀)^{-d/2}` prefactor is omitted here exactly as it is in `fit`: it
-    # cancels out of `ρ = q₀^β/ρ_mean`, and `model.ρ_mean` is stored un-prefactored to match.
+    # cancels out of `ρ = q₀^beta/ρ_mean`, and `model.ρ_mean` is stored un-prefactored to match.
     # Evaluating it in `T` was a live Float32 `Inf` hazard.
     n_train = size(model.X, 2)
     λᵗ = model.λ .^ model.t
@@ -222,20 +222,20 @@ function predict(
         end
         q0_new = _floor_eps(q0_new / (n_train * ρ0_new^model.d))
 
-        ρ_new = _floor_eps(q0_new^model.β / model.ρ_mean)
+        ρ_new = _floor_eps(q0_new^model.beta / model.ρ_mean)
 
         # 3. Main kernel against training neighbors
         for j in 1:k
             nb_j = nb_all[j]
-            k_vals[j] = exp(-d2_buf[j] / (4 * model.ϵ * ρ_new * model.ρ[nb_j]))
+            k_vals[j] = exp(-d2_buf[j] / (4 * model.epsilon * ρ_new * model.ρ[nb_j]))
         end
 
-        # 4. Main density q(x̃) and α-normalization
-        q_main_new_α = _floor_eps((sum(k_vals) / (ρ_new^model.d))^model.α)
+        # 4. Main density q(x̃) and alpha-normalization
+        q_main_new_α = _floor_eps((sum(k_vals) / (ρ_new^model.d))^model.alpha)
 
         ksum = zero(T)
         @simd for j in 1:k
-            # α-normalize: q(x̃)^α for out-of-sample, model.q_α[j] for training
+            # alpha-normalize: q(x̃)^alpha for out-of-sample, model.q_α[j] for training
             k_vals[j] /= (q_main_new_α * model.q_α[nb_all[j]])
             ksum += k_vals[j]
         end

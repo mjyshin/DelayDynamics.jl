@@ -295,9 +295,9 @@ Fit an [`Embedding`](@ref), then the parts `prop_space` needs, and compose them:
 ```julia
 Dynamics(y, d, τ = 1; prop_space = DataSpace(), reduce_delay = PCAReducer(),
          reduce_phase = nothing, transform = nothing, bound = nothing,
-         prop_mode = JointMode(), correlate_prop = nothing, Δt = 1,
-         noise = ImprovedMLHGP(), θ_init = NamedTuple(), kernel = Matern52Kernel(),
-         δ = 1e-9, δ_max = 1e-3, optimizer = nothing, backend = nothing,
+         prop_mode = JointMode(), correlate_prop = nothing, dt = 1,
+         noise = ImprovedMLHGP(), init_params = NamedTuple(), kernel = Matern52Kernel(),
+         jitter = 1e-9, max_jitter = 1e-3, optimizer = nothing, autodiff = nothing,
          iterations = 1_000, g_tol = nothing, show_trace = false)
 ```
 
@@ -306,10 +306,10 @@ Dynamics(y, d, τ = 1; prop_space = DataSpace(), reduce_delay = PCAReducer(),
   phase propagator and a decoder ([`PhaseDynamics`](@ref)).
 - `d`, `τ`, `reduce_delay`, `reduce_phase`, `transform`, `bound` → `Embedding`.
   The other parts inherit `transform`, so `y` is raw data and the dynamics returns raw data.
-- `prop_mode`, `Δt` → the [`Propagator`](@ref).
+- `prop_mode`, `dt` → the [`Propagator`](@ref).
 - `correlate_prop`: which propagator outputs to couple, as `Propagator`'s `correlate`.
   The outputs are data rows under `DataSpace` and phase coordinates under `PhaseSpace`.
-- `noise`, `θ_init`, `kernel`, `δ`, `δ_max`, `optimizer`, `backend`, `iterations`,
+- `noise`, `init_params`, `kernel`, `jitter`, `max_jitter`, `optimizer`, `autodiff`, `iterations`,
   `g_tol`, `show_trace` → every GP fit (the propagator, and the decoder).
 
 ## Keywords in `prop_space`
@@ -332,22 +332,23 @@ function Dynamics(
         bound = nothing,
         prop_mode::PropMode = JointMode(),
         correlate_prop = nothing,
-        Δt::Union{Int, AbstractVector{Int}} = 1,
+        dt::Union{Int, AbstractVector{Int}} = 1,
         noise::NoiseModel = ImprovedMLHGP(),
-        θ_init::NamedTuple = NamedTuple(),
+        init_params::NamedTuple = NamedTuple(),
         kernel::Kernel = Matern52Kernel(),
-        δ::Real = 1.0e-9,
-        δ_max::Real = 1.0e-3,
+        jitter::Real = 1.0e-9,
+        max_jitter::Real = 1.0e-3,
         optimizer = nothing,
-        backend = nothing,
+        autodiff = nothing,
         iterations::Int = 1_000,
         g_tol::Union{Nothing, Real} = nothing,
         show_trace::Bool = false
 )
     emb = Embedding(y, d, τ; transform, bound, reduce_delay, reduce_phase)
-    gp_kw = (; noise, θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol,
+    gp_kw = (; noise, init_params, kernel, jitter, max_jitter,
+        optimizer, autodiff, iterations, g_tol,
         show_trace)
-    return _fit_dynamics(prop_space, emb, y; prop_mode, correlate_prop, Δt, gp_kw...)
+    return _fit_dynamics(prop_space, emb, y; prop_mode, correlate_prop, dt, gp_kw...)
 end
 
 function _fit_dynamics(sp::DataSpace, emb::Embedding, y; prop_mode, correlate_prop, kw...)
@@ -357,8 +358,8 @@ function _fit_dynamics(sp::DataSpace, emb::Embedding, y; prop_mode, correlate_pr
 end
 
 function _fit_dynamics(
-        sp::PhaseSpace, emb::Embedding, y; prop_mode, correlate_prop, Δt, kw...)
-    propagator = Propagator(emb; prop_mode, correlate = correlate_prop, Δt, kw...)
+        sp::PhaseSpace, emb::Embedding, y; prop_mode, correlate_prop, dt, kw...)
+    propagator = Propagator(emb; prop_mode, correlate = correlate_prop, dt, kw...)
     decoder = Decoder(emb, y; decode = sp.decode, correlate = sp.correlate_dec, kw...)
     return Dynamics(emb, propagator, decoder)
 end

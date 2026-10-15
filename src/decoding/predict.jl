@@ -65,8 +65,8 @@ end
 function _dec_gp_rand(rng, gp::SOGaussianProcess, Z)
     _dec_pointwise(Z) && return _dec_point_rand(rng, gp, Z)
     T = eltype(gp)
-    δ_max = T(HeteroscedasticGPs.default_sample_δmax)
-    samp, δ_used = HeteroscedasticGPs._fit_with_jitter(zero(T), δ_max) do δ_curr
+    max_jitter = T(HeteroscedasticGPs.default_sample_δmax)
+    samp, δ_used = HeteroscedasticGPs._fit_with_jitter(zero(T), max_jitter) do δ_curr
         rand(rng, gp(ColVecs(Z), δ_curr))
     end
     δ_used > 0 && @debug "GP sample required jitter to avoid PosDefException" δ_used

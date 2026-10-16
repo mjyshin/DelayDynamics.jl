@@ -15,7 +15,7 @@
 # `prob_disc.p` carries a `DelayStepParams` with the model, runtime options, and
 # per-trajectory scratch buffers. Its `aggregator` is a `Mixture()` placeholder —
 # the struct needs a concrete one. A generic `solve(prob, alg)` that dispatches
-# past this file's methods (e.g. `solve(prob_disc, FunctionMap())`) steps with
+# past this file's methods (e.g. `solve(prob_disc, FunctionMap())` after `using OrdinaryDiffEq`) steps with
 # that placeholder and its shared cache.
 # `EnsembleProblem(...)` injects a `prob_func` that regenerates the cache per
 # trajectory, for thread safety.
@@ -86,14 +86,14 @@ end
 
 ## yt validation ##
 
-_vars_sampled(dyn::_DataDynamics) = _vars_propagated(dyn.propagator)
-_vars_sampled(dyn::_PhaseDynamics) = _vars_decoded(dyn.decoder)
+_vars_sampled(dyn::_DataDynamics) = vars_propagated(dyn.propagator)
+_vars_sampled(dyn::_PhaseDynamics) = vars_decoded(dyn.decoder)
 
 # Rows of the unfiltered phase-space state `y_last`: decoded rows and Seasonal clocks
 function _vars_reported(dyn::_PhaseDynamics)
     clocks = _vars_seasonal(dyn.embedding.encoder)
-    isempty(clocks) ? _vars_decoded(dyn.decoder) :
-    sort(union(_vars_decoded(dyn.decoder), clocks))
+    isempty(clocks) ? vars_decoded(dyn.decoder) :
+    sort(union(vars_decoded(dyn.decoder), clocks))
 end
 
 # Rows of `dyn`'s ambient buffer that its step does not sample (they come from `yt`)

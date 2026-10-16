@@ -23,7 +23,7 @@ using Test
         @test pd isa Propagator{
             <:Any, DeltaMode, DelayDynamics.DataOutput, DelayDynamics.PhaseInput}
         @test pd isa AbstractPropagator
-        @test DelayDynamics._vars_propagated(pd) == collect(1:D)
+        @test vars_propagated(pd) == collect(1:D)
         @test isempty(pd.predictor.vars_correlated)
         @test pd.predictor.vars_independent == collect(1:D)
 
@@ -104,7 +104,7 @@ using Test
             <:Any, DeltaMode, DelayDynamics.DataOutput, DelayDynamics.PhaseInput}
         @test pd_mix.predictor.vars_correlated == corr_sel
         @test pd_mix.predictor.vars_independent == setdiff(collect(1:D), corr_sel)
-        @test DelayDynamics._vars_propagated(pd_mix) == collect(1:D)
+        @test vars_propagated(pd_mix) == collect(1:D)
 
         fp = pd_mix(ColVecs(randn(P, length(dt))))
         out = rand(fp, ColVecs(randn(D, length(dt))))
@@ -146,7 +146,7 @@ using Test
             <:Propagator{
                 <:Any, DeltaMode, DelayDynamics.DataOutput, DelayDynamics.PhaseInput}}
         @test jp isa AbstractPropagator
-        @test DelayDynamics._vars_propagated(jp) == collect(1:D)
+        @test vars_propagated(jp) == collect(1:D)
 
         fp_j = jp(ColVecs(randn(P, length(dt))))
         Y_past = randn(D, length(dt))
@@ -249,7 +249,7 @@ using Test
 
         # Fully-reduced embedding: exact backward-compatible behavior
         @test DelayDynamics._vars_reduced(emb.encoder) == collect(1:D)
-        @test DelayDynamics._vars_extended(p_wrapped) == collect(1:D)
+        @test vars_extended(p_wrapped) == collect(1:D)
         @test size(p_wrapped)[1] == D + outdim(emb.encoder)
     end
 
@@ -296,7 +296,7 @@ using Test
             @test prop isa JointPropagator{<:Any,
                 <:Propagator{<:Any, DeltaMode, DelayDynamics.DataOutput,
                     <:DelayDynamics.ExtendedInput}}
-            @test DelayDynamics._vars_extended(prop) == [1, 3]
+            @test vars_extended(prop) == [1, 3]
             @test size(prop)[1] == 2 + outdim(emb_partial.encoder)
             # Not duplicated: strictly less than the old (buggy) dim_data + outdim total.
             @test size(prop)[1] < n_vars3 + outdim(emb_partial.encoder)
@@ -305,8 +305,8 @@ using Test
         @testset "extend_phase=true + unrelated propagate= (output selection) don't interfere" begin
             prop = Propagator(emb_partial, Yt3; prop_mode = DeltaMode(),
                 extend_phase = true, propagate = [2, 4], noise = Homoscedastic(), iterations = 5)
-            @test DelayDynamics._vars_extended(prop) == [1, 3]
-            @test DelayDynamics._vars_propagated(prop) == [2, 4]
+            @test vars_extended(prop) == [1, 3]
+            @test vars_propagated(prop) == [2, 4]
         end
 
         @testset "fully-unreduced embedding — extend_phase=true downgrades to a plain propagator" begin
@@ -324,7 +324,7 @@ using Test
                 <:Propagator{
                     <:Any, DeltaMode, DelayDynamics.DataOutput, DelayDynamics.PhaseInput}}
             @test DelayDynamics._input(prop) isa DelayDynamics.PhaseInput
-            @test DelayDynamics._vars_extended(prop) === nothing
+            @test vars_extended(prop) === nothing
             @test size(prop)[1] == outdim(emb_raw.encoder)
 
             dyn = Dynamics(emb_raw, prop)
@@ -343,10 +343,10 @@ using Test
         pd = Propagator(
             z_sss, y_sss; prop_mode = DeltaMode(), dt, propagate = [1, 3],
             noise = Homoscedastic(), iterations = 5)
-        @test DelayDynamics._vars_propagated(pd) == [1, 3]
+        @test vars_propagated(pd) == [1, 3]
 
         fp = pd(ColVecs(randn(P, length(dt))))
-        # Y must have enough rows to cover max(DelayDynamics._vars_propagated(prop))=3; use full D=4 here
+        # Y must have enough rows to cover max(vars_propagated(prop))=3; use full D=4 here
         out = rand(fp, ColVecs(randn(D, length(dt))); idxs = 1)
         @test length(out) == 1
         @test dimension(out) == 1

@@ -116,17 +116,17 @@ const DD = DelayDynamics
     @testset "propagate / decode / extend_phase" begin
         emb = Embedding(y, 3; transform = 2 => sea)
         prop = Propagator(emb, y; prop_mode = ValueMode(), gp_kw...)
-        @test DelayDynamics._vars_propagated(prop) == [1]
-        @test DD._vars_extended(prop) == [1]
+        @test vars_propagated(prop) == [1]
+        @test vars_extended(prop) == [1]
         @test_throws "Seasonal clocks" Propagator(emb, y; propagate = [1, 2], gp_kw...)
         dec = Decoder(emb, y; gp_kw...)
-        @test DelayDynamics._vars_decoded(dec) == [1]
+        @test vars_decoded(dec) == [1]
         @test_throws "Seasonal clocks" Decoder(emb, y; decode = 2, gp_kw...)
 
         # The clock is the only "reduced" variable: no extension
         e1 = Embedding(y, 1; transform = 2 => sea)
         p1 = Propagator(e1, y; gp_kw...)
-        @test DD._vars_extended(p1) === nothing
+        @test vars_extended(p1) === nothing
 
         # A propagator fit on z directly cannot sample the clock in a Dynamics
         praw = Propagator(emb.z, y; prop_mode = ValueMode(), gp_kw...)
@@ -195,7 +195,7 @@ const DD = DelayDynamics
         ts = [160.0, 161.0, 10.0, 11.0, 12.0]
         for mode in (ValueMode(), DeltaMode(), JointMode())
             prop = Propagator(emb; prop_mode = mode, gp_kw...)
-            @test DelayDynamics._vars_propagated(prop) ==
+            @test vars_propagated(prop) ==
                   setdiff(1:outdim(emb.encoder), rows)
             @test dimension(rand(prop(emb.z[end:end]))) == outdim(emb.encoder) - 2
             @test size(prop(emb.z[end:end])) == size(prop)

@@ -110,7 +110,7 @@ const DD = DelayDynamics
                DelayDynamics._input(dyn_ext.propagator) isa DelayDynamics.ExtendedInput)
         @test_throws "row(s) [2] are not modelled" DynamicalSystem(dyn_ext, y)
         sys = DynamicalSystem(dyn_ext, y; yt = ColVecs(yt_ok))
-        Dr = length(DD._vars_extended(prop_ext))
+        Dr = length(vars_extended(prop_ext))
         for j in 1:h
             step!(sys)
             u = only(sys.u)
@@ -118,7 +118,7 @@ const DD = DelayDynamics
             z_top = similar(u.Z_buf, Dr)
             DD._apply_input_transform!(
                 z_top, DD._input(prop_ext),
-                view(u.Y_buf, DD._vars_extended(prop_ext), size(u.Y_buf, 2)))
+                view(u.Y_buf, vars_extended(prop_ext), size(u.Y_buf, 2)))
             @test u.Z_buf[1:Dr, end] ≈ z_top
         end
     end

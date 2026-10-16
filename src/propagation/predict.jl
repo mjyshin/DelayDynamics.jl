@@ -159,7 +159,7 @@ function _rand_vec(rng, prop, Z::AbstractMatrix{T}, Y, ::Mixture) where {T}
                 push!(candidates, (i, k))
         end
     end
-    isempty(candidates) && return fill(T(NaN), length(_vars_propagated(prop)))
+    isempty(candidates) && return fill(T(NaN), length(vars_propagated(prop)))
     i, k = rand(rng, candidates)
     p, Zp, _ = parts[i]
     samp = _draw(rng, p.predictor, Zp, k)
@@ -175,7 +175,7 @@ end
 
 # Positions of the requested rows `idxs` among the forecast rows `vars`
 function _select_positions(prop, idxs::Union{Int, AbstractVector{Int}})
-    vars = _vars_propagated(prop)
+    vars = vars_propagated(prop)
     query = idxs isa Int ? [idxs] : collect(Int, idxs)
     missed = setdiff(query, vars)
     isempty(missed) || throw(ArgumentError(_unmodelled_msg(_output(prop), missed, vars)))
@@ -219,7 +219,7 @@ lag); a phase propagator takes none.
 """
 function Base.rand(
         rng::Random.AbstractRNG, fp::_UntransformedFP{T}, y::Union{Nothing, _Input} = nothing;
-        idxs::Union{Int, AbstractVector{Int}} = _vars_propagated(fp.propagator),
+        idxs::Union{Int, AbstractVector{Int}} = vars_propagated(fp.propagator),
         aggregator::AbstractAggregator = Mixture()
 ) where {T}
     prop = fp.propagator
@@ -233,7 +233,7 @@ end
 
 function StatsBase.mean_and_var(
         fp::_UntransformedFP{T}, y::Union{Nothing, _Input} = nothing;
-        idxs::Union{Int, AbstractVector{Int}} = _vars_propagated(fp.propagator),
+        idxs::Union{Int, AbstractVector{Int}} = vars_propagated(fp.propagator),
         aggregator::AbstractAggregator = Mixture()
 ) where {T}
     prop = fp.propagator
@@ -247,7 +247,7 @@ end
 
 function Statistics.mean(
         fp::_UntransformedFP{T}, y::Union{Nothing, _Input} = nothing;
-        idxs::Union{Int, AbstractVector{Int}} = _vars_propagated(fp.propagator),
+        idxs::Union{Int, AbstractVector{Int}} = vars_propagated(fp.propagator),
         aggregator::AbstractAggregator = Mixture()
 ) where {T}
     prop = fp.propagator
@@ -260,7 +260,7 @@ end
 # Variance is translation-invariant, so the DeltaMode offset (and `y`) does not enter it
 function Statistics.var(
         fp::_UntransformedFP{T}, y::Union{Nothing, _Input} = nothing;
-        idxs::Union{Int, AbstractVector{Int}} = _vars_propagated(fp.propagator),
+        idxs::Union{Int, AbstractVector{Int}} = vars_propagated(fp.propagator),
         aggregator::AbstractAggregator = Mixture()
 ) where {T}
     prop = fp.propagator
@@ -299,13 +299,13 @@ function _prop_rand_vec(
         aggregator::AbstractAggregator; warn::Bool = true
 )
     ζ = rand(rng, _inner_fp(fp), yζ; idxs, aggregator)
-    vars_selected = _vars_propagated(fp.propagator)[_select_positions(fp.propagator, idxs)]
+    vars_selected = vars_propagated(fp.propagator)[_select_positions(fp.propagator, idxs)]
     return _inverse!(collect(vec(_to_colmajor(ζ))), fp.propagator.transform, vars_selected; warn)
 end
 
 """
     rand([rng,] fp::FinitePropagator{...,<:TransformedPropagator}, y=nothing;
-         idxs=_vars_propagated(fp.propagator), aggregator=Mixture()) -> StateSpaceSet
+         idxs=vars_propagated(fp.propagator), aggregator=Mixture()) -> StateSpaceSet
 
 Sample from the posterior predictive distribution, in native `y` units. `y` (the current
 data history) is required for `DeltaMode`/`JointMode` propagators, exactly as for the
@@ -314,7 +314,7 @@ untransformed propagator this wraps.
 function Base.rand(
         rng::Random.AbstractRNG, fp::_TransformedFDP,
         y::Union{Nothing, _Input} = nothing;
-        idxs::Union{Int, AbstractVector{Int}} = _vars_propagated(fp.propagator),
+        idxs::Union{Int, AbstractVector{Int}} = vars_propagated(fp.propagator),
         aggregator::AbstractAggregator = Mixture()
 )
     out = _prop_rand_vec(rng, fp, _forward_y(fp, y), idxs, aggregator)
@@ -343,7 +343,7 @@ end
 
 """
     mean_and_var(fp::FinitePropagator{...,<:TransformedPropagator}, y=nothing;
-                 idxs=_vars_propagated(fp.propagator), aggregator=Mixture(), n_samples=1_000,
+                 idxs=vars_propagated(fp.propagator), aggregator=Mixture(), n_samples=1_000,
                  rng=Random.default_rng())
 
 Monte Carlo mean/variance in native `y` units (see the module notes above for why this
@@ -352,7 +352,7 @@ Pass `rng` for a reproducible draw.
 """
 function StatsBase.mean_and_var(
         fp::_TransformedFDP, y::Union{Nothing, _Input} = nothing;
-        idxs::Union{Int, AbstractVector{Int}} = _vars_propagated(fp.propagator),
+        idxs::Union{Int, AbstractVector{Int}} = vars_propagated(fp.propagator),
         aggregator::AbstractAggregator = Mixture(),
         n_samples::Int = _TRANSFORMED_PROP_MC_SAMPLES,
         rng::Random.AbstractRNG = Random.default_rng()

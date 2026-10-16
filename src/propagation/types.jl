@@ -314,19 +314,27 @@ _input(p::AbstractPropagator) = _core(p).input
 _dt(p::Union{Propagator, JointPropagator}) = p.dt
 _dt(p::TransformedPropagator) = _dt(p.propagator)
 
-# The rows (data) or coordinates (phase) a propagator forecasts
-_vars_propagated(p::AbstractPropagator) = _core(p).predictor.vars
+"""
+    vars_propagated(prop) -> Vector{Int}
 
-# The data rows prepended to the input, or `nothing`
-_vars_extended(p::AbstractPropagator) = _vars_extended(_input(p))
-_vars_extended(::PhaseInput) = nothing
-_vars_extended(input::ExtendedInput) = input.vars_extended
+The data rows (data space) or phase coordinates (phase space) that `prop` forecasts.
+"""
+vars_propagated(p::AbstractPropagator) = _core(p).predictor.vars
+
+"""
+    vars_extended(prop) -> Union{Nothing, Vector{Int}}
+
+The data rows prepended to `prop`'s input (`extend_phase`), or `nothing`.
+"""
+vars_extended(p::AbstractPropagator) = vars_extended(_input(p))
+vars_extended(::PhaseInput) = nothing
+vars_extended(input::ExtendedInput) = input.vars_extended
 
 Base.eltype(::AbstractPropagator{T}) where {T} = T
 function MultivariateStats.indim(p::AbstractPropagator)
     HeteroscedasticGPs.indim(_first_gp(_core(p).predictor))
 end
-MultivariateStats.outdim(p::AbstractPropagator) = length(_vars_propagated(p))
+MultivariateStats.outdim(p::AbstractPropagator) = length(vars_propagated(p))
 Base.size(p::AbstractPropagator) = (indim(p), outdim(p), length(_dt(p)))
 Base.size(p::AbstractPropagator, i::Int) = size(p)[i]
 

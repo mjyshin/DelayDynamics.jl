@@ -90,11 +90,11 @@ function build_initial_state(dynamics::_PhaseDynamics{F}, Z::AbstractMatrix,
     )
 
     input = _input(dynamics.propagator)
-    vars_extended = something(_vars_extended(input), Int[])
-    issubset(vars_extended, _vars_reported(dynamics)) || throw(ArgumentError(
-        "filter_phase=false: the extended rows $vars_extended must be decoded rows; add " *
+    rows_extended = something(vars_extended(input), Int[])
+    issubset(rows_extended, _vars_reported(dynamics)) || throw(ArgumentError(
+        "filter_phase=false: the extended rows $rows_extended must be decoded rows; add " *
         "them to the decoder's `decode`"))
-    Z_buf = vcat(fill(F(NaN), length(vars_extended), dt_max),
+    Z_buf = vcat(fill(F(NaN), length(rows_extended), dt_max),
         Matrix{F}(view(Z, :, (size(Z, 2) - dt_max + 1):size(Z, 2))))
     u = ComponentArray(Z_buf = Z_buf, y_last = Vector{F}(y0))
     _extend_last!(u, dynamics, input)
@@ -131,7 +131,7 @@ function data_step!(du, u, p, t)
     Z_past = ColVecs(view(u.Z_buf, :, _lag_columns(size(u.Z_buf, 2), dt)))
 
     y_sv = only(rand(p.rng, prop(Z_past), Y_past; aggregator = p.aggregator))
-    _shift_write_y!(du, u, p, t, _vars_propagated(prop), y_sv)
+    _shift_write_y!(du, u, p, t, vars_propagated(prop), y_sv)
 
     w = delay_window(enc.d, enc.τ)
     Yw = view(du.Y_buf, :, (size(du.Y_buf, 2) - w + 1):size(du.Y_buf, 2))
@@ -183,14 +183,14 @@ function phase_step!(du, u, p, t)
     end
 
     # A NaN proposal (no usable lag) is not decoded; the checks below report its NaN rows
-    y_sv = any(isnan, z_prop) ? fill(eltype(z_prop)(NaN), length(_vars_decoded(dec))) :
+    y_sv = any(isnan, z_prop) ? fill(eltype(z_prop)(NaN), length(vars_decoded(dec))) :
            only(rand(p.rng, dec(z_prop)))
 
     if p.filter_phase
         enc = p.dynamics.rollout_encoder
         cache = p.cache
 
-        _shift_write_y!(du, u, p, t, _vars_decoded(dec), y_sv)
+        _shift_write_y!(du, u, p, t, vars_decoded(dec), y_sv)
 
         # Re-encode the corrected window into the phase point that gets committed.
         w = delay_window(enc.d, enc.τ)
@@ -204,7 +204,7 @@ function phase_step!(du, u, p, t)
         @views du.Z_buf[:, 1:(end - 1)] .= u.Z_buf[:, 2:end]
         du.Z_buf[(end - length(z_prop) + 1):end, end] .= z_prop
         vars = _vars_reported(p.dynamics)
-        for (j, v) in enumerate(_vars_decoded(dec))
+        for (j, v) in enumerate(vars_decoded(dec))
             du.y_last[searchsortedfirst(vars, v)] = y_sv[j]
         end
         for (i, inc) in p.clock
@@ -225,7 +225,7 @@ function _with_clock(z_prop, u, p, t)
     enc = p.dynamics.rollout_encoder
     T = eltype(u.Z_buf)
     z = Vector{T}(undef, outdim(enc))
-    z[_vars_propagated(p.dynamics.propagator)] .= z_prop
+    z[vars_propagated(p.dynamics.propagator)] .= z_prop
     clock = fill(T(NaN), indim(enc))
     for (i, inc) in p.clock
         clock[i] = _next_clock(u, p, t, i, inc)

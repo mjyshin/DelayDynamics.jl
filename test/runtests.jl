@@ -10,6 +10,10 @@ Random.seed!(20260525)
 # the corresponding src/ stage; crosscutting/ exercises one orthogonal concern (a target
 # transform, a numeric dtype) through the whole pipeline end-to-end.
 @testset "DelayDynamics" begin
+    @testset "Quality (Aqua)" begin
+        include("test_aqua.jl")
+    end
+
     @testset "Subpackages" begin
         include("subpkg/test_diffusion_maps.jl")
         include("subpkg/test_diffusion_maps_analytic.jl")

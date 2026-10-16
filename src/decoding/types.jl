@@ -121,6 +121,10 @@ end
 _untransformed(dec::Decoder) = dec
 _untransformed(tdec::TransformedDecoder) = tdec.decoder
 
-# The data rows a decoder decodes
-_vars_decoded(dec::Decoder) = dec.predictor.vars
-_vars_decoded(tdec::TransformedDecoder) = _vars_decoded(tdec.decoder)
+"""
+    vars_decoded(dec) -> Vector{Int}
+
+The data rows that `dec` decodes.
+"""
+vars_decoded(dec::Decoder) = dec.predictor.vars
+vars_decoded(tdec::TransformedDecoder) = vars_decoded(tdec.decoder)

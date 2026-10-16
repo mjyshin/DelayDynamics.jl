@@ -8,7 +8,7 @@ const _TransformedFiniteDecoder{T, P, D} = FiniteDecoder{T, P, D, <:TransformedD
 
 # Positions of the requested rows `idxs` among the decoded rows
 function _dec_pos(fd::FiniteDecoder, idxs::Union{Int, AbstractVector{<:Int}})
-    vars = _vars_decoded(fd.decoder)
+    vars = vars_decoded(fd.decoder)
     query = idxs isa Int ? [idxs] : collect(Int, idxs)
     missed = setdiff(query, vars)
     isempty(missed) || throw(ArgumentError(
@@ -104,36 +104,36 @@ function _dec_assemble_ms(fd)
     end
 end
 
-function Statistics.mean(fd::_PlainFiniteDecoder{T}; idxs = _vars_decoded(fd.decoder)) where {T}
+function Statistics.mean(fd::_PlainFiniteDecoder{T}; idxs = vars_decoded(fd.decoder)) where {T}
     _dec_sss(_dec_assemble_mean(fd), _dec_pos(fd, idxs))
 end
 
-function Statistics.var(fd::_PlainFiniteDecoder{T}; idxs = _vars_decoded(fd.decoder)) where {T}
+function Statistics.var(fd::_PlainFiniteDecoder{T}; idxs = vars_decoded(fd.decoder)) where {T}
     _dec_sss(_dec_assemble_var(fd), _dec_pos(fd, idxs))
 end
 
-function Statistics.std(fd::_PlainFiniteDecoder{T}; idxs = _vars_decoded(fd.decoder)) where {T}
+function Statistics.std(fd::_PlainFiniteDecoder{T}; idxs = vars_decoded(fd.decoder)) where {T}
     _dec_sss(_dec_assemble_std(fd), _dec_pos(fd, idxs))
 end
 
 """
-    rand([rng,] fd::FiniteDecoder; idxs=_vars_decoded(fd.decoder)) -> StateSpaceSet
+    rand([rng,] fd::FiniteDecoder; idxs=vars_decoded(fd.decoder)) -> StateSpaceSet
 
 Sample from the posterior predictive distribution of `fd`.
 """
 function Base.rand(rng::Random.AbstractRNG, fd::_PlainFiniteDecoder{T};
-        idxs = _vars_decoded(fd.decoder)) where {T}
+        idxs = vars_decoded(fd.decoder)) where {T}
     _dec_sss(_dec_assemble_rand(rng, fd), _dec_pos(fd, idxs))
 end
 Base.rand(fd::_PlainFiniteDecoder; kwargs...) = rand(Random.default_rng(), fd; kwargs...)
 
-function StatsBase.mean_and_var(fd::_PlainFiniteDecoder{T}; idxs = _vars_decoded(fd.decoder)) where {T}
+function StatsBase.mean_and_var(fd::_PlainFiniteDecoder{T}; idxs = vars_decoded(fd.decoder)) where {T}
     M, V = _dec_assemble_mv(fd)
     idx = _dec_pos(fd, idxs)
     return _dec_sss(M, idx), _dec_sss(V, idx)
 end
 
-function StatsBase.mean_and_std(fd::_PlainFiniteDecoder{T}; idxs = _vars_decoded(fd.decoder)) where {T}
+function StatsBase.mean_and_std(fd::_PlainFiniteDecoder{T}; idxs = vars_decoded(fd.decoder)) where {T}
     M, S = _dec_assemble_ms(fd)
     idx = _dec_pos(fd, idxs)
     return _dec_sss(M, idx), _dec_sss(S, idx)
@@ -152,15 +152,15 @@ end
 function _dec_rand_mat(rng::Random.AbstractRNG, tfd::_TransformedFiniteDecoder, idx;
         warn::Bool = true)
     ζ = _dec_assemble_rand(rng, _inner_fd(tfd))[idx, :]
-    return _inverse!(ζ, tfd.decoder.transform, _vars_decoded(tfd.decoder)[idx]; warn)
+    return _inverse!(ζ, tfd.decoder.transform, vars_decoded(tfd.decoder)[idx]; warn)
 end
 
 """
-    rand([rng,] tfd::FiniteDecoder{T,P,D,<:TransformedDecoder}; idxs=_vars_decoded(tfd.decoder))
+    rand([rng,] tfd::FiniteDecoder{T,P,D,<:TransformedDecoder}; idxs=vars_decoded(tfd.decoder))
 
 Sample from the posterior predictive distribution, in raw `y` units.
 """
-function Base.rand(rng::Random.AbstractRNG, tfd::_TransformedFiniteDecoder; idxs = _vars_decoded(tfd.decoder))
+function Base.rand(rng::Random.AbstractRNG, tfd::_TransformedFiniteDecoder; idxs = vars_decoded(tfd.decoder))
     idx = _dec_pos(tfd, idxs)
     return StateSpaceSet(Matrix{eltype(tfd)}(_dec_rand_mat(rng, tfd, idx)'); warn = false)
 end
@@ -183,14 +183,14 @@ function _dec_mc_mean_var(rng::Random.AbstractRNG, tfd::_TransformedFiniteDecode
 end
 
 """
-    mean_and_var(tfd::FiniteDecoder{T,P,D,<:TransformedDecoder}; idxs=_vars_decoded(tfd.decoder), n_samples=1_000,
+    mean_and_var(tfd::FiniteDecoder{T,P,D,<:TransformedDecoder}; idxs=vars_decoded(tfd.decoder), n_samples=1_000,
                  rng=Random.default_rng())
 
 Monte Carlo mean/variance in raw `y` units. Increase `n_samples` for a
 tighter estimate; pass `rng` for a reproducible draw.
 """
 function StatsBase.mean_and_var(
-        tfd::_TransformedFiniteDecoder; idxs = _vars_decoded(tfd.decoder),
+        tfd::_TransformedFiniteDecoder; idxs = vars_decoded(tfd.decoder),
         n_samples::Int = _TRANSFORMED_MC_SAMPLES, rng::Random.AbstractRNG = Random.default_rng()
 )
     idx = _dec_pos(tfd, idxs)

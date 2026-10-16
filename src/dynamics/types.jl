@@ -67,7 +67,7 @@ Base.eltype(::AbstractDynamics{F}) where {F} = F
 function Base.size(dyn::Dynamics)
     enc = dyn.embedding.encoder
     n_out = dyn.decoder === nothing ? outdim(dyn.propagator) :
-            length(_vars_decoded(dyn.decoder))
+            length(vars_decoded(dyn.decoder))
     return (indim(enc), outdim(enc), n_out, length(_dt(dyn.propagator)))
 end
 Base.size(dyn::Dynamics, i::Int) = size(dyn)[i]
@@ -75,10 +75,10 @@ Base.size(dyn::Dynamics, i::Int) = size(dyn)[i]
 function _check_parts(embedding::Embedding, propagator, ::Nothing)
     _output(propagator) isa DataOutput || throw(ArgumentError(
         "a phase propagator needs a decoder: use Dynamics(embedding, propagator, decoder)"))
-    all(_vars_propagated(propagator) .≤ indim(embedding.encoder)) || throw(ArgumentError(
-        "the propagator's rows $(_vars_propagated(propagator)) exceed " *
+    all(vars_propagated(propagator) .≤ indim(embedding.encoder)) || throw(ArgumentError(
+        "the propagator's rows $(vars_propagated(propagator)) exceed " *
         "indim(embedding.encoder) = $(indim(embedding.encoder))"))
-    _check_not_seasonal(embedding, _vars_propagated(propagator), "propagated rows")
+    _check_not_seasonal(embedding, vars_propagated(propagator), "propagated rows")
     _check_input(embedding, _input(propagator), indim(propagator))
     _check_shared_transf(embedding, propagator, "propagator")
     return nothing
@@ -89,10 +89,10 @@ function _check_parts(embedding::Embedding, propagator, decoder::AbstractDecoder
     _output(propagator) isa PhaseOutput || throw(ArgumentError(
         "a data propagator takes no decoder: use Dynamics(embedding, propagator)"))
     _check_input(embedding, _input(propagator), indim(propagator))
-    all(_vars_decoded(decoder) .≤ indim(enc)) || throw(ArgumentError(
+    all(vars_decoded(decoder) .≤ indim(enc)) || throw(ArgumentError(
         "decoder vars_decoded exceed indim(embedding.encoder) = $(indim(enc))"))
-    _check_not_seasonal(embedding, _vars_decoded(decoder), "decoded rows")
-    clock = intersect(_vars_propagated(propagator), _clock_phase_coords(enc))
+    _check_not_seasonal(embedding, vars_decoded(decoder), "decoded rows")
+    clock = intersect(vars_propagated(propagator), _clock_phase_coords(enc))
     isempty(clock) || throw(ArgumentError(
         "the phase propagator models the Seasonal clock coordinate(s) $clock of the " *
         "embedding; refit with `Propagator(emb)`, which leaves them out"))
@@ -103,13 +103,13 @@ end
 # The propagator reads the extended rows (if any) above the embedding's phase point
 function _check_input(embedding::Embedding, input, n_in::Int)
     enc = embedding.encoder
-    vars_extended = something(_vars_extended(input), Int[])
-    n_in == length(vars_extended) + outdim(enc) || throw(DimensionMismatch(
+    rows_extended = something(vars_extended(input), Int[])
+    n_in == length(rows_extended) + outdim(enc) || throw(DimensionMismatch(
         "the propagator reads $n_in input rows, but the embedding gives " *
-        "$(length(vars_extended)) extended rows + $(outdim(enc)) phase coordinates"))
-    all(vars_extended .≤ indim(enc)) || throw(ArgumentError(
-        "the extended rows $vars_extended exceed indim(embedding.encoder) = $(indim(enc))"))
-    _check_not_seasonal(embedding, vars_extended, "extended rows")
+        "$(length(rows_extended)) extended rows + $(outdim(enc)) phase coordinates"))
+    all(rows_extended .≤ indim(enc)) || throw(ArgumentError(
+        "the extended rows $rows_extended exceed indim(embedding.encoder) = $(indim(enc))"))
+    _check_not_seasonal(embedding, rows_extended, "extended rows")
     input isa ExtendedInput && input.transform != enc.transform &&
         throw(ArgumentError(
             "the propagator's extended input was fit in a different `transform` than the " *

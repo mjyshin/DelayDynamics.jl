@@ -13,8 +13,6 @@ import DynamicalSystemsBase: trajectory, step!, reinit!,
 import DynamicalSystemsBase.StateSpaceSets: dimension
 using MultivariateStats
 import MultivariateStats: fit, predict, indim, outdim  # `import` so all submodule extensions share the same function object
-using OrdinaryDiffEq                      # provides FunctionMap solver for DiscreteProblem
-using ProgressMeter
 using Random
 using Logging
 using LoggingExtras: MinLevelLogger
@@ -124,6 +122,7 @@ export Embedding, Seasonal, PCAReducer, UMAPReducer, DMapsReducer, PaCMAPReducer
 export Propagator, DeltaMode, ValueMode, JointMode, DataSpace, PhaseSpace
 export Mixture, MomentMatching, Wasserstein
 export Decoder
+export vars_propagated, vars_extended, vars_decoded
 export Dynamics, PropagatorOptions, DecoderOptions
 export DelaySolution, EnsembleDelaySolution
 

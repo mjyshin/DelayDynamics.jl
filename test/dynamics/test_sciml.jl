@@ -176,7 +176,7 @@ end
             noise = Homoscedastic(), iterations = 5))
     @test (dyn.decoder === nothing &&
            DelayDynamics._input(dyn.propagator) isa DelayDynamics.ExtendedInput)
-    @test DelayDynamics._vars_extended(dyn.propagator) == [1]
+    @test vars_extended(dyn.propagator) == [1]
     @test size(dyn.propagator)[1] == 1 + outdim(dyn.embedding.encoder)
 
     sol = solve(DiscreteProblem(dyn, y, 5))
@@ -390,7 +390,7 @@ end
             propagator = po(; correlate = ResidualCopula()),
             decoder = DecoderOptions(; decode = 2, gp...))
         P = size(Matrix(dyn_p.embedding.z), 2)
-        @test DelayDynamics._vars_decoded(dyn_p.decoder) == [2]
+        @test vars_decoded(dyn_p.decoder) == [2]
         @test isempty(dyn_p.decoder.predictor.vars_correlated)
         @test P ≥ 2
         @test dyn_p.propagator.predictor.vars_correlated == collect(1:P)
@@ -399,7 +399,7 @@ end
         @test dyn_c.decoder.predictor.vars_correlated == [1, 2]
         @test isempty(dyn_c.propagator.predictor.vars_correlated)
         dyn_d = Dynamics(y, 3, 1; kw..., propagator = po(; propagate = 1))
-        @test DelayDynamics._vars_propagated(dyn_d.propagator) == [1]
+        @test vars_propagated(dyn_d.propagator) == [1]
         @test_throws "not among the decoder rows" Dynamics(
             y, 3, 1; prop_space = PhaseSpace(),
             kw..., propagator = po(), decoder = DecoderOptions(; correlate = [1, 9], gp...))
@@ -518,7 +518,7 @@ end
     emb = Embedding(y, 3; reduce_delay = PCAReducer(n_components = 2))
     prop = Propagator(emb, y; prop_space = PhaseSpace(), extend_phase = true,
         prop_mode = DeltaMode(), gp...)
-    @test DelayDynamics._vars_extended(prop) == [1, 2, 3]
+    @test vars_extended(prop) == [1, 2, 3]
     @test indim(prop) == 3 + outdim(emb.encoder)
     @test DelayDynamics._input(Propagator(emb, y; prop_space = PhaseSpace(), gp...)) isa
           DelayDynamics.PhaseInput                      # PhaseSpace default: no extension

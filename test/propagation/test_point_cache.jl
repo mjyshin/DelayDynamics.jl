@@ -100,7 +100,7 @@ const DD = DelayDynamics
             yζ = DD._forward_y(fp, y_hist)
             V = reduce(hcat,
                 [DD._prop_rand_vec(
-                     rng, fp, yζ, DelayDynamics._vars_propagated(fp.propagator), Mixture())
+                     rng, fp, yζ, vars_propagated(fp.propagator), Mixture())
                  for _ in 1:4000])
             m, v = mean_and_var(fp, y_hist; n_samples = 4000, rng = rng)
             @test all(abs.(vec(Matrix(m)) .- vec(mean(V; dims = 2))) .<
@@ -112,7 +112,7 @@ const DD = DelayDynamics
         yζ = DD._forward_y(fp, y_hist)
         V = reduce(hcat,
             [DD._prop_rand_vec(
-                 rng, fp, yζ, DelayDynamics._vars_propagated(fp.propagator), MomentMatching())
+                 rng, fp, yζ, vars_propagated(fp.propagator), MomentMatching())
              for _ in 1:4000])
         m, v = mean_and_var(fp, y_hist; aggregator = MomentMatching(), n_samples = 4000,
             rng = rng)
@@ -122,7 +122,7 @@ const DD = DelayDynamics
 
         dec = Decoder(z, Yt; transform = asinh, correlate = ResidualCopula())
         fd = dec(ColVecs(Matrix(Matrix(z)[(end - 2):end, :]')))
-        idx = DD._dec_pos(fd, DelayDynamics._vars_decoded(fd.decoder))
+        idx = DD._dec_pos(fd, vars_decoded(fd.decoder))
         M = [DD._dec_rand_mat(rng, fd, idx) for _ in 1:4000]
         m, v = mean_and_var(fd; n_samples = 4000, rng = rng)
         @test all(abs.(Matrix(m)' .- mean(M)) .< 0.1 .* sqrt.(var(M)))

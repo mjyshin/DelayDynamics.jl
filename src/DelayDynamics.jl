@@ -2,32 +2,35 @@ module DelayDynamics
 
 ## Dependencies ##
 
-using ComponentArrays
-using Distributions
+using ComponentArrays: ComponentArrays, ComponentArray
+using Distributions: Distributions, Normal
 import DynamicalSystemsBase: StateSpaceSet    # extended in preproc/types.jl
-using DynamicalSystemsBase
+using DynamicalSystemsBase: DynamicalSystemsBase, DynamicalSystem, StateSpaceSets
 # `import` (not `using`) lets us add methods to these without shadowing.
 import DynamicalSystemsBase: trajectory, step!, reinit!,
                              current_state, current_time, initial_state, initial_time,
                              isdiscretetime
 import DynamicalSystemsBase.StateSpaceSets: dimension
-using MultivariateStats
+using MultivariateStats: MultivariateStats, PCA, transform
 import MultivariateStats: fit, predict, indim, outdim  # `import` so all submodule extensions share the same function object
-using Random
-using Logging
+using Random: Random
+using Logging: Logging
 using LoggingExtras: MinLevelLogger
 import LinearAlgebra
-using RecipesBase
+using RecipesBase: RecipesBase, @recipe, @series
 import AbstractGPs: ColVecs, RowVecs    # extended in preproc/types.jl
-using AbstractGPs
-using SciMLBase
+using AbstractGPs: AbstractGPs, Kernel, Matern12Kernel, Matern32Kernel, Matern52Kernel,
+                   Matern72Kernel, MaternKernel, SEKernel, with_lengthscale
+using SciMLBase: SciMLBase, DiscreteProblem, EnsembleProblem, EnsembleSerial,
+                 EnsembleSummary, EnsembleThreads, remake, solve
 using SciMLPublic: @public
 import BracketingNonlinearSolve          # ITP root finder for `transform`'s numerical inverse
 import InverseFunctions                  # `inverse`/`setinverse` for `transform`
 using InverseFunctions: setinverse
-using Statistics
-using StatsBase
-using UMAP
+using Statistics: Statistics
+using StatsBase: StatsBase, ZScoreTransform, cov, mean, mean_and_std, mean_and_var, median,
+                 mode, quantile, std, var
+using UMAP: UMAP
 
 ## Input preprocessing ##
 # These load before every submodule and depend on none, so ingestion/masking code cannot

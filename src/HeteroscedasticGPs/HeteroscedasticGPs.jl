@@ -1,19 +1,22 @@
 module HeteroscedasticGPs
 
-using AbstractGPs
+using AbstractGPs: AbstractGPs, ColVecs, GP, Kernel, RowVecs, SEKernel, posterior,
+                   with_lengthscale
 using Copulas: Copulas, GaussianCopula, TCopula
-using DifferentiationInterface
-using Distributions
-using JLD2
-using LinearAlgebra
-using Optim
-using ParameterHandling
+using DifferentiationInterface: DifferentiationInterface, AutoZygote
+using Distributions: Distributions, Continuous, Multivariate, MvNormal, Normal, Sampleable,
+                     logpdf, params
+using JLD2: JLD2
+using LinearAlgebra: LinearAlgebra, Diagonal, I, Symmetric, diag, norm
+using Optim: Optim, LBFGS, optimize
+using ParameterHandling: ParameterHandling, fixed, positive
 using QuadGK: quadgk
-using Random
-using SpecialFunctions
-using Statistics
-using StatsBase
-using Zygote
+using Random: Random
+using SpecialFunctions: SpecialFunctions, gamma
+using Statistics: Statistics
+using StatsBase: StatsBase, cor, mean, mean_and_cov, mean_and_std, mean_and_var, quantile,
+                 std, var
+using Zygote: Zygote
 
 # `import` (not `using`) for functions we are *extending* with new methods.
 # Bare `import MultivariateStats` is needed for qualified access (MultivariateStats.PCA etc.) in fit.jl.

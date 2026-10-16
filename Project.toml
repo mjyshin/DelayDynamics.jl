@@ -37,6 +37,7 @@ Zygote = "e88e6eb3-aa80-5325-afca-941959d7151f"
 [compat]
 Aqua = "0.8"
 DelimitedFiles = "1"
+ExplicitImports = "1"
 AbstractGPs = "0.5.24"
 Arpack = "0.5.4"
 BracketingNonlinearSolve = "1"
@@ -75,9 +76,10 @@ julia = "1.10"
 
 [extras]
 Aqua = "4c88cf16-eb10-579e-8560-4a9242c79595"
+ExplicitImports = "7d51a73a-1435-4ff3-83d9-f097790105c7"
 DelimitedFiles = "8bb1440f-4735-579b-a4ab-409b98df4dab"
 Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
 [targets]
-test = ["Aqua", "DelimitedFiles", "Random", "Test"]
+test = ["Aqua", "DelimitedFiles", "ExplicitImports", "Random", "Test"]

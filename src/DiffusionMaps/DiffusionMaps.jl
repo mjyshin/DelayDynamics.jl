@@ -1,10 +1,10 @@
 module DiffusionMaps
 
-using Arpack
-using LinearAlgebra
-using NearestNeighbors
-using SparseArrays
-using Statistics
+using Arpack: Arpack, eigs
+using LinearAlgebra: LinearAlgebra, Diagonal, Symmetric, norm
+using NearestNeighbors: NearestNeighbors, KDTree, allknn, knn
+using SparseArrays: SparseArrays, sparse
+using Statistics: Statistics, mean, median!
 
 # `import` (not `using`) for functions we are *extending* with new methods.
 import MultivariateStats: fit, predict, indim, outdim

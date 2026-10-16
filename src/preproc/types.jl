@@ -1,19 +1,3 @@
-## Cross-type constructors for vector-of-vectors types ##
-# Type piracy: cross-package constructors (AbstractGPs' ColVecs/RowVecs,
-# DynamicalSystemsBase's StateSpaceSet).
-
-Base.Matrix(cv::ColVecs) = cv.X
-Base.Matrix(rv::RowVecs) = rv.X
-
-ColVecs(rv::RowVecs) = ColVecs(Matrix(rv.X'))
-ColVecs(s::StateSpaceSet) = ColVecs(permutedims(Matrix(s)))
-
-RowVecs(cv::ColVecs) = RowVecs(Matrix(cv.X'))
-RowVecs(s::StateSpaceSet) = RowVecs(Matrix(s))
-
-StateSpaceSet(rv::RowVecs) = StateSpaceSet(rv.X)
-StateSpaceSet(cv::ColVecs) = StateSpaceSet(Matrix(cv.X'))
-
 ## Shared input type aliases ##
 
 # Accepted multi-point input types. Preferred forms skip the ambiguity warning below.
@@ -55,18 +39,9 @@ function _to_colmajor(X::AbstractMatrix{<:Union{Missing, Real}})
     return _coalesce_nan(X)
 end
 _to_colmajor(v::ColVecs) = _coalesce_nan(v.X)
-_to_colmajor(v::RowVecs) = _coalesce_nan(Matrix(ColVecs(v)))
+_to_colmajor(v::RowVecs) = _coalesce_nan(permutedims(v.X))
 _to_colmajor(v::AbstractVector{<:AbstractVector}) = _coalesce_nan(reduce(hcat, v))
-_to_colmajor(v::StateSpaceSet) = Matrix(ColVecs(v))
-
-# Type piracy: extends `dimension` (from StateSpaceSets) to the rest of `_Input`.
-dimension(v::ColVecs) = size(v.X, 1)
-dimension(v::RowVecs) = size(v.X, 2)
-dimension(v::AbstractVector{<:AbstractVector}) = length(first(v))
-function dimension(X::AbstractMatrix{<:Union{Missing, Real}})
-    _warn_ambiguous_matrix()
-    return size(X, 1)
-end
+_to_colmajor(v::StateSpaceSet) = permutedims(Matrix(v))
 
 # Like _to_colmajor but also accepts a plain vector of scalars (reshapes to 1×N).
 function _targets_to_colmajor(y::AbstractVector{<:Union{Missing, Real}})

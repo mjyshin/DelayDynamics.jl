@@ -4,6 +4,7 @@ using Distributions
 using Random
 using Statistics
 using Test
+using AbstractGPs: marginals
 using AbstractGPs: ColVecs, RowVecs
 
 @testset "Missing data end-to-end" begin

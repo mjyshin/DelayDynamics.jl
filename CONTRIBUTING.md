@@ -50,10 +50,9 @@ algebra with variables named `B_εf` and `Λ_ε`, and it contains two comments
 in the whole file.
 
 10%, not 5%, because this codebase carries more genuine outside-constraint
-weirdness than any single reference file — several sites of deliberate type
-piracy, a custom broadcast style, an include-order dependency. That's a
-reason to allow more comments than the sparest reference package, not a
-license to explain design taste.
+weirdness than any single reference file — numerical invariants found by
+review, an include-order dependency. That's a reason to allow more comments
+than the sparest reference package, not a license to explain design taste.
 
 Section headers (`## Topic ##`) are free and encouraged. They don't count
 toward the budget.
@@ -180,14 +179,9 @@ the same docstring — relocate the detail, don't delete it.
 
 ## Inline `#` comments
 
-**Type piracy: one line, no hedging, no "revisit later" with nothing behind
-it.**
-
-```julia
-# HYPREArrays are not AbstractArrays so perform some type-piracy
-```
-
-Label it once per file section, not once per method that piracy touches.
+**Type piracy: do not add it.** Do not add methods to functions you do not own
+on types you do not own (SciML Style). Own the function (an internal helper
+such as `_to_colmajor`) or propose the method upstream.
 
 **Workarounds get a link, not prose:**
 

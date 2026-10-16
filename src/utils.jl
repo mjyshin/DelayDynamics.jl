@@ -1,33 +1,3 @@
-## StateSpaceSet arithmetic and broadcasting ##
-# Type piracy on DynamicalSystemsBase.StateSpaceSet.
-
-Base.diff(X::StateSpaceSet, n::Integer = 1) = X[(1 + n):end] - X[1:(end - n)]
-
-Base.:+(X::StateSpaceSet, Y::StateSpaceSet) = StateSpaceSet(vec(X) .+ vec(Y))
-Base.:-(X::StateSpaceSet, Y::StateSpaceSet) = StateSpaceSet(vec(X) .- vec(Y))
-Base.:-(X::StateSpaceSet) = StateSpaceSet(.-vec(X))
-Base.:*(a::Number, X::StateSpaceSet) = StateSpaceSet(a .* vec(X))
-Base.:*(X::StateSpaceSet, a::Number) = StateSpaceSet(vec(X) .* a)
-Base.:/(X::StateSpaceSet, a::Number) = StateSpaceSet(vec(X) ./ a)
-Base.:\(a::Number, X::StateSpaceSet) = StateSpaceSet(a .\ vec(X))
-
-# StateSpaceSet's default broadcast style applies `f` to each point (e.g. an SVector),
-# not each scalar, so `log.(X)` fails. This style makes broadcasting act elementwise on
-# the underlying Matrix instead.
-struct StateSpaceSetStyle <: Broadcast.BroadcastStyle end
-Base.BroadcastStyle(::Type{<:StateSpaceSet}) = StateSpaceSetStyle()
-Base.BroadcastStyle(s::StateSpaceSetStyle, ::Broadcast.AbstractArrayStyle) = s
-
-_unwrap_ssset(x::StateSpaceSet) = Matrix(x)
-function _unwrap_ssset(bc::Broadcast.Broadcasted)
-    Broadcast.broadcasted(bc.f, map(_unwrap_ssset, bc.args)...)
-end
-_unwrap_ssset(x) = x
-
-function Base.copy(bc::Broadcast.Broadcasted{StateSpaceSetStyle})
-    StateSpaceSet(copy(_unwrap_ssset(bc)))
-end
-
 ## Row selection ##
 
 """

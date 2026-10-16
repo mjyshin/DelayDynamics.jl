@@ -5,6 +5,7 @@ using Logging
 using Random
 using Statistics
 using Test
+using StatsBase: StatsBase
 
 @testset "Encoder pipeline" begin
     Random.seed!(6)

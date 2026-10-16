@@ -345,21 +345,3 @@ end
 # Defined here, not above, since these types live in a submodule loaded later.
 _reducer_outdim(model::ConsensusUMAP) = outdim(model)
 _reducer_outdim(model::ConsensusPaCMAP) = outdim(model)
-
-## predict() on a raw (non-Consensus) UMAP result ##
-
-function _match_umap_dtype(model::UMAP.UMAPResult, X::AbstractMatrix)
-    X isa typeof(model.data) ? X : convert(typeof(model.data), X)
-end
-
-function MultivariateStats.predict(model::UMAP.UMAPResult, X::AbstractMatrix{<:Real})
-    Xq = _match_umap_dtype(model, X)
-    # UMAP.jl ≥0.3 returns `embedding` as an already-assembled `n_components × n` Matrix
-    # (0.2's Vector-of-Vectors, needing `reduce(hcat, ...)`, is gone — see
-    # ConsensusMAPs/fit.jl's header comment for the fuller migration note).
-    return UMAP.transform(model, Xq).embedding
-end
-function MultivariateStats.predict(model::UMAP.UMAPResult, x::AbstractVector{<:Real})
-    Xq = _match_umap_dtype(model, reshape(x, :, 1))
-    return vec(UMAP.transform(model, Xq).embedding)
-end

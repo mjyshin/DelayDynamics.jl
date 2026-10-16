@@ -111,12 +111,12 @@ end
 
 _parts(p::Propagator, Z, Y) = ((p, Z, Y),)
 function _parts(p::JointPropagator, Z, Y)
-    ((p.value, Z[:, p.lags_value], _lag_cols(Y, p.lags_value)),
-        (p.delta, Z[:, p.lags_delta], _lag_cols(Y, p.lags_delta)))
+    ((p.value, view(Z, :, p.lags_value), _lag_cols(Y, p.lags_value)),
+        (p.delta, view(Z, :, p.lags_delta), _lag_cols(Y, p.lags_delta)))
 end
 
 _lag_cols(::Nothing, lags) = nothing
-_lag_cols(Y::AbstractMatrix, lags) = size(Y, 2) == 1 ? Y : Y[:, lags]
+_lag_cols(Y::AbstractMatrix, lags) = size(Y, 2) == 1 ? Y : view(Y, :, lags)
 
 _has_delta(::Propagator{T, M}) where {T, M} = M === DeltaMode
 _has_delta(::JointPropagator) = true
@@ -346,8 +346,8 @@ end
                  idxs=vars_propagated(fp.propagator), aggregator=Mixture(), n_samples=1_000,
                  rng=Random.default_rng())
 
-Monte Carlo mean/variance in native `y` units (see the module notes above for why this
-is Monte Carlo rather than closed-form). Increase `n_samples` for a tighter estimate.
+Monte Carlo mean/variance in native `y` units: a warped Gaussian has no closed-form
+moments. Increase `n_samples` for a tighter estimate.
 Pass `rng` for a reproducible draw.
 """
 function StatsBase.mean_and_var(

@@ -103,7 +103,7 @@ length(sol.u)       # number of trajectories
 sol.t               # saved times
 sol.save_idxs       # the data rows in `y`
 sol(t)              # (; y, z, t): StateSpaceSets of every trajectory's point at time t
-sol(ts)             # EnsembleDelaySolution on the saved times `ts`
+sol(ts)             # EnsembleDelaySolution on the saved times `ts` (a range with the saved step)
 Array(sol; var=:y)  # dims × time × trajectory array of `y` (or `:z`)
 mean(sol), median(sol), var(sol), std(sol), quantile(sol, q)   # DelaySolution
 plot(sol; var=:y)   # median, quantile ribbons, samples (needs Plots.jl)

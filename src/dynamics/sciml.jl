@@ -7,7 +7,7 @@
 #
 #     prob_disc = DiscreteProblem(dyn, y0, (0, 30))                     # → SciMLBase.DiscreteProblem
 #     prob_ens  = EnsembleProblem(prob_disc)                            # → SciMLBase.EnsembleProblem
-#     sol       = solve(prob_ens, Mixture(); trajectories=100)  # → SciMLBase.EnsembleSolution
+#     sol       = solve(prob_ens, Mixture(); trajectories=100)  # → EnsembleDelaySolution
 #
 #     sys       = DynamicalSystem(prob_disc; aggregator=Mixture())  # → DelayDynamicalSystem
 #     sol       = trajectory(sys, 50; trajectories=200)
@@ -48,8 +48,8 @@ the ones already built.
 ensemble `solve` resamples each trajectory's IC as `DynamicalSystem(dyn, y0)` does.
 
 `filter_phase` only affects phase-space [`Dynamics`](@ref)'s step function. It is fixed at
-`DiscreteProblem`/`DynamicalSystem` construction time, unlike `aggregator` — see
-[`Dynamics`](@ref)'s docstring for how late each can still be supplied.
+`DiscreteProblem`/`DynamicalSystem` construction time, since it sets the state shape;
+`aggregator` can still be chosen at `solve(prob, aggregator)`.
 """
 struct DelayStepParams{
     D <: Dynamics, F, M <: Union{Nothing, AbstractMatrix}, C <: DelayCache,
@@ -198,8 +198,7 @@ contract. If `z0` is the one required, pass `y0=nothing` explicitly, e.g.
 
 `filter_phase` is fixed here, at construction time, since it changes the
 required state shape. `aggregator` isn't fixed here: it's chosen later, at
-`solve(prob, aggregator)` or `DynamicalSystem(prob; aggregator=...)`
-(see [`Dynamics`](@ref)'s docstring).
+`solve(prob, aggregator)` or `DynamicalSystem(prob; aggregator=...)`.
 
 `rng` seeds the IC's own draws and `p.root_seed`. `DynamicalSystem(prob)` and
 `solve(prob; rng)` draw the rollout from their own `rng` instead, so this `rng` sets the
@@ -310,12 +309,13 @@ end
 ## solve overrides ##
 
 """
-    solve(prob::DiscreteProblem, aggregator=Mixture(); saveat=tspan[1]:tspan[2],
+    solve(prob::DiscreteProblem, aggregator=Mixture(); saveat=nothing,
           rng=Random.default_rng()) -> DelaySolution
 
 Single-trajectory solve. `aggregator` is an optional second positional
 argument (mirroring `solve(prob, Tsit5())`), choosing the lag-combination
-strategy. `saveat` and `sol.t` are absolute times in `prob.tspan`. `rng` seeds the rollout.
+strategy. `saveat` (default `nothing`: every step) and `sol.t` are absolute times in
+`prob.tspan`. `rng` seeds the rollout.
 Returns a [`DelaySolution`](@ref).
 """
 function SciMLBase.solve(
@@ -352,7 +352,7 @@ end
 
 """
     solve(prob::EnsembleProblem, aggregator=Mixture(), ensemble=EnsembleSerial();
-          trajectories=1, saveat=tspan[1]:tspan[2], rng=Random.default_rng())
+          trajectories=1, saveat=nothing, rng=Random.default_rng())
         -> EnsembleDelaySolution
 
 Ensemble solve returning an [`EnsembleDelaySolution`](@ref). Delegates to
@@ -364,7 +364,8 @@ step's batched GP predictions over Julia threads; results do not depend on it. S
 with threads (`julia -t N`) for it to have an effect, and consider
 `BLAS.set_num_threads(1)` so BLAS threads do not compete with them.
 
-`saveat` and `sol.t` are absolute times in `prob.prob.tspan`. `rng` seeds the rollout.
+`saveat` (default `nothing`: every step) and `sol.t` are absolute times in
+`prob.prob.tspan`. `rng` seeds the rollout.
 A custom `prob_func`, `output_func` or `reduction` on `prob` throws, since this path does
 not call them.
 

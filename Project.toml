@@ -35,17 +35,17 @@ UMAP = "c4f8c510-2410-5be4-91d7-4fbaeb39457e"
 Zygote = "e88e6eb3-aa80-5325-afca-941959d7151f"
 
 [compat]
-Aqua = "0.8"
-DelimitedFiles = "1"
-ExplicitImports = "1"
 AbstractGPs = "0.5.24"
+Aqua = "0.8"
 Arpack = "0.5.4"
 BracketingNonlinearSolve = "1"
 ComponentArrays = "0.15"
 Copulas = "0.1.33"
+DelimitedFiles = "1"
 DifferentiationInterface = "0.7.16"
 Distributions = "0.25.120"
 DynamicalSystemsBase = "3"
+ExplicitImports = "1"
 # 0.1.14 is the floor: `inverse(asinh) === sinh` (and sinh ↔ asinh) arrived there.
 InverseFunctions = "0.1.14"
 JLD2 = "0.5"
@@ -53,9 +53,8 @@ LinearAlgebra = "1"
 Logging = "1"
 LoggingExtras = "1"
 MultivariateStats = "0.10.3"
-# 0.4.27 is the floor because `allknn` (self-excluding k-NN by index) is not in 0.4.22;
-# src/DiffusionMaps/fit.jl and (once its graph construction lands) src/PaCMAPs/pairs.jl
-# depend on it for its neighbour convention.
+# 0.4.27 is the floor: src/DiffusionMaps/fit.jl and src/PaCMAPs/pairs.jl need `allknn`
+# (self-excluding k-NN by index), which 0.4.22 lacks.
 NearestNeighbors = "0.4.27"
 Optim = "1.13.2"
 Optimisers = "0.4.9"
@@ -68,8 +67,8 @@ SciMLPublic = "1"
 SparseArrays = "1"
 SpecialFunctions = "2.7.2"
 Statistics = "1"
-Test = "1"
 StatsBase = "0.34.6"
+Test = "1"
 UMAP = "0.3"
 Zygote = "0.7.10"
 julia = "1.10"

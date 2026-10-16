@@ -246,7 +246,7 @@ and consider `BLAS.set_num_threads(1)` so BLAS threads do not compete with them.
 
 Both are fixed at construction time here. `filter_phase` determines the
 per-trajectory state shape; `aggregator` does not, so it can differ between
-two systems built from one `Dynamics` — see [`Dynamics`](@ref)'s docstring.
+two systems built from one `Dynamics`.
 
 `yt` (`dims × steps`, column `t` = step `t`) gives known future ambient data. Its non-`NaN`
 entries replace the sampled values at that step, and `NaN` marks an unobserved value. A row

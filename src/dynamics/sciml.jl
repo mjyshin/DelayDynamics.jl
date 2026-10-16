@@ -1,24 +1,7 @@
 ## SciML interop ##
-#
-# Standard SciML convention: the aggregator is an optional second positional
-# argument at solve time (mirroring `solve(prob, Tsit5())`). It binds into the
-# stepper's `DelayStepParams` when the stepper is built — by `solve` on the
-# caller's behalf, or by `DynamicalSystem(prob; aggregator=...)` directly:
-#
-#     prob_disc = DiscreteProblem(dyn, y0, (0, 30))                     # → SciMLBase.DiscreteProblem
-#     prob_ens  = EnsembleProblem(prob_disc)                            # → SciMLBase.EnsembleProblem
-#     sol       = solve(prob_ens, Mixture(); trajectories=100)  # → EnsembleDelaySolution
-#
-#     sys       = DynamicalSystem(prob_disc; aggregator=Mixture())  # → DelayDynamicalSystem
-#     sol       = trajectory(sys, 50; trajectories=200)
-#
-# `prob_disc.p` carries a `DelayStepParams` with the model, runtime options, and
-# per-trajectory scratch buffers. Its `aggregator` is a `Mixture()` placeholder —
-# the struct needs a concrete one. A generic `solve(prob, alg)` that dispatches
-# past this file's methods (e.g. `solve(prob_disc, FunctionMap())` after `using OrdinaryDiffEq`) steps with
-# that placeholder and its shared cache.
-# `EnsembleProblem(...)` injects a `prob_func` that regenerates the cache per
-# trajectory, for thread safety.
+# `prob.p` is a `DelayStepParams`; its aggregator is a placeholder until `solve(prob, agg)` or
+# `DynamicalSystem(prob; aggregator)` builds the stepper. A generic `solve(prob, alg)` (e.g.
+# `FunctionMap()` after `using OrdinaryDiffEq`) steps with that placeholder.
 
 ## Step params ##
 
@@ -220,8 +203,6 @@ function SciMLBase.DiscreteProblem(
 )
     yt_prepared = _prepare_yt(dyn, yt, filter_phase)
     u0, ic = _dynamics_initial_state(dyn, y0, z0, filter_phase, rng)
-    # aggregator here is a structural placeholder; see file header for when the
-    # real one binds.
     root_seed = rand(rng, UInt64)
     p = make_step_params(
         dyn; Yt = yt_prepared, filter_phase = filter_phase, root_seed = root_seed, ic = ic)
@@ -236,8 +217,7 @@ end
 
 ## EnsembleProblem extension ##
 
-# Detect "our" DiscreteProblem (p is DelayStepParams) and inject a prob_func
-# that regenerates per-trajectory caches.
+# A DiscreteProblem built by this package
 const _DelayDiscreteProblem = SciMLBase.DiscreteProblem{
     <:Any, <:Any, <:Any, <:DelayStepParams
 }
@@ -291,11 +271,7 @@ function DynamicalSystemsBase.DynamicalSystem(
         ensemble::SciMLBase.EnsembleAlgorithm = EnsembleSerial()
 )
     dyn = prob.p.dynamics
-    # filter_phase is fixed at DiscreteProblem-construction time (it determines
-    # u0's shape). It is carried through unchanged here, not re-supplied, unlike
-    # aggregator. `p.rng`/`p.root_seed` from `prob.p` are discarded here too, just
-    # like `p.cache`/`p.aggregator` already were — this constructor derives its own
-    # from its own `rng` kwarg, matching `_build_system`'s single-trajectory case.
+    # `filter_phase`, `Yt` and the IC spec come from `prob.p`; the rng and cache are new
     root_seed = rand(rng, UInt64)
     p = make_step_params(dyn; aggregator = aggregator, Yt = prob.p.Yt,
         filter_phase = prob.p.filter_phase, root_seed = root_seed, ic = prob.p.ic)

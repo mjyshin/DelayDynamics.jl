@@ -55,19 +55,12 @@ function spatial_median(
         tol::Real = 1.0e-9
 ) where {T <: AbstractFloat}
     isempty(pts) && throw(ArgumentError("pts must be non-empty"))
-    # `init::AbstractVector{T}` is an abstractly-typed argument; converting to the concrete
-    # `Vector{T}` up front (harmless either way, since it's already that concretely at
-    # runtime) is cheap insurance for the loop variable `M`'s own inferred type.
+    # Concrete `Vector{T}` so the loop variable infers
     M = Vector{T}(init)
     for _ in 1:maxiter
         ws = [one(T) / max(norm(p .- M), eps(T)) for p in pts]
         Σw = sum(ws)
-        # An explicit accumulation loop, not `sum(w .* p for (w,p) in zip(ws,pts))`: the
-        # generator form measured ~5x the allocation of this loop for an equivalent
-        # computation (confirmed via `@allocated` on both, isolated from the rest of this
-        # function) — `sum` over a `Base.Generator` is a known Julia type-inference weak
-        # spot, and the resulting boxing shows up here as real, measurable extra allocation
-        # every outer iteration, not just a `@code_warntype` cosmetic issue.
+        # An explicit loop: a generator `sum` allocated ~5x more here (measured with `@allocated`)
         M_new = zeros(T, length(M))
         for (w, p) in zip(ws, pts)
             M_new .+= w .* p
@@ -131,8 +124,7 @@ function frobenius_median(Xs::AbstractVector{<:AbstractMatrix{T}};
     for _ in 1:maxiter
         ws = [one(T) / max(sqrt(sum(abs2, X .- M)), eps(T)) for X in Xs]
         Σw = sum(ws)
-        # Explicit accumulation loop, not a generator-based `sum(...)` — see spatial_median's
-        # identical comment on why (~5x the allocation, measured).
+        # An explicit loop, as in `spatial_median`
         M_new = zeros(T, d, n)
         for (w, X) in zip(ws, Xs)
             M_new .+= w .* X
@@ -313,9 +305,7 @@ function procrustes(
         return Y_consensus, stability
     end
 
-    # L ≥ 3: iterative GPA. Global scale so Σ tr(XᵢXᵢ') = L (Gower's initial standardization),
-    # which keeps each run's *relative* spread rather than discarding it as per-run unit
-    # normalization would.
+    # L ≥ 3: iterative GPA, globally scaled so Σ tr(XᵢXᵢ') = L (Gower)
     λ = sqrt(L / ss)
     Xλ = [λ .* x for x in Xc]
 
@@ -326,29 +316,10 @@ function procrustes(
     warned_fallback = false
     for _ in 1:iterations
         A = [align(Xλ[i], Y) for i in 1:L]
-        # `_ten_berge_scale` throws `DomainError` for a genuinely collapsed (zero-norm)
-        # configuration — deliberately a different type from the `ArgumentError` below, so
-        # the `catch` here does NOT swallow it; it propagates immediately as a hard error
-        # instead of being (wrongly) reassured away as transient. Only the "no joint positive
-        # scale" `ArgumentError` case is treated as recoverable:
-        #
-        # `_ten_berge_scale`'s positivity requirement on the leading eigenvector of the
-        # pairwise-cosine matrix Φ is a SUFFICIENT, not necessary, condition for a valid
-        # joint positive scale to exist (the true constrained problem — maximize the same
-        # quadratic form subject to an added w≥0 constraint — remains solvable by an
-        # active-set argument even when the unconstrained maximizer isn't one-signed; see
-        # `_ten_berge_scale`'s own docstring for the unconstrained derivation this extends).
-        # Empirically, a failure here is overwhelmingly a transient artifact of an early
-        # outer iteration, before the running consensus `Y` has become a good compromise
-        # among the `L` aligned configurations — not a genuinely irreconcilable ensemble:
-        # across dozens of real PaCMAP/UMAP consensus configurations swept, every captured
-        # failure recovered within 1-2 rounds of simply skipping the rescale and continuing.
-        # Falling back to ρ=1 (keep the rotation-only alignment, skip Ten Berge scaling) for
-        # THIS ROUND ONLY reflects that, rather than aborting the whole call on what the
-        # evidence says is very rarely a real problem with the input. `_ten_berge_scale`
-        # itself is unchanged — it still throws under direct use (see
-        # `test_consensus_maps_procrustes.jl`'s "rejects a genuinely divergent ensemble"
-        # test, which calls it directly and never goes through this loop).
+        # A collapsed configuration throws `DomainError` and propagates. No joint positive scale
+        # (`ArgumentError`) is transient in early iterations (it recovered within 1–2 rounds in
+        # every swept PaCMAP/UMAP ensemble), so skip the rescale this round only. Direct use still
+        # throws; see test_consensus_maps_procrustes.jl "_ten_berge_scale rejects a genuinely divergent ensemble".
         ρ = try
             _ten_berge_scale(A)
         catch e
@@ -364,9 +335,7 @@ function procrustes(
             ones(T, L)
         end
         A = [ρ[i] .* A[i] for i in eachindex(A)]
-        # Warm-start from the current Y: after the first couple of outer iterations Y moves
-        # by ≪ tol, so this converges in O(1) inner Weiszfeld steps instead of restarting
-        # from `mean(A)` every time.
+        # Warm start from the current Y: O(1) inner Weiszfeld steps once Y settles
         Y_new = consensus_fn(A; init = Y)
         Δ = norm(Y_new - Y)
         Y = Y_new

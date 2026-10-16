@@ -1,31 +1,6 @@
 ## DelayDynamicalSystem ##
-#
-# Stateful, mutable wrapper around an immutable `Dynamics` model spec. Carries
-# `trajectories` independent stochastic realizations sharing the same model:
-#
-#     sys  = DynamicalSystem(dynamics, Y)       # 1 trajectory by default
-#     sol  = trajectory(sys, horizon; trajectories=200)
-#
-# Layout of the returned `EnsembleDelaySolution` object:
-#
-#     sol.u[k]       :: DelaySolution     # trajectory k
-#     sol.t          :: AbstractRange{Int} # shared time indices (0:horizon by default)
-#     sol.save_idxs  :: Vector{Int}        # which original data dims appear in `y`
-#     length(sol.u) == trajectories
-#
-# This resembles `DynamicalSystemsBase.ParallelDynamicalSystem`. Each copy's state is
-# a rolling-buffer `ComponentArray`. Each copy also gets its own stochastic draws
-# (decoded GP samples).
-#
-# The DynamicalSystems-style interface is implemented:
-#
-#     current_state(sys)      → NamedTuple (y, z) with Vector{Vector{T}} entries
-#     current_state(sys, k)   → NamedTuple (y, z) for trajectory k
-#     current_time(sys)       → Int (step counter)
-#     initial_state(sys)      → the IC
-#     initial_time(sys)       → 0
-#     step!(sys[, n])         → advance all trajectories
-#     reinit!(sys; …)         → restore to IC; optionally resize trajectories
+# A stateful set of independent realizations of one `Dynamics` (like DynamicalSystemsBase's
+# `ParallelDynamicalSystem`): one rolling-buffer `ComponentArray` and one rng per trajectory.
 
 ## IC resampling specs ##
 
@@ -287,19 +262,15 @@ function DynamicalSystemsBase.DynamicalSystem(
         dyn, u0, ic, trajectories, aggregator, yt_prepared, rng, filter_phase, ensemble)
 end
 
-# A flat `y0` is a single observed data point (possibly gappy), unlike `z0`, which is a
-# user-constructed phase-space override with no observational-gap semantics — so this one
-# accepts `Missing` and coalesces it to `NaN` like every other ingestion boundary.
+# A flat `y0` is one observed data point, so it accepts `Missing` (coalesced to `NaN`)
 function DynamicalSystemsBase.DynamicalSystem(
         dyn::Dynamics, y0::AbstractVector{<:Union{Missing, Real}}; kwargs...
 )
     DynamicalSystemsBase.DynamicalSystem(dyn, reshape(_coalesce_nan(y0), :, 1); kwargs...)
 end
 
-# Normalize a `y0` input (for an unfiltered phase-space rollout) to a `D`-length vector.
-# The function reduces multi-point inputs (StateSpaceSet, matrix, …) to their last
-# observation — the most recent data point. A `NaN` entry means "not overridden, resample
-# from the decoder" (`_resolve_phase_y0`) — the same convention `missing` coalesces into.
+# `y0` of an unfiltered phase-space rollout as one vector (the last point of a multi-point
+# input); a `NaN` entry is resampled from the decoder (`_resolve_phase_y0`)
 function _normalize_phase_y0(y0, ::Type{F}) where {F}
     y0 isa Real && return F[y0]
     y0 isa AbstractVector{<:Union{Missing, Real}} && return Vector{F}(_coalesce_nan(y0))
@@ -309,9 +280,7 @@ end
 function _build_system(dyn, u0, ic, trajectories, agg, yt, rng, filter_phase::Bool = true,
         ensemble::SciMLBase.EnsembleAlgorithm = EnsembleSerial())
     trajectories ≥ 1 || throw(ArgumentError("trajectories must be ≥ 1, got $trajectories"))
-    # Two independent seed families, drawn once up front — one for per-trajectory IC
-    # resampling, one for per-trajectory step draws — so the two don't interleave/couple.
-    # See `_spawn_rng` (step.jl) for how a family turns into trajectory `k`'s own rng.
+    # Separate seed families for IC resampling and step draws (see `_spawn_rng`)
     ic_root_seed = rand(rng, UInt64)
     step_root_seed = rand(rng, UInt64)
     u_vec = _build_u_vec(ic, u0, dyn, trajectories, ic_root_seed)
@@ -323,10 +292,7 @@ function _build_system(dyn, u0, ic, trajectories, agg, yt, rng, filter_phase::Bo
         _check_ensemble(ensemble))
 end
 
-# Per-trajectory IC builders. `ic_root_seed` is only actually consumed by the
-# `PhaseICSpec` method (the only one with a controllable stochastic draw — see
-# `_resolve_phase_y0`); the other two ignore it, but all three share one signature so
-# `_build_system`/`reinit!` can call through `ic` polymorphically without branching.
+# Per-trajectory ICs; only the `PhaseICSpec` method draws from `ic_root_seed`
 
 _build_u_vec(::NoICSpec, u0, ::Any, n, ::UInt64) = [copy(u0) for _ in 1:n]
 
@@ -419,13 +385,10 @@ Advance every currently-active sample by one discrete tick.
 _apply_step!(du, u, p, t, ::_DataDynamics) = data_step!(du, u, p, t)
 _apply_step!(du, u, p, t, ::_PhaseDynamics) = phase_step!(du, u, p, t)
 
-# Batched over trajectories: each GP is predicted once per step for all trajectories that
-# query it, not once per trajectory. A recording pass runs every trajectory's step on a copy
-# of its rng, collecting the `(gp, z)` predictions it needs; `_fill_point_table!` computes
-# them in one batched call per GP; the real pass then draws from that table, consuming each
-# trajectory's rng exactly as a lone step would. A phase-space `Dynamics` needs a second recording
-# pass, since its decoder input is the propagator's draw. Recording writes are overwritten
-# by the real pass, which rewrites every buffer of `u_next`.
+# Batched over trajectories: a recording pass (on rng copies) collects every `(gp, z)`,
+# `_fill_point_table!` predicts them in one call per GP, and the real pass draws from the
+# table. Phase space records twice, since the decoder input is the propagator's draw.
+# Bitwise equal to unbatched stepping; see test/propagation/test_point_cache.jl.
 function step!(sys::DelayDynamicalSystem)
     late = _step_batched!(sys)
     late == 0 || @debug "$late GP predictions were not batched in this step" late
@@ -460,11 +423,8 @@ function _step_batched!(sys::DelayDynamicalSystem)
     return late
 end
 
-# Run `f(k)` for every trajectory `k` under the point table `table`. Threaded, each task gets
-# its own table that shares `table.dists` read-only (`frozen`); recorded requests are merged
-# back afterwards. Each trajectory draws only from its own rng, so the results do not depend
-# on the thread count. The first error by trajectory index is rethrown as is, as in a serial
-# run. Returns the number of late misses (see `_PointTable`).
+# Run `f(k)` for every trajectory under `table` (threaded: per-task tables sharing
+# `table.dists` read-only); returns the late misses. Results do not depend on thread count.
 function _foreach_trajectory(f, sys::DelayDynamicalSystem, table::_PointTable, threaded::Bool)
     if !threaded
         for k in eachindex(sys.u)
@@ -627,8 +587,7 @@ function _state_snapshot(dyn::_DataDynamics, u)
         z = collect(u.Z_buf[(end - P + 1):end, end])
     )
 end
-# `u`'s shape (Y_buf-window vs. y_last-scalar) is fixed at construction time by
-# `filter_phase`. It does not depend on `dyn`'s type — see [`Dynamics`](@ref)'s docstring.
+# `u` holds `Y_buf` (filtered) or `y_last` (unfiltered), fixed by `filter_phase`
 function _state_snapshot(dyn::_PhaseDynamics, u)
     P = outdim(dyn.embedding.encoder)
     if hasproperty(u, :Y_buf)
@@ -736,10 +695,7 @@ function _rollout!(
     return EnsembleDelaySolution(y_arr, z_arr, saveat, collect(1:Di))
 end
 
-# `sys.u[k]`'s shape (Y_buf-window vs. y_last-scalar) is fixed at construction time by
-# `filter_phase`. It does not depend on `dynamics`'s type. This function checks the
-# shape once via `hasproperty`, not through per-type dispatch — see phase-space `Dynamics`'s
-# docstring.
+# `sys.u[k]` holds `Y_buf` (filtered) or `y_last` (unfiltered), fixed by `filter_phase`
 function _rollout!(
         sys::DelayDynamicalSystem,
         dynamics::_PhaseDynamics{F},

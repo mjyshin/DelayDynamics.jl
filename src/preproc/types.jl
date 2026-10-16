@@ -1,9 +1,6 @@
 ## Shared input type aliases ##
 
-# Accepted multi-point input types. Preferred forms skip the ambiguity warning below.
-# `Missing`-union eltypes are accepted here (e.g. `Matrix(df)` from a `DataFrame` with
-# gaps) and coalesced to `NaN` by `_coalesce_nan` (missing.jl) inside the coercion
-# helpers below — every function past this file's boundary only ever sees `Real`.
+# Accepted multi-point inputs; `Missing` becomes `NaN` here, so later code sees only `Real`
 const _Input = Union{
     AbstractMatrix{<:Union{Missing, Real}},
     AbstractVector{<:AbstractVector},
@@ -12,11 +9,9 @@ const _Input = Union{
     StateSpaceSet
 }
 
-# `_Input`, or a plain target vector
 const _Target = Union{_Input, AbstractVector{<:Union{Missing, Real}}}
 
-# Row selectors in keywords (`reduce_delay`, `propagate`, `correlate`, ...). `Int`, not `Integer`, so a
-# `Bool` never reads as a row.
+# Row selectors (`Int`, not `Integer`, so a `Bool` never reads as a row)
 const _Rows = Union{Int, AbstractVector{Int}}
 
 # `d`/`τ`: an `Int`, one per row, or `rows => k` pairs (parsed by `_parse_delay`)
@@ -24,8 +19,7 @@ const _Delay = Union{Int, AbstractVector, Pair}
 
 ## Input coercion helpers ##
 
-# Shared by every `AbstractMatrix{<:Union{Missing,Real}}` method below whose row/column
-# convention is ambiguous (dims × samples vs. samples × dims).
+# For a matrix whose orientation is ambiguous (dims × samples or samples × dims)
 function _warn_ambiguous_matrix(for_what::AbstractString = "")
     @warn "Passing a raw `AbstractMatrix`$(for_what) is ambiguous. " *
           "Use `ColVecs(X)` for column-major (dims × samples) or " *
@@ -56,7 +50,6 @@ function _targets_to_colmajor(y::AbstractMatrix{<:Union{Missing, Real}})
 end
 _targets_to_colmajor(y::_Input) = _to_colmajor(y)
 
-# Normalise user-supplied time-overlay data to a (dims × times) column-major Matrix.
 _normalize_yt(::Nothing, ::Type) = nothing
 _normalize_yt(yt::ColVecs, F::Type) = Matrix{F}(_coalesce_nan(yt.X))
 _normalize_yt(yt::StateSpaceSet, F::Type) = Matrix{F}(ColVecs(yt).X)

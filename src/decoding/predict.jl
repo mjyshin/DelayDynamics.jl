@@ -4,9 +4,7 @@
 const _PlainFiniteDecoder{T, P, D} = FiniteDecoder{T, P, D, <:Decoder}
 const _TransformedFiniteDecoder{T, P, D} = FiniteDecoder{T, P, D, <:TransformedDecoder}
 
-# _dec_finite_gp: evaluate one GP at a P×N matrix Z, giving a pinned finite GP.
-# _dec_fgp_*: extract a D_gp×N Float matrix from it. _dec_assemble: scatter each GP
-# group's rows into the full D×N matrix.
+# `_dec_finite_gp` pins one GP at the P×N points `Z`; `_dec_fgp_*` read D_gp×N statistics
 
 # Positions of the requested rows `idxs` among the decoded rows
 function _dec_pos(fd::FiniteDecoder, idxs::Union{Int, AbstractVector{<:Int}})
@@ -28,9 +26,7 @@ _dec_finite_gp(gp::SOGaussianProcess, Z::AbstractMatrix) = gp(ColVecs(Z))
 _dec_fgp_mean(fgp::FiniteMOGP) = mean(fgp)
 _dec_fgp_mean(fgp) = reshape(mean(fgp), 1, :)
 _dec_fgp_var(fgp::FiniteMOGP) = var(fgp)
-# SO's diagonal `var(fgp)` formula can dip fractionally negative from roundoff (no
-# Cholesky factorization to guard it, unlike the MO case in multi/predict.jl); floor it
-# here so `sqrt` below never sees a negative.
+# SO `var(fgp)` can dip below zero from roundoff; floor it before `sqrt`
 function _dec_fgp_var(fgp)
     v = var(fgp)
     return reshape(max.(zero(eltype(v)), v), 1, :)
@@ -43,10 +39,8 @@ _dec_fgp_rand(rng, fgp) = reshape(rand(rng, fgp), 1, :)
 _dec_gp_mean(gp, Z) = _dec_fgp_mean(_dec_finite_gp(gp, Z))
 _dec_gp_var(gp, Z) = _dec_fgp_var(_dec_finite_gp(gp, Z))
 _dec_gp_std(gp, Z) = _dec_fgp_std(_dec_finite_gp(gp, Z))
-# Each column drawn from its single-point distribution, independently across columns. Used
-# for one query point, and inside a point table (Monte Carlo mean/var and batched stepping,
-# which use only per-point distributions). Decoder inputs come from an earlier draw in the
-# same step, so the requests are `dependent` (see `_point_dist_cached`).
+# One draw per column from its single-point distribution; the requests are `dependent`
+# (see `_point_dist_cached`)
 function _dec_point_rand(rng, gp, Z)
     D = HeteroscedasticGPs.outdim(gp)
     return stack(eachcol(Z)) do z
@@ -62,9 +56,7 @@ function _dec_gp_rand(rng, gp::MOGaussianProcess, Z)
     _dec_pointwise(Z) && return _dec_point_rand(rng, gp, Z)
     return _dec_fgp_rand(rng, _dec_finite_gp(gp, Z))
 end
-# SO jitter must be injected before `FiniteGP` construction (an already-built `fgp`'s
-# noise diagonal can't be patched after the fact), so this retries here rather than in
-# `_dec_fgp_rand` — same reasoning as `_indep_rand` (multi/predict.jl).
+# SO jitter goes in before `FiniteGP` construction, as in `_indep_rand` (multi/predict.jl)
 function _dec_gp_rand(rng, gp::SOGaussianProcess, Z)
     _dec_pointwise(Z) && return _dec_point_rand(rng, gp, Z)
     T = eltype(gp)

@@ -1,18 +1,9 @@
 ## Shared step-logic primitives ##
-#
-# State builders and step functions used by both the SciML path (`sciml.jl`,
-# which wraps these as a `DiscreteProblem(f!, u0, tspan, p)`) and the DynSys-style
-# `DelayDynamicalSystem` path (`dynsys.jl`):
-#   • `u` is a `ComponentArray` of rolling buffers (`Y_buf`, `Z_buf`, …)
-#   • `f!(du, u, p, t)` advances those buffers by one timestep
-#   • `p::DelayStepParams` carries the dynamics, aggregator, data overlay, and
-#     per-trajectory scratch cache + rng (thread-safe — freshly allocated per trajectory)
+# State builders and `f!(du, u, p, t)` step functions shared by the SciML path (`sciml.jl`)
+# and `DelayDynamicalSystem` (`dynsys.jl`). `u` is a `ComponentArray` of rolling buffers.
 
 ## Per-trajectory RNG derivation ##
-#
-# Trajectory `k`'s seed is a pure function of `(root_seed, k)`, with `root_seed` drawn from
-# the caller's rng: one seed and one RNG object per trajectory, as in SciML's ensembles and
-# AbstractMCMC's `MCMCThreads`.
+# One seed and one RNG per trajectory, as in SciML's ensembles and AbstractMCMC's `MCMCThreads`
 """
     _spawn_rng(root_seed::UInt64, index::Integer) -> Random.Xoshiro
 
@@ -119,8 +110,7 @@ function data_step!(du, u, p, t)
     enc = p.dynamics.rollout_encoder
     dt = _dt(prop)
 
-    # Past Y/Z values at the propagator's time lags (see `_lag_columns`).
-    # ColVecs wraps the view without copying — _to_colmajor(ColVecs) returns cv.X.
+    # Past Y/Z at the propagator's lags; ColVecs wraps the views without copying
     Y_past = ColVecs(view(u.Y_buf, :, _lag_columns(size(u.Y_buf, 2), dt)))
     Z_past = ColVecs(view(u.Z_buf, :, _lag_columns(size(u.Z_buf, 2), dt)))
 
@@ -176,8 +166,7 @@ function phase_step!(du, u, p, t)
         z_prop = _with_clock(z_prop, u, p, t)
     end
 
-    # Decode to data. A NaN proposal (no usable lag) is not sent to the decoder GP: its
-    # output rows stay NaN, and the checks below report them.
+    # A NaN proposal (no usable lag) is not decoded; the checks below report its NaN rows
     y_sv = any(isnan, z_prop) ? fill(eltype(z_prop)(NaN), length(_vars_decoded(dec))) :
            only(rand(p.rng, dec(z_prop)))
 
@@ -235,8 +224,7 @@ function _next_clock(u, p, t, i, inc)
     return u.y_last[searchsortedfirst(_vars_reported(p.dynamics), i)] + inc
 end
 
-# Copy the non-NaN entries of column `t` of `yt` into the last column of `Y_buf`. No-op when
-# no `yt` is supplied, or when `yt` has no column `t`.
+# Copy the non-NaN entries of `yt[:, t]` (if any) into the last column of `Y_buf`
 _overlay_yt!(::AbstractMatrix, ::Nothing, ::Integer) = nothing
 
 function _overlay_yt!(Y_buf::AbstractMatrix, yt::AbstractMatrix, t::Integer)
@@ -319,8 +307,4 @@ end
 
 ## Consumers ##
 
-# NB: the public `DiscreteProblem(dyn, y0, tspan; ...)` lives in `sciml.jl`
-# and extends `SciMLBase.DiscreteProblem` directly. The `build_initial_state`,
-# `*_step!`, and `_overlay_yt!` helpers above are the shared step-logic
-# primitives used by both the SciML path (`sciml.jl`) and the DynSys-style
-# `DelayDynamicalSystem` path (`dynsys.jl`).
+# `DiscreteProblem(dyn, y0, tspan; ...)` lives in `sciml.jl`

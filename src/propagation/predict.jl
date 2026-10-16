@@ -1,16 +1,7 @@
 ## Gaussian aggregators ##
-# Combine the K per-lag predictive Normals into one distribution, dispatching on the
-# aggregator strategy type (propagation/specs.jl). `_aggregate_mean`/`_aggregate_variance`
-# return raw scalars for the var()/mean() hot path; `_aggregate_normal` builds the actual
-# distribution rand() draws from, in terms of those same two helpers. Mixture has no
-# `_aggregate_normal`: it samples natively/jointly from each GP instead (see
-# `_sample_at_lag`/`_phase_sample_at_lag` below), to keep cross-dimension correlation.
-#
-# A lag's phase point is never NaN here — a GP is never queried with one (see
-# `_collect_valid_normals` below). But DeltaMode's offset is added *after* the GP call, one
-# dimension at a time, and that offset can itself be NaN (this dimension's own ambient
-# history missing at that lag) independently of every other dimension — so a lag can still
-# reach here with a NaN *mean* (never a NaN variance: `Normal + Real` only ever shifts μ).
+# Combine the per-lag predictive Normals of one row. `Mixture` has no `_aggregate_normal`:
+# it draws jointly from one lag's GPs instead (`_rand_vec`). A Normal can carry a NaN mean
+# (a NaN DeltaMode offset), never a NaN variance.
 """
     _finite_mean(𝒩) -> Vector{Normal}
 
@@ -25,9 +16,7 @@ function _aggregate_mean(𝒩::AbstractVector{Normal{T}}) where {T <: Real}
     isempty(𝒩f) ? T(NaN) : mean(mean.(𝒩f))
 end
 
-# Mixture's true mean/variance are mathematically identical to MomentMatching's
-# (law-of-total-variance identity for a uniform-weight Gaussian mixture). Hence the
-# shared method below.
+# A uniform Gaussian mixture has MomentMatching's mean and variance
 function _aggregate_variance(
         ::Union{Mixture, MomentMatching}, 𝒩::AbstractVector{Normal{T}}) where {T <: Real}
     𝒩f = _finite_mean(𝒩)
@@ -57,9 +46,7 @@ end
 _aggregate_normal(::MomentMatching, 𝒩row) = _moment_matched_gaussian(𝒩row)
 _aggregate_normal(::Wasserstein, 𝒩row) = _wasserstein_barycenter_gaussian(𝒩row)
 
-# Lags with a NaN-free phase point — the only lags a GP is ever queried at. `Mixture`'s
-# native/joint sampling and `_collect_valid_normals` below both filter through this
-# before touching a GP, so missing data never reaches one.
+# Lags with a NaN-free input column: the only lags a GP is queried at
 _valid_lag_cols(Z::AbstractMatrix) = findall(_finite_cols(Z))
 
 ## Predictor: per-lag GP queries ##
@@ -119,11 +106,8 @@ function _draw(rng, pr::Predictor, Z::AbstractMatrix{T}, k::Int) where {T}
 end
 
 ## Propagator parts ##
-#
-# A `Propagator` is one part; a `JointPropagator` is its value and delta parts, each on its
-# own lags of the joint `dt`. Every finite method below combines the per-lag predictions of
-# all parts. `Y` is the data history (`D × K`, or `D × 1` for every lag), in column-major
-# form, or `nothing`.
+# A `JointPropagator`'s parts are its value and delta propagators, each on its own lags of
+# `dt`. `Y` is the column-major data history (`D × K`, or `D × 1`), or `nothing`.
 
 _parts(p::Propagator, Z, Y) = ((p, Z, Y),)
 function _parts(p::JointPropagator, Z, Y)
@@ -149,8 +133,7 @@ end
 
 _offset_col(off, k) = view(off, :, size(off, 2) == 1 ? 1 : k)
 
-# Per-lag Normals of a part at its usable lags (a NaN-free input column), shifted by the
-# DeltaMode offset. A NaN offset entry is dropped later, per row, by `_finite_mean`.
+# Per-lag Normals of a part at its usable lags, shifted by the DeltaMode offset
 function _part_normals(p::Propagator, Z, Y)
     valid = _valid_lag_cols(Z)
     𝒩 = _normals(p.predictor, Z, valid)
@@ -164,8 +147,7 @@ function _all_normals(prop, Z, Y)
     reduce(hcat, [_part_normals(p, Zp, Yp) for (p, Zp, Yp) in _parts(prop, Z, Y)])
 end
 
-# `Mixture`'s draw: one uniformly chosen usable (part, lag), sampled jointly across rows.
-# A DeltaMode lag is usable only where its offset is finite too.
+# `Mixture`'s draw: one uniformly chosen usable (part, lag) with a finite offset
 function _rand_vec(rng, prop, Z::AbstractMatrix{T}, Y, ::Mixture) where {T}
     parts = _parts(prop, Z, Y)
     offsets = map(((p, Zp, Yp),) -> _offset(p, Zp, Yp), parts)
@@ -231,8 +213,8 @@ const _UntransformedFP{T} = FinitePropagator{T, <:Union{Propagator, JointPropaga
 """
     rand([rng,] fp::FinitePropagator, y=nothing; idxs, aggregator=Mixture()) -> StateSpaceSet
 
-One forecast draw of rows `idxs` (default: every forecast row). A data propagator with a
-DeltaMode part needs `y`, the current data history (`dims × K`, or one column for every
+One forecast draw of rows `idxs` (default: every forecast row), in the order of `idxs`. A
+data propagator with a DeltaMode part needs `y`, the current data history (`dims × K`, or one column for every
 lag); a phase propagator takes none.
 """
 function Base.rand(
@@ -298,38 +280,19 @@ function StatsBase.mean_and_std(fp::_UntransformedFP, y::Union{Nothing, _Input} 
     return μ, _row_sss(sqrt.(vec(Matrix(σ²))))
 end
 ## TransformedPropagator — u-space predictions inverted to raw y units ##
-#
-# Same rationale as decoding/predict.jl's transformed `FiniteDecoder` section. `rand` inverts
-# a single exact sample — a deterministic map: exact, O(1), and the only method the
-# forecast/rollout machinery actually calls (see src/dynamics/{dynsys,step}.jl). A warped
-# Gaussian's mean/variance has no simple closed form. So, consistent with how this package
-# already reports ensemble uncertainty (`EnsembleDelaySolution`'s `mean`/`var`/`std`, which
-# are purely empirical), `mean`/`var`/`std` are Monte Carlo over that same exact `rand`
-# path, rather than a bespoke moment formula.
-#
-# Each method delegates to a `FinitePropagator` around the inner (untransformed) propagator,
-# so the `y` conventions of every propagator kind carry over.
+# `rand` inverts one exact u-space draw; `mean`/`var`/`std` are Monte Carlo over `rand`.
 
 const _TransformedFDP{T} = FinitePropagator{T, <:TransformedPropagator}
 
 _inner_fp(fp::_TransformedFDP) = FinitePropagator(fp.propagator.propagator, fp.Z)
 
-# Forward-transform the `y` history argument once. This is where the "raw AbstractMatrix
-# is ambiguous" warning would fire, if `y` isn't already ColVecs/RowVecs/StateSpaceSet.
-# Callers that draw many samples (the Monte Carlo mean/var loop below) must call this
-# exactly once and reuse the result, not re-derive it per draw. The result is also wrapped
-# in `ColVecs`, not returned as a bare `Matrix`: `yζ` is handed to the *inner*,
-# untransformed `rand` below on every single draw, and that inner call does its own
-# `_to_colmajor` internally. A bare `Matrix` would silently re-trigger the same ambiguity
-# warning on every draw.
+# The `y` history in u, once per call; `ColVecs`, so the inner `rand` does not warn per draw
 _forward_y(fp::_TransformedFDP, ::Nothing) = nothing
 function _forward_y(fp::_TransformedFDP, y::_Input)
     ColVecs(_forward(fp.propagator.transform, _to_colmajor(y)))
 end
 
-# One exact u-space sample, inverted to raw y units, as a plain Vector (the shared
-# primitive `rand`/`mean`/`var` all build on). Takes the *already forward-transformed*
-# `yζ` (see `_forward_y`), not raw `y`.
+# One exact u-space sample, inverted to raw y units; `yζ` is already in u (`_forward_y`)
 function _prop_rand_vec(
         rng::Random.AbstractRNG, fp::_TransformedFDP,
         yζ, idxs::Union{Int, AbstractVector{Int}},

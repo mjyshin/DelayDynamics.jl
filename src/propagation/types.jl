@@ -90,6 +90,10 @@ function Base.:(==)(a::ExtendedInput, b::ExtendedInput)
         a.std_extend.scale == b.std_extend.scale
 end
 
+function Base.hash(a::ExtendedInput, h::UInt)
+    hash(a.std_extend.scale, hash(a.std_extend.mean, hash(a.vars_extended, h)))
+end
+
 _n_extended(::PhaseInput) = 0
 _n_extended(input::ExtendedInput) = length(input.vars_extended)
 

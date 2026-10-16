@@ -49,7 +49,6 @@ end
 _collect_vars(x) = x
 _collect_vars(x::_Rows) = x isa Int ? [x] : collect(Int, x)
 
-## Data dynamics ##
 ## Dynamics ##
 
 """

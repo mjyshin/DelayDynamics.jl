@@ -17,7 +17,7 @@ using Test
         z_sss, y_sss; prop_mode = DeltaMode(), dt = [1, 2],
         noise = Homoscedastic(), iterations = 5)
 
-    @testset "DataDeltaPropagator — pure indep (default)" begin
+    @testset "data DeltaMode Propagator — pure indep (default)" begin
         pd = pd1
         @test pd isa Propagator{
             <:Any, DeltaMode, DelayDynamics.DataOutput, DelayDynamics.PhaseInput}
@@ -70,7 +70,7 @@ using Test
         @test all(Matrix(σ²) .> 0)
     end
 
-    @testset "DataValuePropagator — pure indep" begin
+    @testset "data ValueMode Propagator — pure indep" begin
         pv = Propagator(z_sss, y_sss; prop_mode = ValueMode(), dt,
             noise = Homoscedastic(), iterations = 5)
         @test pv isa Propagator{
@@ -89,10 +89,10 @@ using Test
         @test all(Matrix(σ²) .> 0)
     end
 
-    # "DataDeltaPropagator — corr=ResidualCopula()" (types/shapes/finiteness) lives in
-    # test_propagator_correlate.jl's "JointDataPropagator corr=ResidualCopula() — types and shapes".
+    # "data DeltaMode Propagator — corr=ResidualCopula()" (types/shapes/finiteness) lives in
+    # test_propagator_correlate.jl's "data JointPropagator corr=ResidualCopula() — types and shapes".
 
-    @testset "DataDeltaPropagator — mixed indep+PCA" begin
+    @testset "data DeltaMode Propagator — mixed indep+PCA" begin
         corr_sel = [1, 2]
         pd_mix = Propagator(
             z_sss, y_sss; prop_mode = DeltaMode(), dt, correlate = corr_sel =>
@@ -135,10 +135,10 @@ using Test
             z_sss, y_sss; prop_mode = DeltaMode(), correlate = [1, 2], corr_kw...)
         @test pd_rows.predictor.vars_correlated == [1, 2]
 
-        # Two corr entries are kept: see "DataDeltaPropagator — mixed indep+PCA"
+        # Two corr entries are kept: see "data DeltaMode Propagator — mixed indep+PCA"
     end
 
-    @testset "JointDataPropagator" begin
+    @testset "data JointPropagator" begin
         jp = Propagator(z_sss, y_sss; prop_mode = JointMode(), dt,
             noise = Homoscedastic(), iterations = 5)
         @test jp isa JointPropagator{<:Any,
@@ -361,7 +361,7 @@ using Test
             z_sss, y_sss; extend_phase = 9, noise = Homoscedastic(), iterations = 5)
     end
 
-    @testset "PhaseDeltaPropagator — pure indep" begin
+    @testset "phase DeltaMode Propagator — pure indep" begin
         pp = Propagator(
             z_sss; prop_mode = DeltaMode(), dt, noise = Homoscedastic(), iterations = 5)
         @test pp isa Propagator{<:Any, DeltaMode, DelayDynamics.PhaseOutput}
@@ -376,10 +376,10 @@ using Test
         @test all(isfinite, z_new[1])
     end
 
-    # "PhaseValuePropagator — corr=ResidualCopula()" lives in test_propagator_correlate.jl's
-    # "JointPhasePropagator corr=ResidualCopula()".
+    # "phase ValueMode Propagator — corr=ResidualCopula()" lives in test_propagator_correlate.jl's
+    # "phase JointPropagator corr=ResidualCopula()".
 
-    @testset "JointPhasePropagator" begin
+    @testset "phase JointPropagator" begin
         jp = Propagator(
             z_sss; prop_mode = JointMode(), dt, noise = Homoscedastic(), iterations = 5)
         @test jp isa JointPropagator{

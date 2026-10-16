@@ -15,7 +15,7 @@ abstract type AbstractDelaySolution end
 ## DelaySolution ##
 
 """
-    DelaySolution{T, D, P, R} <: AbstractDelaySolution
+    DelaySolution{T, D, P, R, Sy, Sz} <: AbstractDelaySolution
 
 One trajectory (from `solve(prob)`, or `sol.u[k]` of an ensemble), or one statistic of an
 ensemble over time (`mean(sol)`, `quantile(sol, q)`, …).
@@ -30,23 +30,23 @@ sol(t)          # (; y, z, t) at time t (a non-integer t floor-rounds)
 sol(ts)         # DelaySolution on the saved times `ts`
 ```
 """
-struct DelaySolution{T <: AbstractFloat, D, P, R <: AbstractVector{<:Real}} <:
-       AbstractDelaySolution
-    y::StateSpaceSet{D, T}
-    z::StateSpaceSet{P, T}
+struct DelaySolution{T <: AbstractFloat, D, P, R <: AbstractVector{<:Real},
+    Sy <: StateSpaceSet{D, T}, Sz <: StateSpaceSet{P, T}} <: AbstractDelaySolution
+    y::Sy
+    z::Sz
     t::R
     save_idxs::Vector{Int}
     retcode::SciMLBase.ReturnCode.T
 
-    function DelaySolution(y::StateSpaceSet{D, T}, z::StateSpaceSet{P, T}, t::R,
-            save_idxs::AbstractVector{Int},
+    function DelaySolution(y::Sy, z::Sz, t::R, save_idxs::AbstractVector{Int},
             retcode::SciMLBase.ReturnCode.T = SciMLBase.ReturnCode.Success) where {
-            T, D, P, R <: AbstractVector{<:Real}}
+            T, D, P, R <: AbstractVector{<:Real}, Sy <: StateSpaceSet{D, T},
+            Sz <: StateSpaceSet{P, T}}
         length(y) == length(z) == length(t) || throw(DimensionMismatch(
             "y, z and t have $(length(y)), $(length(z)) and $(length(t)) time points"))
         length(save_idxs) == D || throw(DimensionMismatch(
             "save_idxs has $(length(save_idxs)) rows but y has dimension $D"))
-        return new{T, D, P, R}(y, z, t, Vector{Int}(save_idxs), retcode)
+        return new{T, D, P, R, Sy, Sz}(y, z, t, Vector{Int}(save_idxs), retcode)
     end
 end
 

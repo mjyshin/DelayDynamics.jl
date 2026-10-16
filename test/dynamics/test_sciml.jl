@@ -54,7 +54,7 @@ end
         @test sol.t == 0:4
         @test sol.elapsedTime ≥ 0.0
         @test sol.converged == true
-        # Per-trajectory slice → DiscreteDelaySolution
+        # Per-trajectory slice → DelaySolution
         s1 = sol.u[1]
         @test s1 isa DelaySolution && s1 isa DelaySolution
         @test length(s1.t) == 5
@@ -159,7 +159,7 @@ end
 @testset "Data-space Dynamics with an extended input rollout — partially-reduced embedding (vars_extended fix)" begin
     # Regression test for the extend_phase duplication fix: only var 1 is reduced by
     # reducer_delay (var 2 stays as raw, delayed-but-unreduced) — vars_extended must be [1],
-    # not [1,2], and the whole rollout stack (build_initial_state/extended_data_step!/
+    # not [1,2], and the whole rollout stack (build_initial_state/data_step!/
     # _make_cache) must agree on that width end-to-end (mismatched sizing would surface as
     # a dimension error or a misaligned buffer, not just a numerically-wrong answer).
     Random.seed!(20260525)
@@ -234,7 +234,7 @@ end
 
 @testset "Data-space Dynamics rollout with non-contiguous dt" begin
     # End-to-end smoke test exercising the fixed _lag_columns through a real multi-lag
-    # rollout (simple_data_step!) — would previously have silently fed the wrong history
+    # rollout (data_step!) — would previously have silently fed the wrong history
     # column to the dt=3 lag's GP without erroring or producing non-finite output.
     Random.seed!(20260525)
     n_vars, N = 2, 100

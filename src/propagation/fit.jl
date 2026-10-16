@@ -110,7 +110,7 @@ Fit a propagator.
 - `bound=nothing`: per-variable data bounds, as for `Embedding`, fitted with `transform`.
 
 GP training: `noise::`[`NoiseModel`](@ref) (default
-[`Heteroscedastic`](@ref)`()`), `init_params`, `kernel`, `jitter`, `max_jitter`,
+[`ImprovedMLHGP`](@ref)`()`), `init_params`, `kernel`, `jitter`, `max_jitter`,
 `optimizer`, `autodiff`, `iterations`, `g_tol`, `show_trace`.
 
 ## `Propagator(embedding::Embedding, y; ...)`

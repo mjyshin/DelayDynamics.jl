@@ -19,7 +19,7 @@ using Test
         z_sss, y_sss; prop_mode = ValueMode(), dt = 1,
         correlate = ResidualCopula(), noise = Homoscedastic())
 
-    @testset "DataValuePropagator correlate=ResidualCopula() — types and shapes" begin
+    @testset "data ValueMode Propagator correlate=ResidualCopula() — types and shapes" begin
         prop = prop_v
         @test prop isa Propagator{
             <:Any, ValueMode, DelayDynamics.DataOutput, DelayDynamics.PhaseInput}
@@ -47,7 +47,7 @@ using Test
         @test all(σ2[1] .> 0)
     end
 
-    @testset "JointDataPropagator correlate=ResidualCopula() — types and shapes" begin
+    @testset "data JointPropagator correlate=ResidualCopula() — types and shapes" begin
         prop = Propagator(
             z_sss, y_sss; prop_mode = JointMode(), dt = 1, correlate = ResidualCopula(),
             noise = Homoscedastic(), iterations = 5)
@@ -155,7 +155,7 @@ using Test
         @test !isapprox(cov_default, cov_mm; rtol = 0.2)
     end
 
-    @testset "JointPhasePropagator correlate=ResidualCopula()" begin
+    @testset "phase JointPropagator correlate=ResidualCopula()" begin
         prop = Propagator(
             z_sss; prop_mode = JointMode(), dt = 1, correlate = ResidualCopula(),
             noise = Homoscedastic(), iterations = 5)

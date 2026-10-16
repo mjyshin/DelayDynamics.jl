@@ -127,7 +127,7 @@ using AbstractGPs: ColVecs, RowVecs
         block_nan[:, bad] .= NaN
 
         for spec in (PCAReducer(pratio = 0.95),
-            DMapsReducer(n_components = 2, n_neighbors = 8),
+            DiffusionMapReducer(n_components = 2, n_neighbors = 8),
             PaCMAPReducer(n_components = 2, n_neighbors = 8))
             r = @test_logs (:warn,) match_mode=:any DelayDynamics._fit_one_reducer(
                 spec, DelayDynamics._finite_columns(block_nan, "test block"))

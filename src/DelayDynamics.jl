@@ -122,7 +122,7 @@ export SEKernel, MaternKernel, Matern12Kernel, Matern32Kernel, Matern52Kernel,
 export with_lengthscale
 
 # Embedding, propagation, decoding, dynamics
-export Embedding, Seasonal, PCAReducer, UMAPReducer, DMapsReducer, PaCMAPReducer
+export Embedding, Seasonal, PCAReducer, UMAPReducer, DiffusionMapReducer, PaCMAPReducer
 export Propagator, DeltaMode, ValueMode, JointMode, DataSpace, PhaseSpace
 export Mixture, MomentMatching, Wasserstein
 export Decoder

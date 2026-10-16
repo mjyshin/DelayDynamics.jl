@@ -106,7 +106,7 @@ inputs (bandwidth `bandwidth`), so every output is a convex combination of train
 outputs. `inner` is the fitted inner reducer (`keep_inner = true`) or `nothing`; `predict`
 never calls it.
 """
-struct Surrogate{T <: AbstractFloat, K <: KDTree, I}
+struct Surrogate{T <: AbstractFloat, K <: NNTree, I}
     tree::K
     Z::Matrix{T}
     bandwidth::T
@@ -379,8 +379,8 @@ end
 """
     uses_umap(enc::Encoder) -> Bool
 
-True if any pipeline stage uses UMAP. Callers that thread the encoder must
-disable parallelism in that case.
+True if any pipeline stage calls UMAP at predict time (a [`SurrogateReducer`](@ref) over
+UMAP does not). Callers that thread the encoder must disable parallelism in that case.
 """
 function uses_umap(enc::Encoder)
     _stage_uses_umap(enc.reducer_delay) || _stage_uses_umap(enc.reducer_phase)

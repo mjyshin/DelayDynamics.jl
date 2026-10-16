@@ -289,8 +289,9 @@ Fit `inner`, then replace its out-of-sample `predict` with a Nadaraya–Watson e
 the training windows and their outputs `predict(inner, windows)` ([`Surrogate`](@ref)). This
 replaces a slow `predict` (UMAP, PaCMAP), and [`uses_umap`](@ref) is `false` for it.
 
-- `n_neighbors`: number of nearest training windows averaged per query. The Gaussian
-  bandwidth is the median distance from a training window to its `n_neighbors` nearest
+- `n_neighbors`: number of nearest training windows averaged per query (separate from the
+  `inner` spec's own `n_neighbors`). The Gaussian bandwidth is the median distance from a
+  training window to its `n_neighbors` nearest
   others.
 - `keep_inner`: store the fitted `inner` reducer, for analysis only.
 
@@ -397,12 +398,16 @@ function _fit_one_reducer(spec::SurrogateReducer, B::AbstractMatrix{T}) where {T
     k = min(spec.n_neighbors, n - 1)
     k < spec.n_neighbors &&
         @warn "SurrogateReducer: n_neighbors=$(spec.n_neighbors) ≥ $n training windows; using $k"
-    tree = KDTree(X)
-    # k + 1 nearest include the window itself (distance 0), sorted, so drop the first
-    _, dists = knn(tree, X, k + 1, true)
-    bandwidth = T(median(d for ds in dists for d in @view ds[2:end]))
-    bandwidth > 0 || throw(ArgumentError(
-        "SurrogateReducer: training windows coincide (zero median neighbour distance)"))
+    # KDTree measured faster than BallTree up to D = 50 (as in PaCMAPs' `_build_tree`)
+    tree = size(X, 1) ≤ 50 ? KDTree(X) : BallTree(X)
+    # `allknn` excludes self by index, robust to exact duplicates (NearestNeighbors ≥ 0.4.27)
+    _, dists = allknn(tree, k)
+    d_all = reduce(vcat, dists)
+    d_pos = filter(>(0), d_all)
+    isempty(d_pos) && throw(ArgumentError(
+        "SurrogateReducer: every training window has identical neighbours (zero distances)"))
+    # Repeated windows (e.g. constant runs) can make the plain median 0
+    bandwidth = T(median(d_all) > 0 ? median(d_all) : median(d_pos))
     return Surrogate(tree, Z, bandwidth, k, spec.keep_inner ? inner : nothing)
 end
 

@@ -168,8 +168,8 @@ UMAP and PaCMAP place each new point by optimization, so `predict` is slow, and 
 encoder is not safe with `ensemble = EnsembleThreads()` (see `uses_umap`).
 `SurrogateReducer(UMAPReducer(n_transforms = 5))` embeds the training windows once, at fit
 time. After that, `predict` is a weighted mean of the embeddings of the nearest training
-windows: fast, deterministic, safe to run on threads, and never outside the training
-embedding.
+windows: fast, deterministic, safe to run on threads, and always inside the convex hull of
+the training embeddings. It works with any reducer.
 
 ## Training the propagator
 

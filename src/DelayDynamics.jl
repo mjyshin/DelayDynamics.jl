@@ -32,7 +32,7 @@ using Statistics: Statistics
 using StatsBase: StatsBase, ZScoreTransform, cov, mean, mean_and_std, mean_and_var, median,
                  mode, quantile, std, var
 using UMAP: UMAP
-using NearestNeighbors: NearestNeighbors, KDTree, knn
+using NearestNeighbors: NearestNeighbors, BallTree, KDTree, NNTree, allknn, knn
 
 ## Input preprocessing ##
 # These load before every submodule and depend on none, so ingestion/masking code cannot

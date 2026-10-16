@@ -267,9 +267,7 @@ using StatsBase: mean_and_var
         gp = load_gp(joinpath(fixtures, "gp_v1_residual_pca.jld2"))
         @test gp isa ResidualPCAGP
         @test all(m -> m isa HeteroscedasticGP && m.spec == ImprovedMLHGP(), gp.base.models)
-        rng = MersenneTwister(4)
-        randn(rng, 2, 50), randn(rng, 3, 50)
-        Xq = randn(rng, 2, 7)
+        Xq = readdlm(joinpath(fixtures, "gp_v1_residual_pca_xq.csv"), ',')
         ref = readdlm(joinpath(fixtures, "gp_v1_residual_pca_ref.csv"), ',')
         μ, σ² = mean_and_var(gp(Xq))
         @test maximum(abs, vec(μ) .- ref[1, :]) ≤ 1e-12

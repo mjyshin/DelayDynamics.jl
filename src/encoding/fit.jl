@@ -291,8 +291,7 @@ replaces a slow `predict` (UMAP, PaCMAP), and [`uses_umap`](@ref) is `false` for
 
 - `n_neighbors`: number of nearest training windows averaged per query (separate from the
   `inner` spec's own `n_neighbors`). The Gaussian bandwidth is the median distance from a
-  training window to its `n_neighbors` nearest
-  others.
+  training window to its `n_neighbors` nearest others.
 - `save_inner`: store the fitted `inner` reducer, for analysis only.
 
 `n_transforms > 1` on a [`UMAPReducer`](@ref) smooths the training outputs.
@@ -398,7 +397,7 @@ function _fit_one_reducer(spec::SurrogateReducer, B::AbstractMatrix{T}) where {T
     k = min(spec.n_neighbors, n - 1)
     k < spec.n_neighbors &&
         @warn "SurrogateReducer: n_neighbors=$(spec.n_neighbors) ≥ $n training windows; using $k"
-    # KDTree measured faster than BallTree up to D = 50 (as in PaCMAPs' `_build_tree`)
+    # KDTree up to D = 50, BallTree above, as in PaCMAPs' `_build_tree`
     tree = size(X, 1) ≤ 50 ? KDTree(X) : BallTree(X)
     # `allknn` excludes self by index, robust to exact duplicates (NearestNeighbors ≥ 0.4.27)
     _, dists = allknn(tree, k)

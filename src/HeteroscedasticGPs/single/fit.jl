@@ -24,6 +24,10 @@ other DifferentiationInterface reverse-mode backend works once its package is lo
 `g_tol` defaults to [`default_g_tol`](@ref)`(n)`, a gradient tolerance that grows like `√n`
 with the number of training points `n`; pass a number to fix it.
 
+!!! warning
+    If LBFGS stops before convergence (for example at the `iterations` limit), the fit
+    returns the last iterate and logs one warning per session.
+
 Note: this low-level entry point defaults to `SEKernel()`. The higher-level
 `Propagator`/`Decoder`/`Dynamics` constructors default to `Matern52Kernel()` instead.
 This better reflects that real dynamics are only finitely differentiable. Pass
@@ -87,6 +91,10 @@ function fit(
         # accepted silently as if it were a good fit. Route it into the same jitter-escalation
         # path as an explicit Cholesky failure instead.
         isfinite(result.minimum) || throw(LinearAlgebra.PosDefException(0))
+        Optim.converged(result) || @warn "GP hyperparameter optimization (LBFGS) " *
+              "stopped after $(Optim.iterations(result)) " *
+              "iterations without converging; raise " *
+              "`iterations` or loosen `g_tol`." maxlog=1
         (θ..., ϵ = sqrt(θ.ϵ^2 + δ_curr))    # absorb jitter into noise
     end
     )
@@ -129,7 +137,8 @@ Algorithm per iteration:
 5. Refit the signal GP with diagonal noise `Diagonal(g̃²)`.
 6. Convergence: `‖log.(g̃²_new) − log.(g̃²_prev)‖ / (‖log.(g̃²_prev)‖ + ϵ) < tol`.
 
-Stops after `max_iter` iterations regardless of convergence.
+Stops after `max_iter` iterations, with a warning (once per session) if step 6 has not
+converged.
 
 At a training point `σ²_fi = Hᵢ·Dᵢ`, so `E[g²ᵢ] = Dᵢ` with the raw residual. The noise GP
 is fit to `log g²`, whose expectation is lower by `κ(Hᵢ)`; step 2 removes that offset. See
@@ -172,6 +181,7 @@ function fit(
     gp_2 = gp_1   # placeholder; will be overwritten after first noise-GP fit
     g̃² = ϵ²
 
+    converged = false
     for iter in 1:max_iter
         g̃²_prev = g̃²
 
@@ -225,8 +235,10 @@ function fit(
 
         # Step 6: convergence check in log-space
         rel_change = norm(log.(g̃²) .- log.(g̃²_prev)) / (norm(log.(g̃²_prev)) + eps(T))
-        rel_change < tol && break
+        rel_change < tol && (converged = true; break)
     end
+    converged || @warn "MLHGP EM loop reached max_iter = $max_iter without converging " *
+          "(tol = $tol)." maxlog=1
 
     return SOMLHGP(gp_1, gp_2)
 end

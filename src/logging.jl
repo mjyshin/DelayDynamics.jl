@@ -21,7 +21,7 @@ end
 Pass `level=Logging.Warn` to hide `@info` but keep `@warn`.
 """
 function quietly(f::Function; level::Logging.LogLevel = Logging.Error)
-    Logging.with_logger(f, Logging.ConsoleLogger(stderr, level))
+    Logging.with_logger(f, MinLevelLogger(Logging.current_logger(), level))
 end
 
 """

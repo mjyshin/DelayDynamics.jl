@@ -251,3 +251,13 @@ using Distributions: Normal
         rm(path3)
     end
 end
+
+@testset "HeteroscedasticGPs: non-convergence warns" begin
+    rng = MersenneTwister(5)
+    X = randn(rng, 1, 40)
+    y = sin.(2 .* vec(X)) .+ 0.1 .* randn(rng, 40)
+    @test_logs (:warn, r"LBFGS.*without converging") match_mode=:any fit(
+        AbstractHomoscedasticGP, ColVecs(X), y; iterations = 1)
+    @test_logs (:warn, r"max_iter = 1 without converging") match_mode=:any fit(
+        AbstractMLHGP, ColVecs(X), y; max_iter = 1, tol = 0.0)
+end

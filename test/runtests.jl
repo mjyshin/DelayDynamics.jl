@@ -60,5 +60,6 @@ Random.seed!(20260525)
         include("crosscutting/test_seasonal.jl")
         include("crosscutting/test_float32.jl")
         include("crosscutting/test_missing_data.jl")
+        include("crosscutting/test_logging.jl")
     end
 end

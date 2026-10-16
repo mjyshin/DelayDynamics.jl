@@ -682,13 +682,13 @@ end
 Base.eltype(::FiniteDataPropagator{T}) where {T} = T
 Base.eltype(::FinitePhasePropagator{T}) where {T} = T
 Base.size(::FiniteDataPropagator{T, P, D, K}) where {T, P, D, K} = (P, D, K)
-Base.size(::FinitePhasePropagator{T, P, K}) where {T, P, K} = (P, P, K)
+Base.size(fp::FinitePhasePropagator) = size(fp.propagator)
 Base.size(fp::Union{FiniteDataPropagator, FinitePhasePropagator}, i::Int) = size(fp)[i]
 
 MultivariateStats.indim(::FiniteDataPropagator{T, P}) where {T, P} = P
 MultivariateStats.outdim(::FiniteDataPropagator{T, P, D}) where {T, P, D} = D
 MultivariateStats.indim(::FinitePhasePropagator{T, P}) where {T, P} = P
-MultivariateStats.outdim(::FinitePhasePropagator{T, P}) where {T, P} = P
+MultivariateStats.outdim(fp::FinitePhasePropagator) = size(fp.propagator, 2)
 
 ## Callable: propagator → finite type ##
 

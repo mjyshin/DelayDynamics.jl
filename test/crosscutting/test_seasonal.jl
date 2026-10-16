@@ -198,6 +198,8 @@ const DD = DelayDynamics
             prop = Propagator(emb; prop_mode = mode, gp_kw...)
             @test DD._phase_vars_out(prop) == setdiff(1:outdim(emb.encoder), rows)
             @test dimension(rand(prop(emb.z[end:end]))) == outdim(emb.encoder) - 2
+            @test size(prop(emb.z[end:end])) == size(prop)
+            @test outdim(prop(emb.z[end:end])) == outdim(emb.encoder) - 2
             dyn = Dynamics(emb, prop, dec)
             for filter_phase in (true, false)
                 y0f = filter_phase ? y0 : [x[end], t[end]]

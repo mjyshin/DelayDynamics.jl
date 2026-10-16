@@ -25,10 +25,22 @@ function _fit_std(Y::AbstractMatrix{T}) where {T <: AbstractFloat}
             σ[i] = std(row)
         end
         std_t = ZScoreTransform(d, 2, μ, σ)
+        _check_scale(std_t)
         return std_t, StatsBase.transform(std_t, Y)
     end
     std_t = StatsBase.fit(ZScoreTransform, Y; dims = 2)
+    _check_scale(std_t)
     return std_t, StatsBase.transform(std_t, Y)
+end
+
+function _check_scale(std_t::ZScoreTransform)
+    T = eltype(std_t.scale)
+    rows = findall(i -> std_t.scale[i] ≤ 100 * eps(T) * abs(std_t.mean[i]),
+        eachindex(std_t.scale))
+    isempty(rows) || throw(ArgumentError(
+        "row(s) $rows are constant to working precision, so they cannot be " *
+        "standardized; remove them from the data"))
+    return nothing
 end
 
 """

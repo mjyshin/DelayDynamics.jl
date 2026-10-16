@@ -290,6 +290,13 @@ end
         @test all(isfinite, Matrix(sol.z))
     end
 
+    @testset "ensemble solve resamples a NaN y0 per trajectory" begin
+        prob = DiscreteProblem(dyn, nothing, (0, 2); z0 = z0_window, filter_phase = false)
+        sol = solve(EnsembleProblem(prob); trajectories = 3, rng = MersenneTwister(1))
+        y_start = Array(sol.y)[:, 1, :]
+        @test !(y_start[:, 1] ≈ y_start[:, 2])
+    end
+
     @testset "missing required IC raises ArgumentError" begin
         @test_throws ArgumentError DiscreteProblem(dyn, nothing, (0, 5); filter_phase = true)
         @test_throws ArgumentError DiscreteProblem(dyn, nothing, (0, 5))
@@ -419,5 +426,64 @@ end
             emb.z, y3; prop_mode = DeltaMode(), propagate = 1:3,
             Δt = 1, noise = Homoscedastic(), iterations = 5)
         @test_throws ArgumentError Dynamics(emb, prop3)
+    end
+end
+
+@testset "SciML solve contract" begin
+    (; y, emb, prop) = _sincos
+    dyn = Dynamics(emb, prop)
+    prob = DiscreteProblem(dyn, y, (10, 14))
+    ens = EnsembleProblem(prob)
+
+    @testset "tspan start and saveat are absolute times" begin
+        @test solve(prob).t == 10:14
+        @test solve(ens; trajectories = 2).t == 10:14
+        @test solve(prob; saveat = 12:14).t == 12:14
+    end
+
+    @testset "saveat is checked" begin
+        sys = DynamicalSystem(prob)
+        @test_throws "must lie in" trajectory(sys, 4; saveat = 0:5)
+        @test_throws "strictly increasing" trajectory(sys, 4; saveat = [2, 1])
+        @test_throws "strictly increasing" trajectory(sys, 4; saveat = [1, 1])
+        @test_throws "must lie in" solve(prob; saveat = 0:2)
+    end
+
+    @testset "rng seeds the rollout; unknown keywords throw" begin
+        a = solve(prob; rng = MersenneTwister(3))
+        b = solve(prob; rng = MersenneTwister(3))
+        @test Matrix(a.y) == Matrix(b.y)
+        @test_throws MethodError solve(prob; seed = 1)
+        @test_throws MethodError solve(ens; trajectories = 2, seed = 1)
+    end
+
+    @testset "prob_func takes the SciMLBase 2 and 3 signatures" begin
+        p2 = ens.prob_func(prob, 2, 1).p
+        p3 = ens.prob_func(prob, (; sim_id = 2, repeat = 1)).p
+        @test p2.root_seed == p3.root_seed == prob.p.root_seed
+        @test rand(copy(p2.rng)) == rand(copy(p3.rng))
+        @test p2.cache !== prob.p.cache
+    end
+
+    @testset "custom ensemble functions are rejected" begin
+        @test_throws "custom prob_func" solve(
+            EnsembleProblem(prob; prob_func = (p, i, r) -> p); trajectories = 2)
+        @test_throws "output_func or reduction" solve(
+            EnsembleProblem(prob; output_func = (s, i) -> (s, false)); trajectories = 2)
+    end
+
+    @testset "EnsembleSummary and slicing keep t and metadata" begin
+        sol = solve(ens; trajectories = 4)
+        @test sol[1:2].elapsedTime == sol.elapsedTime
+        summ = EnsembleSummary(sol, 11:13)
+        @test summ.t == 11:13
+        @test length(summ.y.mean) == 3
+        @test_throws "2 entries" EnsembleSummary(sol; quantiles = [0.1, 0.5, 0.9])
+    end
+
+    @testset "selecting a row the propagator does not propagate throws" begin
+        p1 = Propagator(emb.z, y; prop_mode = ValueMode(), propagate = 1, Δt = 1,
+            noise = Homoscedastic(), iterations = 5)
+        @test_throws "not propagated" rand(p1(emb.z[end:end]); idxs = 2)
     end
 end

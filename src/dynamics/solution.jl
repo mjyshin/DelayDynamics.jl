@@ -544,7 +544,7 @@ end
 function Base.getindex(sol::EnsembleDelaySolution, ks::AbstractRange)
     EnsembleDelaySolution(
         @view(_ydata(sol)[:, :, ks]), @view(_zdata(sol)[:, :, ks]),
-        sol.t, sol.idxs
+        sol.t, sol.idxs, sol.elapsedTime, sol.converged
     )
 end
 
@@ -552,12 +552,14 @@ end
 function (sol::EnsembleDelaySolution)(ts::AbstractRange{<:Integer})
     y_raw, z_raw = _ydata(sol), _zdata(sol)
     idxs = _time_indices(sol.t, ts)
-    EnsembleDelaySolution(@view(y_raw[:, idxs, :]), @view(z_raw[:, idxs, :]), ts, sol.idxs)
+    EnsembleDelaySolution(@view(y_raw[:, idxs, :]), @view(z_raw[:, idxs, :]), ts, sol.idxs,
+        sol.elapsedTime, sol.converged)
 end
 function (sol::EnsembleDelaySolution)(ts::AbstractRange)
     y_raw, z_raw = _ydata(sol), _zdata(sol)
     idxs = _time_indices(sol.t, ts)
-    EnsembleDelaySolution(y_raw[:, idxs, :], z_raw[:, idxs, :], ts, sol.idxs)
+    EnsembleDelaySolution(y_raw[:, idxs, :], z_raw[:, idxs, :], ts, sol.idxs,
+        sol.elapsedTime, sol.converged)
 end
 
 # Time-slice across the ensemble: `sol(time)`
@@ -764,19 +766,25 @@ end
 ## EnsembleSummary override ##
 
 """
-    EnsembleSummary(sol::EnsembleDelaySolution; quantiles=[0.05, 0.95])
+    EnsembleSummary(sol::EnsembleDelaySolution, t=sol.t; quantiles=[0.05, 0.95])
         -> DelayEnsembleSummary
 
-Compute a full summary of the ensemble. This function computes statistics for y and
-z directly from the pre-allocated 3D arrays. Each uses one vectorised pass.
+Compute a full summary of the ensemble at the saved times `t` (a range of saved times, or
+`sol.t`), directly from the pre-allocated 3D arrays, in one vectorised pass per statistic.
 """
 function SciMLBase.EnsembleSummary(
         sol::EnsembleDelaySolution{T, D, P, R},
         t = sol.t;
         quantiles::AbstractVector = [0.05, 0.95]
 ) where {T, D, P, R}
+    length(quantiles) == 2 || throw(ArgumentError(
+        "quantiles must have 2 entries (low, high), got $(length(quantiles))"))
+    t == sol.t || t isa AbstractRange ||
+        throw(ArgumentError(
+            "t must be sol.t or a range of saved times, got $(typeof(t))"))
+    sub = t == sol.t ? sol : sol(t)
     ql, qh = quantiles[1], quantiles[2]
-    y, z = sol.y, sol.z
+    y, z = sub.y, sub.z
 
     ys = DelaySummaryStatistics{T, D}(
         mean(y), var(y), median(y), quantile(y, ql), quantile(y, qh)
@@ -785,7 +793,7 @@ function SciMLBase.EnsembleSummary(
         mean(z), var(z), median(z), quantile(z, ql), quantile(z, qh)
     )
 
-    return DelayEnsembleSummary{T, D, P, R}(
+    return DelayEnsembleSummary{T, D, P, typeof(t)}(
         ys, zs, t, length(sol), sol.elapsedTime, sol.converged
     )
 end

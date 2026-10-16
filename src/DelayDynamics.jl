@@ -49,7 +49,7 @@ include("preproc/standardize.jl")
 include("DiffusionMaps/DiffusionMaps.jl")
 using .DiffusionMaps
 export DiffusionMap
-export DiffusionKernel, FixedBandwidth, VariableBandwidth
+export AbstractBandwidth, FixedBandwidth, VariableBandwidth
 
 include("PaCMAPs/PaCMAPs.jl")
 using .PaCMAPs

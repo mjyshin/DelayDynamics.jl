@@ -1,5 +1,4 @@
 using DelayDynamics
-using DelayDynamics.DiffusionMaps: DiffusionMap, VariableBwDiffusionMap
 using DelimitedFiles
 using LinearAlgebra
 using Statistics
@@ -26,7 +25,7 @@ using Test
 # is numerically ill-conditioned here (`1/ε ≈ 630`, so it amplifies tiny floating-point
 # differences enormously) and fit.jl deliberately does not replicate it (see its Step 13
 # comment) — so the fixture stores the rescaling *inverted* back to the raw convention.
-@testset "VariableBwDiffusionMap — numerical parity with reference VBDM.m (Octave)" begin
+@testset "VariableBandwidth — numerical parity with reference VBDM.m (Octave)" begin
     dir = joinpath(@__DIR__, "fixtures")
     X_ref = readdlm(joinpath(dir, "circle_x_ref.csv"), ',')      # N×2, points as rows
     Ψ_ref = readdlm(joinpath(dir, "circle_psi_ref.csv"), ',')     # N×3, trivial pair dropped
@@ -46,8 +45,8 @@ using Test
 
     X = permutedims(X_ref)    # 2×N, this package's n_in × n convention
 
-    model = fit(VariableBwDiffusionMap, X, r; n_neighbors = k,
-        k0 = k0, d = d_ref, beta = -0.5, epsilon = ϵ_ref)
+    model = fit(DiffusionMap, X, r; n_neighbors = k,
+        bandwidth = VariableBandwidth(; k0, d = d_ref, beta = -0.5), epsilon = ϵ_ref)
 
     @test model.epsilon == ϵ_ref
 
@@ -82,7 +81,8 @@ using Test
     # should land on the same bandwidth VBDM.m selected, and should recover the circle's
     # true intrinsic dimension. This is the only place the auto-BGH path (both stages, plus
     # the alpha = -d/4 default keyed off d̂) is checked against the reference at all.
-    model_auto = fit(VariableBwDiffusionMap, X, r; n_neighbors = k, k0 = k0, beta = -0.5)
+    model_auto = fit(DiffusionMap, X, r; n_neighbors = k,
+        bandwidth = VariableBandwidth(; k0, beta = -0.5))
     @test isapprox(model_auto.epsilon, ϵ_ref; rtol = 0.2)
-    @test isapprox(model_auto.d, 1.0; atol = 0.05)    # measured d̂ = 1.0010, stable
+    @test isapprox(model_auto.bandwidth.d, 1.0; atol = 0.05)    # measured d̂ = 1.0010, stable
 end

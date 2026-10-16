@@ -190,43 +190,43 @@ end
 
 """
     DMapsReducer(; n_components=nothing, pratio=0.9, n_neighbors=nothing,
-                kernel=VariableBandwidth(), min_components=2, kwargs=NamedTuple())
+                bandwidth=VariableBandwidth(), min_components=2, kwargs=NamedTuple())
 
 Diffusion-map reduction.
 
 - `n_components`, `pratio`, `min_components`: as in [`PCAReducer`](@ref).
-- `kernel`: the diffusion kernel ([`DiffusionKernel`](@ref)).
+- `bandwidth`: the kernel spec ([`AbstractBandwidth`](@ref)).
 - `n_neighbors`: k-NN graph size. `nothing` (default) defers to
   `DiffusionMaps.fit`'s own `ceil(√n)` default.
 - `kwargs`: forwarded to `fit(DiffusionMap, …)`.
 
-`n_components`/`pratio` is not the same thing as `VariableBwDiffusionMap`'s
-`d` (forwarded via `kwargs`). `d` is a *local* intrinsic-dimension estimate
+`n_components`/`pratio` is not the same thing as [`VariableBandwidth`](@ref)'s
+`d`. `d` is a *local* intrinsic-dimension estimate
 that sets the kernel's bandwidth-normalization exponents; `n_components` is
 a *global* truncation choice, how many of the operator's eigenvectors to
 keep. `n_components ≥ ⌈d⌉` is a sensible floor, but `n_components >> d` is
 normal for forecasting.
 """
-struct DMapsReducer <: Reducer
+struct DMapsReducer{B <: AbstractBandwidth} <: Reducer
     n_components::Union{Nothing, Int}
     pratio::Float64
     n_neighbors::Union{Nothing, Int}
-    kernel::DiffusionKernel
+    bandwidth::B
     min_components::Int
     kwargs::NamedTuple
 end
 function DMapsReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Real = 0.9,
         n_neighbors::Union{Nothing, Int} = nothing,
-        kernel::Union{Nothing, DiffusionKernel} = nothing,
+        bandwidth::Union{Nothing, AbstractBandwidth} = nothing,
         min_components::Int = 2, kwargs::NamedTuple = NamedTuple())
     min_components ≥ 1 ||
         throw(ArgumentError("min_components must be ≥ 1, got $min_components"))
     explicit = Tuple(n
-    for (n, v) in ((:n_neighbors, n_neighbors), (:kernel, kernel))
+    for (n, v) in ((:n_neighbors, n_neighbors), (:bandwidth, bandwidth))
     if v !== nothing)
     _check_no_kwargs_overlap(kwargs, explicit...)
     DMapsReducer(n_components, Float64(pratio), n_neighbors,
-        something(kernel, VariableBandwidth()), min_components, kwargs)
+        something(bandwidth, VariableBandwidth()), min_components, kwargs)
 end
 
 """
@@ -351,7 +351,8 @@ function _fit_one_reducer(spec::UMAPReducer, B)
         spec.kwargs...)
 end
 function _fit_one_reducer(spec::DMapsReducer, B)
-    MultivariateStats.fit(DiffusionMap, B, _reducer_nc(spec, B); kernel = spec.kernel,
+    MultivariateStats.fit(
+        DiffusionMap, B, _reducer_nc(spec, B); bandwidth = spec.bandwidth,
         _nn_kw(spec)..., spec.kwargs...)
 end
 function _fit_one_reducer(spec::PaCMAPReducer, B)

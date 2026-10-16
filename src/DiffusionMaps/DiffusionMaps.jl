@@ -13,9 +13,7 @@ include("types.jl")
 include("fit.jl")
 include("predict.jl")
 
-export DiffusionMap            # abstract type + convenience fit dispatcher
-export FixedBwDiffusionMap
-export VariableBwDiffusionMap
-export DiffusionKernel, FixedBandwidth, VariableBandwidth
+export DiffusionMap
+export AbstractBandwidth, FixedBandwidth, VariableBandwidth
 
 end  # module DiffusionMaps

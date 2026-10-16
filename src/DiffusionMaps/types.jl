@@ -1,271 +1,143 @@
-## Abstract type ##
+## Bandwidth specs ##
 
 """
-    DiffusionMap{T<:AbstractFloat}
+    AbstractBandwidth
 
-Abstract supertype for diffusion map models. Concrete subtypes:
-- [`FixedBwDiffusionMap`](@ref) — Coifman & Lafon (2006), fixed-bandwidth Gaussian kernel.
-- [`VariableBwDiffusionMap`](@ref) — Berry & Harlim (2016), variable-bandwidth kernel.
-
-Use `fit(DiffusionMap, X; kernel=VariableBandwidth())` (default) or
-`kernel=FixedBandwidth()` for dispatch.
+Supertype of the kernel-bandwidth specs passed as `bandwidth=…` to
+`fit(DiffusionMap, …)`:
+[`VariableBandwidth`](@ref) (default) or [`FixedBandwidth`](@ref).
 """
-abstract type DiffusionMap{T <: AbstractFloat} end
-
-## Kernel spec ##
+abstract type AbstractBandwidth end
 
 """
-    DiffusionKernel
+    FixedBandwidth()
 
-Spec selecting the diffusion-map kernel, passed as `kernel=…` to
-`fit(DiffusionMap, …)`: [`VariableBandwidth`](@ref) (default) or [`FixedBandwidth`](@ref).
-"""
-abstract type DiffusionKernel end
+Select the fixed-bandwidth Gaussian kernel `exp(-‖xᵢ-xⱼ‖²/epsilon)` of Coifman & Lafon [1].
+`epsilon = nothing` uses the median heuristic of [`_bw_median_fixed`](@ref), and
+`alpha = nothing` uses `0.5`; this package restricts `alpha` to `[0, 1]`.
 
+[1] - R. R. Coifman and S. Lafon. "Diffusion maps". Applied and Computational Harmonic
+Analysis 21 (2006), 5–30.
 """
-    FixedBandwidth
-
-Selects the fixed-bandwidth diffusion-map kernel (Coifman & Lafon 2006). Pass as
-`kernel=FixedBandwidth()` to `fit(DiffusionMap, …)`.
-"""
-struct FixedBandwidth <: DiffusionKernel end
+struct FixedBandwidth <: AbstractBandwidth end
 
 """
-    VariableBandwidth
+    VariableBandwidth(; k0=8, beta=-0.5, d=nothing)
 
-Selects the variable-bandwidth diffusion-map kernel (Berry & Harlim 2016), the default.
-Pass as `kernel=VariableBandwidth()` to `fit(DiffusionMap, …)`.
+Select the variable-bandwidth kernel of Berry & Harlim [1], following the author's
+reference code `VBDM.m` (github.com/tyrusberry/Diffusion-Forecast). Bandwidths `epsilon`
+and `ϵ₀` come from the BGH sweep [2] of [`select_bandwidth_bgh`](@ref) unless given.
+
+- `k0::Int`: k-NN count for the pilot bandwidth `ρ₀`; [1] and [2] use 8 throughout.
+- `beta::Float64`: bandwidth exponent, `ρ ∝ q₀^beta`; [1] fixes `-1/2` in every example.
+- `d`: intrinsic dimension. `nothing` uses the BGH estimate, which is biased low (see
+  [`select_bandwidth_bgh`](@ref)). A fitted model stores the resolved value.
+
+`alpha = nothing` uses `-d/4`, the gradient-flow operator of [1] §2 (`c₁ = 1`);
+`alpha = 1/2 - d/4` gives Laplace-Beltrami. The operator depends on `alpha`, `beta` and
+`d` through `c₁ = 2 - 2alpha + (d+2)beta` ([1] Eq. 8). `t` counts steps of the generator
+matrix `1 + εL`, so one step is diffusion time `epsilon`; use `λ^(τ/epsilon)` for time `τ`.
+
+!!! warning
+    `fit` warns but proceeds when [1] Corollary 1's conditions (`beta < 0`, `c₂ < 0`,
+    `c₁ ≥ 0`) fail. Points with `≥ k0-1` exact duplicates among their neighbours get
+    `ρ₀ = 0`; `fit` floors these to the smallest nonzero `ρ₀` and warns. The error bound of
+    [1] does not hold at those points, and the estimate degrades as their fraction grows.
+
+[1] - T. Berry and J. Harlim. "Variable bandwidth diffusion kernels". Applied and
+Computational Harmonic Analysis 40 (2016), 68–96.
+
+[2] - T. Berry, D. Giannakis and J. Harlim. "Nonparametric forecasting of low-dimensional
+dynamical systems". Physical Review E 91 (2015), 032915.
 """
-struct VariableBandwidth <: DiffusionKernel end
-
-## FixedBwDiffusionMap ##
-
-"""
-    FixedBwDiffusionMap{T<:AbstractFloat, K}
-
-Fitted diffusion map using the fixed-bandwidth Gaussian kernel of Coifman & Lafon (2006).
-
-# References
-- Coifman & Lafon (2006) *Appl Comput Harmon Anal* 21:5–30.
-
-# Fields
-- `X`: training data matrix (`n_in × n`), retained for Nyström extension.
-- `λ`: top-`n_out` non-trivial Markov eigenvalues, sorted descending. `A` is similar to a
-  row-stochastic matrix, so `spec(A) ⊆ [-1, 1]` with the trivial eigenvalue **exactly** 1
-  (dropped). The top `n_out` are typically in `(0,1)`, but nothing guarantees it — deep in
-  the spectrum they go negative.
-- `Ψ`: Markov eigenvectors at training points (`n × n_out`); `ψ = D^{-1/2}ϕ`, normalized so
-  that `(1/n)Σᵢ Ψⱼ(xᵢ)²·d(xᵢ)/mean(d) = 1` — the `d`-weighted (invariant-measure) L² norm
-  of Coifman & Lafon Appendix A, which is the normalization under which Proposition 1's
-  `‖Ψₜ(x)-Ψₜ(y)‖ = Dₜ(x,y)` isometry holds. The `(1/n)Σ` Monte-Carlo convention matches
-  `VariableBwDiffusionMap`, so the two kernels return embeddings on the same scale.
-- `q_α`: `q_ϵ(xᵢ)^alpha` where `q_ϵ(xᵢ) = Σⱼ K_ϵ(xᵢ,xⱼ)`. Cached for Nyström alpha-normalization.
-- `n_in`, `n_out`: ambient and embedding dimensions.
-- `n_neighbors`: k-NN size; reused in Nyström.
-- `epsilon`: Gaussian bandwidth in `K_ϵ(xᵢ,xⱼ) = exp(-‖xᵢ-xⱼ‖²/epsilon)`.
-- `alpha`: density normalization exponent (0 = graph Laplacian, 0.5 = Fokker-Planck, 1 = Laplace-Beltrami).
-- `t`: diffusion time; embedding is `[λ₁ᵗψ₁(xᵢ), …, λᵣᵗψᵣ(xᵢ)]`. These are genuine Markov
-  eigenvalues, so `t` is exactly Coifman & Lafon §2.2's number of diffusion steps —
-  unlike `VariableBwDiffusionMap`'s `t`, which counts generator-matrix steps.
-- `tree`: `KDTree(X)`, precomputed for Nyström.
-"""
-struct FixedBwDiffusionMap{T <: AbstractFloat, K} <: DiffusionMap{T}
-    X::Matrix{T}    # n_in × n
-    λ::Vector{T}    # n_out
-    Ψ::Matrix{T}    # n × n_out
-    q_α::Vector{T}    # n  — q_ϵ(xᵢ)^alpha for Nyström
-    n_in::Int
-    n_out::Int
-    n_neighbors::Int
-    epsilon::T
-    alpha::T
-    t::Int
-    tree::K
-
-    function FixedBwDiffusionMap{T}(
-            X::Matrix{T},
-            λ::Vector{T},
-            Ψ::Matrix{T},
-            q_α::Vector{T},
-            n_neighbors::Int,
-            epsilon::T,
-            alpha::T,
-            t::Int,
-            tree = KDTree(X)
-    ) where {T <: AbstractFloat}
-        n_in = size(X, 1)
-        n = size(X, 2)
-        n_out = length(λ)
-
-        size(Ψ, 1) == n ||
-            throw(DimensionMismatch("Ψ has $(size(Ψ, 1)) rows but X has $n columns"))
-        size(Ψ, 2) == n_out ||
-            throw(DimensionMismatch("Ψ has $(size(Ψ, 2)) columns but λ has length $n_out"))
-        length(q_α) == n ||
-            throw(DimensionMismatch("q_α has length $(length(q_α)) but X has $n columns"))
-        n_neighbors > 0 ||
-            throw(ArgumentError("n_neighbors must be positive, got $n_neighbors"))
-        epsilon > zero(T) || throw(ArgumentError("epsilon must be positive, got $epsilon"))
-        # A package restriction, not a theorem — Coifman & Lafon §3.1 says only
-        # "Fix alpha ∈ R". Duplicated in `fit`; the duplication is deliberate (this
-        # constructor is a public entry point and must validate on its own). Keep in sync.
-        zero(T) ≤ alpha ≤ one(T) ||
-            throw(ArgumentError("this package restricts alpha to 0 ≤ alpha ≤ 1, got $alpha"))
-        t ≥ 0 || throw(ArgumentError("t must be nonneg, got $t"))
-
-        return new{T, typeof(tree)}(
-            X, λ, Ψ, q_α, n_in, n_out, n_neighbors, epsilon, alpha, t, tree)
-    end
-end
-
-# Not removable boilerplate: the type carries two parameters `{T,K}` while the inner
-# constructor is `{T}`-only, so this forwarder is what lets callers write
-# `FixedBwDiffusionMap(X, λ, …)` without spelling out `K`.
-function FixedBwDiffusionMap(
-        X::Matrix{T}, λ::Vector{T}, Ψ::Matrix{T}, q_α::Vector{T},
-        n_neighbors::Int, epsilon::T, alpha::T, t::Int, tree = KDTree(X)
-) where {T <: AbstractFloat}
-    return FixedBwDiffusionMap{T}(X, λ, Ψ, q_α, n_neighbors, epsilon, alpha, t, tree)
-end
-
-## VariableBwDiffusionMap ##
-
-"""
-    VariableBwDiffusionMap{T<:AbstractFloat, K}
-
-Fitted diffusion map using the variable-bandwidth kernel of Berry & Harlim (2016).
-Implementation follows the author's MATLAB reference code (VBDM.m in Diffusion-Forecast).
-
-# References
-- Berry & Harlim (2016) *Appl Comput Harmon Anal* 40:68–96.
-- Berry, Giannakis & Harlim (2015) *Phys Rev E* 91:032915 — BGH bandwidth selection.
-
-# Fields
-- `X`: training data (`n_in × n`).
-- `λ`: top-`n_out` non-trivial eigenvalues of L̂, sorted descending. These lie in `(-1,1)`
-  for a typical `n_out` (small compared to `n`). L̂'s full spectrum can go below `-1` if
-  `n_out` is close to `n`.
-- `Ψ`: eigenvectors of L̂ at training points (`n × n_out`), normalized so that
-  `(1/n)Σᵢ Ψⱼ(xᵢ)²·wᵢ = 1` where `w ∝ q(xᵢ)^(c₁-1)`, rescaled to unit mean (`VBDM.m:134`).
-  This is the `q^(c₁-1)`-weighted L² norm of Berry, Giannakis & Harlim 2015, Appendix A;
-  the identity holds exactly as written, i.e. only up to the `mean(q^(c₁-1))` factor that
-  the rescaling absorbs — the absolute scale of `q` is arbitrary anyway, since it is an
-  unnormalized kernel density estimate. At the default `alpha=-d/4` (`c₁=1`) the weight is
-  uniform to `O(epsilon)` and the normalization reduces to plain L²; for other `alpha` (e.g. the
-  Laplace-Beltrami choice `alpha=1/2-d/4`, `c₁=0`) the weighting is required for `Ψ` to be
-  orthonormal with respect to the sampling/invariant measure. Caveat at `c₁=0`: the weight
-  is then `q⁻¹`, so on a non-compact manifold the per-column normalizing constant is
-  dominated by the most sparsely sampled points and is a high-variance quantity. It is
-  still only a per-column scalar, so the embedding's *shape* is unaffected.
-- `ρ0`: pilot bandwidths `ρ₀(xᵢ)`. Stored for Nyström pilot density computation.
-- `ρ`: normalized bandwidth function `ρ(xᵢ) = q₀(xᵢ)^beta / mean(q₀^beta)`.
-- `q0`: pilot density `q₀(xᵢ)` at training points, including the calibrating
-  `(2πϵ₀)^{-d/2}` prefactor. Retained for diagnostics; not read by `predict`, which
-  recomputes an analogous quantity for new points from `ρ0`/`ϵ0`/`d`. The prefactor is
-  applied only here, in `Float64`, because it cancels out of everything load-bearing and
-  overflows `Float32` for small `ϵ₀` with moderate `d`.
-- `q_α`: `q(xᵢ)^alpha` where `q(xᵢ) = Σⱼ K^S(xᵢ,xⱼ)/ρ(xᵢ)^d`. Cached for Nyström alpha-normalization.
-- `ρ_mean`: `mean(q₀^beta)` before normalization, computed from the **un-prefactored** `q₀`
-  (the prefactor cancels); used to normalize `ρ(x̃)` for new points, where `predict` omits
-  the prefactor to match.
-- `ϵ0`: pilot bandwidth (from pre-kernel BGH); used in Nyström pilot density computation.
-- `d`: intrinsic dimension (estimated by BGH or user-supplied).
-- `n_in`, `n_out`: ambient and embedding dimensions.
-- `n_neighbors`: k-NN size for main kernel; reused in Nyström.
-- `k0`: k-NN size for pilot bandwidth (default 8).
-- `epsilon`: main kernel bandwidth.
-- `alpha`: density normalization exponent.
-- `beta`: density estimation exponent; `ρ(xᵢ) ∝ q₀(xᵢ)^beta`.
-- `t`: number of steps of the discrete generator matrix `1 + εL`. Because `λ = 1 + εμ ≈ 1`,
-  one step is diffusion time `ε` (typically `O(10⁻³)`), so `t` is near-inert unless it is
-  `O(1/ε)`; use `λ^(τ/ε)` for diffusion time `τ`. `t::Int` also keeps `λ^t` real for the
-  negative eigenvalues `L̂` admits.
-- `tree`: `KDTree(X)`, precomputed for Nyström.
-"""
-struct VariableBwDiffusionMap{T <: AbstractFloat, K} <: DiffusionMap{T}
-    X::Matrix{T}    # n_in × n
-    λ::Vector{T}    # n_out
-    Ψ::Matrix{T}    # n × n_out
-    ρ0::Vector{T}    # n  — pilot bandwidths
-    ρ::Vector{T}    # n  — normalized bandwidth function
-    q0::Vector{T}    # n  — pilot density
-    q_α::Vector{T}    # n  — main density q(xᵢ)^alpha
-    ρ_mean::T            # mean(q0^beta) before normalization
-    ϵ0::T            # pilot bandwidth (pre-kernel BGH)
-    d::T
-    n_in::Int
-    n_out::Int
-    n_neighbors::Int
+struct VariableBandwidth{D <: Union{Nothing, Real}} <: AbstractBandwidth
     k0::Int
+    beta::Float64
+    d::D
+end
+function VariableBandwidth(;
+        k0::Integer = 8, beta::Real = -0.5, d::Union{Nothing, Real} = nothing)
+    VariableBandwidth(Int(k0), Float64(beta), d)
+end
+
+## Fitted model ##
+
+"""
+    DiffusionMap{T<:AbstractFloat, B<:AbstractBandwidth, S, K}
+
+Fitted diffusion map, returned by `fit(DiffusionMap, X, n_components; bandwidth)`.
+
+# Fields
+- `X`: training data (`n_in × n`), kept for the Nyström extension.
+- `λ`: top-`n_out` non-trivial eigenvalues, descending; the trivial eigenvalue 1 is dropped.
+  Markov eigenvalues for `FixedBandwidth`, eigenvalues `1 + εμ` of `L̂` for `VariableBandwidth`.
+- `Ψ`: eigenvectors at the training points (`n × n_out`), normalized to
+  `(1/n)Σᵢ Ψⱼ(xᵢ)²wᵢ = 1` with `w` the unit-mean invariant-measure weight (`d(xᵢ)` of
+  Coifman & Lafon Appendix A, `P(xᵢ) ∝ q^(c₁-1)` of `VBDM.m:134`).
+- `q_α`: `q(xᵢ)^alpha`, the kernel density raised to `alpha`, for the Nyström extension.
+- `n_in`, `n_out`, `n_neighbors`: ambient and embedding dimensions, k-NN size.
+- `epsilon`, `alpha`, `t`: main-kernel bandwidth, density exponent, diffusion steps.
+- `bandwidth`: the spec, with `d` resolved for `VariableBandwidth`.
+- `state`: `nothing` for `FixedBandwidth`; for `VariableBandwidth` a `NamedTuple` of the
+  pilot bandwidths `ρ0`, normalized bandwidths `ρ`, pilot density `q0` (with its
+  `(2πϵ₀)^{-d/2}` prefactor, diagnostic only), `ρ_mean = mean(q₀^beta)` before
+  normalization (no prefactor), and the pilot bandwidth `ϵ0`.
+- `tree`: `KDTree(X)` for the Nyström extension.
+"""
+struct DiffusionMap{T <: AbstractFloat, B <: AbstractBandwidth, S, K}
+    X::Matrix{T}
+    λ::Vector{T}
+    Ψ::Matrix{T}
+    q_α::Vector{T}
+    n_in::Int
+    n_out::Int
+    n_neighbors::Int
     epsilon::T
     alpha::T
-    beta::T
     t::Int
+    bandwidth::B
+    state::S
     tree::K
 
-    function VariableBwDiffusionMap{T}(
-            X::Matrix{T},
-            λ::Vector{T},
-            Ψ::Matrix{T},
-            ρ0::Vector{T},
-            ρ::Vector{T},
-            q0::Vector{T},
-            q_α::Vector{T},
-            ρ_mean::T,
-            ϵ0::T,
-            d::T,
-            n_neighbors::Int,
-            k0::Int,
-            epsilon::T,
-            alpha::T,
-            beta::T,
-            t::Int,
-            tree = KDTree(X)
+    function DiffusionMap(
+            X::Matrix{T}, λ::Vector{T}, Ψ::Matrix{T}, q_α::Vector{T},
+            n_neighbors::Int, epsilon::T, alpha::T, t::Int,
+            bandwidth::AbstractBandwidth, state, tree = KDTree(X)
     ) where {T <: AbstractFloat}
-        n_in = size(X, 1)
-        n = size(X, 2)
+        n_in, n = size(X)
         n_out = length(λ)
-
         size(Ψ, 1) == n ||
             throw(DimensionMismatch("Ψ has $(size(Ψ, 1)) rows but X has $n columns"))
         size(Ψ, 2) == n_out ||
             throw(DimensionMismatch("Ψ has $(size(Ψ, 2)) columns but λ has length $n_out"))
-        length(ρ0) == n ||
-            throw(DimensionMismatch("ρ0 has length $(length(ρ0)) but X has $n columns"))
-        length(ρ) == n ||
-            throw(DimensionMismatch("ρ has length $(length(ρ)) but X has $n columns"))
-        length(q0) == n ||
-            throw(DimensionMismatch("q0 has length $(length(q0)) but X has $n columns"))
         length(q_α) == n ||
             throw(DimensionMismatch("q_α has length $(length(q_α)) but X has $n columns"))
-        d > zero(T) || throw(ArgumentError("d must be positive, got $d"))
         n_neighbors > 0 ||
             throw(ArgumentError("n_neighbors must be positive, got $n_neighbors"))
-        k0 > 1 || throw(ArgumentError("k0 must be > 1, got $k0"))
-        ϵ0 > zero(T) || throw(ArgumentError("ϵ0 must be positive, got $ϵ0"))
         epsilon > zero(T) || throw(ArgumentError("epsilon must be positive, got $epsilon"))
-        # These bounds are duplicated in `fit`; the duplication is deliberate (this
-        # constructor is a public entry point and must validate on its own). Keep in sync.
         t ≥ 0 || throw(ArgumentError("t must be nonneg, got $t"))
-
-        return new{T, typeof(tree)}(
-            X, λ, Ψ, ρ0, ρ, q0, q_α, ρ_mean, ϵ0, d,
-            n_in, n_out, n_neighbors, k0, epsilon, alpha, beta, t, tree
-        )
+        _check_state(bandwidth, state, n, alpha)
+        return new{T, typeof(bandwidth), typeof(state), typeof(tree)}(
+            X, λ, Ψ, q_α, n_in, n_out, n_neighbors, epsilon, alpha, t, bandwidth, state, tree)
     end
 end
 
-# Not removable boilerplate — see the `FixedBwDiffusionMap` forwarder above.
-function VariableBwDiffusionMap(
-        X::Matrix{T}, λ::Vector{T}, Ψ::Matrix{T},
-        ρ0::Vector{T}, ρ::Vector{T}, q0::Vector{T}, q_α::Vector{T},
-        ρ_mean::T, ϵ0::T, d::T,
-        n_neighbors::Int, k0::Int, epsilon::T, alpha::T, beta::T, t::Int,
-        tree = KDTree(X)
-) where {T <: AbstractFloat}
-    return VariableBwDiffusionMap{T}(
-        X, λ, Ψ, ρ0, ρ, q0, q_α, ρ_mean, ϵ0, d,
-        n_neighbors, k0, epsilon, alpha, beta, t, tree)
+# Bounds duplicated in `_fit`; the constructor is public and validates on its own.
+function _check_state(::FixedBandwidth, state, _, alpha)
+    state === nothing || throw(ArgumentError("FixedBandwidth carries no state"))
+    zero(alpha) ≤ alpha ≤ one(alpha) ||
+        throw(ArgumentError("this package restricts alpha to 0 ≤ alpha ≤ 1, got $alpha"))
+end
+
+function _check_state(bw::VariableBandwidth, state, n, _)
+    for name in (:ρ0, :ρ, :q0)
+        len = length(getfield(state, name))
+        len == n ||
+            throw(DimensionMismatch("$name has length $len but X has $n columns"))
+    end
+    bw.d isa Real && bw.d > 0 || throw(ArgumentError("d must be positive, got $(bw.d)"))
+    bw.k0 > 1 || throw(ArgumentError("k0 must be > 1, got $(bw.k0)"))
+    state.ϵ0 > 0 || throw(ArgumentError("ϵ0 must be positive, got $(state.ϵ0)"))
 end
 
 ## Query interface ##
@@ -276,19 +148,13 @@ Base.eltype(::DiffusionMap{T}) where {T} = T
 Base.size(model::DiffusionMap) = (model.n_in, model.n_out)
 Base.size(model::DiffusionMap, i::Int) = size(model)[i]
 
-function Base.show(io::IO, model::FixedBwDiffusionMap{T}) where {T}
-    n = size(model.X, 2)
-    print(
-        io, "FixedBwDiffusionMap{$T} $(model.n_in) → $(model.n_out)  ",
-        "(n=$n, epsilon=$(round(model.epsilon; sigdigits = 3)), alpha=$(model.alpha), t=$(model.t))"
-    )
+_show_bandwidth(::FixedBandwidth) = "FixedBandwidth"
+function _show_bandwidth(bw::VariableBandwidth)
+    "VariableBandwidth, beta=$(bw.beta), d=$(round(bw.d; sigdigits = 3))"
 end
 
-function Base.show(io::IO, model::VariableBwDiffusionMap{T}) where {T}
-    n = size(model.X, 2)
-    print(
-        io, "VariableBwDiffusionMap{$T} $(model.n_in) → $(model.n_out)  ",
-        "(n=$n, epsilon=$(round(model.epsilon; sigdigits = 3)), alpha=$(model.alpha), beta=$(model.beta), ",
-        "d=$(round(model.d; sigdigits = 3)), t=$(model.t))"
-    )
+function Base.show(io::IO, model::DiffusionMap{T}) where {T}
+    print(io, "DiffusionMap{$T} $(model.n_in) → $(model.n_out)  ",
+        "(n=$(size(model.X, 2)), $(_show_bandwidth(model.bandwidth)), ",
+        "epsilon=$(round(model.epsilon; sigdigits = 3)), alpha=$(model.alpha), t=$(model.t))")
 end

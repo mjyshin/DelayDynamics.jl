@@ -8,8 +8,8 @@ below); `pacmap_*` covers `PaCMAPs`.
 
 | prefix | manifold | kernel(s)/subpackage covered | reference(s) | test |
 |---|---|---|---|---|
-| `circle_*` | non-uniform unit circle, `N=300`, `d=1` | `VariableBwDiffusionMap` | `VBDM.m` (Octave) | `test_diffusion_maps_vbdm_parity.jl` |
-| `swissroll_*` | non-uniform Swiss roll, `N=1500`, `d=2` | `FixedBwDiffusionMap`, `VariableBwDiffusionMap` | pyDiffMap 0.2.0.1, `VBDM.m` | `test_diffusion_maps_swissroll_parity.jl` |
+| `circle_*` | non-uniform unit circle, `N=300`, `d=1` | `VariableBandwidth` | `VBDM.m` (Octave) | `test_diffusion_maps_vbdm_parity.jl` |
+| `swissroll_*` | non-uniform Swiss roll, `N=1500`, `d=2` | `FixedBandwidth`, `VariableBandwidth` | pyDiffMap 0.2.0.1, `VBDM.m` | `test_diffusion_maps_swissroll_parity.jl` |
 | `pacmap_rng_*` | none (raw RNG streams) | `PaCMAPs`' NumPy-legacy MT19937 port | `numpy.random.RandomState` 2.0.2 | `test_pacmap_rng_parity.jl` |
 | `pacmap_pair_*`/`pacmap_grad_*`/`pacmap_snapshots_*`/`pacmap_lrt_*` | non-uniform Swiss roll, first `N=300` rows | `PaCMAPs`' loss/gradient kernel and weight schedule (bit-exact); Adam trajectory (to a tolerance — see below) | `pacmap` 0.9.1 | `test_pacmap_optimizer_parity.jl` |
 | `gp_v1_*` | none (format-1 `save_gp` file) | `HeteroscedasticGPs`' format-1 `load_gp` reader | this package before the GP type restructure | `test_heteroscedastic_gps.jl` |
@@ -36,7 +36,7 @@ Non-uniformly sampled unit circle (Berry & Harlim 2016, ACHA, Fig. 6 setup):
 `u_i = (i - 0.5)/N`, `i = 1..300`; embedded as `x = [cos θ, sin θ] ∈ ℝ²`.
 
 `circle_x_ref.csv` is `N × 2` (points as rows, matching `VBDM.m`'s convention — transpose
-before passing to `fit(VariableBwDiffusionMap, X, ...)`, which expects `n_in × n`).
+before passing to `fit(DiffusionMap, X, ...)`, which expects `n_in × n`).
 `circle_psi_ref.csv` is `N × r`, `circle_lambda_ref.csv` is `r × 1`. Both have the trivial
 (eigenvalue ≈ 1, constant eigenvector) leading pair already dropped, matching
 `spectral_decomp`'s convention in `src/DiffusionMaps/fit.jl`.
@@ -90,8 +90,8 @@ dependency.
 ## `swissroll_*` — non-uniform Swiss roll
 
 The same kind of fixture as `circle_*`, on a harder manifold, and against **both**
-references at once: pyDiffMap for `FixedBwDiffusionMap` and `VBDM.m` for
-`VariableBwDiffusionMap`. Neither implementation has ever been tuned against this dataset.
+references at once: pyDiffMap for `FixedBandwidth` and `VBDM.m` for
+`VariableBandwidth`. Neither implementation has ever been tuned against this dataset.
 
 ### Dataset
 
@@ -309,9 +309,9 @@ against each reference, and against the same code with the kernel self-loop remo
 
 | kernel | reference | with the bug | current |
 |---|---|---|---|
-| `FixedBwDiffusionMap`, `α=0.5` | pyDiffMap | 50.0 % | 1.0e-11 |
-| `FixedBwDiffusionMap`, `α=1.0` | pyDiffMap | 58.4 % | 1.4e-11 |
-| `VariableBwDiffusionMap` | `VBDM.m` | 29.8 % | 5.6e-12 |
+| `FixedBandwidth`, `α=0.5` | pyDiffMap | 50.0 % | 1.0e-11 |
+| `FixedBandwidth`, `α=1.0` | pyDiffMap | 58.4 % | 1.4e-11 |
+| `VariableBandwidth` | `VBDM.m` | 29.8 % | 5.6e-12 |
 
 Sign-matched relative error on `Ψ` is ≤ 2.3e-9 in all three cases (the first three modes
 agree to 1e-12; the ~2e-9 floor is `spectral_decomp`'s `tol=1e-10` ARPACK convergence

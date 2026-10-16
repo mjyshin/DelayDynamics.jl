@@ -1,13 +1,12 @@
 using DelayDynamics
-using DelayDynamics.DiffusionMaps: FixedBwDiffusionMap, VariableBwDiffusionMap
 using DelimitedFiles
 using LinearAlgebra
 using Statistics
 using Test
 
 # Numerical parity on a non-uniformly sampled Swiss roll, against BOTH reference
-# implementations at once: pyDiffMap 0.2.0.1 for `FixedBwDiffusionMap` and Tyrus Berry's
-# `VBDM.m` (Octave) for `VariableBwDiffusionMap`. See test/subpkg/fixtures/README.md for
+# implementations at once: pyDiffMap 0.2.0.1 for `FixedBandwidth` and Tyrus Berry's
+# `VBDM.m` (Octave) for `VariableBandwidth`. See test/subpkg/fixtures/README.md for
 # exactly how the fixture was produced, why no reference source is vendored into this repo,
 # and the measured agreement this file's tolerances are derived from.
 #
@@ -31,7 +30,7 @@ using Test
 # generator eigenvalues here by 45–58 % (fixed bandwidth) and 30 % (variable bandwidth),
 # but it is close to a *uniform rescale* of the spectrum, so it perturbs the O(epsilon)
 # finite-bandwidth bias in a way that partly cancels it at this epsilon. With the self-loop
-# omitted, `FixedBw` at alpha=1.0 produced μ ratios 1 : 4.12 : 9.40 : 16.90 — CLOSER to the
+# omitted, `FixedBandwidth` at alpha=1.0 produced μ ratios 1 : 4.12 : 9.40 : 16.90 — CLOSER to the
 # roll's analytic 1 : 4 : 9 : 16 than the correct code's 1 : 3.80 : 8.42 : 14.83, while
 # being 58 % wrong in absolute terms. Every ratio-, eigenvector-shape- or
 # embedding-geometry-based test passes on the buggy code, and one of them prefers it. Only
@@ -61,7 +60,7 @@ using Test
     # in μ is identical to relative error in the spectral gap (1-λ).
     generator_evals(λ, epsilon) = (λ .- 1) ./ epsilon
 
-    ## FixedBwDiffusionMap vs pyDiffMap ##
+    ## FixedBandwidth vs pyDiffMap ##
     #
     # epsilon is PINNED at 1.0 on both sides: pyDiffMap's kernel is `exp(-d²/(4·eps_py))` and
     # this package's is `exp(-d²/epsilon)`, so epsilon = 4·eps_py = 4·0.25. eps_py = 0.25 was chosen
@@ -70,11 +69,11 @@ using Test
     # interpretation of are covered: 0.5 (Fokker-Planck, this package's default) and 1.0
     # (Laplace-Beltrami).
     ϵ_fixed = 1.0
-    @testset "FixedBwDiffusionMap vs pyDiffMap, alpha = $alpha" for alpha in (0.5, 1.0)
+    @testset "FixedBandwidth vs pyDiffMap, alpha = $alpha" for alpha in (0.5, 1.0)
         λ_ref = vec(readdlm(joinpath(dir, "swissroll_py_lambda_ref_a$(alpha).csv"), ','))
         Ψ_ref = readdlm(joinpath(dir, "swissroll_py_psi_ref_a$(alpha).csv"), ',')
 
-        model = fit(FixedBwDiffusionMap, X, r; n_neighbors = k,
+        model = fit(DiffusionMap, X, r; bandwidth = FixedBandwidth(), n_neighbors = k,
             epsilon = ϵ_fixed, alpha = alpha, t = 1)
         @test model.epsilon == ϵ_fixed
 
@@ -108,7 +107,7 @@ using Test
         end
     end
 
-    ## VariableBwDiffusionMap vs VBDM.m ##
+    ## VariableBandwidth vs VBDM.m ##
     #
     # `VBDM.m` takes no epsilon argument (its header comment claims otherwise; VBDM.m:84-88
     # always runs its own BGH sweep), and `dim` was deliberately omitted so it estimated
@@ -117,18 +116,18 @@ using Test
     # Note `d_ref = 1.753`, not the roll's true 2: BGH underestimates on this sample, and
     # this testset asserts agreement with the REFERENCE, not with the truth — pinning the
     # true value would be comparing two different operators.
-    @testset "VariableBwDiffusionMap vs VBDM.m" begin
+    @testset "VariableBandwidth vs VBDM.m" begin
         λ_ref = vec(readdlm(joinpath(dir, "swissroll_vbdm_lambda_ref.csv"), ','))
         Ψ_ref = readdlm(joinpath(dir, "swissroll_vbdm_psi_ref.csv"), ',')
         ϵ_ref = 0.20306309908905909
         d_ref = 1.7526548018523764
         k0 = 8      # VBDM.m's k2 = 8; both use k0-1 = 7 genuine pilot neighbours
 
-        model = fit(VariableBwDiffusionMap, X, r;
-            n_neighbors = k, k0 = k0, epsilon = ϵ_ref, d = d_ref,
-            alpha = -d_ref / 4, beta = -0.5, t = 1)
+        model = fit(DiffusionMap, X, r;
+            bandwidth = VariableBandwidth(; k0, d = d_ref, beta = -0.5),
+            n_neighbors = k, epsilon = ϵ_ref, alpha = -d_ref / 4, t = 1)
         @test model.epsilon == ϵ_ref
-        @test model.d == d_ref
+        @test model.bandwidth.d == d_ref
 
         # `swissroll_vbdm_lambda_ref.csv` already stores VBDM.m:118's `^(1/epsilon)` rescaling
         # INVERTED back to the raw `1 + ϵμ` matrix-eigenvalue convention this package
@@ -160,10 +159,11 @@ using Test
     # tighter than that (≤ 1e-13 relative on all three), so a failure here means a real
     # divergence in the sweep, not grid jitter.
     @testset "auto-BGH against VBDM.m's own epsilon, ϵ₀ and d̂" begin
-        model_auto = fit(VariableBwDiffusionMap, X, r; n_neighbors = k, k0 = 8, beta = -0.5)
+        model_auto = fit(DiffusionMap, X, r; n_neighbors = k,
+            bandwidth = VariableBandwidth(k0 = 8, beta = -0.5))
         @test isapprox(model_auto.epsilon, 0.20306309908905909; rtol = 0.1)     # measured 1e-15
-        @test isapprox(model_auto.ϵ0, 0.53588673126814723; rtol = 0.1)    # measured 2e-15
-        @test isapprox(model_auto.d, 1.7526548018523764; rtol = 0.05)     # measured 1e-13
-        @test isapprox(model_auto.alpha, -model_auto.d / 4)    # the alpha = -d/4 default, keyed off d̂
+        @test isapprox(model_auto.state.ϵ0, 0.53588673126814723; rtol = 0.1)    # measured 2e-15
+        @test isapprox(model_auto.bandwidth.d, 1.7526548018523764; rtol = 0.05)     # measured 1e-13
+        @test isapprox(model_auto.alpha, -model_auto.bandwidth.d / 4)    # the alpha = -d/4 default, keyed off d̂
     end
 end

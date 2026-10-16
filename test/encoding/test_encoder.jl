@@ -314,10 +314,10 @@ end
         @test_throws ArgumentError DMapsReducer(
             n_neighbors = 8, kwargs = (; n_neighbors = 99))
         @test_throws ArgumentError DMapsReducer(
-            kernel = VariableBandwidth(), kwargs = (; kernel = FixedBandwidth()))
+            bandwidth = VariableBandwidth(), kwargs = (; bandwidth = FixedBandwidth()))
         @test DMapsReducer(n_neighbors = 8).n_neighbors == 8
-        @test DMapsReducer(kernel = FixedBandwidth()).kernel isa FixedBandwidth
-        @test DMapsReducer().kernel isa VariableBandwidth
+        @test DMapsReducer(bandwidth = FixedBandwidth()).bandwidth isa FixedBandwidth
+        @test DMapsReducer().bandwidth isa VariableBandwidth
     end
 
     @testset "PaCMAPReducer" begin

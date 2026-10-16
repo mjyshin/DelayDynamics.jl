@@ -127,6 +127,7 @@ include("propagation/types.jl")
 export AbstractPropagator, Propagator, JointPropagator, TransformedPropagator
 export FinitePropagator
 export PropMode, DeltaMode, ValueMode, JointMode
+export PropSpace, DataSpace, PhaseSpace
 
 include("propagation/predict.jl")
 
@@ -147,8 +148,7 @@ include("decoding/fit.jl")
 ## Stage 4: dynamics ##
 
 include("dynamics/types.jl")
-export AbstractDynamics, Dynamics
-export PropSpace, DataSpace, PhaseSpace
+export AbstractDynamics, Dynamics, PropagatorOptions, DecoderOptions
 
 include("dynamics/step.jl")
 

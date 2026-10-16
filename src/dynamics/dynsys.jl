@@ -345,6 +345,7 @@ function _build_u_vec(ic::PhaseICSpec, u0, dyn::_PhaseDynamics, n, ic_root_seed:
                 # independent decoder sample, trajectory k's own rng (see `_spawn_rng`)
                 y0_k = _resolve_phase_y0(dyn, u0.Z_buf, ic.y0, _spawn_rng(ic_root_seed, k))
                 u_k.y_last .= y0_k
+                _extend_last!(u_k, dyn, _input(dyn.propagator))
                 u_k
             end
             for k in 1:n]
@@ -372,7 +373,8 @@ function _resolve_phase_y0(dyn::_PhaseDynamics, Z, y0, rng::Random.AbstractRNG)
     F = eltype(dyn)
     if any(isnan, y0)
         resample = findall(isnan, y0)
-        z_last = Vector{F}(view(Z, :, size(Z, 2)))
+        P = outdim(dyn.embedding.encoder)
+        z_last = Vector{F}(view(Z, (size(Z, 1) - P + 1):size(Z, 1), size(Z, 2)))
         fd = _untransformed(dyn.decoder)(z_last)   # a sample in u, as `y_last` holds
         y_sample = only(rand(rng, fd; idxs = _vars_reported(dyn)[resample]))
         y0_resolved = Vector{F}(y0)
@@ -628,12 +630,13 @@ end
 # `u`'s shape (Y_buf-window vs. y_last-scalar) is fixed at construction time by
 # `filter_phase`. It does not depend on `dyn`'s type — see [`Dynamics`](@ref)'s docstring.
 function _state_snapshot(dyn::_PhaseDynamics, u)
+    P = outdim(dyn.embedding.encoder)
     if hasproperty(u, :Y_buf)
         y = _inverse!(collect(u.Y_buf[:, end]), _transform(dyn), 1:size(u.Y_buf, 1))
-        return (y = y, z = collect(u.Z_buf[:, end]))
+        return (y = y, z = collect(u.Z_buf[(end - P + 1):end, end]))
     else
         y = _inverse!(collect(u.y_last), _transform(dyn), _vars_reported(dyn))
-        return (y = y, z = collect(u.Z_buf[:, end]))
+        return (y = y, z = collect(u.Z_buf[(end - P + 1):end, end]))
     end
 end
 
@@ -758,7 +761,7 @@ function _rollout!(
         save_idx += 1
         @inbounds for k in 1:n_traj
             y_arr[:, save_idx, k] .= filtered ? sys.u[k].Y_buf[:, end] : sys.u[k].y_last
-            z_arr[:, save_idx, k] .= sys.u[k].Z_buf[:, end]
+            z_arr[:, save_idx, k] .= sys.u[k].Z_buf[(end - P + 1):end, end]
         end
     end
 
@@ -768,7 +771,7 @@ function _rollout!(
             save_idx += 1
             @inbounds for k in 1:n_traj
                 y_arr[:, save_idx, k] .= filtered ? sys.u[k].Y_buf[:, end] : sys.u[k].y_last
-                z_arr[:, save_idx, k] .= sys.u[k].Z_buf[:, end]
+                z_arr[:, save_idx, k] .= sys.u[k].Z_buf[(end - P + 1):end, end]
             end
         end
     end

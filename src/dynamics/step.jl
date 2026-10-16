@@ -89,10 +89,26 @@ function build_initial_state(dynamics::_PhaseDynamics{F}, Z::AbstractMatrix,
     )
     )
 
-    Z_buf = Matrix{F}(view(Z, :, (size(Z, 2) - dt_max + 1):size(Z, 2)))
-    y_last = Vector{F}(y0)
+    input = _input(dynamics.propagator)
+    vars_extended = something(_vars_extended(input), Int[])
+    issubset(vars_extended, _vars_reported(dynamics)) || throw(ArgumentError(
+        "filter_phase=false: the extended rows $vars_extended must be decoded rows; add " *
+        "them to the decoder's `decode`"))
+    Z_buf = vcat(fill(F(NaN), length(vars_extended), dt_max),
+        Matrix{F}(view(Z, :, (size(Z, 2) - dt_max + 1):size(Z, 2))))
+    u = ComponentArray(Z_buf = Z_buf, y_last = Vector{F}(y0))
+    _extend_last!(u, dynamics, input)
+    return u
+end
 
-    return ComponentArray(Z_buf = Z_buf, y_last = y_last)
+# Unfiltered phase rollout: write the newest column's extended rows from `u.y_last`; older
+# columns of the initial window have no data history and stay NaN (those lags are unusable)
+_extend_last!(u, dyn, ::PhaseInput) = u
+function _extend_last!(u, dyn, input::ExtendedInput)
+    pos = _positions_in(_vars_reported(dyn), input.vars_extended)
+    _apply_input_transform!(view(u.Z_buf, 1:length(pos), size(u.Z_buf, 2)), input,
+        u.y_last[pos])
+    return u
 end
 
 ## Step functions ##
@@ -179,14 +195,14 @@ function phase_step!(du, u, p, t)
         # Re-encode the corrected window into the phase point that gets committed.
         w = delay_window(enc.d, enc.τ)
         Yw = view(du.Y_buf, :, (size(du.Y_buf, 2) - w + 1):size(du.Y_buf, 2))
-        _encode_step!(cache, enc, PhaseInput(), Yw)
+        _encode_step!(cache, enc, _input(prop), Yw)
 
         _shift_write_z!(du, u, cache.z_step)
     else
         # `yt` here only resets Seasonal clocks, so nothing rescues a NaN z_prop
         _check_informative(z_prop, t, dt)
         @views du.Z_buf[:, 1:(end - 1)] .= u.Z_buf[:, 2:end]
-        du.Z_buf[:, end] .= z_prop
+        du.Z_buf[(end - length(z_prop) + 1):end, end] .= z_prop
         vars = _vars_reported(p.dynamics)
         for (j, v) in enumerate(_vars_decoded(dec))
             du.y_last[searchsortedfirst(vars, v)] = y_sv[j]
@@ -195,6 +211,7 @@ function phase_step!(du, u, p, t)
             du.y_last[searchsortedfirst(vars, i)] = _next_clock(u, p, t, i, inc)
         end
         _bound!(du.y_last, _transform(p.dynamics), vars)
+        _extend_last!(du, p.dynamics, _input(prop))
     end
 
     return du
@@ -262,8 +279,8 @@ end
 function _exogenous_msg(rows)
     "ambient row(s) $rows are not modelled (not in the propagator's `propagate` or the " *
     "decoder's `decode` rows), so `yt` must give a finite value for them at every step. " *
-    "Supply them in `yt`, or refit with them in `DataSpace(; propagate)` or " *
-    "`PhaseSpace(; decode)`."
+    "Supply them in `yt`, or refit with them in `PropagatorOptions(; propagate)` or " *
+    "`DecoderOptions(; decode)`."
 end
 
 """

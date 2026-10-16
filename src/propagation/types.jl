@@ -1,3 +1,29 @@
+## Propagation space ##
+
+"""
+    PropSpace
+
+Supertype of the space tags passed as `prop_space=…` to [`Propagator`](@ref) and
+[`Dynamics`](@ref): [`DataSpace`](@ref) (the default) and [`PhaseSpace`](@ref).
+"""
+abstract type PropSpace end
+
+"""
+    DataSpace()
+
+A propagator in data space forecasts rows of the data `y`; each rollout step re-encodes the
+new data window into the next phase point.
+"""
+struct DataSpace <: PropSpace end
+
+"""
+    PhaseSpace()
+
+A propagator in phase space forecasts the phase coordinates `z`; in a [`Dynamics`](@ref), a
+[`Decoder`](@ref) maps them to the data rows.
+"""
+struct PhaseSpace <: PropSpace end
+
 ## PropMode ##
 
 """
@@ -61,19 +87,22 @@ Input of a propagator that reads the phase point `z` at each lag.
 struct PhaseInput end
 
 """
-    ExtendedInput{T}
+    ExtendedInput{T, Tr}
 
 Input of a propagator that reads `vcat(std_extend(u[vars_extended]), z)` at each lag:
 the transformed data rows `vars_extended`, standardized by the propagator's own fitted
-`std_extend`, above the phase point `z`.
+`std_extend`, above the phase point `z`. `transform` is the data transform `u = f(y / s)`
+those rows were fit in (`NoStage()` if none).
 """
-struct ExtendedInput{T <: AbstractFloat}
+struct ExtendedInput{T <: AbstractFloat, Tr <: Union{NoStage, RowTransform{T}}}
     vars_extended::Vector{Int}
     std_extend::ZScoreTransform{T, Vector{T}}
+    transform::Tr
 
     function ExtendedInput(
-            vars_extended::AbstractVector{Int}, std_extend::ZScoreTransform{T, Vector{T}}
-    ) where {T}
+            vars_extended::AbstractVector{Int}, std_extend::ZScoreTransform{T, Vector{T}},
+            transform::Tr = _NO
+    ) where {T, Tr <: Union{NoStage, RowTransform{T}}}
         isempty(vars_extended) && throw(ArgumentError(
             "vars_extended must be non-empty; use extend_phase=false for a plain propagator"))
         issorted(vars_extended) && allunique(vars_extended) && all(vars_extended .> 0) ||
@@ -81,17 +110,18 @@ struct ExtendedInput{T <: AbstractFloat}
         length(vars_extended) == length(std_extend.mean) || throw(DimensionMismatch(
             "vars_extended has length $(length(vars_extended)) but std_extend is fit to " *
             "$(length(std_extend.mean)) rows"))
-        return new{T}(Vector{Int}(vars_extended), std_extend)
+        return new{T, Tr}(Vector{Int}(vars_extended), std_extend, transform)
     end
 end
 
 function Base.:(==)(a::ExtendedInput, b::ExtendedInput)
     a.vars_extended == b.vars_extended && a.std_extend.mean == b.std_extend.mean &&
-        a.std_extend.scale == b.std_extend.scale
+        a.std_extend.scale == b.std_extend.scale && a.transform == b.transform
 end
 
 function Base.hash(a::ExtendedInput, h::UInt)
-    hash(a.std_extend.scale, hash(a.std_extend.mean, hash(a.vars_extended, h)))
+    hash(a.transform,
+        hash(a.std_extend.scale, hash(a.std_extend.mean, hash(a.vars_extended, h))))
 end
 
 _n_extended(::PhaseInput) = 0

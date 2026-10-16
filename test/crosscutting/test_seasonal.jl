@@ -119,7 +119,6 @@ const DD = DelayDynamics
         @test DelayDynamics._vars_propagated(prop) == [1]
         @test DD._vars_extended(prop) == [1]
         @test_throws "Seasonal clocks" Propagator(emb, y; propagate = [1, 2], gp_kw...)
-        @test_throws "Seasonal clocks" Propagator(emb, y; extend_phase = [2], gp_kw...)
         dec = Decoder(emb, y; gp_kw...)
         @test DelayDynamics._vars_decoded(dec) == [1]
         @test_throws "Seasonal clocks" Decoder(emb, y; decode = 2, gp_kw...)
@@ -133,7 +132,7 @@ const DD = DelayDynamics
         praw = Propagator(emb.z, y; prop_mode = ValueMode(), gp_kw...)
         @test_throws "Seasonal clock row(s) [2]" Dynamics(emb, praw)
         pext = Propagator(emb.z, y; prop_mode = ValueMode(), propagate = 1,
-            extend_phase = [1, 2], gp_kw...)
+            extend_phase = true, gp_kw...)
         @test_throws "extended rows" Dynamics(emb, pext)
     end
 

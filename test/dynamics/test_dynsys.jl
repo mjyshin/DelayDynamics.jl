@@ -170,7 +170,7 @@ using Test
 
     @testset "EnsembleThreads: opt-in, same results as EnsembleSerial" begin
         dyn_t = Dynamics(StateSpaceSet(y), 3, 1; reduce_phase = PCAReducer(pratio = 0.99),
-            dt = 1, noise = Homoscedastic(), iterations = 5)
+            propagator = PropagatorOptions(; dt = 1, noise = Homoscedastic(), iterations = 5))
         sys = DynamicalSystem(dyn_t, StateSpaceSet(y))
         @test sys.ensemble isa EnsembleSerial
         @test_throws ArgumentError DynamicalSystem(dyn_t, StateSpaceSet(y);
@@ -184,10 +184,12 @@ using Test
         Threads.nthreads() == 2 || exit(2)
         t = range(0, 4π, length = 100)
         y = StateSpaceSet(hcat(sin.(t), cos.(t)) .+ 0.05 .* randn(Xoshiro(1), 100, 2))
-        dyn = Dynamics(y, 3, 1; reduce_phase = PCAReducer(pratio = 0.99), dt = 1,
-            correlate_prop = ResidualCopula(), noise = Homoscedastic(), iterations = 5)
-        dyn_p = Dynamics(y, 3, 1; reduce_phase = PCAReducer(pratio = 0.99), dt = 1,
-            prop_space = PhaseSpace(), noise = Homoscedastic(), iterations = 5)
+        gp = (; noise = Homoscedastic(), iterations = 5)
+        dyn = Dynamics(y, 3, 1; reduce_phase = PCAReducer(pratio = 0.99),
+            propagator = PropagatorOptions(; dt = 1, correlate = ResidualCopula(), gp...))
+        dyn_p = Dynamics(y, 3, 1; reduce_phase = PCAReducer(pratio = 0.99),
+            prop_space = PhaseSpace(), propagator = PropagatorOptions(; dt = 1, gp...),
+            decoder = DecoderOptions(; gp...))
         same = map((dyn, dyn_p)) do d
             sys = DynamicalSystem(d, y; trajectories = 300)
             function run(alg)

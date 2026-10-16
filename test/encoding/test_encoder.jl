@@ -754,7 +754,8 @@ end
     Random.seed!(7)
     yv = randn(60)
     dyn = Dynamics(yv, 3, 1;
-        reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.5), iterations = 2)
+        reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.5),
+        propagator = PropagatorOptions(; iterations = 2))
     @test dyn isa Dynamics
     @test DelayDynamics.indim(dyn.embedding.encoder) == 1
 end

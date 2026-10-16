@@ -362,8 +362,8 @@ using AbstractGPs: ColVecs, RowVecs
         n_vars, N = 2, 60
         y = randn(N, n_vars)
         dyn = Dynamics(
-            StateSpaceSet(y), 3, 1; reduce_phase = PCAReducer(pratio = 0.95), dt = 1,
-            noise = Homoscedastic(), iterations = 5)
+            StateSpaceSet(y), 3, 1; reduce_phase = PCAReducer(pratio = 0.95),
+            propagator = PropagatorOptions(; dt = 1, noise = Homoscedastic(), iterations = 5))
 
         # dt=1 means Z_buf keeps only the *last* delay-embedded point, so the gap must
         # fall inside the final delay window (the last d*τ raw samples) to contaminate it
@@ -423,7 +423,8 @@ using AbstractGPs: ColVecs, RowVecs
             # — has none left. A check that only ran at IC construction would miss this.
             dyn_multi = Dynamics(
                 StateSpaceSet(y), 3, 1; reduce_phase = PCAReducer(pratio = 0.95),
-                dt = [1, 2, 3], noise = Homoscedastic(), iterations = 5)
+                propagator = PropagatorOptions(;
+                    dt = [1, 2, 3], noise = Homoscedastic(), iterations = 5))
             sys_multi = DynamicalSystem(dyn_multi, RowVecs(y0_gap))
             step!(sys_multi)
             @test current_time(sys_multi) == 1

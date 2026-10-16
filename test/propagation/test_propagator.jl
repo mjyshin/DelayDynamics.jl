@@ -209,12 +209,8 @@ using Test
             <:Propagator{
                 <:Any, DeltaMode, DelayDynamics.DataOutput, <:DelayDynamics.ExtendedInput}}
 
-        # rows extend with exactly those rows; an empty selection is an error
-        p_rows = Propagator(z_sss, y_sss; prop_mode = DeltaMode(),
-            extend_phase = [3, 1], noise = Homoscedastic(), iterations = 5)
-        @test DelayDynamics._vars_extended(p_rows) == [1, 3]
-        @test size(p_rows) == (P + 2, D, 1)
-        @test_throws "use extend_phase = false" Propagator(z_sss, y_sss; extend_phase = Int[])
+        # extend_phase takes nothing/true/false only: explicit rows are not accepted
+        @test_throws TypeError Propagator(z_sss, y_sss; extend_phase = [3, 1])
         @test_throws "needs an Embedding" Propagator(z_sss, y_sss; extend_phase = nothing)
 
         # rollout-shaped call: Z_ext = vcat(std(y), z), sized Pe = P + D
@@ -357,8 +353,6 @@ using Test
         @test_throws "propagate must be a subset of the rows of y, got [5]" Propagator(
             z_sss, y_sss; prop_mode = DeltaMode(), dt, propagate = 5,
             noise = Homoscedastic(), iterations = 5)
-        @test_throws "extend_phase must be a subset of the rows of y, got [9]" Propagator(
-            z_sss, y_sss; extend_phase = 9, noise = Homoscedastic(), iterations = 5)
     end
 
     @testset "phase DeltaMode Propagator — pure indep" begin

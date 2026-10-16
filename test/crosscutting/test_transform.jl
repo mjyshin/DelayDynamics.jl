@@ -9,6 +9,8 @@ const DD = DelayDynamics
 @testset "transform" begin
     Random.seed!(42)
     gp_kw = (; noise = Homoscedastic(), iterations = 5)
+    data_kw = (; propagator = PropagatorOptions(; gp_kw...))
+    phase_kw = (; data_kw..., decoder = DecoderOptions(; gp_kw...))
     emb_kw = (; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
 
     # Positive, seasonal, 2-variable data: valid for log and asinh alike
@@ -178,11 +180,9 @@ const DD = DelayDynamics
     @testset "Data-space Dynamics (extend_phase = $extend) rollout ≡ hand-transformed" for extend in (false, true)
         # `extend_phase` needs a delay reducer to have anything to prepend
         kw = extend ? (; reduce_delay = PCAReducer()) : emb_kw
-        dyn = Dynamics(
-            y, 3; prop_space = DataSpace(; extend_phase = extend), transform = log,
-            kw..., gp_kw...)
-        dyn_u = Dynamics(
-            yu, 3; prop_space = DataSpace(; extend_phase = extend), kw..., gp_kw...)
+        opts = (; propagator = PropagatorOptions(; extend_phase = extend, gp_kw...))
+        dyn = Dynamics(y, 3; transform = log, kw..., opts...)
+        dyn_u = Dynamics(yu, 3; kw..., opts...)
         @test ((dyn.decoder === nothing &&
                 DelayDynamics._input(dyn.propagator) isa DelayDynamics.ExtendedInput)) ==
               extend
@@ -217,13 +217,13 @@ const DD = DelayDynamics
 
     @testset "Phase-space Dynamics rollouts in raw units" begin
         dyn = Dynamics(
-            y, 3; prop_space = PhaseSpace(), transform = log, emb_kw..., gp_kw...)
+            y, 3; prop_space = PhaseSpace(), transform = log, emb_kw..., phase_kw...)
         @test DelayDynamics._transform(dyn) ==
               Embedding(y, 3; transform = log, emb_kw...).encoder.transform
         A = Array(trajectory(DynamicalSystem(dyn, y; trajectories = 3), 5))
         @test size(A, 1) == 2 && all(>(0), A)
-        dyn = Dynamics(y, 3; prop_space = PhaseSpace(; decode = [2]), transform = log,
-            emb_kw..., gp_kw...)
+        dyn = Dynamics(y, 3; prop_space = PhaseSpace(), transform = log, emb_kw...,
+            data_kw..., decoder = DecoderOptions(; decode = [2], gp_kw...))
         # unfiltered: z0 drives, the reported rows are `decode = [2]`, raw
         z0 = ColVecs(Matrix(Embedding(y, 3; transform = log, emb_kw...).z)[end:end, :]')
         sys = DynamicalSystem(dyn; z0, filter_phase = false, trajectories = 3)
@@ -276,8 +276,8 @@ const DD = DelayDynamics
         # unbounded, never with `bound = 0`
         Random.seed!(3)
         Z0 = StateSpaceSet(hcat(max.(0, sin.(t)) .+ 0.02 .* rand(N), Y[:, 2]))
-        kw = (; prop_space = DataSpace(; extend_phase = false), prop_mode = DeltaMode(),
-            emb_kw..., gp_kw...)
+        kw = (; emb_kw...,
+            propagator = PropagatorOptions(; extend_phase = false, prop_mode = DeltaMode(), gp_kw...))
         A0 = Array(trajectory(
             DynamicalSystem(Dynamics(Z0, 3; kw...), Z0;
                 trajectories = 50, rng = MersenneTwister(1)),

@@ -1,54 +1,3 @@
-## Propagation-space spec ##
-
-"""
-    PropSpace
-
-Trait supertype selecting which space the from-data [`Dynamics`](@ref) constructor
-builds in: [`DataSpace`](@ref) (default) or [`PhaseSpace`](@ref). A spec carries the
-keywords for the parts only its space has.
-"""
-abstract type PropSpace end
-
-"""
-    DataSpace(; propagate=nothing, extend_phase=nothing)
-
-Build a data-space [`Dynamics`](@ref) from the from-data `Dynamics` constructor. Both keywords pass to the data [`Propagator`](@ref):
-
-- `propagate`: the rows of `y` to forecast. Default `nothing`, all rows.
-- `extend_phase`: the rows of `y` prepended to the propagator input, with the values of
-  `Propagator(emb, y; extend_phase)`. Default `nothing`, the variables the encoder reduced.
-"""
-struct DataSpace <: PropSpace
-    propagate::Union{Nothing, Vector{Int}}
-    extend_phase::Union{Nothing, Bool, Vector{Int}}
-end
-function DataSpace(; propagate::Union{Nothing, _Rows} = nothing,
-        extend_phase::Union{Nothing, Bool, _Rows} = nothing)
-    DataSpace(_collect_vars(propagate), _collect_vars(extend_phase))
-end
-
-"""
-    PhaseSpace(; decode=nothing, correlate_dec=nothing)
-
-Build a phase-space [`Dynamics`](@ref) from the from-data `Dynamics` constructor. Both
-keywords pass to the [`Decoder`](@ref):
-
-- `decode`: the rows of `y` to forecast (decode). Default `nothing`, all rows.
-- `correlate_dec`: which decoder outputs to couple, with the values of
-  `Decoder(emb, y; correlate)`. Default `nothing`, independent GPs.
-"""
-struct PhaseSpace{C} <: PropSpace
-    decode::Union{Nothing, Vector{Int}}
-    correlate_dec::C
-end
-function PhaseSpace(; decode::Union{Nothing, _Rows} = nothing, correlate_dec = nothing)
-    PhaseSpace(_collect_vars(decode), correlate_dec)
-end
-
-# Store a row selection as `Vector{Int}`; pass `nothing` and `Bool` through
-_collect_vars(x) = x
-_collect_vars(x::_Rows) = x isa Int ? [x] : collect(Int, x)
-
 ## Dynamics ##
 
 """
@@ -124,18 +73,13 @@ end
 Base.size(dyn::Dynamics, i::Int) = size(dyn)[i]
 
 function _check_parts(embedding::Embedding, propagator, ::Nothing)
-    enc = embedding.encoder
     _output(propagator) isa DataOutput || throw(ArgumentError(
         "a phase propagator needs a decoder: use Dynamics(embedding, propagator, decoder)"))
-    vars_extended = something(_vars_extended(propagator), Int[])
-    rows = union(_vars_propagated(propagator), vars_extended)
-    all(rows .≤ indim(enc)) || throw(ArgumentError(
-        "the propagator's rows $rows exceed indim(embedding.encoder) = $(indim(enc))"))
-    indim(propagator) == length(vars_extended) + outdim(enc) || throw(DimensionMismatch(
-        "the propagator reads $(indim(propagator)) input rows, but the embedding gives " *
-        "$(length(vars_extended)) extended rows + $(outdim(enc)) phase coordinates"))
+    all(_vars_propagated(propagator) .≤ indim(embedding.encoder)) || throw(ArgumentError(
+        "the propagator's rows $(_vars_propagated(propagator)) exceed " *
+        "indim(embedding.encoder) = $(indim(embedding.encoder))"))
     _check_not_seasonal(embedding, _vars_propagated(propagator), "propagated rows")
-    _check_not_seasonal(embedding, vars_extended, "extended rows")
+    _check_input(embedding, _input(propagator), indim(propagator))
     _check_shared_transf(embedding, propagator, "propagator")
     return nothing
 end
@@ -144,11 +88,7 @@ function _check_parts(embedding::Embedding, propagator, decoder::AbstractDecoder
     enc = embedding.encoder
     _output(propagator) isa PhaseOutput || throw(ArgumentError(
         "a data propagator takes no decoder: use Dynamics(embedding, propagator)"))
-    _input(propagator) isa PhaseInput || throw(ArgumentError(
-        "a phase propagator with extend_phase is not supported in a Dynamics yet"))
-    indim(propagator) == outdim(enc) || throw(DimensionMismatch(
-        "the propagator reads $(indim(propagator)) phase coordinates, but the embedding " *
-        "gives $(outdim(enc))"))
+    _check_input(embedding, _input(propagator), indim(propagator))
     all(_vars_decoded(decoder) .≤ indim(enc)) || throw(ArgumentError(
         "decoder vars_decoded exceed indim(embedding.encoder) = $(indim(enc))"))
     _check_not_seasonal(embedding, _vars_decoded(decoder), "decoded rows")
@@ -157,6 +97,23 @@ function _check_parts(embedding::Embedding, propagator, decoder::AbstractDecoder
         "the phase propagator models the Seasonal clock coordinate(s) $clock of the " *
         "embedding; refit with `Propagator(emb)`, which leaves them out"))
     _check_shared_transf(embedding, decoder, "decoder")
+    return nothing
+end
+
+# The propagator reads the extended rows (if any) above the embedding's phase point
+function _check_input(embedding::Embedding, input, n_in::Int)
+    enc = embedding.encoder
+    vars_extended = something(_vars_extended(input), Int[])
+    n_in == length(vars_extended) + outdim(enc) || throw(DimensionMismatch(
+        "the propagator reads $n_in input rows, but the embedding gives " *
+        "$(length(vars_extended)) extended rows + $(outdim(enc)) phase coordinates"))
+    all(vars_extended .≤ indim(enc)) || throw(ArgumentError(
+        "the extended rows $vars_extended exceed indim(embedding.encoder) = $(indim(enc))"))
+    _check_not_seasonal(embedding, vars_extended, "extended rows")
+    input isa ExtendedInput && input.transform != enc.transform &&
+        throw(ArgumentError(
+            "the propagator's extended input was fit in a different `transform` than the " *
+            "embedding's; fit it with `Propagator(embedding, y; …)`"))
     return nothing
 end
 
@@ -175,80 +132,104 @@ function _check_shared_transf(embedding::Embedding, part, name::String)
     return nothing
 end
 
+## Part options ##
+
+const _GP_KEYS = (
+    :noise, :init_params, :kernel, :jitter, :max_jitter, :optimizer, :autodiff,
+    :iterations, :g_tol, :show_trace)
+const _PROPAGATOR_KEYS = (
+    :prop_mode, :propagate, :correlate, :extend_phase, :dt, _GP_KEYS...)
+const _DECODER_KEYS = (:decode, :correlate, _GP_KEYS...)
+
+function _check_option_keys(kw::NamedTuple, allowed, name::String, part::String)
+    bad = setdiff(keys(kw), allowed)
+    isempty(bad) || throw(ArgumentError(
+        "$name does not take $(join(bad, ", ")); it takes the keywords of `$part` except " *
+        "those `Dynamics` sets: $(join(allowed, ", "))"))
+    return nothing
+end
+
+"""
+    PropagatorOptions(; kwargs...)
+
+Settings for the propagator that the from-data [`Dynamics`](@ref) constructor fits: the
+keywords of [`Propagator`](@ref)`(embedding, y; …)` that `Dynamics` does not set —
+`prop_mode`, `propagate`, `correlate`, `extend_phase`, `dt` and the GP settings (`noise`,
+`init_params`, `kernel`, `jitter`, `max_jitter`, `optimizer`, `autodiff`, `iterations`,
+`g_tol`, `show_trace`). A keyword left out takes `Propagator`'s default.
+"""
+struct PropagatorOptions{K <: NamedTuple}
+    kwargs::K
+
+    function PropagatorOptions(kwargs::K) where {K <: NamedTuple}
+        _check_option_keys(kwargs, _PROPAGATOR_KEYS, "PropagatorOptions", "Propagator")
+        return new{K}(kwargs)
+    end
+end
+PropagatorOptions(; kwargs...) = PropagatorOptions(NamedTuple(kwargs))
+
+"""
+    DecoderOptions(; kwargs...)
+
+Settings for the decoder that the from-data [`Dynamics`](@ref) constructor fits in
+[`PhaseSpace`](@ref): the keywords of [`Decoder`](@ref)`(embedding, y; …)` — `decode`,
+`correlate` and the GP settings, as for [`PropagatorOptions`](@ref). A keyword left out
+takes `Decoder`'s default.
+"""
+struct DecoderOptions{K <: NamedTuple}
+    kwargs::K
+
+    function DecoderOptions(kwargs::K) where {K <: NamedTuple}
+        _check_option_keys(kwargs, _DECODER_KEYS, "DecoderOptions", "Decoder")
+        return new{K}(kwargs)
+    end
+end
+DecoderOptions(; kwargs...) = DecoderOptions(NamedTuple(kwargs))
+
 ## From-data constructor ##
 
 """
-    Dynamics(y, d, τ=1; prop_space=DataSpace(), kwargs...)
+    Dynamics(y, d, τ=1; prop_space=DataSpace(), propagator=PropagatorOptions(),
+             decoder=DecoderOptions(), reduce_delay=PCAReducer(), reduce_phase=nothing,
+             transform=nothing, bound=nothing)
 
-Fit an [`Embedding`](@ref), then the parts `prop_space` needs, and compose them:
+Fit an [`Embedding`](@ref) of `y`, then the parts `prop_space` needs, and compose them: a
+data propagator in [`DataSpace`](@ref), or a phase propagator and a decoder in
+[`PhaseSpace`](@ref).
 
-```julia
-Dynamics(y, d, τ = 1; prop_space = DataSpace(), reduce_delay = PCAReducer(),
-         reduce_phase = nothing, transform = nothing, bound = nothing,
-         prop_mode = JointMode(), correlate_prop = nothing, dt = 1,
-         noise = ImprovedMLHGP(), init_params = NamedTuple(), kernel = Matern52Kernel(),
-         jitter = 1e-9, max_jitter = 1e-3, optimizer = nothing, autodiff = nothing,
-         iterations = 1_000, g_tol = nothing, show_trace = false)
-```
+- `d`, `τ`, `reduce_delay`, `reduce_phase`, `transform`, `bound` → `Embedding`. The other
+  parts inherit `transform`, so `y` is raw data and the dynamics returns raw data.
+- `propagator::`[`PropagatorOptions`](@ref): the propagator's settings.
+- `decoder::`[`DecoderOptions`](@ref): the decoder's settings; `PhaseSpace` only.
 
-- `prop_space::`[`PropSpace`](@ref): [`DataSpace`](@ref) gives a data propagator;
-  [`PhaseSpace`](@ref) gives a phase propagator and a decoder.
-- `d`, `τ`, `reduce_delay`, `reduce_phase`, `transform`, `bound` → `Embedding`.
-  The other parts inherit `transform`, so `y` is raw data and the dynamics returns raw data.
-- `prop_mode`, `dt` → the [`Propagator`](@ref).
-- `correlate_prop`: which propagator outputs to couple, as `Propagator`'s `correlate`.
-  The outputs are data rows under `DataSpace` and phase coordinates under `PhaseSpace`.
-- `noise`, `init_params`, `kernel`, `jitter`, `max_jitter`, `optimizer`, `autodiff`, `iterations`,
-  `g_tol`, `show_trace` → every GP fit (the propagator, and the decoder).
-
-## Keywords in `prop_space`
-
-The rows of `y` to forecast are `DataSpace(; propagate)` or `PhaseSpace(; decode)`. A
-data propagator forecasts those rows. A phase propagator forecasts every phase
-coordinate, and the decoder maps them to those rows. `DataSpace(; extend_phase)` and
-`PhaseSpace(; correlate_dec)` configure the part only that space has. To give the
-propagator and the decoder different GP settings, fit the parts separately and use
-`Dynamics(emb, propagator, decoder)`.
+Each part takes only its own options, so the propagator and the decoder can have different
+GP settings.
 """
 function Dynamics(
         y::_Target,
         d::_Delay,
         τ::_Delay = 1;
         prop_space::PropSpace = DataSpace(),
+        propagator::PropagatorOptions = PropagatorOptions(),
+        decoder::DecoderOptions = DecoderOptions(),
         reduce_delay = PCAReducer(),
         reduce_phase = nothing,
         transform = nothing,
-        bound = nothing,
-        prop_mode::PropMode = JointMode(),
-        correlate_prop = nothing,
-        dt::Union{Int, AbstractVector{Int}} = 1,
-        noise::NoiseModel = ImprovedMLHGP(),
-        init_params::NamedTuple = NamedTuple(),
-        kernel::Kernel = Matern52Kernel(),
-        jitter::Real = 1.0e-9,
-        max_jitter::Real = 1.0e-3,
-        optimizer = nothing,
-        autodiff = nothing,
-        iterations::Int = 1_000,
-        g_tol::Union{Nothing, Real} = nothing,
-        show_trace::Bool = false
+        bound = nothing
 )
     emb = Embedding(y, d, τ; transform, bound, reduce_delay, reduce_phase)
-    gp_kw = (; noise, init_params, kernel, jitter, max_jitter,
-        optimizer, autodiff, iterations, g_tol,
-        show_trace)
-    return _fit_dynamics(prop_space, emb, y; prop_mode, correlate_prop, dt, gp_kw...)
-end
-
-function _fit_dynamics(sp::DataSpace, emb::Embedding, y; prop_mode, correlate_prop, kw...)
-    propagator = Propagator(emb, y; prop_mode, propagate = sp.propagate,
-        extend_phase = sp.extend_phase, correlate = correlate_prop, kw...)
-    return Dynamics(emb, propagator)
+    return _fit_dynamics(prop_space, emb, y, propagator, decoder)
 end
 
 function _fit_dynamics(
-        sp::PhaseSpace, emb::Embedding, y; prop_mode, correlate_prop, dt, kw...)
-    propagator = Propagator(emb; prop_mode, correlate = correlate_prop, dt, kw...)
-    decoder = Decoder(emb, y; decode = sp.decode, correlate = sp.correlate_dec, kw...)
-    return Dynamics(emb, propagator, decoder)
+        ::DataSpace, emb::Embedding, y, p::PropagatorOptions, d::DecoderOptions)
+    isempty(d.kwargs) || throw(ArgumentError(
+        "DecoderOptions apply to PhaseSpace(); a DataSpace() Dynamics has no decoder"))
+    return Dynamics(emb, Propagator(emb, y; prop_space = DataSpace(), p.kwargs...))
+end
+
+function _fit_dynamics(
+        ::PhaseSpace, emb::Embedding, y, p::PropagatorOptions, d::DecoderOptions)
+    propagator = Propagator(emb, y; prop_space = PhaseSpace(), p.kwargs...)
+    return Dynamics(emb, propagator, Decoder(emb, y; d.kwargs...))
 end

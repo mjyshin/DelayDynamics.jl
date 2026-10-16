@@ -218,6 +218,19 @@ data propagator with a DeltaMode part needs `y`, the current data history (`dims
 lag); a phase propagator takes none.
 """
 function Base.rand(
+        rng::Random.AbstractRNG, fp::_UntransformedFP, y::Union{Nothing, _Input} = nothing;
+        idxs::Union{Int, AbstractVector{Int}} = vars_propagated(fp.propagator),
+        aggregator::AbstractAggregator = Mixture()
+)
+    _row_sss(_rand_point(rng, fp, y; idxs, aggregator))
+end
+function Base.rand(fp::FinitePropagator, y::Union{Nothing, _Input} = nothing; kwargs...)
+    rand(Random.default_rng(), fp, y; kwargs...)
+end
+
+# The draw as a `Vector{T}`: the rollout step uses it directly, since a `StateSpaceSet`'s
+# dimension is a type parameter known only at run time here
+function _rand_point(
         rng::Random.AbstractRNG, fp::_UntransformedFP{T}, y::Union{Nothing, _Input} = nothing;
         idxs::Union{Int, AbstractVector{Int}} = vars_propagated(fp.propagator),
         aggregator::AbstractAggregator = Mixture()
@@ -225,10 +238,7 @@ function Base.rand(
     prop = fp.propagator
     Y = _history(prop, _output(prop), y, "rand")
     pos = _select_positions(prop, idxs)
-    return _row_sss(T.(_rand_vec(rng, prop, fp.Z, Y, aggregator)[pos]))
-end
-function Base.rand(fp::FinitePropagator, y::Union{Nothing, _Input} = nothing; kwargs...)
-    rand(Random.default_rng(), fp, y; kwargs...)
+    return T.(_rand_vec(rng, prop, fp.Z, Y, aggregator)[pos])
 end
 
 function StatsBase.mean_and_var(
@@ -298,9 +308,9 @@ function _prop_rand_vec(
         yζ, idxs::Union{Int, AbstractVector{Int}},
         aggregator::AbstractAggregator; warn::Bool = true
 )
-    ζ = rand(rng, _inner_fp(fp), yζ; idxs, aggregator)
+    ζ = _rand_point(rng, _inner_fp(fp), yζ; idxs, aggregator)
     vars_selected = vars_propagated(fp.propagator)[_select_positions(fp.propagator, idxs)]
-    return _inverse!(collect(vec(_to_colmajor(ζ))), fp.propagator.transform, vars_selected; warn)
+    return _inverse!(ζ, fp.propagator.transform, vars_selected; warn)
 end
 
 """

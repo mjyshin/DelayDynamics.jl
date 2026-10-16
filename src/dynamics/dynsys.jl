@@ -342,7 +342,7 @@ function _resolve_phase_y0(dyn::_PhaseDynamics, Z, y0, rng::Random.AbstractRNG)
         P = outdim(dyn.embedding.encoder)
         z_last = Vector{F}(view(Z, (size(Z, 1) - P + 1):size(Z, 1), size(Z, 2)))
         fd = _untransformed(dyn.decoder)(z_last)   # a sample in u, as `y_last` holds
-        y_sample = only(rand(rng, fd; idxs = _vars_reported(dyn)[resample]))
+        y_sample = _rand_point(rng, fd; idxs = _vars_reported(dyn)[resample])
         y0_resolved = Vector{F}(y0)
         y0_resolved[resample] .= y_sample
         return y0_resolved

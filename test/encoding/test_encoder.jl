@@ -175,6 +175,107 @@ end
     end
 end
 
+@testset "SurrogateReducer" begin
+    Random.seed!(17)
+    N = 60
+    y = randn(N, 3)
+    Y = Matrix(y')
+
+    @testset "outputs are convex combinations of training outputs" begin
+        emb = Embedding(StateSpaceSet(y), 3, 1; reduce_delay = nothing,
+            reduce_phase = SurrogateReducer(PCAReducer(n_components = 2)))
+        r = only(emb.encoder.reducer_phase.reducers)
+        @test r isa DelayDynamics.NadarayaWatson
+        lo, hi = vec(minimum(r.Z; dims = 2)), vec(maximum(r.Z; dims = 2))
+        for x in (zeros(indim(r)), 1e3 .* randn(indim(r)))   # inside and far outside
+            z = predict(r, x)
+            @test all(isfinite, z)
+            @test all(lo .- 1e-12 .<= z .<= hi .+ 1e-12)
+        end
+        X = randn(indim(r), 5)
+        @test predict(r, X) ≈ reduce(hcat, [predict(r, X[:, j]) for j in 1:5])
+    end
+
+    @testset "UMAP surrogate with n_transforms > 1" begin
+        spec = SurrogateReducer(UMAPReducer(n_components = 2, n_neighbors = 8, n_transforms = 3))
+        emb = Embedding(StateSpaceSet(y), 3, 1; reduce_delay = nothing, reduce_phase = spec)
+        r = only(emb.encoder.reducer_phase.reducers)
+        @test r.inner === nothing
+        @test !uses_umap(emb.encoder)
+        @test outdim(emb.encoder) == 2
+
+        Z = predict(emb.encoder, StateSpaceSet(y))
+        @test Matrix(Z) == Matrix(predict(emb.encoder, StateSpaceSet(y)))   # deterministic
+        @test Matrix(Z) ≈ Matrix(emb.z)
+        @test predict_step(emb.encoder, Y) ≈ Matrix(Z)[end, :]
+    end
+
+    @testset "save_inner, reduce_delay, n_neighbors clamp" begin
+        spec = SurrogateReducer(UMAPReducer(n_components = 2, n_neighbors = 8);
+            save_inner = true)
+        emb = Embedding(StateSpaceSet(y), 3, 1; reduce_delay = [1 => spec])
+        r = emb.encoder.reducer_delay.reducers[1]
+        @test r.inner isa ConsensusUMAP
+        @test !uses_umap(emb.encoder)
+        @test predict_step(emb.encoder, Y) ≈ Matrix(emb.z)[end, :]
+
+        emb_big = @test_logs (:warn, r"n_neighbors") match_mode=:any Embedding(
+            StateSpaceSet(y), 3, 1; reduce_delay = nothing,
+            reduce_phase = SurrogateReducer(PCAReducer(); n_neighbors = 500))
+        @test only(emb_big.encoder.reducer_phase.reducers).n_neighbors == N - 3
+    end
+
+    @testset "any inner reducer: DiffusionMap, PaCMAP" begin
+        for inner in (DiffusionMapReducer(n_components = 2, n_neighbors = 8),
+            PaCMAPReducer(n_components = 2, n_neighbors = 8))
+            emb = Embedding(StateSpaceSet(y), 3, 1; reduce_delay = nothing,
+                reduce_phase = SurrogateReducer(inner))
+            @test only(emb.encoder.reducer_phase.reducers) isa DelayDynamics.NadarayaWatson
+            @test predict_step(emb.encoder, Y) ≈ Matrix(emb.z)[end, :]
+        end
+    end
+
+    @testset "Float32 stays Float32; NaN windows give NaN" begin
+        emb = Embedding(StateSpaceSet(Float32.(y)), 3, 1; reduce_delay = nothing,
+            reduce_phase = SurrogateReducer(PCAReducer(n_components = 2)))
+        r = only(emb.encoder.reducer_phase.reducers)
+        @test eltype(r.Z) == Float32
+        @test eltype(predict(r, randn(Float32, indim(r)))) == Float32
+
+        y_nan = copy(y)
+        y_nan[30, 2] = NaN
+        Z = Matrix(predict(emb.encoder, StateSpaceSet(y_nan)))
+        @test any(isnan, Z)
+        @test all(isfinite, Z[1:20, :])
+    end
+
+    @testset "repeated windows: bandwidth falls back to positive distances" begin
+        X = hcat(zeros(3, 40), randn(3, 20))   # 40 identical windows
+        r = DelayDynamics._fit_one_reducer(
+            SurrogateReducer(PCAReducer(n_components = 2); n_neighbors = 5), X)
+        @test r.bandwidth > 0
+        @test_throws ArgumentError DelayDynamics._fit_one_reducer(
+            SurrogateReducer(PCAReducer(n_components = 1)), zeros(2, 10))
+    end
+
+    @testset "data-space rollout under EnsembleThreads" begin
+        dyn = Dynamics(StateSpaceSet(y), 3, 1;
+            reduce_delay = SurrogateReducer(UMAPReducer(n_components = 2, n_neighbors = 8)),
+            propagator = PropagatorOptions(; dt = 1, noise = Homoscedastic(), iterations = 5))
+        sys = DynamicalSystem(dyn, StateSpaceSet(y); trajectories = 4,
+            ensemble = EnsembleThreads())
+        step!(sys, 3)
+        allfinite(x::Number) = isfinite(x)
+        allfinite(x) = all(allfinite, x)
+        @test allfinite(current_state(sys))
+    end
+
+    @testset "constructor guards" begin
+        @test_throws ArgumentError SurrogateReducer(SurrogateReducer(PCAReducer()))
+        @test_throws ArgumentError SurrogateReducer(PCAReducer(); n_neighbors = 0)
+    end
+end
+
 @testset "min_components floor" begin
     Random.seed!(17)
     n_vars4, N4 = 4, 60

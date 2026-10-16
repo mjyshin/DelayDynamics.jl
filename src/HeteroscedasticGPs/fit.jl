@@ -46,7 +46,7 @@ noise model; `multi::`[`MultiOutput`](@ref) selects the output coupling.
 The coupling hyperparameters live on the spec: `ResidualPCA(pratio)` and
 `ResidualCopula(family)`.
 The noise-family hyperparameters live on the noise spec: `ImprovedMLHGP(v)`,
-`MLHGP(max_iter, tol, refit)`.
+`MLHGP(maxiter, tol, refit)`.
 """
 function fit(
         ::Type{GaussianProcess},

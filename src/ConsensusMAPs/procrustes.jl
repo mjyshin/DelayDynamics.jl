@@ -234,7 +234,7 @@ function _ten_berge_scale(A::AbstractVector{<:AbstractMatrix{T}}) where {T <: Re
 end
 
 """
-    procrustes(X; iterations=1_000, tol=1e-9, metric=GeometricMedian()) -> (consensus, stability)
+    procrustes(X; iterations=1_000, tol=1e-9, consensus=GeometricMedian()) -> (consensus, stability)
 
 Generalized Procrustes analysis (Gower 1975; scaling step per Ten Berge 1977, as adopted
 by Goodall 1991 §8) of a collection `X` of equal-shape embeddings. Each `X[i]` is
@@ -252,12 +252,12 @@ directly via [`_rotation_and_scale`](@ref) — no iteration, and bit-for-bit agr
 scipy's `scipy.spatial.procrustes` and MATLAB's `procrustes` (verified in
 `test_consensus_umap_procrustes.jl`). `length(X) >= 3` uses the iterative scheme above.
 
-- `metric = GeometricMedian()` (default, recommended): the running/final consensus is the
+- `consensus = GeometricMedian()` (default, recommended): the running/final consensus is the
   Frobenius geometric median of the aligned embeddings. Robust to a single fit that is a
   genuine outlier (e.g. non-convergent). Reflection already handles the more common
   "mirrored solution" case (Fletcher et al. 2009), so this metric is reserved for
   protecting against fits whose *residual*, not just orientation, disagrees with the rest.
-- `metric = ArithmeticMean()`: arithmetic mean throughout — breakdown point 0, but exactly
+- `consensus = ArithmeticMean()`: arithmetic mean throughout — breakdown point 0, but exactly
   the criterion the [`_ten_berge_scale`](@ref) closed form is derived to minimise.
 
 `tol` bounds the Frobenius norm of the last consensus step in the unit-scaled frame
@@ -273,7 +273,7 @@ function procrustes(
         X::AbstractVector{<:AbstractMatrix{T}};
         iterations::Int = 1_000,
         tol::Real = 1.0e-9,
-        metric::ConsensusMetric = GeometricMedian()
+        consensus::ConsensusMetric = GeometricMedian()
 ) where {T <: Real}
     L = length(X)
     L ≥ 1 || throw(ArgumentError("X must be non-empty"))
@@ -299,7 +299,7 @@ function procrustes(
         R, s = _rotation_and_scale(Xc[2], Xc[1])
         A2 = (s .* R) * Xc[2]
         Y = (Xc[1] .+ A2) ./ 2
-        consensus = Y .+ mean(μ)
+        Y_consensus = Y .+ mean(μ)
         stability = Vector{T}(undef, n)
         @inbounds for j in 1:n
             r1 = zero(T)
@@ -310,7 +310,7 @@ function procrustes(
             end
             stability[j] = sqrt((r1 + r2) / 2)
         end
-        return consensus, stability
+        return Y_consensus, stability
     end
 
     # L ≥ 3: iterative GPA. Global scale so Σ tr(XᵢXᵢ') = L (Gower's initial standardization),
@@ -319,7 +319,7 @@ function procrustes(
     λ = sqrt(L / ss)
     Xλ = [λ .* x for x in Xc]
 
-    consensus_fn = _consensus_fn(metric)
+    consensus_fn = _consensus_fn(consensus)
     Y = consensus_fn(Xλ)
     A = Xλ
     converged = false
@@ -382,7 +382,7 @@ function procrustes(
           "it, the ensemble may be genuinely too dissimilar to reconcile, or " *
           "`tol`/`iterations` may need adjusting for this problem's scale."
 
-    consensus = (Y ./ λ) .+ mean(μ)
+    Y_consensus = (Y ./ λ) .+ mean(μ)
     stability = Vector{T}(undef, n)
     @inbounds for j in 1:n
         acc = zero(T)
@@ -394,12 +394,12 @@ function procrustes(
         stability[j] = sqrt(acc / L) / λ
     end
 
-    return consensus, stability
+    return Y_consensus, stability
 end
 
 # Below Float64, eps(T) at the unit-scaled consensus exceeds the default `tol`.
 function procrustes(X::AbstractVector{<:AbstractMatrix{T}};
         kwargs...) where {T <: Union{Float16, Float32}}
-    consensus, stability = procrustes([Float64.(x) for x in X]; kwargs...)
-    return T.(consensus), T.(stability)
+    Y_consensus, stability = procrustes([Float64.(x) for x in X]; kwargs...)
+    return T.(Y_consensus), T.(stability)
 end

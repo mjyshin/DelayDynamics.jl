@@ -162,7 +162,7 @@ Consensus-UMAP reduction.
 - `n_embeddings`/`n_transforms`: stochasticity controls forwarded to
   `fit(ConsensusUMAP, …)` (independent UMAP fits consensused, and
   `transform` calls medianed per `predict`; see that docstring).
-- `kwargs`: forwarded to `fit(ConsensusUMAP, …)` (e.g. `metric`).
+- `kwargs`: forwarded to `fit(ConsensusUMAP, …)` (e.g. `consensus`, or UMAP's distance `metric`).
 """
 struct UMAPReducer <: Reducer
     n_components::Union{Nothing, Int}
@@ -249,7 +249,7 @@ Consensus-PaCMAP reduction (`fit(ConsensusPaCMAP, …)`).
   [`UMAPReducer`](@ref)) since `PaCMAPs.predict` is deterministic — see `ConsensusPaCMAP`'s
   docstring.
 - `kwargs`: forwarded to `fit(ConsensusPaCMAP, …)` (e.g. `MN_ratio`, `FP_ratio`, `lr`,
-  `num_iters`, `apply_pca`, `metric`).
+  `num_iters`, `apply_pca`, `consensus`).
 
 PaCMAP has no closed-form out-of-sample map — `predict` on new points re-optimizes a small
 Adam loop against the frozen training embedding (see `PaCMAPs.predict`'s docstring). This is

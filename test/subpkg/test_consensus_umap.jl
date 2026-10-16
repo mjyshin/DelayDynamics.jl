@@ -11,6 +11,13 @@ using UMAP
     n_vars, n = 4, 120
     X = randn(n_vars, n)
 
+    @testset "UMAP's distance `metric` passes through; `consensus` picks the statistic" begin
+        m = fit(ConsensusUMAP, X, 2; metric = UMAP.Distances.Cityblock(),
+            n_embeddings = 2, consensus = ArithmeticMean())
+        @test m isa ConsensusUMAP
+        @test size(m.base.embedding) == (2, n)
+    end
+
     @testset "fit / indim / outdim / eltype" begin
         model = fit(ConsensusUMAP, X, 2)
         @test model isa ConsensusUMAP

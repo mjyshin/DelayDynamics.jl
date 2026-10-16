@@ -75,7 +75,7 @@ function _fit_pc_var(n::ImprovedMLHGP, X, S; kwargs...)
     [fit(AbstractHomoscedasticGP, X, abs.(S[k, :]) .^ n.v; kwargs...) for k in axes(S, 1)]
 end
 function _fit_pc_var(n::MLHGP, X, S; kwargs...)
-    [fit(AbstractMLHGP, X, S[k, :]; n.max_iter, n.tol, n.refit, kwargs...)
+    [fit(AbstractMLHGP, X, S[k, :]; n.maxiter, n.tol, n.refit, kwargs...)
      for k in axes(S, 1)]
 end
 
@@ -114,7 +114,7 @@ end
 
 ## MO dispatch — routes (coupling × noise) spec pairs to the family-specific fit ##
 #
-# The spec's bundled hyperparameters (pratios / v / max_iter / tol) are unpacked here and
+# The spec's bundled hyperparameters (pratios / v / maxiter / tol) are unpacked here and
 # never leak into the inner SO fits.
 
 function _fit_coupled(::Independent, n::NoiseModel, X_col::ColVecs, Y_mat; kwargs...)

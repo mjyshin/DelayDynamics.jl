@@ -16,7 +16,7 @@ using AbstractGPs: ColVecs
         gp_i = fit(AbstractImprovedMLHGP, ColVecs(X), y; v = 2)
         @test eltype(gp_i) == Float32
 
-        gp_m = fit(AbstractMLHGP, ColVecs(X), y; max_iter = 3)
+        gp_m = fit(AbstractMLHGP, ColVecs(X), y; maxiter = 3)
         @test eltype(gp_m) == Float32
     end
 
@@ -34,7 +34,7 @@ using AbstractGPs: ColVecs
         # corr basis's own fit path) rather than an interaction between the two, so a
         # full 3×3 cross product is unnecessary — one pass covering every noise/corr
         # value at least once is equivalent coverage at a third of the cost.
-        noises = (Homoscedastic(), MLHGP(max_iter = 3), ImprovedMLHGP())
+        noises = (Homoscedastic(), MLHGP(maxiter = 3), ImprovedMLHGP())
         corrs = (nothing, ResidualCopula(), ResidualPCA())
         # `x -> asinh(x)` has no closed-form inverse known to InverseFunctions, so this
         # also covers the numerical inverse in Float32.
@@ -80,7 +80,7 @@ using AbstractGPs: ColVecs
         y = Float32[sin(2.5f0 * X[1, i]) + 0.1f0 * randn(Float32) for i in 1:n]
 
         for kernel in (Matern32Kernel(), Matern52Kernel())
-            gp_m = fit(AbstractMLHGP, ColVecs(X), y; max_iter = 3, kernel = kernel)
+            gp_m = fit(AbstractMLHGP, ColVecs(X), y; maxiter = 3, kernel = kernel)
             @test eltype(gp_m) == Float32
 
             gp_i = fit(AbstractImprovedMLHGP, ColVecs(X), y; v = 2, kernel = kernel)
@@ -96,7 +96,7 @@ using AbstractGPs: ColVecs
         # Latin square over the kernels: each (kernel, noise) and (kernel, coupling) pair
         # appears once, with no extra fits
         kernels = (SEKernel(), Matern32Kernel(), Matern52Kernel())
-        noises = (Homoscedastic(), ImprovedMLHGP(), MLHGP(max_iter = 3))
+        noises = (Homoscedastic(), ImprovedMLHGP(), MLHGP(maxiter = 3))
         multis = (Independent(), ResidualPCA(), ResidualCopula())
         for (i, noise) in enumerate(noises), (j, multi) in enumerate(multis)
 

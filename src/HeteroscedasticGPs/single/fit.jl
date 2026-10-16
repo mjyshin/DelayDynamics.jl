@@ -117,7 +117,7 @@ end
 ## AbstractMLHGP training ##
 
 """
-    fit(::Type{AbstractMLHGP}, X, y; max_iter=20, tol=1e-4, refit=2, init_params=NamedTuple(),
+    fit(::Type{AbstractMLHGP}, X, y; maxiter=20, tol=1e-4, refit=2, init_params=NamedTuple(),
         kernel=SEKernel(), jitter=1e-9, max_jitter=1e-3, kwargs...)
 
 Train an AbstractMLHGP (Kersting et al. 2007) using the EM-like loop in Algorithm 1.
@@ -137,7 +137,7 @@ Algorithm per iteration:
 5. Refit the signal GP with diagonal noise `Diagonal(g̃²)`.
 6. Convergence: `‖log.(g̃²_new) − log.(g̃²_prev)‖ / (‖log.(g̃²_prev)‖ + ϵ) < tol`.
 
-Stops after `max_iter` iterations, with a warning (once per session) if step 6 has not
+Stops after `maxiter` iterations, with a warning (once per session) if step 6 has not
 converged.
 
 At a training point `σ²_fi = Hᵢ·Dᵢ`, so `E[g²ᵢ] = Dᵢ` with the raw residual. The noise GP
@@ -151,7 +151,7 @@ function fit(
         ::Type{AbstractMLHGP},
         X_raw::_GPInput,
         y::AbstractVector{<:Real};
-        max_iter::Int = 20,
+        maxiter::Int = 20,
         tol::Real = 1.0e-4,
         refit::Int = 2,
         init_params::NamedTuple = NamedTuple(),
@@ -160,8 +160,8 @@ function fit(
         max_jitter::Real = 1.0e-3,
         kwargs...
 )
-    max_iter ≥ 1 ||
-        throw(ArgumentError("MLHGP requires max_iter ≥ 1 (got $max_iter); the EM loop must run at least once to fit the noise GP"))
+    maxiter ≥ 1 ||
+        throw(ArgumentError("MLHGP requires maxiter ≥ 1 (got $maxiter); the EM loop must run at least once to fit the noise GP"))
     refit ≥ 1 ||
         throw(ArgumentError("MLHGP requires refit ≥ 1 (got $refit); the first iteration must fit the noise GP"))
     X_mat = _to_colmajor(X_raw)
@@ -182,7 +182,7 @@ function fit(
     g̃² = ϵ²
 
     converged = false
-    for iter in 1:max_iter
+    for iter in 1:maxiter
         g̃²_prev = g̃²
 
         # Step 1-2: latent variance at training points, plus per-point ϵ² explicitly.
@@ -237,7 +237,7 @@ function fit(
         rel_change = norm(log.(g̃²) .- log.(g̃²_prev)) / (norm(log.(g̃²_prev)) + eps(T))
         rel_change < tol && (converged = true; break)
     end
-    converged || @warn "MLHGP EM loop reached max_iter = $max_iter without converging " *
+    converged || @warn "MLHGP EM loop reached maxiter = $maxiter without converging " *
           "(tol = $tol)." maxlog=1
 
     return SOMLHGP(gp_1, gp_2)
@@ -341,7 +341,7 @@ function _fit_so(::Homoscedastic, X::_GPInput, y::AbstractVector{<:Real}; kwargs
     fit(AbstractHomoscedasticGP, X, y; kwargs...)
 end
 function _fit_so(s::MLHGP, X::_GPInput, y::AbstractVector{<:Real}; kwargs...)
-    fit(AbstractMLHGP, X, y; max_iter = s.max_iter, tol = s.tol, refit = s.refit, kwargs...)
+    fit(AbstractMLHGP, X, y; maxiter = s.maxiter, tol = s.tol, refit = s.refit, kwargs...)
 end
 function _fit_so(s::ImprovedMLHGP, X::_GPInput, y::AbstractVector{<:Real}; kwargs...)
     fit(AbstractImprovedMLHGP, X, y; v = s.v, loo_correct = s.loo_correct, kwargs...)

@@ -15,7 +15,7 @@ using Distributions: Normal
     # Shared fits, reused by the type, callable, raw-matrix and save/load testsets
     gp_h = fit(AbstractHomoscedasticGP, ColVecs(X), y)
     gp_i2 = fit(AbstractImprovedMLHGP, ColVecs(X), y; v = 2)
-    gp_m3 = fit(AbstractMLHGP, ColVecs(X), y; max_iter = 3)
+    gp_m3 = fit(AbstractMLHGP, ColVecs(X), y; maxiter = 3)
 
     @testset "AbstractHomoscedasticGP: type, eltype, indim" begin
         gp = gp_h
@@ -125,7 +125,7 @@ using Distributions: Normal
                 rng = MersenneTwister(i)
                 xs = sort(rand(rng, N))
                 y1 = f1.(xs) .+ σ_true .* randn(rng, N)
-                gp = fit(AbstractMLHGP, ColVecs(reshape(xs, 1, :)), y1; max_iter = 10)
+                gp = fit(AbstractMLHGP, ColVecs(reshape(xs, 1, :)), y1; maxiter = 10)
                 ϵv = gp.signal.θ.ϵ
                 ϵ_hat[i] = ϵv isa AbstractVector ? mean(ϵv) : ϵv
             end
@@ -194,7 +194,7 @@ using Distributions: Normal
     @testset "fit(GaussianProcess) dispatcher" begin
         @test Heteroscedastic() === ImprovedMLHGP()
         gp_iml = fit(GaussianProcess, ColVecs(X), y; noise = ImprovedMLHGP())
-        gp_ml = fit(GaussianProcess, ColVecs(X), y; noise = MLHGP(max_iter = 3, refit = 1))
+        gp_ml = fit(GaussianProcess, ColVecs(X), y; noise = MLHGP(maxiter = 3, refit = 1))
         gp_hom = fit(GaussianProcess, ColVecs(X), y; noise = Homoscedastic())
 
         @test gp_iml isa AbstractImprovedMLHGP
@@ -258,6 +258,6 @@ end
     y = sin.(2 .* vec(X)) .+ 0.1 .* randn(rng, 40)
     @test_logs (:warn, r"LBFGS.*without converging") match_mode=:any fit(
         AbstractHomoscedasticGP, ColVecs(X), y; iterations = 1)
-    @test_logs (:warn, r"max_iter = 1 without converging") match_mode=:any fit(
-        AbstractMLHGP, ColVecs(X), y; max_iter = 1, tol = 0.0)
+    @test_logs (:warn, r"maxiter = 1 without converging") match_mode=:any fit(
+        AbstractMLHGP, ColVecs(X), y; maxiter = 1, tol = 0.0)
 end

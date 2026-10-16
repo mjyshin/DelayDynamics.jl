@@ -276,7 +276,7 @@ const _OCTAVE_Z_2 = permutedims([2.641520187702214 -3.307953261803222
                      27 78 85 89 92 81 41]
         X = permutedims.([J1, J2, J3])  # 7 characters (dims) x 9 carcasses (points), per judge
 
-        consensus, stability = procrustes(X; metric = ArithmeticMean())
+        consensus, stability = procrustes(X; consensus = ArithmeticMean())
         @test size(consensus) == (7, 9)
 
         # `stability[j]^2 = (1/L)Σ_configs‖a-Y‖²_j / λ²`, so Gower's Sr = Σ_configs‖A-Y‖² on his

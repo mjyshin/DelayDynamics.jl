@@ -79,16 +79,16 @@ function _eigs_or_rethrow(A64::AbstractMatrix{Float64}, nev::Int;
             "sigma=$(_SHIFT_INVERT_σ) also failed. " *
             "This usually means the top eigenvalues are " *
             "clustered (often from near-disconnected components in the k-NN graph — " *
-            "try increasing n_neighbors) or that r is close to n. Try increasing " *
+            "try increasing n_neighbors) or that n_components is close to n. Try increasing " *
             "maxiter and/or tol. Original error: $(sprint(showerror, e))"
         ))
     end
 end
 
 """
-    spectral_decomp(A, r; maxiter, tol, sigma) -> (λ, Φ)
+    spectral_decomp(A, n_components; maxiter, tol, sigma) -> (λ, Φ)
 
-Compute the top `r` non-trivial eigenpairs of the symmetric matrix `A` via ARPACK, drop
+Compute the top `n_components` non-trivial eigenpairs of the symmetric matrix `A` via ARPACK, drop
 the trivial leading eigenpair (eigenvalue exactly 1 for both the Coifman-Lafon and the
 Berry-Harlim operator), and return the rest sorted by descending eigenvalue. Signs are
 *not* fixed here — each caller rescales `Φ` by a positive diagonal afterwards, so
@@ -118,14 +118,14 @@ structural cure for the eigenvalue clustering that makes regular mode fail.
 """
 function spectral_decomp(
         A::AbstractMatrix{T},
-        r::Int;
+        n_components::Int;
         maxiter::Int = 1000,
         tol::Real = 1e-10,
         sigma::Union{Nothing, Real} = nothing
 ) where {T <: AbstractFloat}
     A64 = _promote64(A)
     λ64, Φ64, nconv = _eigs_or_rethrow(
-        A64, r + 1; maxiter, tol = Float64(tol), sigma)
+        A64, n_components + 1; maxiter, tol = Float64(tol), sigma)
 
     # With `A` wrapped in `Symmetric` this cannot fire — which is exactly why it is an
     # assertion rather than a silent `real.()`. On the Arnoldi path a genuinely complex
@@ -165,13 +165,13 @@ function spectral_decomp(
 
     # Post-condition: ARPACK can return fewer pairs than requested (`nconv < nev`, or a
     # silent `nev` reduction when `nev > nevmax`). Error rather than silently building a
-    # model with `outdim(m) < r`, which would feed the row-range arithmetic in the
+    # model with `outdim(m) < n_components`, which would feed the row-range arithmetic in the
     # encoding stage a narrower phase space than the caller asked for.
-    length(λ) == r || error(
-        "ARPACK returned only $(length(λ) + 1) of the $(r + 1) requested eigenpairs " *
-        "(nconv=$nconv), so fewer than r=$r components are available. This usually means " *
+    length(λ) == n_components || error(
+        "ARPACK returned only $(length(λ) + 1) of the $(n_components + 1) requested eigenpairs " *
+        "(nconv=$nconv), so fewer than n_components=$n_components components are available. This usually means " *
         "the top eigenvalues are clustered (often from near-disconnected components in " *
-        "the k-NN graph — try increasing n_neighbors) or that r is close to n. Try " *
+        "the k-NN graph — try increasing n_neighbors) or that n_components is close to n. Try " *
         "increasing maxiter and/or tol, or requesting fewer components."
     )
 
@@ -359,7 +359,7 @@ end
 ## FixedBwDiffusionMap — fit ##
 
 """
-    fit(FixedBwDiffusionMap, X, r=2; n_neighbors, epsilon, alpha, t, maxiter, tol, sigma) -> FixedBwDiffusionMap
+    fit(FixedBwDiffusionMap, X, n_components=2; n_neighbors, epsilon, alpha, t, maxiter, tol, sigma) -> FixedBwDiffusionMap
 
 Fit a fixed-bandwidth diffusion map to the `n_in × n` data matrix `X`.
 
@@ -402,7 +402,7 @@ A `Float32` fit still peaks at `Float64` memory during the eigensolve: the promo
 function fit(
         ::Type{FixedBwDiffusionMap},
         X::AbstractMatrix{<:AbstractFloat},
-        r::Int = 2;
+        n_components::Int = 2;
         n_neighbors::Int = ceil(Int, sqrt(size(X, 2))),
         epsilon::Union{Nothing, Real} = nothing,
         alpha::Real = 0.5,
@@ -416,10 +416,12 @@ function fit(
 
     # These bounds are duplicated in `FixedBwDiffusionMap`'s inner constructor, which is a
     # public entry point and must stand alone. Keep both copies in sync; do not merge.
-    r > 0 || throw(ArgumentError("r must be positive, got $r"))
-    # r+1 eigenpairs are requested (one is the trivial pair) and ARPACK's symmetric path
-    # caps nev at n-1, so r + 2 ≤ n.
-    r + 2 ≤ n || throw(ArgumentError("r ($r) must satisfy r + 2 ≤ n, got n = $n"))
+    n_components > 0 ||
+        throw(ArgumentError("n_components must be positive, got $n_components"))
+    # n_components+1 eigenpairs are requested (one is the trivial pair) and ARPACK's symmetric path
+    # caps nev at n-1, so n_components + 2 ≤ n.
+    n_components + 2 ≤ n ||
+        throw(ArgumentError("n_components ($n_components) must satisfy n_components + 2 ≤ n, got n = $n"))
     n_neighbors > 0 ||
         throw(ArgumentError("n_neighbors must be positive, got $n_neighbors"))
     n_neighbors < n || throw(ArgumentError("n_neighbors ($n_neighbors) must be < n = $n"))
@@ -503,13 +505,13 @@ function fit(
     A = Symmetric(D_invsqrt * K̃ * D_invsqrt)
 
     # Step 8: Spectral decomposition
-    λ, Φ = spectral_decomp(A, r; maxiter, tol, sigma)
+    λ, Φ = spectral_decomp(A, n_components; maxiter, tol, sigma)
 
     # Step 9: Recover Markov eigenvectors ψₖ = D^{-1/2} ϕₖ
     # Coifman & Lafon (2006), Appendix A, p. 21. The paper prints ψₗ(x) = φₗ(x)/π(x), but
     # that is a typo: its own φ₀ = √π and ψ₀ ≡ 1 force ψₗ = φₗ/√π, and {ϕₗ} orthonormal in
     # L²(X, dμ/π) forces ϕₗ = φₗ√π. `D^{-1/2}Φ` implements the correct relation.
-    Ψ = Φ ./ sqrt_d    # n × r; a per-row rescale, not a matmul
+    Ψ = Φ ./ sqrt_d    # n × n_components; a per-row rescale, not a matmul
     # d-weighted L² normalization, the discrete form of C&L Appendix A's "{φₗ} is
     # orthonormal in L²(X,dμ), so ψₗ = φₗ/√π". That is the normalization under which
     # Proposition 1's ‖Ψₜ(x)-Ψₜ(y)‖ = Dₜ(x,y) isometry holds, and `d_vec` is the discrete
@@ -531,7 +533,7 @@ end
 ## VariableBwDiffusionMap — fit ##
 
 """
-    fit(VariableBwDiffusionMap, X, r=2; n_neighbors, k0, epsilon, d, alpha, beta, t,
+    fit(VariableBwDiffusionMap, X, n_components=2; n_neighbors, k0, epsilon, d, alpha, beta, t,
         maxiter, tol, sigma) -> VariableBwDiffusionMap
 
 Fit a variable-bandwidth diffusion map to the `n_in × n` data matrix `X`.
@@ -604,7 +606,7 @@ A `Float32` fit still peaks at `Float64` memory during the eigensolve: the promo
 function fit(
         ::Type{VariableBwDiffusionMap},
         X::AbstractMatrix{<:AbstractFloat},
-        r::Int = 2;
+        n_components::Int = 2;
         n_neighbors::Int = ceil(Int, sqrt(size(X, 2))),
         k0::Int = 8,
         epsilon::Union{Nothing, Real} = nothing,
@@ -621,10 +623,12 @@ function fit(
 
     # These bounds are duplicated in `VariableBwDiffusionMap`'s inner constructor, which is
     # a public entry point and must stand alone. Keep both copies in sync; do not merge.
-    r > 0 || throw(ArgumentError("r must be positive, got $r"))
-    # r+1 eigenpairs are requested (one is the trivial pair) and ARPACK's symmetric path
-    # caps nev at n-1, so r + 2 ≤ n.
-    r + 2 ≤ n || throw(ArgumentError("r ($r) must satisfy r + 2 ≤ n, got n = $n"))
+    n_components > 0 ||
+        throw(ArgumentError("n_components must be positive, got $n_components"))
+    # n_components+1 eigenpairs are requested (one is the trivial pair) and ARPACK's symmetric path
+    # caps nev at n-1, so n_components + 2 ≤ n.
+    n_components + 2 ≤ n ||
+        throw(ArgumentError("n_components ($n_components) must satisfy n_components + 2 ≤ n, got n = $n"))
     n_neighbors > 0 ||
         throw(ArgumentError("n_neighbors must be positive, got $n_neighbors"))
     n_neighbors < n || throw(ArgumentError("n_neighbors ($n_neighbors) must be < n = $n"))
@@ -853,7 +857,7 @@ function fit(
     # Berry & Harlim (2016), unnumbered §3 symmetrized-generator derivation.
     # Spectrum: L̂ is symmetric with spec(L̂) ⊆ [1 - 2·max(ρ⁻²), 1]. The trivial eigenvalue is
     # **exactly** 1 (not ≈1), with eigenvector √P — which is what makes dropping the maximum
-    # sound. The top r non-trivial eigenvalues are typically just below 1 (λ = 1 + εμ with
+    # sound. The top n_components non-trivial eigenvalues are typically just below 1 (λ = 1 + εμ with
     # μ ≤ 0 the generator eigenvalues); deep in the spectrum they can go well below -1
     # whenever max ρ⁻² > 1. This is the +I-shifted convention: VBDM.m subtracts ρ⁻²-1, not
     # the bare -ρ⁻² of the paper's own formula, so the paper's "eigenvalues closest to
@@ -879,7 +883,7 @@ function fit(
     # `1/ε`). `1+εμ` are exactly the discrete-diffusion eigenvalues the embedding
     # `z = λ^t ψ` scales by. `t::Int` (not `Real`) keeps `λ^t` real for those negative
     # eigenvalues.
-    λ, Ψ = spectral_decomp(L̂, r; maxiter, tol, sigma)
+    λ, Ψ = spectral_decomp(L̂, n_components; maxiter, tol, sigma)
     # Recover the generator's eigenvectors U = S^{-1}Û (B&H §3; BGH's `P^{-1}`; VBDM.m:113).
     # The Julia variable `P` (Step 11) is BGH's `P²`, so this divides by `√P`, not `P`.
     Ψ ./= sqrt_P    # a per-row rescale, not a matmul
@@ -908,18 +912,21 @@ end
 ## DiffusionMap convenience dispatch ##
 
 """
-    fit(DiffusionMap, X, r=2; kernel=VariableBandwidth(), kwargs...) -> DiffusionMap
+    fit(DiffusionMap, X, n_components=2; kernel=VariableBandwidth(), kwargs...) -> DiffusionMap
 
 Convenience dispatcher. `kernel=VariableBandwidth()` (default) →
 `fit(VariableBwDiffusionMap, ...)`. `kernel=FixedBandwidth()` →
 `fit(FixedBwDiffusionMap, ...)`. All other kwargs forwarded unchanged.
 """
-function fit(::Type{DiffusionMap}, X::AbstractMatrix{<:AbstractFloat}, r::Int = 2;
+function fit(
+        ::Type{DiffusionMap}, X::AbstractMatrix{<:AbstractFloat}, n_components::Int = 2;
         kernel::DiffusionKernel = VariableBandwidth(), kwargs...)
-    _fit_dmap(kernel, X, r; kwargs...)
+    _fit_dmap(kernel, X, n_components; kwargs...)
 end
 
-_fit_dmap(::FixedBandwidth, X, r; kwargs...) = fit(FixedBwDiffusionMap, X, r; kwargs...)
-function _fit_dmap(::VariableBandwidth, X, r; kwargs...)
-    fit(VariableBwDiffusionMap, X, r; kwargs...)
+function _fit_dmap(::FixedBandwidth, X, n_components; kwargs...)
+    fit(FixedBwDiffusionMap, X, n_components; kwargs...)
+end
+function _fit_dmap(::VariableBandwidth, X, n_components; kwargs...)
+    fit(VariableBwDiffusionMap, X, n_components; kwargs...)
 end

@@ -36,7 +36,7 @@ using DelayDynamics.HeteroscedasticGPs: _point_dist   # private; imported for te
     Xsub, Ysub = ColVecs(X.X[:, 1:3:end]), ColVecs(Y.X[:, 1:3:end])
     fits = Dict(n => fit(GaussianProcess, n == ImprovedMLHGP() ? X : Xsub,
                     n == ImprovedMLHGP() ? Y : Ysub; multi = ResidualPCA(), noise = n)
-    for n in (ImprovedMLHGP(), MLHGP(max_iter = 3), Homoscedastic()))
+    for n in (ImprovedMLHGP(), MLHGP(maxiter = 3), Homoscedastic()))
     gp = fits[ImprovedMLHGP()]
 
     @testset "fit: type and dispatch" begin

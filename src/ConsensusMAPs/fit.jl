@@ -1,7 +1,7 @@
 ## fit ##
 
 """
-    fit(ConsensusUMAP, X, n_components=2; n_embeddings=1, n_transforms=1, metric=GeometricMedian(), kwargs...)
+    fit(ConsensusUMAP, X, n_components=2; n_embeddings=1, n_transforms=1, consensus=GeometricMedian(), kwargs...)
 
 Fit a [`ConsensusUMAP`](@ref) on data `X` (`D × n`). MultivariateStats-style entry
 point — analogous to `fit(PCA, X)` and `fit(DiffusionMap, X)`.
@@ -14,7 +14,7 @@ point — analogous to `fit(PCA, X)` and `fit(DiffusionMap, X)`.
   consensus averages out basin-to-basin variance.
 - `n_transforms::Int=1`: number of `UMAP.transform` calls medianed per `predict`
   invocation. Smooths the per-call SGD (negative-sampling) noise.
-- `metric::`[`ConsensusMetric`](@ref)`=GeometricMedian()`: consensus metric across the
+- `consensus::`[`ConsensusMetric`](@ref)`=GeometricMedian()`: consensus statistic across the
   `n_embeddings` fits. `GeometricMedian()` uses the Frobenius geometric median (50%
   breakdown — recommended). `ArithmeticMean()` uses the arithmetic mean.
 
@@ -32,7 +32,7 @@ function fit(
         n_components::Int = 2;
         n_embeddings::Int = 1,
         n_transforms::Int = 1,
-        metric::ConsensusMetric = GeometricMedian(),
+        consensus::ConsensusMetric = GeometricMedian(),
         kwargs...
 )
     n_embeddings ≥ 1 || throw(ArgumentError("n_embeddings must be ≥ 1"))
@@ -72,7 +72,7 @@ function fit(
     embeddings = [Matrix(model.embedding) for model in models]
 
     # (3) GPA consensus across fits.
-    consensus, stability = procrustes(embeddings; metric = metric)
+    Y_consensus, stability = procrustes(embeddings; consensus)
 
     # (4) Swap the consensus embedding into a UMAPResult (using models[1] as the
     #     carrier). Its `data`, `config`, `knns_dists` are read by `UMAP.transform`
@@ -81,7 +81,7 @@ function fit(
     #     × n` Matrix `UMAPResult.embedding` expects — no reshaping needed.
     base = UMAP.UMAPResult(
         models[1].data,
-        Matrix{T}(consensus),
+        Matrix{T}(Y_consensus),
         models[1].config,
         models[1].knns_dists,
         models[1].fs_sets,
@@ -91,7 +91,7 @@ function fit(
 end
 
 """
-    fit(ConsensusPaCMAP, X, n_components=2; n_embeddings=1, metric=GeometricMedian(), kwargs...)
+    fit(ConsensusPaCMAP, X, n_components=2; n_embeddings=1, consensus=GeometricMedian(), kwargs...)
 
 Fit a [`ConsensusPaCMAP`](@ref) on data `X` (`D × n`). MultivariateStats-style entry
 point — analogous to `fit(PCA, X)` and `fit(ConsensusUMAP, X)`.
@@ -105,7 +105,7 @@ point — analogous to `fit(PCA, X)` and `fit(ConsensusUMAP, X)`.
   UMAP's SGD, PaCMAP's optimization is deterministic full-batch gradient descent given a
   fixed pair set, so successive `fit(PaCMAP, …)` calls here diverge only because each one
   draws fresh pairs from `Random.default_rng()` (or whatever `rng=` is forwarded).
-- `metric::`[`ConsensusMetric`](@ref)`=GeometricMedian()`: as in `fit(ConsensusUMAP, …)`.
+- `consensus::`[`ConsensusMetric`](@ref)`=GeometricMedian()`: as in `fit(ConsensusUMAP, …)`.
 
 Remaining kwargs are forwarded to `fit(PaCMAP, …)`.
 
@@ -120,7 +120,7 @@ function fit(
         X::AbstractMatrix{<:Real},
         n_components::Int = 2;
         n_embeddings::Int = 1,
-        metric::ConsensusMetric = GeometricMedian(),
+        consensus::ConsensusMetric = GeometricMedian(),
         kwargs...
 )
     n_embeddings ≥ 1 || throw(ArgumentError("n_embeddings must be ≥ 1"))
@@ -193,7 +193,7 @@ function fit(
 
     # (2) GPA consensus across fits' training embeddings.
     embeddings = [copy(model.Y) for model in models]
-    consensus, stability = procrustes(embeddings; metric = metric)
+    Y_consensus, stability = procrustes(embeddings; consensus)
 
     # (3) Swap the consensus embedding into a PaCMAP (using models[1] as the carrier —
     #     X/tree/center/xmin/xmax/basis/proj/pairs/hyperparameters are all training-preprocessing
@@ -201,7 +201,7 @@ function fit(
     #     unmodified on the swapped struct).
     model1 = models[1]
     base = PaCMAP(
-        consensus, model1.X, model1.center, model1.xmin, model1.xmax, model1.basis,
+        Y_consensus, model1.X, model1.center, model1.xmin, model1.xmax, model1.basis,
         model1.proj, model1.tree, model1.σ, model1.pairs, model1.n_in, model1.n_neighbors, model1.n_MN,
         model1.n_FP, model1.MN_ratio, model1.FP_ratio, model1.lr, model1.num_iters,
         model1.apply_pca, model1.loss, model1.snapshot_iters, model1.snapshots

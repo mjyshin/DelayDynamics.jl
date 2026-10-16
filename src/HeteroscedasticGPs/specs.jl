@@ -28,19 +28,19 @@ abstract type NoiseModel end
 struct Homoscedastic <: NoiseModel end
 
 """
-    MLHGP(; max_iter=20, tol=1e-4, refit=2)
+    MLHGP(; maxiter=20, tol=1e-4, refit=2)
 
-Kersting (2007) most-likely heteroscedastic GP, fit by an EM loop of `max_iter`
+Kersting (2007) most-likely heteroscedastic GP, fit by an EM loop of `maxiter`
 iterations with convergence tolerance `tol`. The first `refit` iterations optimize the
 noise GP's hyperparameters; later iterations keep them and only update its posterior.
 """
 struct MLHGP <: NoiseModel
-    max_iter::Int
+    maxiter::Int
     tol::Float64
     refit::Int
 end
-function MLHGP(; max_iter::Int = 20, tol::Real = 1.0e-4, refit::Int = 2)
-    MLHGP(max_iter, Float64(tol), refit)
+function MLHGP(; maxiter::Int = 20, tol::Real = 1.0e-4, refit::Int = 2)
+    MLHGP(maxiter, Float64(tol), refit)
 end
 
 """

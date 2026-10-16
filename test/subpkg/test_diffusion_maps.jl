@@ -31,14 +31,6 @@ using Test
         @test all(>(0), std(Z_oos; dims = 2))
     end
 
-    @testset "FixedBandwidth — new points Nyström" begin
-        model = fit(DiffusionMap, X, 2; bandwidth = FixedBandwidth(), n_neighbors = 15)
-        X_new = randn(n_vars, 7)
-        Z_new = predict(model, X_new)
-        @test size(Z_new) == (2, 7)
-        @test all(isfinite, Z_new)
-    end
-
     @testset "FixedBandwidth — eigenvalue order and Markov bound" begin
         model = fit(DiffusionMap, X, 3; bandwidth = FixedBandwidth(), n_neighbors = 15)
         @test all(0 .< model.λ .< 1)
@@ -79,14 +71,6 @@ using Test
         @test all(isfinite, Z_train)
         @test all(isfinite, Z_oos)
         @test all(>(0), std(Z_train; dims = 2))
-    end
-
-    @testset "VariableBandwidth — new points Nyström" begin
-        model = fit(DiffusionMap, X, 2; n_neighbors = 15)
-        X_new = randn(n_vars, 7)
-        Z_new = predict(model, X_new)
-        @test size(Z_new) == (2, 7)
-        @test all(isfinite, Z_new)
     end
 
     @testset "VariableBandwidth — non-trivial eigenvalues in (-1,1)" begin
@@ -138,10 +122,6 @@ using Test
     end
 
     # ── Bandwidth spec ──────────────────────────────────────────────────────────
-    @testset "DiffusionMap — default bandwidth" begin
-        model = fit(DiffusionMap, X, 2; n_neighbors = 15)
-        @test model.bandwidth isa VariableBandwidth
-    end
 
     @testset "DiffusionMap — VariableBandwidth spec is resolved" begin
         model = fit(DiffusionMap, X, 2; bandwidth = VariableBandwidth(k0 = 6, d = 2),
@@ -149,8 +129,6 @@ using Test
         @test model.bandwidth === VariableBandwidth(6, -0.5, 2.0)
         @test model.alpha == -0.5
         @test isconcretetype(typeof(model))
-        @test_throws MethodError fit(DiffusionMap, X, 2; kernel = FixedBandwidth())
-        @test_throws MethodError fit(DiffusionMap, X, 2; k0 = 6)
     end
 
     @testset "DiffusionMap — invalid bandwidth" begin

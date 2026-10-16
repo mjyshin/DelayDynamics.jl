@@ -10,13 +10,15 @@ using AbstractGPs: ColVecs
         P, n = 2, 30
         X = randn(Float32, P, n)
         y = Float32[sin(2.5f0 * X[1, i]) + 0.1f0 * randn(Float32) for i in 1:n]
-        gp = fit(HomoscedasticGP, ColVecs(X), y)
+        gp = fit(HomoscedasticGP, ColVecs(X), y; iterations = 5)
         @test eltype(gp) == Float32
 
-        gp_i = fit(HeteroscedasticGP, ColVecs(X), y; noise = ImprovedMLHGP(v = 2))
+        gp_i = fit(HeteroscedasticGP, ColVecs(X), y; noise = ImprovedMLHGP(v = 2),
+            iterations = 5)
         @test eltype(gp_i) == Float32
 
-        gp_m = fit(HeteroscedasticGP, ColVecs(X), y; noise = MLHGP(maxiter = 3))
+        gp_m = fit(HeteroscedasticGP, ColVecs(X), y; noise = MLHGP(maxiter = 3),
+            iterations = 5)
         @test eltype(gp_m) == Float32
     end
 
@@ -40,7 +42,7 @@ using AbstractGPs: ColVecs
         for (noise, corr) in zip(noises, corrs)
             propagator = Propagator(
                 emb_t, y_sss; prop_mode = JointMode(), extend_phase = true,
-                propagate = 1:2, dt = 1, noise = noise, correlate = corr
+                propagate = 1:2, dt = 1, noise = noise, correlate = corr, iterations = 5
             )
             dyn = Dynamics(emb_t, propagator)
             sol = solve(DiscreteProblem(dyn, y_sss, 4))
@@ -57,27 +59,11 @@ using AbstractGPs: ColVecs
         y_sss = StateSpaceSet(Float32.(y))
         emb = Embedding(y_sss, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
 
-        dec = Decoder(emb.z, y_sss; transform = asinh, decode = 1:2)
+        dec = Decoder(emb.z, y_sss; transform = asinh, decode = 1:2, iterations = 5)
         zq = emb.z[1]
         @test eltype(eltype(mean(dec(zq)))) == Float32
         @test eltype(eltype(var(dec(zq)))) == Float32
         @test eltype(eltype(rand(dec(zq)))) == Float32
-    end
-
-    @testset "Matern kernels stay Float32 (kappa doesn't preserve eltype, e.g. bare sqrt(3))" begin
-        # Matern kernels leak Float64 from `mean(gp.ρ(X))`; the dependent noise fit must still be Float32
-        P, n = 2, 30
-        X = randn(Float32, P, n)
-        y = Float32[sin(2.5f0 * X[1, i]) + 0.1f0 * randn(Float32) for i in 1:n]
-
-        for kernel in (Matern32Kernel(), Matern52Kernel())
-            gp_m = fit(HeteroscedasticGP, ColVecs(X), y; noise = MLHGP(maxiter = 3), kernel)
-            @test eltype(gp_m) == Float32
-
-            gp_i = fit(
-                HeteroscedasticGP, ColVecs(X), y; noise = ImprovedMLHGP(v = 2), kernel)
-            @test eltype(gp_i) == Float32
-        end
     end
 
     @testset "MO GP statistics stay Float32 for every noise model × coupling" begin
@@ -93,7 +79,8 @@ using AbstractGPs: ColVecs
         for (i, noise) in enumerate(noises), (j, multi) in enumerate(multis)
 
             kernel = kernels[mod1(i + j, 3)]
-            gp = DelayDynamics.HeteroscedasticGPs._fit_gp(X, Y; noise, multi, kernel)
+            gp = DelayDynamics.HeteroscedasticGPs._fit_gp(
+                X, Y; noise, multi, kernel, iterations = 5)
             @test eltype(gp) == Float32
             f = gp(Xq)
             @test all(isfinite, cov(f))

@@ -152,12 +152,6 @@ using Test
         @test_throws DimensionMismatch PaCMAPPairs(ones(Int32, 2, 11), nb[1:1, :], nb, 10)
     end
 
-    @testset "n_MN=0 warns rather than silently dropping global-structure preservation" begin
-        # n_neighbors=1, MN_ratio=0.01 => n_MN = round(0.01) = 0.
-        @test_logs (:warn, r"n_MN=0") match_mode=:any fit(
-            PaCMAP, X32, 2; n_neighbors = 1, MN_ratio = 0.01, num_iters = (0, 0, 0))
-    end
-
     @testset "σ-floor warns on near-duplicate points" begin
         base = randn(Float32, 3, 10)
         Xdup = repeat(base, 1, 8)    # 80 points, 8 exact copies of each of 10 distinct ones

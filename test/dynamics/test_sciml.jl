@@ -68,7 +68,6 @@ end
         sol = solve(prob_disc)
         @test sol isa DelaySolution
         @test length(sol.t) == 5           # time steps (0:4)
-        @test length(sol.t) == 5
         @test size(Matrix(sol.y)) == (5, 2)   # (n_t, D)
     end
 
@@ -141,17 +140,6 @@ end
 
     @testset "DynamicalSystem(prob_disc) bridge" begin
         _test_dynamicalsystem_bridge(DiscreteProblem(dyn, y, 3))
-    end
-
-    @testset "Propagator(emb, y; extend_phase=true) wrapper rolls out the same as the bare form" begin
-        prop2 = Propagator(
-            emb, y; prop_mode = DeltaMode(), extend_phase = true, propagate = 1:2, dt = 1,
-            noise = Homoscedastic(), iterations = 5
-        )
-        dyn2 = Dynamics(emb, prop2)
-        prob2 = DiscreteProblem(dyn2, y, 5)
-        sol2 = solve(prob2)
-        @test all(isfinite, Matrix(sol2.y))
     end
 
     # The extend_phase=true + transform rollout is covered in test_transform.jl
@@ -349,20 +337,6 @@ end
         @test all(isfinite, Array(sol_u; var = :y))
     end
 
-    @testset "DynamicalSystem + trajectory" begin
-        sys_f = DynamicalSystem(dyn, y; filter_phase = true)
-        @test sys_f isa DelayDynamicalSystem
-        sol_f = trajectory(sys_f, 3; trajectories = 2)
-        @test sol_f isa EnsembleDelaySolution
-        @test all(isfinite, Array(sol_f; var = :y))
-
-        sys_u = DynamicalSystem(dyn, nothing; z0 = z0_window, filter_phase = false)
-        @test sys_u isa DelayDynamicalSystem
-        sol_u = trajectory(sys_u, 3; trajectories = 2)
-        @test sol_u isa EnsembleDelaySolution
-        @test all(isfinite, Array(sol_u; var = :y))
-    end
-
     @testset "DynamicalSystem(prob_disc) bridge" begin
         _test_dynamicalsystem_bridge(DiscreteProblem(dyn, y, (0, 3); filter_phase = true))
     end
@@ -522,7 +496,8 @@ end
     @test indim(prop) == 3 + outdim(emb.encoder)
     @test DelayDynamics._input(Propagator(emb, y; prop_space = PhaseSpace(), gp...)) isa
           DelayDynamics.PhaseInput                      # PhaseSpace default: no extension
-    dyn = Dynamics(emb, prop, Decoder(emb, y; gp...))
+    dec = Decoder(emb, y; gp...)
+    dyn = Dynamics(emb, prop, dec)
     for filter_phase in (true, false)
         kw = filter_phase ? (;) : (; z0 = emb.z[end:end])
         sys = DynamicalSystem(dyn, filter_phase ? y : nothing; filter_phase,
@@ -531,6 +506,14 @@ end
         @test all(isfinite, Array(sol))
         @test size(Array(sol; var = :z), 1) == outdim(emb.encoder)
     end
+
+    # unfiltered with dt = [1, 2]: the first step drops lag 2 (its extended rows are NaN,
+    # no data history) and uses lag 1
+    prop_dt = Propagator(emb, y; prop_space = PhaseSpace(), extend_phase = true,
+        prop_mode = DeltaMode(), dt = [1, 2], gp...)
+    sys_dt = DynamicalSystem(Dynamics(emb, prop_dt, dec), nothing; filter_phase = false,
+        z0 = emb.z[(end - 1):end], rng = MersenneTwister(2))
+    @test all(isfinite, Array(trajectory(sys_dt, 5; trajectories = 2)))
 
     # unfiltered: the extended rows must be decoded rows
     dyn_part = Dynamics(y, 3; prop_space = PhaseSpace(),

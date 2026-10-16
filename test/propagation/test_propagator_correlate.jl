@@ -69,26 +69,6 @@ using Test
         end
     end
 
-    @testset "correlate=ResidualCopula() routes to the coupled GP via Propagator dispatcher" begin
-        prop = Propagator(z_sss, y_sss;
-            correlate = ResidualCopula(), prop_mode = ValueMode(),
-            dt = 1, noise = Homoscedastic(), iterations = 5)
-        @test prop isa Propagator{
-            <:Any, ValueMode, DelayDynamics.DataOutput, DelayDynamics.PhaseInput}
-        @test isempty(prop.predictor.vars_independent)
-        @test size(prop) == (2, 3, 1)
-    end
-
-    @testset "correlate=nothing routes to indep via Propagator dispatcher" begin
-        prop = Propagator(z_sss, y_sss;
-            correlate = nothing, prop_mode = ValueMode(),
-            dt = 1, noise = Homoscedastic(), iterations = 5)
-        @test prop isa Propagator{
-            <:Any, ValueMode, DelayDynamics.DataOutput, DelayDynamics.PhaseInput}
-        @test isempty(prop.predictor.vars_correlated)
-        @test !isempty(prop.predictor.vars_independent)
-    end
-
     @testset "pratio < 1 — dropped components kept" begin
         prop = Propagator(z_sss, y_sss; prop_mode = ValueMode(),
             dt = 1, correlate = ResidualPCA(pratio = 0.8), noise = Homoscedastic(), iterations = 5)

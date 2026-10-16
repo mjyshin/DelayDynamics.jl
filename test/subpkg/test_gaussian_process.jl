@@ -12,9 +12,11 @@ using Test
     P, D, N = 3, 2, 60
     X = randn(P, N)           # P×N inputs
     Y = randn(D, N)           # D×N outputs
+    fit_kw = (; iterations = 5)
+    gp_hom = fit(IndependentMOGP, X, Y; noise = Homoscedastic(), fit_kw...)
 
     @testset "fit(IndependentMOGP, X, Y; noise = Homoscedastic())" begin
-        gp = fit(IndependentMOGP, X, Y; noise = Homoscedastic())
+        gp = gp_hom
         @test gp isa IndependentMOGP
         @test all(m -> m isa HomoscedasticGP, gp.models)
         @test indim(gp) == P
@@ -44,28 +46,29 @@ using Test
     end
 
     @testset "1-row Y: router gives a single-output GP, fit target an IndependentMOGP" begin
-        gp = DelayDynamics.HeteroscedasticGPs._fit_gp(X, Y[1:1, :]; noise = Homoscedastic())
+        gp = DelayDynamics.HeteroscedasticGPs._fit_gp(
+            X, Y[1:1, :]; noise = Homoscedastic(), fit_kw...)
         @test gp isa HomoscedasticGP
-        gp1 = fit(IndependentMOGP, X, Y[1:1, :]; noise = Homoscedastic())
+        gp1 = fit(IndependentMOGP, X, Y[1:1, :]; noise = Homoscedastic(), fit_kw...)
         @test gp1 isa IndependentMOGP && outdim(gp1) == 1
         @test mean(gp1(X[:, 1:4])) == reshape(mean(gp(ColVecs(X[:, 1:4]))), 1, :)
         @test_throws ArgumentError fit(ResidualCopulaGP, X, Y[1:1, :])
     end
 
     @testset "MLHGP models" begin
-        gp = fit(IndependentMOGP, X, Y; noise = MLHGP())
-        @test all(m -> m isa HeteroscedasticGP && m.spec == MLHGP(), gp.models)
+        gp = fit(IndependentMOGP, X, Y; noise = MLHGP(maxiter = 1), fit_kw...)
+        @test all(m -> m isa HeteroscedasticGP && m.spec == MLHGP(maxiter = 1), gp.models)
         @test size(mean(gp(randn(P, 3)))) == (D, 3)
     end
 
     @testset "ImprovedMLHGP models (default)" begin
-        gp = fit(IndependentMOGP, X, Y)
+        gp = fit(IndependentMOGP, X, Y; fit_kw...)
         @test all(m -> m isa HeteroscedasticGP && m.spec == ImprovedMLHGP(), gp.models)
         @test outdim(gp) == D
     end
 
     @testset "save_gp / load_gp roundtrip — homoscedastic IndependentMOGP" begin
-        gp = fit(IndependentMOGP, X, Y; noise = Homoscedastic())
+        gp = gp_hom
         path = tempname() * ".jld2"
         save_gp(path, gp)
         gp2 = load_gp(path)

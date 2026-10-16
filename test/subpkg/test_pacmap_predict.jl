@@ -51,7 +51,8 @@ using Test
         # fixture rather than a signal worth testing here.
         Xtrain_big = repeat(Xtrain, 1, 8) .+
                      1.0f-3 .* randn(MersenneTwister(0), Float32, size(Xtrain, 1), 1600)
-        model_big = fit(PaCMAP, Xtrain_big, 2; rng = MersenneTwister(20260525))
+        model_big = fit(PaCMAP, Xtrain_big, 2; rng = MersenneTwister(20260525),
+            num_iters = (0, 0, 0))
         predict(model, Xnew)
         predict(model_big, Xnew)    # warm up (JIT) both before measuring
         a_small = @allocated predict(model, Xnew)

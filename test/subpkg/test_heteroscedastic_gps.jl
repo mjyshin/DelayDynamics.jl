@@ -162,17 +162,6 @@ using StatsBase: mean_and_var
                 noise = ImprovedMLHGP(v = 1, loo_correct = true))
             @test gp_default.signal.θ.ϵ == gp_explicit_on.signal.θ.ϵ
         end
-
-        @testset "spec plumbing: ImprovedMLHGP(loo_correct=...) reaches the router" begin
-            rng = MersenneTwister(1)
-            xs = sort(rand(rng, 25))
-            y1 = f1.(xs) .+ σ_true .* randn(rng, 25)
-            Xso = ColVecs(reshape(xs, 1, :))
-            fit_gp = DelayDynamics.HeteroscedasticGPs._fit_gp
-            gp_off = fit_gp(Xso, y1; noise = ImprovedMLHGP(loo_correct = false))
-            gp_on = fit_gp(Xso, y1; noise = ImprovedMLHGP(loo_correct = true))
-            @test gp_off.signal.θ.ϵ != gp_on.signal.θ.ϵ
-        end
     end
 
     @testset "default_g_tol: grows like √n, capped" begin

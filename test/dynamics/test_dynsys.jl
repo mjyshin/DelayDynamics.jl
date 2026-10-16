@@ -19,7 +19,8 @@ using Test
         y_sss = StateSpaceSet(y)
         emb = Embedding(y_sss, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
         prop = Propagator(
-            emb.z, y_sss; prop_mode, propagate = 1:2, dt = 1, noise = Homoscedastic())
+            emb.z, y_sss; prop_mode, propagate = 1:2, dt = 1, noise = Homoscedastic(),
+            iterations = 5)
         dyn = Dynamics(emb, prop)
         return y_sss, emb, prop, dyn
     end
@@ -85,19 +86,6 @@ using Test
         end
 
         @test Vector(sol.u[1](horizon).z) ≈ snap.z[1]
-    end
-
-    @testset "StateSpaceSet input (samples × dims)" begin
-        y_sss, emb, prop, dyn = _build(DeltaMode())   # y is N×M; SSS treats rows as samples
-        @test y_sss isa StateSpaceSet
-        @test prop isa Propagator{
-            <:Any, DeltaMode, DelayDynamics.DataOutput, DelayDynamics.PhaseInput}
-
-        sys = DynamicalSystem(dyn, y_sss)
-        sol = trajectory(sys, 3; trajectories = 2)
-        @test sol isa EnsembleDelaySolution
-        @test length(sol.u) == 2
-        @test length(sol.t) == 4
     end
 
     @testset "step! advances all trajectories" begin

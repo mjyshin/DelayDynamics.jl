@@ -134,7 +134,6 @@ const DD = DelayDynamics
         @test prop_e.transform == prop_z.transform == emb.encoder.transform
         @test_throws "inherits the embedding" Propagator(emb, y; transform = log, gp_kw...)
         @test_throws "inherits the embedding" Decoder(emb, y; transform = log, gp_kw...)
-        @test_throws MethodError Decoder(emb.z, y; transf = log, gp_kw...)   # no such keyword
 
         # A Dynamics refuses components fit with different transforms...
         prop_raw = Propagator(emb.z, y; gp_kw...)

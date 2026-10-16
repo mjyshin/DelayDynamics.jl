@@ -13,7 +13,7 @@ using Test
     prop = Propagator(
         emb.z, y_sss; prop_mode = DeltaMode(),
         propagate = 1:2, dt = 1,
-        noise = Homoscedastic()
+        noise = Homoscedastic(), iterations = 5
     )
     dyn = Dynamics(emb, prop)
     sys = DynamicalSystem(dyn, y_sss)

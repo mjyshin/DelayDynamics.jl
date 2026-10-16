@@ -82,12 +82,13 @@ using AbstractGPs: ColVecs, RowVecs
         P, n = 2, 25
         X = randn(P, n)
         y = [sin(X[1, i]) + 0.05randn() for i in 1:n]
-        gp = fit(HomoscedasticGP, ColVecs(X), y)
+        gp = fit(HomoscedasticGP, ColVecs(X), y; iterations = 5)
         z_nan = [NaN, 1.0]
         @test_throws DomainError gp(z_nan)
 
         Y = randn(2, n)
-        gp_mo = fit(IndependentMOGP, ColVecs(X), ColVecs(Y))
+        gp_mo = fit(IndependentMOGP, ColVecs(X), ColVecs(Y); noise = Homoscedastic(),
+            iterations = 5)
         # mean() alone never builds a `Normal` (it's a raw posterior-mean computation);
         # marginals() is the path `_gp_marginals` actually calls in the propagator code.
         @test_throws DomainError marginals(gp_mo(z_nan))

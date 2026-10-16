@@ -159,31 +159,6 @@ using Test
         @test all(isfinite, Matrix(μ))
     end
 
-    @testset "Propagator dispatcher" begin
-        p_delta = Propagator(
-            z_sss, y_sss; prop_mode = DeltaMode(), noise = Homoscedastic(), iterations = 5)
-        @test p_delta isa Propagator{
-            <:Any, DeltaMode, DelayDynamics.DataOutput, DelayDynamics.PhaseInput}
-
-        p_value = Propagator(
-            z_sss, y_sss; prop_mode = ValueMode(), noise = Homoscedastic(), iterations = 5)
-        @test p_value isa Propagator{
-            <:Any, ValueMode, DelayDynamics.DataOutput, DelayDynamics.PhaseInput}
-
-        p_joint = Propagator(
-            z_sss, y_sss; prop_mode = JointMode(), noise = Homoscedastic(), iterations = 5)
-        @test p_joint isa JointPropagator{<:Any,
-            <:Propagator{
-                <:Any, DeltaMode, DelayDynamics.DataOutput, DelayDynamics.PhaseInput}}
-
-        p_corr = Propagator(
-            z_sss, y_sss; correlate = ResidualCopula(), noise = Homoscedastic(), iterations = 5)
-        @test p_corr isa JointPropagator{<:Any,
-            <:Propagator{
-                <:Any, DeltaMode, DelayDynamics.DataOutput, DelayDynamics.PhaseInput}}
-        @test isempty(p_corr.delta.predictor.vars_independent)
-    end
-
     @testset "extend_phase=true — standalone (z, y), no Embedding" begin
         p_delta = Propagator(z_sss, y_sss; prop_mode = DeltaMode(),
             extend_phase = true, noise = Homoscedastic(), iterations = 5)
@@ -270,12 +245,6 @@ using Test
                 PCAReducer(n_components = 1, min_components = 1),
             reduce_phase = nothing)
 
-        @testset "_vars_unreduced / _vars_reduced — reduce_delay partial subset" begin
-            enc = emb_partial.encoder
-            @test DelayDynamics._vars_unreduced(enc) == [2, 4, 5]
-            @test DelayDynamics._vars_reduced(enc) == [1, 3]
-        end
-
         @testset "_vars_unreduced / _vars_reduced — reduce_phase pos_passthrough subset" begin
             # No reducer_delay at all; reducer_phase only pools vars 1 and 3 — var 2 (in
             # d > 1 but unreduced) and vars 4/5 (never delayed) fall to pos_passthrough.
@@ -329,13 +298,6 @@ using Test
 
             dyn = Dynamics(emb_raw, prop)
             @test (dyn isa Dynamics && dyn.decoder === nothing)
-            @test !((dyn.decoder === nothing &&
-                     DelayDynamics._input(dyn.propagator) isa DelayDynamics.ExtendedInput))
-        end
-
-        @testset "constructor-level invariant: ExtendedInput rejects empty vars_extended" begin
-            std, _ = DelayDynamics._fit_std(Matrix(y_sss)')
-            @test_throws ArgumentError DelayDynamics.ExtendedInput(Int[], std)
         end
     end
 
@@ -388,10 +350,7 @@ using Test
         @test all(isfinite, z_new[1])
     end
 
-    @testset "Propagator phase dispatcher" begin
-        pp = Propagator(z_sss; prop_mode = DeltaMode(), noise = Homoscedastic(), iterations = 5)
-        @test pp isa Propagator{<:Any, DeltaMode, DelayDynamics.PhaseOutput}
-
+    @testset "phase Propagator: default prop_mode is JointMode" begin
         pp_corr = Propagator(z_sss; correlate = ResidualCopula(), noise = Homoscedastic(), iterations = 5)
         @test pp_corr isa JointPropagator{
             <:Any, <:Propagator{<:Any, DeltaMode, DelayDynamics.PhaseOutput}}

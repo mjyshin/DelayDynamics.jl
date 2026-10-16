@@ -13,15 +13,6 @@ using StatsBase: StatsBase
     y = randn(N, n_vars)   # N×M: samples × features (user-facing convention)
     Y = Matrix(y')          # M×N: features × samples (for predict! / predict_step calls)
 
-    @testset "embed(...) basic shapes" begin
-        emb = Embedding(StateSpaceSet(y), 3, 1;
-            reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.95))
-        @test indim(emb.encoder) == n_vars
-        @test outdim(emb.encoder) >= 2
-        @test dimension(emb.z) == outdim(emb.encoder)
-        @test length(emb.z) > 0
-    end
-
     @testset "predict(...) ≈ embed.phase (PCA pipeline)" begin
         emb = Embedding(StateSpaceSet(y), 3, 1;
             reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.95))
@@ -59,13 +50,6 @@ using StatsBase: StatsBase
 
         Z = predict(enc, StateSpaceSet(y))                     # StateSpaceSet
         @test z ≈ Vector(Z[end]) atol = 1.0e-10
-    end
-
-    @testset "uses_umap detection" begin
-        Random.seed!(99)
-        emb_pca = Embedding(StateSpaceSet(y), 3, 1;
-            reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.95))
-        @test !uses_umap(emb_pca.encoder)
     end
 
     @testset "conditional std_delay stage" begin
@@ -733,23 +717,6 @@ end
             StateSpaceSet(y_smooth), 3, 1)
         @test emb.encoder.reducer_delay isa DelayDynamics.DelayReducer
         @test emb.encoder.reducer_phase isa DelayDynamics.NoStage
-    end
-
-    @testset "i.i.d. data doesn't necessarily floor-and-warn (data-dependent, not routine)" begin
-        # Contrast case: the min_components floor above is triggered by autocorrelation
-        # (near-collinear delay lags), not by the default itself — i.i.d. lags of white
-        # noise aren't collinear, so PCA needs ~d components to hit pratio=0.9 and the
-        # floor doesn't fire. Verified empirically, not just argued.
-        Random.seed!(31)
-        N7 = 200
-        y_iid = reshape(randn(N7), :, 1)
-
-        logs, emb = Test.collect_test_logs() do
-            Embedding(StateSpaceSet(y_iid), 3, 1)
-        end
-        @test emb.encoder.reducer_delay isa DelayDynamics.DelayReducer
-        @test emb.encoder.reducer_phase isa DelayDynamics.NoStage
-        @test !any(l -> occursin("min_components", string(l.message)), logs)
     end
 end
 

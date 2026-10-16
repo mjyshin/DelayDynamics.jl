@@ -288,7 +288,7 @@ end
 
 Fit `inner`, then fit a GP from the training windows to `predict(inner, windows)`, and use
 the GP's posterior mean as the out-of-sample map ([`Surrogate`](@ref)). This replaces a slow
-`predict` (UMAP, PaCMAP) and lifts the serial limit of [`uses_umap`](@ref).
+`predict` (UMAP, PaCMAP), and [`uses_umap`](@ref) is `false` for it.
 
 - `noise`: the GP noise model ([`Homoscedastic`](@ref), [`MLHGP`](@ref), [`ImprovedMLHGP`](@ref)).
 - `keep_inner`: store the fitted `inner` reducer, for analysis only.

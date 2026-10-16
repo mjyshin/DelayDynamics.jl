@@ -347,8 +347,8 @@ end
 ## UMAP usage detection ##
 
 # UMAP.jl's `transform` runs NearestNeighborDescent's `@threads :static` search for 4096 or
-# more training points, which Base forbids nested or concurrent; forecast loops go serial
-# when a UMAP reducer runs at predict time. A `Surrogate` never calls its inner reducer.
+# more training points, which Base forbids nested or concurrent. A `Surrogate` never calls
+# its inner reducer.
 _stage_uses_umap(::NoStage) = false
 # Runtime check, not type-parameter dispatch: `DelayReducer{T,R}`'s `R` can be a small
 # Union across mixed reducer specs, where a parametric check would miss a UMAP reducer.

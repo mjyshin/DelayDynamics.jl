@@ -95,6 +95,33 @@ _reducer_outdim(model::DiffusionMap) = MultivariateStats.outdim(model)
 _reducer_outdim(model::UMAP.UMAPResult) = size(model.embedding, 1)
 _reducer_outdim(model::PaCMAP) = outdim(model)
 
+## Surrogate ##
+
+"""
+    Surrogate{T, G, I}
+
+A fitted [`SurrogateReducer`](@ref). `predict` returns the posterior mean of `gp`, a GP fit
+from the inner reducer's inputs to its outputs. `inner` is the fitted inner reducer
+(`keep_inner = true`) or `nothing`; `predict` never calls it.
+"""
+struct Surrogate{T <: AbstractFloat, G <: AbstractPredictiveGP{T}, I}
+    gp::G
+    inner::I
+end
+function Surrogate(gp::AbstractPredictiveGP{T}, inner) where {T}
+    Surrogate{T, typeof(gp), typeof(inner)}(gp, inner)
+end
+
+MultivariateStats.indim(s::Surrogate) = indim(s.gp)
+MultivariateStats.outdim(s::Surrogate) = outdim(s.gp)
+_reducer_outdim(s::Surrogate) = outdim(s)
+
+MultivariateStats.predict(s::Surrogate, X::AbstractMatrix{<:Real}) = mean(s.gp(X))
+# Matrix route: a vector input to a 1-input GP would read as N points, not one
+function MultivariateStats.predict(s::Surrogate, x::AbstractVector{<:Real})
+    vec(predict(s, reshape(x, :, 1)))
+end
+
 ## Encoder ##
 
 """
@@ -319,8 +346,9 @@ end
 
 ## UMAP usage detection ##
 
-# UMAP's spectral init isn't thread-safe; forecast loops must go serial when the
-# encoder uses a UMAP reducer anywhere in the pipeline.
+# UMAP.jl's `transform` runs NearestNeighborDescent's `@threads :static` search for 4096 or
+# more training points, which Base forbids nested or concurrent; forecast loops go serial
+# when a UMAP reducer runs at predict time. A `Surrogate` never calls its inner reducer.
 _stage_uses_umap(::NoStage) = false
 # Runtime check, not type-parameter dispatch: `DelayReducer{T,R}`'s `R` can be a small
 # Union across mixed reducer specs, where a parametric check would miss a UMAP reducer.

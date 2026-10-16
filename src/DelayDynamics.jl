@@ -122,7 +122,8 @@ export SEKernel, MaternKernel, Matern12Kernel, Matern32Kernel, Matern52Kernel,
 export with_lengthscale
 
 # Embedding, propagation, decoding, dynamics
-export Embedding, Seasonal, PCAReducer, UMAPReducer, DiffusionMapReducer, PaCMAPReducer
+export Embedding, Seasonal, PCAReducer, UMAPReducer, DiffusionMapReducer, PaCMAPReducer,
+       SurrogateReducer
 export Propagator, DeltaMode, ValueMode, JointMode, DataSpace, PhaseSpace
 export Mixture, MomentMatching, Wasserstein
 export Decoder
@@ -152,7 +153,7 @@ export wis, quietly, @quietly, setinverse
 AbstractPropSpace, AbstractPropagator, AbstractDecoder, AbstractDynamics,
 AbstractDelaySolution, AbstractPredictiveGP, AbstractNoiseModel, AbstractMultiOutput,
 AbstractBandwidth, AbstractPaCMAPInit, AbstractGradientBackend, AbstractConsensus
-@public Encoder,
+@public Encoder, Surrogate,
 JointPropagator, TransformedPropagator, FinitePropagator, TransformedDecoder,
 FiniteDecoder, FiniteMOGP, Predictor, PhaseInput, ExtendedInput, DataOutput,
 PhaseOutput, DelayDynamicalSystem, EnsembleDelaySummary

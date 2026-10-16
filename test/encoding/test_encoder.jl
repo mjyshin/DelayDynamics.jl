@@ -175,6 +175,53 @@ end
     end
 end
 
+@testset "SurrogateReducer" begin
+    Random.seed!(17)
+    N = 60
+    y = randn(N, 3)
+    Y = Matrix(y')
+
+    @testset "PCA surrogate reproduces the linear map" begin
+        emb_pca = Embedding(StateSpaceSet(y), 3, 1; reduce_delay = nothing,
+            reduce_phase = PCAReducer(n_components = 2))
+        emb = Embedding(StateSpaceSet(y), 3, 1; reduce_delay = nothing,
+            reduce_phase = SurrogateReducer(PCAReducer(n_components = 2)))
+        @test only(emb.encoder.reducer_phase.reducers) isa DelayDynamics.Surrogate
+        @test isapprox(Matrix(emb.z), Matrix(emb_pca.z); rtol = 1e-3)
+    end
+
+    @testset "UMAP surrogate with n_transforms > 1" begin
+        spec = SurrogateReducer(UMAPReducer(n_components = 2, n_neighbors = 8, n_transforms = 3))
+        emb = Embedding(StateSpaceSet(y), 3, 1; reduce_delay = nothing, reduce_phase = spec)
+        r = only(emb.encoder.reducer_phase.reducers)
+        @test r.inner === nothing
+        @test !uses_umap(emb.encoder)
+        @test outdim(emb.encoder) == 2
+
+        Z = predict(emb.encoder, StateSpaceSet(y))
+        @test Matrix(Z) == Matrix(predict(emb.encoder, StateSpaceSet(y)))   # deterministic
+        @test Matrix(Z) ≈ Matrix(emb.z)
+        @test predict_step(emb.encoder, Y) ≈ Matrix(Z)[end, :]
+    end
+
+    @testset "keep_inner, heteroscedastic noise, reduce_delay" begin
+        spec = SurrogateReducer(UMAPReducer(n_components = 2, n_neighbors = 8);
+            noise = ImprovedMLHGP(), keep_inner = true)
+        emb = Embedding(StateSpaceSet(y), 3, 1; reduce_delay = [1 => spec])
+        r = emb.encoder.reducer_delay.reducers[1]
+        @test r.inner isa ConsensusUMAP
+        @test !uses_umap(emb.encoder)
+        @test all(isfinite, Matrix(emb.z))
+        @test predict_step(emb.encoder, Y) ≈ Matrix(emb.z)[end, :]
+    end
+
+    @testset "constructor guards" begin
+        @test_throws ArgumentError SurrogateReducer(SurrogateReducer(PCAReducer()))
+        @test_throws ArgumentError SurrogateReducer(PCAReducer();
+            kwargs = (; noise = Homoscedastic()))
+    end
+end
+
 @testset "min_components floor" begin
     Random.seed!(17)
     n_vars4, N4 = 4, 60

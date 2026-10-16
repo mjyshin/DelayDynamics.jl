@@ -91,8 +91,8 @@ end
     AbstractReducer
 
 Supertype for dimensionality-reduction specs: [`PCAReducer`](@ref),
-[`UMAPReducer`](@ref), [`DiffusionMapReducer`](@ref), [`PaCMAPReducer`](@ref). `nothing` skips the
-reduction stage.
+[`UMAPReducer`](@ref), [`DiffusionMapReducer`](@ref), [`PaCMAPReducer`](@ref), and the wrapper
+[`SurrogateReducer`](@ref). `nothing` skips the reduction stage.
 """
 abstract type AbstractReducer end
 
@@ -282,6 +282,35 @@ function PaCMAPReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Re
         min_components, kwargs)
 end
 
+"""
+    SurrogateReducer(inner::AbstractReducer; noise=Homoscedastic(), keep_inner=false,
+                     kwargs=NamedTuple())
+
+Fit `inner`, then fit a GP from the training windows to `predict(inner, windows)`, and use
+the GP's posterior mean as the out-of-sample map ([`Surrogate`](@ref)). This replaces a slow
+`predict` (UMAP, PaCMAP) and lifts the serial limit of [`uses_umap`](@ref).
+
+- `noise`: the GP noise model ([`Homoscedastic`](@ref), [`MLHGP`](@ref), [`ImprovedMLHGP`](@ref)).
+- `keep_inner`: store the fitted `inner` reducer, for analysis only.
+- `kwargs`: forwarded to `fit(IndependentMOGP, …)` (e.g. `kernel`, `init_params`, `jitter`).
+
+`n_transforms > 1` on a [`UMAPReducer`](@ref) smooths the training targets.
+"""
+struct SurrogateReducer{R <: AbstractReducer, N <: AbstractNoiseModel} <: AbstractReducer
+    inner::R
+    noise::N
+    keep_inner::Bool
+    kwargs::NamedTuple
+end
+function SurrogateReducer(inner::AbstractReducer;
+        noise::AbstractNoiseModel = Homoscedastic(), keep_inner::Bool = false,
+        kwargs::NamedTuple = NamedTuple())
+    inner isa SurrogateReducer &&
+        throw(ArgumentError("SurrogateReducer cannot wrap another SurrogateReducer"))
+    _check_no_kwargs_overlap(kwargs, :noise)
+    SurrogateReducer(inner, noise, keep_inner, kwargs)
+end
+
 # PCA keyword bundle: `maxoutdim = n_components` with `pratio = 1.0` (`fit(PCA, ...)` applies
 # 0.99 otherwise), else `pratio`. `pratio = 1.0` still stops at the numerical rank;
 # `_fit_one_reducer` warns when that is below `n_components`.
@@ -359,6 +388,13 @@ end
 function _fit_one_reducer(spec::PaCMAPReducer, B)
     MultivariateStats.fit(ConsensusPaCMAP, B, _reducer_nc(spec, B);
         _nn_kw(spec)..., n_embeddings = spec.n_embeddings, spec.kwargs...)
+end
+function _fit_one_reducer(spec::SurrogateReducer, B::AbstractMatrix{T}) where {T}
+    inner = _fit_one_reducer(spec.inner, B)
+    Z = Matrix{T}(MultivariateStats.predict(inner, B))
+    gp = fit(IndependentMOGP, ColVecs(Matrix{T}(B)), ColVecs(Z);
+        noise = spec.noise, spec.kwargs...)
+    return Surrogate(gp, spec.keep_inner ? inner : nothing)
 end
 
 ## NaN-aware reducer fitting ##

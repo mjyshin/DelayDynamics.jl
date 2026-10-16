@@ -80,8 +80,8 @@ end
 # `default_loo_hat_max` (all, with a warning, if ≤ D remain), and the mean of 1 - H_ii
 function _loo_scores(base::IndependentMOGP{T}) where {T}
     zh = [_loo_z_and_hat(m) for m in base.models]
-    Z = _as_eltype(T, stack(first.(zh); dims = 1))
-    H = _as_eltype(T, stack(last.(zh); dims = 1))
+    Z = stack(first.(zh); dims = 1)
+    H = stack(last.(zh); dims = 1)
     keep = vec(all(H .<= default_loo_hat_max; dims = 1))
     if count(keep) <= size(Z, 1)
         @warn "Only $(count(keep)) training points have every hat value ≤ " *

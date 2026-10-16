@@ -72,6 +72,7 @@ function _fit(
     T = promote_type(eltype(X_mat), eltype(y))
     jitter = T(jitter)
     max_jitter = T(max_jitter)
+    _check_kernel_eltype(kernel, X, T)
     init_params = (; θ_default..., init_params...)
     # `l` is one lengthscale for every input dimension, or a length-P vector (ARD)
     l_init = init_params.l isa Real ? fill(init_params.l, P) : collect(init_params.l)
@@ -159,11 +160,8 @@ function _fit(
     for iter in 1:maxiter
         g̃²_prev = g̃²
 
-        # Steps 1-2. A T-typed jitter: AbstractGPs' default `1e-18` is Float64. Casts to T
-        # undo the kernel's Float64 leak (see `_as_eltype`).
+        # Steps 1-2. A T-typed jitter: AbstractGPs' default `1e-18` is Float64.
         μ_y, σ²_f = AbstractGPs.mean_and_var(gp_1.ρ(X, T(1.0e-18)))
-        μ_y = _as_eltype(T, μ_y)
-        σ²_f = _as_eltype(T, σ²_f)
         hat = _hat_diag(gp_1.ρ, T.(gp_1.θ.ϵ) .^ 2)
 
         g² = @. (abs2(y - μ_y) + σ²_f + ϵ²) / 2
@@ -184,7 +182,7 @@ function _fit(
         end
 
         # Step 4: most likely noise at training points
-        g̃² = _as_eltype(T, exp.(mean(gp_2.ρ(X))))
+        g̃² = exp.(mean(gp_2.ρ(X)))
 
         # Step 5: refit signal with diagonal het noise; θ.ϵ is a std, g̃² a variance
         θ_f = (gp_1.θ..., ϵ = sqrt.(g̃²))
@@ -234,8 +232,8 @@ function _fit(
     gp_1 = _fit(Homoscedastic(), X, y; init_params = init_params,
         kernel = kernel, jitter = jitter, max_jitter = max_jitter, kwargs...)
 
-    # Step 2: pseudo-targets zᵢ ≔ |rᵢ|ᵛ, cast to T (see `_as_eltype`)
-    μ_y = _as_eltype(T, mean(gp_1.ρ(X)))
+    # Step 2: pseudo-targets zᵢ ≔ |rᵢ|ᵛ
+    μ_y = mean(gp_1.ρ(X))
     r = T.(y .- μ_y)
     if loo_correct
         hat = T.(_hat_diag(gp_1.ρ, T.(gp_1.θ.ϵ) .^ 2))
@@ -248,7 +246,7 @@ function _fit(
         kernel = kernel, jitter = jitter, max_jitter = max_jitter, kwargs...)
 
     # Step 4: heteroscedastic noise at training points
-    μ_z = _as_eltype(T, mean(gp_2.ρ(X)))
+    μ_z = mean(gp_2.ρ(X))
     ϵ = sqrt.(moment_to_noise_var(μ_z, v, s_v))
 
     # Step 5: refit signal with diagonal het noise

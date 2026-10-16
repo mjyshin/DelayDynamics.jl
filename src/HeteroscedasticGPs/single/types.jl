@@ -111,15 +111,14 @@ function (gp::HeteroscedasticGP)(X::AbstractVector{<:AbstractVector}, jitter::Re
     gp.signal.ρ(X, Diagonal(_noise_var(gp, X) .+ eltype(gp)(jitter)))
 end
 
-# The noise GP's kernel may return Float64 at new query points (see `_as_eltype`)
 function _noise_var(gp::HeteroscedasticGP{T, P, MLHGP}, X::AbstractVector) where {T, P}
-    _as_eltype(eltype(gp), max.(0, exp.(mean(gp.noise.ρ(X)))))
+    max.(0, exp.(mean(gp.noise.ρ(X))))
 end
 function _noise_var(
         gp::HeteroscedasticGP{T, P, ImprovedMLHGP}, X::AbstractVector) where {T, P}
     v = gp.spec.v
     s_v = eltype(gp)(correction_factor(v))
-    _as_eltype(eltype(gp), moment_to_noise_var(mean(gp.noise.ρ(X)), v, s_v))
+    moment_to_noise_var(mean(gp.noise.ρ(X)), v, s_v)
 end
 
 _train_noise_var(gp::HeteroscedasticGP) = gp.signal.θ.ϵ .^ 2

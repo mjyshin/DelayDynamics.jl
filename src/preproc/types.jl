@@ -52,7 +52,7 @@ _targets_to_colmajor(y::_Input) = _to_colmajor(y)
 
 _normalize_yt(::Nothing, ::Type) = nothing
 _normalize_yt(yt::ColVecs, F::Type) = Matrix{F}(_coalesce_nan(yt.X))
-_normalize_yt(yt::StateSpaceSet, F::Type) = Matrix{F}(ColVecs(yt).X)
+_normalize_yt(yt::StateSpaceSet, F::Type) = Matrix{F}(_to_colmajor(yt))
 _normalize_yt(yt::RowVecs, F::Type) = Matrix{F}(_coalesce_nan(ColVecs(yt).X))
 function _normalize_yt(yt::AbstractVector{<:AbstractVector}, F::Type)
     Matrix{F}(_coalesce_nan(reduce(hcat, yt)))

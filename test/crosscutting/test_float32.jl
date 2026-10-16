@@ -97,16 +97,21 @@ using AbstractGPs: ColVecs
             @test eltype(gp) == Float32
             f = gp(Xq)
             @test all(isfinite, cov(f))
-            if kernel isa SEKernel
-                @test eltype(mean(f)) == Float32
-                @test eltype(var(f)) == Float32
-                @test eltype(cov(f)) == Float32
-                @test eltype(rand(rng, f)) == Float32
-            else
-                # Known leak: KernelFunctions' Matern kappa uses bare sqrt(3)/sqrt(5), so
-                # predictions come back Float64 although the fitted GP is Float32
-                @test_broken eltype(mean(f)) == Float32
-            end
+            @test eltype(mean(f)) == Float32
+            @test eltype(var(f)) == Float32
+            @test eltype(cov(f)) == Float32
+            @test eltype(rand(rng, f)) == Float32
         end
+    end
+
+    @testset "a Float64 kernel parameter on Float32 data throws" begin
+        X = ColVecs(rand(MersenneTwister(2), Float32, 2, 10))
+        y = randn(MersenneTwister(3), Float32, 10)
+        fit_gp = DelayDynamics.HeteroscedasticGPs._fit_gp
+        @test_throws "give its parameters as Float32" fit_gp(
+            X, y; noise = Homoscedastic(), kernel = MaternKernel())
+        gp = fit_gp(X, y; noise = Homoscedastic(), kernel = MaternKernel(; ν = 1.5f0),
+            iterations = 5)
+        @test eltype(mean(gp(X))) == Float32
     end
 end

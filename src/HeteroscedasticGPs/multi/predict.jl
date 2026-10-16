@@ -159,13 +159,6 @@ struct _CopulaPointDist{T, C} <: Sampleable{Multivariate, Continuous}
     copula::C
 end
 
-# Promote to one element type: Matern kernels return Float64 signal parts for a Float32 GP
-# (see test_float32.jl's @test_broken)
-function _CopulaPointDist(μ::Vector, σ_f::Vector, ϵ::Vector, copula)
-    T = promote_type(eltype(μ), eltype(σ_f), eltype(ϵ))
-    return _CopulaPointDist{T, typeof(copula)}(T.(μ), T.(σ_f), T.(ϵ), copula)
-end
-
 Base.length(d::_CopulaPointDist) = length(d.μ)
 Base.eltype(::Type{<:_CopulaPointDist{T}}) where {T} = T
 
@@ -197,7 +190,7 @@ _pc_model_var(gp::ResidualPCAGP, m, X) = _pc_model_var(first(gp.base.models), m,
 function _pc_model_var(
         base_model::HeteroscedasticGP{T, P, ImprovedMLHGP}, m, X) where {T, P}
     v = base_model.spec.v
-    _as_eltype(T, moment_to_noise_var(mean(m.ρ(X)), v, T(correction_factor(v))))
+    moment_to_noise_var(mean(m.ρ(X)), v, T(correction_factor(v)))
 end
 _pc_model_var(::HeteroscedasticGP{T, P, MLHGP}, m, X) where {T, P} = _noise_var(m, X)
 

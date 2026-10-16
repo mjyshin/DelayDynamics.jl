@@ -219,9 +219,15 @@ end
 # Diagonal of (K + D)⁻¹ at the training points, from the posterior's stored Cholesky factor
 _inv_diag(ρ::AbstractGPs.PosteriorGP) = diag(inv(ρ.data.C))
 
-# KernelFunctions' Matern32/52 `kappa` returns Float64 for Float32 inputs (see
-# test_float32.jl's @test_broken); cast results that feed a dependent fit or container to T.
-_as_eltype(::Type{T}, x) where {T} = T.(x)
+# A kernel with wider parameters (e.g. `MaternKernel()`'s Float64 `ν`) would promote a
+# T-typed fit; reject it here rather than let the GP leak a wider type.
+function _check_kernel_eltype(kernel, X::AbstractVector, ::Type{T}) where {T}
+    S = typeof(kernel(first(X), first(X)))
+    promote_type(S, T) == T || throw(ArgumentError(
+        "the kernel returns $S for $T data; give its parameters as $T " *
+        "(e.g. MaternKernel(; ν = $T(1.5)))"))
+    return nothing
+end
 
 """
     default_loo_hat_max

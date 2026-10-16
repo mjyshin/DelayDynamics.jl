@@ -49,6 +49,10 @@ const DD = DelayDynamics
             @test Y[2, 2:end, k] == yt_ok[2, :]
             @test all(isfinite, Y[:, :, k])
         end
+        # a StateSpaceSet `yt` gives the same rollout as the ColVecs one
+        rollout(yt_k) = Array(trajectory(
+            DynamicalSystem(dyn, y; yt = yt_k, trajectories = 3, rng = MersenneTwister(7)), h))
+        @test rollout(StateSpaceSet(permutedims(yt_ok))) == rollout(ColVecs(yt_ok))
     end
 
     @testset "horizon longer than yt throws" begin

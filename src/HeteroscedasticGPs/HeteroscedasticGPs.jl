@@ -1,7 +1,7 @@
 module HeteroscedasticGPs
 
-using AbstractGPs: AbstractGPs, ColVecs, GP, Kernel, RowVecs, SEKernel, posterior,
-                   with_lengthscale
+using AbstractGPs: AbstractGPs, GP, posterior
+using KernelFunctions: KernelFunctions, ColVecs, Kernel, RowVecs, SEKernel, with_lengthscale
 using Copulas: Copulas, GaussianCopula, TCopula
 using DifferentiationInterface: DifferentiationInterface, AutoZygote
 using Distributions: Distributions, Continuous, Multivariate, MvNormal, Normal, Sampleable,

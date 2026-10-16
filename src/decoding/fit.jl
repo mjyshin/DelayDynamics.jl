@@ -8,7 +8,7 @@ Train a [`Decoder`](@ref) from phase coordinates `z` to data `y` (auto-aligned).
 
 - `decode`: the rows of `y` to decode to (`Int` or vector). Default `nothing`, all rows.
 - `correlate`: which outputs to couple, and how, as for [`Propagator`](@ref): `nothing`
-  (default), a [`MultiOutput`](@ref) spec (every output), rows, or `rows => spec`.
+  (default), a [`AbstractMultiOutput`](@ref) spec (every output), rows, or `rows => spec`.
 - `transform=nothing`: a per-variable data transform, as for [`Propagator`](@ref): a spec
   is fitted on `y`, a fitted one (`emb.encoder.transform`) is reused as is. Returns a
   [`TransformedDecoder`](@ref), whose predictions are reported in raw `y` units.
@@ -25,15 +25,15 @@ function Decoder(
         y::_Target;
         decode::Union{Nothing, _Rows} = nothing,
         correlate = nothing,
-        noise::NoiseModel = ImprovedMLHGP(),
+        noise::AbstractNoiseModel = ImprovedMLHGP(),
         transform = nothing,
         bound = nothing,
-        θ_init::NamedTuple = NamedTuple(),
+        init_params::NamedTuple = NamedTuple(),
         kernel::Kernel = Matern52Kernel(),
-        δ::Real = 1.0e-9,
-        δ_max::Real = 1.0e-3,
+        jitter::Real = 1.0e-9,
+        max_jitter::Real = 1.0e-3,
         optimizer = nothing,
-        backend = nothing,
+        autodiff = nothing,
         iterations::Int = 1_000,
         g_tol::Union{Nothing, Real} = nothing,
         show_trace::Bool = false
@@ -45,9 +45,9 @@ function Decoder(
     vars_decoded = _parse_vars(decode, axes(Yt, 1), "decode", "the rows of y")
 
     vars_independent, vars_correlated, coupling = _parse_correlate(vars_decoded, correlate, "decoder rows")
-    fit_kw = (; θ_init, kernel, δ, δ_max, iterations, g_tol, show_trace)
+    fit_kw = (; init_params, kernel, jitter, max_jitter, iterations, g_tol, show_trace)
     isnothing(optimizer) || (fit_kw = merge(fit_kw, (; optimizer)))
-    isnothing(backend) || (fit_kw = merge(fit_kw, (; backend)))
+    isnothing(autodiff) || (fit_kw = merge(fit_kw, (; autodiff)))
     # Masked per group (not jointly): gp_independent and gp_correlated are fit and queried
     # independently, so there's no correctness reason to force them onto identical
     # training columns — doing so would only discard usable data.
@@ -57,7 +57,7 @@ function Decoder(
         Zi, Yi = _drop_nan_pairs(
             Z, view(Yt, vars_independent, :),
             "the (z, y) training pairs (independent outputs)")
-        fit(GaussianProcess, ColVecs(Zi), ColVecs(Yi);
+        HeteroscedasticGPs._fit_gp(ColVecs(Zi), ColVecs(Yi);
             noise, multi = Independent(), fit_kw...)
     end
     gp_correlated = if isempty(vars_correlated)
@@ -65,7 +65,8 @@ function Decoder(
     else
         Zc, Yc = _drop_nan_pairs(
             Z, view(Yt, vars_correlated, :), "the (z, y) training pairs (correlated outputs)")
-        fit(GaussianProcess, ColVecs(Zc), ColVecs(Yc); noise, multi = coupling, fit_kw...)
+        HeteroscedasticGPs._fit_gp(ColVecs(Zc), ColVecs(Yc); noise, multi = coupling,
+            fit_kw...)
     end
     decoder = Decoder(gp_independent, gp_correlated, vars_independent, vars_correlated)
     return tr isa NoStage ? decoder : TransformedDecoder(decoder, tr)
@@ -80,29 +81,29 @@ fitted `transform` (`embedding.encoder.transform`), so `y` is raw data, as for `
 passing a `transform` here throws `ArgumentError`. [`Seasonal`](@ref) clock rows are left out
 of the default `decode`; naming one throws.
 
-GP training: `noise::`[`NoiseModel`](@ref), `θ_init`, `kernel`, `δ`, `δ_max`,
-`optimizer`, `backend`, `iterations`, `g_tol`, `show_trace`.
+GP training: `noise::`[`AbstractNoiseModel`](@ref), `init_params`, `kernel`, `jitter`, `max_jitter`,
+`optimizer`, `autodiff`, `iterations`, `g_tol`, `show_trace`.
 """
 function Decoder(
         embedding::Embedding,
         y::_Target;
         decode::Union{Nothing, _Rows} = nothing,
         correlate = nothing,
-        noise::NoiseModel = ImprovedMLHGP(),
+        noise::AbstractNoiseModel = ImprovedMLHGP(),
         transform = nothing,
-        θ_init::NamedTuple = NamedTuple(),
+        init_params::NamedTuple = NamedTuple(),
         kernel::Kernel = Matern52Kernel(),
-        δ::Real = 1.0e-9,
-        δ_max::Real = 1.0e-3,
+        jitter::Real = 1.0e-9,
+        max_jitter::Real = 1.0e-3,
         optimizer = nothing,
-        backend = nothing,
+        autodiff = nothing,
         iterations::Int = 1_000,
         g_tol::Union{Nothing, Real} = nothing,
         show_trace::Bool = false
 )
     _check_inherited_transform(transform, "Decoder")
     gp_kw = _gp_kw(;
-        θ_init, kernel, δ, δ_max, optimizer, backend, iterations, g_tol, show_trace)
+        init_params, kernel, jitter, max_jitter, optimizer, autodiff, iterations, g_tol, show_trace)
     enc = embedding.encoder
     decode = _rows_without_seasonal(decode, _vars_seasonal(enc), indim(enc), "decode")
     return Decoder(embedding.z, y; decode, correlate, noise,

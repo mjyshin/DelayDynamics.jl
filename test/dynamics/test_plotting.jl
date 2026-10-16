@@ -27,7 +27,7 @@ ribbons(rd) = [r for r in rd if haskey(r.plotattributes, :ribbon)]
             end
             @test sum(sum, band90.plotattributes[:ribbon]) >
                   sum(sum, band50.plotattributes[:ribbon])
-            @test med.plotattributes[:label] == "\$y_{$(sol.idxs[row])}\$"
+            @test med.plotattributes[:label] == "\$y_{$(sol.save_idxs[row])}\$"
         end
     end
 
@@ -52,11 +52,11 @@ ribbons(rd) = [r for r in rd if haskey(r.plotattributes, :ribbon)]
         @test_throws ArgumentError recipe(sol; var = :z, idxs = 3)
     end
 
-    @testset "DiscreteDelaySolution" begin
-        rd = recipe(sol[4])
+    @testset "DelaySolution" begin
+        rd = recipe(sol.u[4])
         @test length(rd) == 1
         @test rd[1].args[1] isa EnsembleDelaySolution
-        @test Array(rd[1].args[1].y) == Y[:, :, 4:4]
+        @test Array(rd[1].args[1]) == Y[:, :, 4:4]
     end
 
     @testset "Embedding" begin

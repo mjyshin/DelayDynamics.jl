@@ -1,25 +1,24 @@
 using DelayDynamics
-using DelayDynamics.DiffusionMaps: FixedBwDiffusionMap, VariableBwDiffusionMap
 using DelimitedFiles
 using LinearAlgebra
 using Statistics
 using Test
 
 # Numerical parity on a non-uniformly sampled Swiss roll, against BOTH reference
-# implementations at once: pyDiffMap 0.2.0.1 for `FixedBwDiffusionMap` and Tyrus Berry's
-# `VBDM.m` (Octave) for `VariableBwDiffusionMap`. See test/subpkg/fixtures/README.md for
+# implementations at once: pyDiffMap 0.2.0.1 for `FixedBandwidth` and Tyrus Berry's
+# `VBDM.m` (Octave) for `VariableBandwidth`. See test/subpkg/fixtures/README.md for
 # exactly how the fixture was produced, why no reference source is vendored into this repo,
 # and the measured agreement this file's tolerances are derived from.
 #
 # This is the same kind of fixture as the circle in `test_diffusion_maps_vbdm_parity.jl`,
 # on a harder manifold: d = 2 rather than 1, N = 1500 rather than 300, a 39× contrast in
-# sampling density per unit area, and — for the variable-bandwidth case — `ϵ`, `ϵ₀` and `d`
+# sampling density per unit area, and — for the variable-bandwidth case — `epsilon`, `ϵ₀` and `d`
 # all chosen by the *reference's* own BGH sweep rather than pinned to a known truth.
 #
 # METHODOLOGY (identical to the circle fixture's): recreate the same example manifold in
 # the reference language and in Julia, run both on identical inputs with **identical
 # neighbour semantics**, and compare the **physically meaningful** quantity at a **stated,
-# justified** tolerance. `ϵ` (and `d`, for the variable-bandwidth kernel) is pinned to the
+# justified** tolerance. `epsilon` (and `d`, for the variable-bandwidth kernel) is pinned to the
 # reference's own value on both sides, so the comparison isolates the kernel and
 # normalization recipe from bandwidth-selection differences; the automatic path is then
 # checked separately, at the end.
@@ -29,9 +28,9 @@ using Test
 # `(1-λ)/(1-λ₁)`. That check cannot catch the bug class this fixture exists for, and this
 # was measured, not assumed. Omitting the kernel self-loop `K(xᵢ,xᵢ) = 1` biases the
 # generator eigenvalues here by 45–58 % (fixed bandwidth) and 30 % (variable bandwidth),
-# but it is close to a *uniform rescale* of the spectrum, so it perturbs the O(ϵ)
-# finite-bandwidth bias in a way that partly cancels it at this ϵ. With the self-loop
-# omitted, `FixedBw` at α=1.0 produced μ ratios 1 : 4.12 : 9.40 : 16.90 — CLOSER to the
+# but it is close to a *uniform rescale* of the spectrum, so it perturbs the O(epsilon)
+# finite-bandwidth bias in a way that partly cancels it at this epsilon. With the self-loop
+# omitted, `FixedBandwidth` at alpha=1.0 produced μ ratios 1 : 4.12 : 9.40 : 16.90 — CLOSER to the
 # roll's analytic 1 : 4 : 9 : 16 than the correct code's 1 : 3.80 : 8.42 : 14.83, while
 # being 58 % wrong in absolute terms. Every ratio-, eigenvector-shape- or
 # embedding-geometry-based test passes on the buggy code, and one of them prefers it. Only
@@ -53,29 +52,30 @@ using Test
     # mistaken for tolerance, large enough to mask a later regression.
     k = 25
 
-    # Compare the GENERATOR eigenvalues μ = (λ-1)/ϵ, not λ itself. Every λ in this fixture
+    # Compare the GENERATOR eigenvalues μ = (λ-1)/epsilon, not λ itself. Every λ in this fixture
     # is within 4e-3 of 1, so a relative comparison on λ would report ~1e-4 agreement even
     # for an operator that is 50 % wrong — which is exactly how the missing-self-loop bias
     # survived several review passes. μ is the eigenvalue of the limiting generator, and
-    # since ϵ is pinned identically on both sides of every comparison below, relative error
+    # since epsilon is pinned identically on both sides of every comparison below, relative error
     # in μ is identical to relative error in the spectral gap (1-λ).
-    generator_evals(λ, ϵ) = (λ .- 1) ./ ϵ
+    generator_evals(λ, epsilon) = (λ .- 1) ./ epsilon
 
-    ## FixedBwDiffusionMap vs pyDiffMap ##
+    ## FixedBandwidth vs pyDiffMap ##
     #
-    # ϵ is PINNED at 1.0 on both sides: pyDiffMap's kernel is `exp(-d²/(4·eps_py))` and
-    # this package's is `exp(-d²/ϵ)`, so ϵ = 4·eps_py = 4·0.25. eps_py = 0.25 was chosen
+    # epsilon is PINNED at 1.0 on both sides: pyDiffMap's kernel is `exp(-d²/(4·eps_py))` and
+    # this package's is `exp(-d²/epsilon)`, so epsilon = 4·eps_py = 4·0.25. eps_py = 0.25 was chosen
     # (not auto-tuned) because pyDiffMap's own BGH picks a degenerate 2⁻⁴ on this dataset —
-    # see fixtures/README.md for the sweep. Both α values the two libraries share an
+    # see fixtures/README.md for the sweep. Both alpha values the two libraries share an
     # interpretation of are covered: 0.5 (Fokker-Planck, this package's default) and 1.0
     # (Laplace-Beltrami).
     ϵ_fixed = 1.0
-    @testset "FixedBwDiffusionMap vs pyDiffMap, α = $α" for α in (0.5, 1.0)
-        λ_ref = vec(readdlm(joinpath(dir, "swissroll_py_lambda_ref_a$(α).csv"), ','))
-        Ψ_ref = readdlm(joinpath(dir, "swissroll_py_psi_ref_a$(α).csv"), ',')
+    @testset "FixedBandwidth vs pyDiffMap, alpha = $alpha" for alpha in (0.5, 1.0)
+        λ_ref = vec(readdlm(joinpath(dir, "swissroll_py_lambda_ref_a$(alpha).csv"), ','))
+        Ψ_ref = readdlm(joinpath(dir, "swissroll_py_psi_ref_a$(alpha).csv"), ',')
 
-        model = fit(FixedBwDiffusionMap, X, r; n_neighbors = k, ϵ = ϵ_fixed, α = α, t = 1)
-        @test model.ϵ == ϵ_fixed
+        model = fit(DiffusionMap, X, r; bandwidth = FixedBandwidth(), n_neighbors = k,
+            epsilon = ϵ_fixed, alpha = alpha, t = 1)
+        @test model.epsilon == ϵ_fixed
 
         # Tolerance: this fixture is reproduced to 1.4e-11 relative on μ, so rtol = 1e-3
         # leaves ~10⁸× of headroom for k-d-tree tie-breaking and BLAS/eigensolver ordering
@@ -107,32 +107,32 @@ using Test
         end
     end
 
-    ## VariableBwDiffusionMap vs VBDM.m ##
+    ## VariableBandwidth vs VBDM.m ##
     #
-    # `VBDM.m` takes no ϵ argument (its header comment claims otherwise; VBDM.m:84-88
+    # `VBDM.m` takes no epsilon argument (its header comment claims otherwise; VBDM.m:84-88
     # always runs its own BGH sweep), and `dim` was deliberately omitted so it estimated
     # the intrinsic dimension itself. Both selected values are read OUT of the reference
     # and pinned INTO the Julia call here, which isolates the same thing pinning would.
     # Note `d_ref = 1.753`, not the roll's true 2: BGH underestimates on this sample, and
     # this testset asserts agreement with the REFERENCE, not with the truth — pinning the
     # true value would be comparing two different operators.
-    @testset "VariableBwDiffusionMap vs VBDM.m" begin
+    @testset "VariableBandwidth vs VBDM.m" begin
         λ_ref = vec(readdlm(joinpath(dir, "swissroll_vbdm_lambda_ref.csv"), ','))
         Ψ_ref = readdlm(joinpath(dir, "swissroll_vbdm_psi_ref.csv"), ',')
         ϵ_ref = 0.20306309908905909
         d_ref = 1.7526548018523764
         k0 = 8      # VBDM.m's k2 = 8; both use k0-1 = 7 genuine pilot neighbours
 
-        model = fit(VariableBwDiffusionMap, X, r;
-            n_neighbors = k, k0 = k0, ϵ = ϵ_ref, d = d_ref,
-            α = -d_ref / 4, β = -0.5, t = 1)
-        @test model.ϵ == ϵ_ref
-        @test model.d == d_ref
+        model = fit(DiffusionMap, X, r;
+            bandwidth = VariableBandwidth(; k0, d = d_ref, beta = -0.5),
+            n_neighbors = k, epsilon = ϵ_ref, alpha = -d_ref / 4, t = 1)
+        @test model.epsilon == ϵ_ref
+        @test model.bandwidth.d == d_ref
 
-        # `swissroll_vbdm_lambda_ref.csv` already stores VBDM.m:118's `^(1/ϵ)` rescaling
+        # `swissroll_vbdm_lambda_ref.csv` already stores VBDM.m:118's `^(1/epsilon)` rescaling
         # INVERTED back to the raw `1 + ϵμ` matrix-eigenvalue convention this package
         # returns; fit.jl deliberately does not replicate that rescaling (its Step 13
-        # comment), which at `1/ϵ ≈ 4.9` here would only amplify floating-point noise.
+        # comment), which at `1/epsilon ≈ 4.9` here would only amplify floating-point noise.
         # Measured agreement on μ: 5.6e-12 relative; the bias this must catch is 0.30.
         μ = generator_evals(model.λ, ϵ_ref)
         μ_ref = generator_evals(λ_ref, ϵ_ref)
@@ -153,16 +153,17 @@ using Test
     #
     # Nothing pinned. This is the only check anywhere of the automatic BGH path on a d = 2
     # manifold, and the only check of the pilot bandwidth `ϵ₀` against a reference at all
-    # (the circle fixture pins `d`, so its `α = -d/4` default is never exercised end to
-    # end). Tolerances are loose because both sides pick `ϵ` off a discrete `2^(-30:0.1:10)`
+    # (the circle fixture pins `d`, so its `alpha = -d/4` default is never exercised end to
+    # end). Tolerances are loose because both sides pick `epsilon` off a discrete `2^(-30:0.1:10)`
     # grid, where landing one grid point away is a 7 % move; the measured agreement is far
     # tighter than that (≤ 1e-13 relative on all three), so a failure here means a real
     # divergence in the sweep, not grid jitter.
-    @testset "auto-BGH against VBDM.m's own ϵ, ϵ₀ and d̂" begin
-        model_auto = fit(VariableBwDiffusionMap, X, r; n_neighbors = k, k0 = 8, β = -0.5)
-        @test isapprox(model_auto.ϵ, 0.20306309908905909; rtol = 0.1)     # measured 1e-15
-        @test isapprox(model_auto.ϵ0, 0.53588673126814723; rtol = 0.1)    # measured 2e-15
-        @test isapprox(model_auto.d, 1.7526548018523764; rtol = 0.05)     # measured 1e-13
-        @test isapprox(model_auto.α, -model_auto.d / 4)    # the α = -d/4 default, keyed off d̂
+    @testset "auto-BGH against VBDM.m's own epsilon, ϵ₀ and d̂" begin
+        model_auto = fit(DiffusionMap, X, r; n_neighbors = k,
+            bandwidth = VariableBandwidth(k0 = 8, beta = -0.5))
+        @test isapprox(model_auto.epsilon, 0.20306309908905909; rtol = 0.1)     # measured 1e-15
+        @test isapprox(model_auto.state.ϵ0, 0.53588673126814723; rtol = 0.1)    # measured 2e-15
+        @test isapprox(model_auto.bandwidth.d, 1.7526548018523764; rtol = 0.05)     # measured 1e-13
+        @test isapprox(model_auto.alpha, -model_auto.bandwidth.d / 4)    # the alpha = -d/4 default, keyed off d̂
     end
 end

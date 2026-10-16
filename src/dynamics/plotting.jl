@@ -2,7 +2,7 @@
 
 """
     plot(sol::EnsembleDelaySolution; kwargs...)
-    plot(sol::DiscreteDelaySolution; kwargs...)
+    plot(sol::DelaySolution; kwargs...)
 
 Plot recipe for a delay solution. Requires a plotting package that reads
 RecipesBase recipes (Plots.jl).
@@ -13,7 +13,7 @@ plot(sol; var=:y, idxs=nothing, t0=0, sig=(0.5, 0.9), samp=false,
 ```
 
 - `var`: `:y` (data) or `:z` (phase).
-- `idxs`: variables to plot. Under `:y`, entries of `sol.idxs` (default all); under `:z`, phase coordinates (default all).
+- `idxs`: variables to plot. Under `:y`, entries of `sol.save_idxs` (default all); under `:z`, phase coordinates (default all).
 - `t0`: offset added to the time axis; the solution is drawn at `t0 .+ sol.t`. `solve` already
   returns `sol.t` in `tspan` time.
 - `sig`: central interval levels drawn as nested quantile ribbons around a median line; `true` uses the default levels, `()` draws the median only, `false` neither.
@@ -21,7 +21,7 @@ plot(sol; var=:y, idxs=nothing, t0=0, sig=(0.5, 0.9), samp=false,
 - `transform`: elementwise map applied to every trajectory before the median and quantiles are taken. Solutions are already in raw units (see `Embedding`'s `transform`), so this is for display only, e.g. `log10`.
 
 Each variable gets the palette colour of its index, so the same variable has the same
-colour across plots with different `idxs`. A `DiscreteDelaySolution` is drawn as a
+colour across plots with different `idxs`. A `DelaySolution` is drawn as a
 one-trajectory ensemble.
 """
 @recipe function f(sol::EnsembleDelaySolution; var = :y, idxs = nothing, t0 = 0,
@@ -72,10 +72,9 @@ one-trajectory ensemble.
     end
 end
 
-@recipe function f(sol::DiscreteDelaySolution)
-    i = getfield(sol, :_i)
-    EnsembleDelaySolution(@view(getfield(sol, :_y)[:, :, i:i]),
-        @view(getfield(sol, :_z)[:, :, i:i]), sol.t, sol.idxs)
+@recipe function f(sol::DelaySolution)
+    as3(X) = reshape(permutedims(Matrix(X)), dimension(X), length(X), 1)
+    EnsembleDelaySolution(as3(sol.y), as3(sol.z), sol.t, sol.save_idxs)
 end
 
 """
@@ -191,12 +190,12 @@ end
 function _plot_vars(sol::EnsembleDelaySolution, var::Symbol, idxs)
     var in (:y, :z) || throw(ArgumentError("var must be :y or :z, got :$var"))
     if var === :y
-        names = isnothing(idxs) ? sol.idxs : [idxs...]
+        names = isnothing(idxs) ? sol.save_idxs : [idxs...]
         for i in names
-            i in sol.idxs ||
-                throw(ArgumentError("idxs entry $i not in sol.idxs = $(sol.idxs)"))
+            i in sol.save_idxs || throw(ArgumentError(
+                "idxs entry $i not in sol.save_idxs = $(sol.save_idxs)"))
         end
-        return _ydata(sol), [findfirst(==(i), sol.idxs) for i in names], names
+        return _ydata(sol), [findfirst(==(i), sol.save_idxs) for i in names], names
     end
     A = _zdata(sol)
     names = isnothing(idxs) ? collect(axes(A, 1)) : [idxs...]

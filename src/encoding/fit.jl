@@ -1,7 +1,7 @@
 ## Embedding ##
 
 """
-    Embedding{T<:AbstractFloat, Di, P}
+    Embedding{T<:AbstractFloat, Di, P, E, Z}
 
 A fitted encoder paired with its phase-space representation
 `z = predict(encoder, y)`.
@@ -13,6 +13,7 @@ A fitted encoder paired with its phase-space representation
 - `T`: floating-point element type.
 - `Di`: input (ambient) dimension — `indim(encoder)`.
 - `P`: phase-space dimension — `outdim(encoder)`.
+- `E`, `Z`: the concrete [`Encoder`](@ref) and `StateSpaceSet` types.
 
 # Fields
 - `encoder::Encoder{T}` — the fitted encoder pipeline
@@ -26,9 +27,9 @@ A fitted encoder paired with its phase-space representation
     `reduce_delay`/`reduce_phase` fitting, and comes out as a `NaN` phase coordinate in
     `z` — no out-of-sample extension is attempted on incomplete input.
 """
-struct Embedding{T <: AbstractFloat, Di, P}
-    encoder::Encoder{T}
-    z::StateSpaceSet{P, T}
+struct Embedding{T <: AbstractFloat, Di, P, E <: Encoder{T}, Z <: StateSpaceSet{P, T}}
+    encoder::E
+    z::Z
 
     function Embedding(
             encoder::Encoder{T},
@@ -40,7 +41,7 @@ struct Embedding{T <: AbstractFloat, Di, P}
             "z has dim $P but outdim(encoder) = $(outdim(encoder))"
         )
         )
-        return new{T, Di, P}(encoder, z)
+        return new{T, Di, P, typeof(encoder), typeof(z)}(encoder, z)
     end
 end
 
@@ -79,7 +80,7 @@ end
 # it. `_fit_std` itself lives in preproc/standardize.jl, shared with the propagator's
 # `extend_phase` fitting.
 
-## Reducer specs ##
+## AbstractReducer specs ##
 # SciML/MLJ-style spec objects selecting the dimensionality-reduction stage. Pass as
 # reduce_delay=…/reduce_phase=…; `nothing` skips the stage.
 #
@@ -87,13 +88,13 @@ end
 # also set inside `kwargs`, construction throws `ArgumentError`.
 
 """
-    Reducer
+    AbstractReducer
 
 Supertype for dimensionality-reduction specs: [`PCAReducer`](@ref),
-[`UMAPReducer`](@ref), [`DMapsReducer`](@ref), [`PaCMAPReducer`](@ref). `nothing` skips the
+[`UMAPReducer`](@ref), [`DiffusionMapReducer`](@ref), [`PaCMAPReducer`](@ref). `nothing` skips the
 reduction stage.
 """
-abstract type Reducer end
+abstract type AbstractReducer end
 
 # `names` is a field `Symbol`, or `field => downstream` when the field has a different
 # downstream keyword name (e.g. `:n_components => :maxoutdim`).
@@ -126,7 +127,7 @@ PCA reduction.
   pass `1` to allow a lower-dimensional output.
 - `kwargs`: forwarded to `MultivariateStats.fit(PCA, …)`.
 """
-struct PCAReducer <: Reducer
+struct PCAReducer <: AbstractReducer
     n_components::Union{Nothing, Int}
     pratio::Float64
     min_components::Int
@@ -157,13 +158,13 @@ Consensus-UMAP reduction.
   variance ratio `pratio`.
 - `n_neighbors`: k-NN graph size. `nothing` (default) defers to `UMAP.jl`'s
   own default (currently 15) — a fixed structure dial, not one that scales
-  with sample size (unlike [`DMapsReducer`](@ref)'s).
+  with sample size (unlike [`DiffusionMapReducer`](@ref)'s).
 - `n_embeddings`/`n_transforms`: stochasticity controls forwarded to
   `fit(ConsensusUMAP, …)` (independent UMAP fits consensused, and
   `transform` calls medianed per `predict`; see that docstring).
-- `kwargs`: forwarded to `fit(ConsensusUMAP, …)` (e.g. `metric`).
+- `kwargs`: forwarded to `fit(ConsensusUMAP, …)` (e.g. `consensus`, or UMAP's distance `metric`).
 """
-struct UMAPReducer <: Reducer
+struct UMAPReducer <: AbstractReducer
     n_components::Union{Nothing, Int}
     pratio::Float64
     n_neighbors::Union{Nothing, Int}
@@ -188,44 +189,45 @@ function UMAPReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Real
 end
 
 """
-    DMapsReducer(; n_components=nothing, pratio=0.9, n_neighbors=nothing,
-                kernel=VariableBandwidth(), min_components=2, kwargs=NamedTuple())
+    DiffusionMapReducer(; n_components=nothing, pratio=0.9, n_neighbors=nothing,
+                bandwidth=VariableBandwidth(), min_components=2, kwargs=NamedTuple())
 
 Diffusion-map reduction.
 
 - `n_components`, `pratio`, `min_components`: as in [`PCAReducer`](@ref).
-- `kernel`: the diffusion kernel ([`DiffusionKernel`](@ref)).
+- `bandwidth`: the kernel spec ([`AbstractBandwidth`](@ref)).
 - `n_neighbors`: k-NN graph size. `nothing` (default) defers to
   `DiffusionMaps.fit`'s own `ceil(√n)` default.
 - `kwargs`: forwarded to `fit(DiffusionMap, …)`.
 
-`n_components`/`pratio` is not the same thing as `VariableBwDiffusionMap`'s
-`d` (forwarded via `kwargs`). `d` is a *local* intrinsic-dimension estimate
+`n_components`/`pratio` is not the same thing as [`VariableBandwidth`](@ref)'s
+`d`. `d` is a *local* intrinsic-dimension estimate
 that sets the kernel's bandwidth-normalization exponents; `n_components` is
 a *global* truncation choice, how many of the operator's eigenvectors to
 keep. `n_components ≥ ⌈d⌉` is a sensible floor, but `n_components >> d` is
 normal for forecasting.
 """
-struct DMapsReducer <: Reducer
+struct DiffusionMapReducer{B <: AbstractBandwidth} <: AbstractReducer
     n_components::Union{Nothing, Int}
     pratio::Float64
     n_neighbors::Union{Nothing, Int}
-    kernel::DiffusionKernel
+    bandwidth::B
     min_components::Int
     kwargs::NamedTuple
 end
-function DMapsReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Real = 0.9,
+function DiffusionMapReducer(;
+        n_components::Union{Nothing, Int} = nothing, pratio::Real = 0.9,
         n_neighbors::Union{Nothing, Int} = nothing,
-        kernel::Union{Nothing, DiffusionKernel} = nothing,
+        bandwidth::Union{Nothing, AbstractBandwidth} = nothing,
         min_components::Int = 2, kwargs::NamedTuple = NamedTuple())
     min_components ≥ 1 ||
         throw(ArgumentError("min_components must be ≥ 1, got $min_components"))
     explicit = Tuple(n
-    for (n, v) in ((:n_neighbors, n_neighbors), (:kernel, kernel))
+    for (n, v) in ((:n_neighbors, n_neighbors), (:bandwidth, bandwidth))
     if v !== nothing)
     _check_no_kwargs_overlap(kwargs, explicit...)
-    DMapsReducer(n_components, Float64(pratio), n_neighbors,
-        something(kernel, VariableBandwidth()), min_components, kwargs)
+    DiffusionMapReducer(n_components, Float64(pratio), n_neighbors,
+        something(bandwidth, VariableBandwidth()), min_components, kwargs)
 end
 
 """
@@ -236,7 +238,7 @@ Consensus-PaCMAP reduction (`fit(ConsensusPaCMAP, …)`).
 
 - `n_components`, `pratio`, `min_components`: as in [`PCAReducer`](@ref) — if
   `n_components` is `nothing`, it's estimated from a preliminary PCA at variance ratio
-  `pratio`, same as [`UMAPReducer`](@ref)/[`DMapsReducer`](@ref) (`PaCMAPs.fit`'s own
+  `pratio`, same as [`UMAPReducer`](@ref)/[`DiffusionMapReducer`](@ref) (`PaCMAPs.fit`'s own
   `n_components=2` default is not used here).
 - `n_neighbors`: k-NN pair count. `nothing` (default) defers to `PaCMAPs.fit`'s own default
   (`10`, unconditionally — *not* the size-adaptive rule `PaCMAPs.fit(...; n_neighbors=
@@ -248,7 +250,7 @@ Consensus-PaCMAP reduction (`fit(ConsensusPaCMAP, …)`).
   [`UMAPReducer`](@ref)) since `PaCMAPs.predict` is deterministic — see `ConsensusPaCMAP`'s
   docstring.
 - `kwargs`: forwarded to `fit(ConsensusPaCMAP, …)` (e.g. `MN_ratio`, `FP_ratio`, `lr`,
-  `num_iters`, `apply_pca`, `metric`).
+  `num_iters`, `apply_pca`, `consensus`).
 
 PaCMAP has no closed-form out-of-sample map — `predict` on new points re-optimizes a small
 Adam loop against the frozen training embedding (see `PaCMAPs.predict`'s docstring). This is
@@ -258,7 +260,7 @@ number of *new* points only, not the training set size, and it carries none of
 allocate fresh state per call, so `uses_umap` does not need to, and does not, cover this
 reducer — see that function's docstring).
 """
-struct PaCMAPReducer <: Reducer
+struct PaCMAPReducer <: AbstractReducer
     n_components::Union{Nothing, Int}
     pratio::Float64
     n_neighbors::Union{Nothing, Int}
@@ -283,7 +285,7 @@ end
 # PCA keyword bundle: `maxoutdim = n_components` with `pratio = 1.0` (`fit(PCA, ...)` applies
 # 0.99 otherwise), else `pratio`. `pratio = 1.0` still stops at the numerical rank;
 # `_fit_one_reducer` warns when that is below `n_components`.
-function _pca_kw(spec::Reducer)
+function _pca_kw(spec::AbstractReducer)
     kw = spec.kwargs
     if spec.n_components === nothing
         haskey(kw, :pratio) || (kw = (; kw..., pratio = spec.pratio))
@@ -295,8 +297,8 @@ function _pca_kw(spec::Reducer)
 end
 
 # Floor a selected component count to `spec.min_components`, `@warn`ing when it kicks
-# in. Shared by `_reducer_nc` (UMAP/DMaps) and `_fit_one_reducer(::PCAReducer)`.
-function _floor_nc(spec::Reducer, nc::Int, available::Int)
+# in. Shared by `_reducer_nc` (UMAP/DiffusionMap) and `_fit_one_reducer(::PCAReducer)`.
+function _floor_nc(spec::AbstractReducer, nc::Int, available::Int)
     nc ≥ spec.min_components && return nc
     cap = min(spec.min_components, available)
     @warn "$(nameof(typeof(spec))) selected $nc component(s) " *
@@ -308,13 +310,13 @@ function _floor_nc(spec::Reducer, nc::Int, available::Int)
     return cap
 end
 
-# Output dimension for UMAP/DMaps: explicit n_components, else a preliminary PCA estimate,
+# Output dimension for UMAP/DiffusionMap: explicit n_components, else a preliminary PCA estimate,
 # floored to spec.min_components.
 #
 # Do not replace `fit(PCA, ...)` below with a hand-rolled eigvals-only cutoff — tried and
 # reverted (no speedup at this domain's block sizes; re-derived an unexported
 # MultivariateStats cutoff that could drift from a future release).
-function _reducer_nc(spec::Reducer, B)
+function _reducer_nc(spec::AbstractReducer, B)
     nc = spec.n_components === nothing ?
          size(MultivariateStats.fit(MultivariateStats.PCA, B; pratio = spec.pratio), 2) :
          spec.n_components
@@ -340,7 +342,7 @@ function _fit_one_reducer(spec::PCAReducer, B)
     end
     return M
 end
-function _nn_kw(spec::Reducer)
+function _nn_kw(spec::AbstractReducer)
     spec.n_neighbors === nothing ? (;) : (; n_neighbors = spec.n_neighbors)
 end
 
@@ -349,8 +351,9 @@ function _fit_one_reducer(spec::UMAPReducer, B)
         _nn_kw(spec)..., n_embeddings = spec.n_embeddings, n_transforms = spec.n_transforms,
         spec.kwargs...)
 end
-function _fit_one_reducer(spec::DMapsReducer, B)
-    MultivariateStats.fit(DiffusionMap, B, _reducer_nc(spec, B); kernel = spec.kernel,
+function _fit_one_reducer(spec::DiffusionMapReducer, B)
+    MultivariateStats.fit(
+        DiffusionMap, B, _reducer_nc(spec, B); bandwidth = spec.bandwidth,
         _nn_kw(spec)..., spec.kwargs...)
 end
 function _fit_one_reducer(spec::PaCMAPReducer, B)
@@ -379,7 +382,7 @@ function _fit_delay_reducer(
         X::AbstractMatrix{T},
         vars::Vector{Int},
         d::Vector{Int},
-        specs::Vector{<:Reducer},
+        specs::Vector{<:AbstractReducer},
         seasonal::AbstractDict{Int} = Dict{Int, SeasonalFeatures{T}}()
 ) where {T <: AbstractFloat}
     if isempty(vars) && isempty(seasonal)
@@ -409,13 +412,13 @@ variables fall through to `pos_passthrough`. Returns `NoStage`/`Z_in` unchanged
 if every group degenerates.
 """
 function _fit_phase_reducer(
-        Z_in::AbstractMatrix{T}, specs::Vector{<:Reducer},
+        Z_in::AbstractMatrix{T}, specs::Vector{<:AbstractReducer},
         vars_reduced_phase::Vector{Vector{Int}}, spans::Vector{UnitRange{Int}}, dim_data::Int
 ) where {T <: AbstractFloat}
     n = size(Z_in, 2)
     kept_pos = Vector{UnitRange{Int}}[]
     kept_vars = Vector{Int}[]
-    kept_specs = Reducer[]
+    kept_specs = AbstractReducer[]
     claimed = Int[]
     for (k, g) in enumerate(vars_reduced_phase)
         pos = _merge_var_ranges(spans, g)
@@ -540,14 +543,14 @@ function _normalise_phase_groups(rows, dim_data::Int)
 end
 
 """
-    _normalise_phase_reducers(reducer, n_groups) -> Vector{<:Reducer}
+    _normalise_phase_reducers(reducer, n_groups) -> Vector{<:AbstractReducer}
 
-Pair the parsed `reduce_phase` reducer(s) with `n_groups` groups. A scalar `Reducer` broadcasts
-to every group; a `Vector{<:Reducer}` must match `n_groups` and pairs
+Pair the parsed `reduce_phase` reducer(s) with `n_groups` groups. A scalar `AbstractReducer` broadcasts
+to every group; a `Vector{<:AbstractReducer}` must match `n_groups` and pairs
 positionally.
 """
-_normalise_phase_reducers(spec::Reducer, n_groups::Int) = fill(spec, n_groups)
-function _normalise_phase_reducers(specs::AbstractVector{<:Reducer}, n_groups::Int)
+_normalise_phase_reducers(spec::AbstractReducer, n_groups::Int) = fill(spec, n_groups)
+function _normalise_phase_reducers(specs::AbstractVector{<:AbstractReducer}, n_groups::Int)
     length(specs) == n_groups || throw(DimensionMismatch(
         "reduce_phase has $(length(specs)) reducers but specifies " *
         "$n_groups group(s)"))
@@ -555,14 +558,14 @@ function _normalise_phase_reducers(specs::AbstractVector{<:Reducer}, n_groups::I
 end
 
 """
-    _normalise_delay_reducers(reducer, n) -> Vector{<:Reducer}
+    _normalise_delay_reducers(reducer, n) -> Vector{<:AbstractReducer}
 
 Pair the parsed `reduce_delay` reducer(s) with `n` rows (no grouping, unlike
 [`_normalise_phase_reducers`](@ref)). A scalar broadcasts; a `Vector` (sorted by row by
 `_split_reduce_delay`) must match `n` and pairs positionally.
 """
-_normalise_delay_reducers(spec::Reducer, n::Int) = fill(spec, n)
-function _normalise_delay_reducers(specs::AbstractVector{<:Reducer}, n::Int)
+_normalise_delay_reducers(spec::AbstractReducer, n::Int) = fill(spec, n)
+function _normalise_delay_reducers(specs::AbstractVector{<:AbstractReducer}, n::Int)
     length(specs) == n || throw(DimensionMismatch(
         "reduce_delay has $(length(specs)) reducers but specifies " *
         "$n variable(s)"))
@@ -574,24 +577,24 @@ end
 # rows and pairs one reducer with each variable (delay) or group (phase).
 
 function _split_reduce_delay(x)
-    _parse_rowspec(x, Reducer, "reduce_delay", "reducer", PCAReducer(),
+    _parse_rowspec(x, AbstractReducer, "reduce_delay", "reducer", PCAReducer(),
         "reduce_delay reduces each delayed row on its own, so it takes a flat list of " *
         "rows; to pool rows, use `reduce_phase`")
 end
 
 _split_reduce_phase(::Nothing) = (nothing, nothing)
-_split_reduce_phase(r::Reducer) = (r, nothing)
+_split_reduce_phase(r::AbstractReducer) = (r, nothing)
 _split_reduce_phase(rows::_Rows) = isempty(rows) ? (nothing, nothing) : (PCAReducer(), rows)
-_split_reduce_phase(p::Pair{<:AbstractVector, <:Reducer}) = (p.second, p.first)
-_split_reduce_phase(p::Pair{Int, <:Reducer}) = (p.second, p.first)
+_split_reduce_phase(p::Pair{<:AbstractVector, <:AbstractReducer}) = (p.second, p.first)
+_split_reduce_phase(p::Pair{Int, <:AbstractReducer}) = (p.second, p.first)
 function _split_reduce_phase(v::AbstractVector)
     isempty(v) && return (nothing, nothing)
-    groups, reducers = Vector{Int}[], Reducer[]
+    groups, reducers = Vector{Int}[], AbstractReducer[]
     for e in v
         if e isa _Rows
             push!(groups, e isa Int ? [e] : collect(e))
             push!(reducers, PCAReducer())
-        elseif e isa Pair{<:_Rows, <:Reducer}
+        elseif e isa Pair{<:_Rows, <:AbstractReducer}
             push!(groups, e.first isa Int ? [e.first] : collect(e.first))
             push!(reducers, e.second)
         elseif e isa Pair
@@ -655,12 +658,12 @@ delay embedding entirely (`n′ = N`).
 ## Reduction keywords
 
 `reduce_delay` and `reduce_phase` each take `nothing` (stage off), a reducer spec
-([`PCAReducer`](@ref)/[`UMAPReducer`](@ref)/[`DMapsReducer`](@ref)/[`PaCMAPReducer`](@ref)),
+([`PCAReducer`](@ref)/[`UMAPReducer`](@ref)/[`DiffusionMapReducer`](@ref)/[`PaCMAPReducer`](@ref)),
 rows, or `rows => reducer` pairs. Rows given without a reducer use `PCAReducer()`.
 
 | Value | `reduce_delay` | `reduce_phase` |
 |---|---|---|
-| `r::Reducer` | every delayed row, each with `r` | every row, one group, with `r` |
+| `r::AbstractReducer` | every delayed row, each with `r` | every row, one group, with `r` |
 | `rows` (flat `Int`s) | those rows, each with `PCAReducer()` | one group, `PCAReducer()` |
 | `rows => r` | those rows, each with `r` | one group (flat `rows`) or several groups sharing `r` (nested `rows`) |
 | a vector of entries | each `Int` or `rows => r` entry, per row | each entry is a group (`Int`, rows, or `group => r`) |
@@ -749,7 +752,7 @@ function _fit_embedding(
         throw(ArgumentError("reduce_delay: Seasonal clock row(s) " *
                             "$(intersect(rows_delay, vars_seasonal)) take no delay reducer"))
     specs_delay, vars_reduced_delay = _parse_reduce_delay(reduce_delay, d_vec)
-    isnothing(specs_delay) && (specs_delay = Reducer[])
+    isnothing(specs_delay) && (specs_delay = AbstractReducer[])
 
     a0 = _fit_transf(Y, transform; bound)
     s0, Y_std = _fit_std(_forward(a0, Y))

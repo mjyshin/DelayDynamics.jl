@@ -1,17 +1,12 @@
 ## Independent ##
-#
-# All delegate to the inner SO models. Each model returns a Vector{T} (length N)
-# for mean/var/rand. stack(...; dims=1) assembles these into a D×N matrix.
-#
-# Shared helpers avoid repeating the stack logic across the three Independent types.
+
+const _FiniteIndependentGP = FiniteMOGP{<:AbstractFloat, <:IndependentMOGP}
 
 function _indep_mean(fgp::FiniteMOGP)
     stack(mean(m(ColVecs(fgp.X))) for m in fgp.gp.models; dims = 1)
 end
 function _indep_var(fgp::FiniteMOGP)
-    # AbstractGPs computes posterior var as diag(K) - diag(A'A). This can dip
-    # slightly below zero from floating-point roundoff (worse in Float32).
-    # That would otherwise blow up sqrt() downstream in std()/marginals().
+    # Floor roundoff negatives of diag(K) - diag(A'A) (worse in Float32) before any `sqrt`
     stack(begin
               v = var(m(ColVecs(fgp.X)))
               max.(zero(eltype(v)), v)
@@ -25,10 +20,10 @@ function _indep_mean_and_var(fgp::FiniteMOGP)
 end
 function _indep_rand(rng::Random.AbstractRNG, fgp::FiniteMOGP)
     T = eltype(fgp.X)
-    δ_max = T(default_sample_δmax)
+    max_jitter = T(default_sample_δmax)
     stack(
         begin
-            samp, δ_used = _fit_with_jitter(zero(T), δ_max) do δ_curr
+            samp, δ_used = _fit_with_jitter(zero(T), max_jitter) do δ_curr
                 rand(rng, m(ColVecs(fgp.X), δ_curr))
             end
             δ_used > 0 &&
@@ -39,31 +34,9 @@ function _indep_rand(rng::Random.AbstractRNG, fgp::FiniteMOGP)
     )
 end
 
-function Statistics.mean(fgp::FiniteMOGP{
-        T, P, D, <:IndependentHomoscedasticGP}) where {T, P, D}
-    _indep_mean(fgp)
-end
-function Statistics.mean(fgp::FiniteMOGP{T, P, D, <:IndependentMLHGP}) where {T, P, D}
-    _indep_mean(fgp)
-end
-function Statistics.mean(fgp::FiniteMOGP{
-        T, P, D, <:IndependentImprovedMLHGP}) where {T, P, D}
-    _indep_mean(fgp)
-end
+Statistics.mean(fgp::_FiniteIndependentGP) = _indep_mean(fgp)
+Statistics.var(fgp::_FiniteIndependentGP) = _indep_var(fgp)
 
-function Statistics.var(fgp::FiniteMOGP{
-        T, P, D, <:IndependentHomoscedasticGP}) where {T, P, D}
-    _indep_var(fgp)
-end
-function Statistics.var(fgp::FiniteMOGP{T, P, D, <:IndependentMLHGP}) where {T, P, D}
-    _indep_var(fgp)
-end
-function Statistics.var(fgp::FiniteMOGP{
-        T, P, D, <:IndependentImprovedMLHGP}) where {T, P, D}
-    _indep_var(fgp)
-end
-
-# cov for Independent types: diagonal D×D×N tensor (outputs are uncorrelated).
 _indep_cov(fgp::FiniteMOGP) = _diag_cov(Statistics.var(fgp))
 function _diag_cov(σ²::AbstractMatrix{T}) where {T}
     D, N = size(σ²)
@@ -74,42 +47,10 @@ function _diag_cov(σ²::AbstractMatrix{T}) where {T}
     end
     return Σ
 end
-function Statistics.cov(fgp::FiniteMOGP{
-        T, P, D, <:IndependentHomoscedasticGP}) where {T, P, D}
-    _indep_cov(fgp)
-end
-function Statistics.cov(fgp::FiniteMOGP{T, P, D, <:IndependentMLHGP}) where {T, P, D}
-    _indep_cov(fgp)
-end
-function Statistics.cov(fgp::FiniteMOGP{
-        T, P, D, <:IndependentImprovedMLHGP}) where {T, P, D}
-    _indep_cov(fgp)
-end
+Statistics.cov(fgp::_FiniteIndependentGP) = _indep_cov(fgp)
+Random.rand(rng::Random.AbstractRNG, fgp::_FiniteIndependentGP) = _indep_rand(rng, fgp)
 
-function Random.rand(rng::Random.AbstractRNG,
-        fgp::FiniteMOGP{T, P, D, <:IndependentHomoscedasticGP}) where {T, P, D}
-    _indep_rand(rng, fgp)
-end
-function Random.rand(rng::Random.AbstractRNG, fgp::FiniteMOGP{
-        T, P, D, <:IndependentMLHGP}) where {T, P, D}
-    _indep_rand(rng, fgp)
-end
-function Random.rand(rng::Random.AbstractRNG,
-        fgp::FiniteMOGP{T, P, D, <:IndependentImprovedMLHGP}) where {T, P, D}
-    _indep_rand(rng, fgp)
-end
-
-# std, mean_and_var, mean_and_std use the same expression for all FiniteMOGP types.
-# They delegate to mean/var (or mean_and_var), which dispatch correctly per concrete type.
-# mean_and_std routes through mean_and_var (rather than calling mean/std separately) so
-# that any per-type mean_and_var override benefits mean_and_std too.
-#
-# mean_and_var/mean_and_std are NOT given a single bare `fgp::FiniteMOGP` fallback here
-# (unlike std) — FiniteMOGP's own T/P/D parameters aren't structurally tied to the
-# wrapped GP's own T/P/D, so a bare fallback genuinely conflicts (MethodError: ambiguous)
-# with the per-type mean_and_var overrides below, even though one is clearly meant to be
-# more specific. Each concrete type gets its own explicit method instead, matching the
-# style already used for mean/var/cov throughout this file.
+# Each GP type defines its own `mean_and_var`; `std` and `mean_and_std` build on it.
 Statistics.std(fgp::FiniteMOGP) = sqrt.(Statistics.var(fgp))
 
 """
@@ -124,27 +65,15 @@ function StatsBase.mean_and_std(fgp::FiniteMOGP)
     return μ, sqrt.(σ²)
 end
 
-function StatsBase.mean_and_var(fgp::FiniteMOGP{
-        T, P, D, <:IndependentHomoscedasticGP}) where {T, P, D}
-    _indep_mean_and_var(fgp)
-end
-function StatsBase.mean_and_var(fgp::FiniteMOGP{
-        T, P, D, <:IndependentMLHGP}) where {T, P, D}
-    _indep_mean_and_var(fgp)
-end
-function StatsBase.mean_and_var(fgp::FiniteMOGP{
-        T, P, D, <:IndependentImprovedMLHGP}) where {T, P, D}
-    _indep_mean_and_var(fgp)
-end
+StatsBase.mean_and_var(fgp::_FiniteIndependentGP) = _indep_mean_and_var(fgp)
 
-function StatsBase.mean_and_cov(fgp::FiniteMOGP{
-        T, P, D, <:_IndependentMOGP}) where {T, P, D}
+function StatsBase.mean_and_cov(fgp::_FiniteIndependentGP)
     μ, σ² = _indep_mean_and_var(fgp)
     return μ, _diag_cov(σ²)
 end
 
 # At a single point every MO type's `rand` is Gaussian with its own `mean_and_cov`.
-function _point_dists(gp::MOGaussianProcess, X::AbstractMatrix)
+function _point_dists(gp::_MultiOutputGP, X::AbstractMatrix)
     μ, Σ = mean_and_cov(gp(X))
     T = eltype(μ)
     return [first(_fit_with_jitter(zero(T), T(default_sample_δmax)) do δ_curr
@@ -154,23 +83,20 @@ end
 
 _point_marginals(d::MvNormal) = Normal.(mean(d), sqrt.(var(d)))
 
-# MO single-point marginals: mirror of `(gp::SOGaussianProcess)(x) → Normal`.
-# Assumes the FiniteMOGP was created with a single query point (N=1).
-function AbstractGPs.marginals(fgp::FiniteMOGP{T, P, D}) where {T, P, D}
+# Per-output marginals at a single query point (N = 1), as the single-output `gp(x) → Normal`
+function AbstractGPs.marginals(fgp::FiniteMOGP)
     let (μ, σ) = mean_and_std(fgp)
-        [Normal(μ[d, 1], σ[d, 1]) for d in 1:D]
+        [Normal(μ[d, 1], σ[d, 1]) for d in 1:outdim(fgp)]
     end
 end
 
 ## ResidualCopula / ResidualPCA ##
-#
 # Both add coupled noise ϵ(x) ⊙ ξ to the independent signal posteriors of `base`:
 # ξ = Φ⁻¹(U), U ~ copula, or ξ = W s(x) + δ. Copula marginals equal `base`'s.
 
-const _FiniteScaledGP{T, P, D} = FiniteMOGP{T, P, D,
-    <:Union{ResidualCopulaGP, ResidualPCAGP}}
-const _FiniteCopulaGP{T, P, D} = FiniteMOGP{T, P, D, <:ResidualCopulaGP}
-const _FiniteResidualPCAGP{T, P, D} = FiniteMOGP{T, P, D, <:ResidualPCAGP}
+const _FiniteScaledGP{T} = FiniteMOGP{T, <:Union{ResidualCopulaGP, ResidualPCAGP}}
+const _FiniteCopulaGP{T} = FiniteMOGP{T, <:ResidualCopulaGP}
+const _FiniteResidualPCAGP{T} = FiniteMOGP{T, <:ResidualPCAGP}
 
 _base_fgp(fgp::_FiniteScaledGP) = FiniteMOGP(fgp.gp.base, fgp.X)
 
@@ -182,7 +108,7 @@ StatsBase.mean_and_var(fgp::_FiniteCopulaGP) = mean_and_var(_base_fgp(fgp))
 function _base_parts(fgp::_FiniteScaledGP{T}) where {T}
     X = ColVecs(fgp.X)
     ms = fgp.gp.base.models
-    fs = [mean_and_var(_signal_post(m)(X, zero(T))) for m in ms]
+    fs = [mean_and_var(latent(m)(X, zero(T))) for m in ms]
     μ = stack(first.(fs); dims = 1)
     σ²_f = max.(zero(T), stack(last.(fs); dims = 1))
     ϵ² = stack(_noise_var(m, X) for m in ms; dims = 1)
@@ -214,7 +140,7 @@ function _signal_draws_and_scale(rng::Random.AbstractRNG, fgp::_FiniteScaledGP{T
     # Same jitter-escalation mechanism as `_indep_rand`, on the noiseless signal posterior.
     F = stack(
         first(_fit_with_jitter(T(1e-10), T(default_epistemic_δmax)) do δ_curr
-            rand(rng, _signal_post(m)(X, δ_curr))
+            rand(rng, latent(m)(X, δ_curr))
         end) for m in ms; dims = 1)
     return F, sqrt.(stack(_noise_var(m, X) for m in ms; dims = 1))
 end
@@ -231,14 +157,6 @@ struct _CopulaPointDist{T, C} <: Sampleable{Multivariate, Continuous}
     σ_f::Vector{T}
     ϵ::Vector{T}
     copula::C
-end
-
-# Promote to a common element type: Matern kernels currently return Float64 for a Float32
-# GP's signal parts, while its noise part stays Float32 (see test_float32.jl's
-# @test_broken)
-function _CopulaPointDist(μ::Vector, σ_f::Vector, ϵ::Vector, copula)
-    T = promote_type(eltype(μ), eltype(σ_f), eltype(ϵ))
-    return _CopulaPointDist{T, typeof(copula)}(T.(μ), T.(σ_f), T.(ϵ), copula)
 end
 
 Base.length(d::_CopulaPointDist) = length(d.μ)
@@ -268,14 +186,13 @@ function _pc_var(gp::ResidualPCAGP, X)
     end
     return σ²
 end
-function _pc_model_var(gp::ResidualPCAGP{T, P, D, <:IndependentImprovedMLHGP}, m,
-        X) where {T, P, D}
-    v = first(gp.base.models).v
-    _as_eltype(T, moment_to_noise_var(mean(m.ρ(X)), v, T(correction_factor(v))))
+_pc_model_var(gp::ResidualPCAGP, m, X) = _pc_model_var(first(gp.base.models), m, X)
+function _pc_model_var(
+        base_model::HeteroscedasticGP{T, P, ImprovedMLHGP}, m, X) where {T, P}
+    v = base_model.spec.v
+    moment_to_noise_var(mean(m.ρ(X)), v, T(correction_factor(v)))
 end
-function _pc_model_var(::ResidualPCAGP{T, P, D, <:IndependentMLHGP}, m, X) where {T, P, D}
-    _noise_var(m, X)
-end
+_pc_model_var(::HeteroscedasticGP{T, P, MLHGP}, m, X) where {T, P} = _noise_var(m, X)
 
 # Unnormalized shock factor: ξ ∝ W s + W_res r has covariance M(x) = W diag(σ²) Wᵀ + W_res W_resᵀ;
 # returns σ_z (K×N) and the per-output scale sqrt(diag M) (D×N) that turns M into R(x)

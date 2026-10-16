@@ -1,83 +1,58 @@
-## GP I/O — top-level router ##
+## GP I/O — load_gp ##
 #
-# `save_gp` methods live next to each concrete type (single/io.jl for SO,
-# multi/io.jl for MO); this file holds only the single `load_gp` dispatcher,
-# which reads the `kind` tag written by whichever `save_gp` produced the file
-# and routes to the matching reconstruction path.
+# `save_gp` methods live in single/io.jl and multi/io.jl. `load_gp` reads format 2 and the
+# format-1 files written before the type restructure.
 
 """
-    load_gp(path::AbstractString) -> GaussianProcess
+    load_gp(path::AbstractString) -> AbstractPredictiveGP
 
-Inverse of `save_gp`. Reconstructs any GP type from a JLD2 file.
+Rebuild a GP saved by [`save_gp`](@ref), in the current or the previous file format.
 """
 function load_gp(path::AbstractString)
     return JLD2.jldopen(path, "r") do f
         format = f["format"]
-        format == _GP_FORMAT_VERSION || throw(
-            ArgumentError(
-            "Unsupported GP serialization format $format (expected $_GP_FORMAT_VERSION)"
-        )
-        )
-        kind = f["kind"]
-        T = f["T"]
-        P = f["P"]
-
-        if kind === :homoscedastic
-            θ = f["θ"]
-            X = f["X"]
-            y = f["y"]
-            lml = f["lml"]
-            k = f["kernel"]
-            ρ = build_post(k, θ, ColVecs(X), y, 0)
-            return SOHomoscedasticGP{T, P}(ρ, θ, T(lml), k, X, y)
-
-        elseif kind === :improved_mlhgp
-            θ_t = f["θ_signal"]
-            X_t = f["X_signal"]
-            y_t = f["y_signal"]
-            lml_t = f["lml_signal"]
-            k_t = f["kernel_signal"]
-            θ_n = f["θ_noise"]
-            X_n = f["X_noise"]
-            y_n = f["y_noise"]
-            lml_n = f["lml_noise"]
-            k_n = f["kernel_noise"]
-            v = f["v"]
-            ρ_t = build_het_post(k_t, θ_t, ColVecs(X_t), y_t, 0)
-            signal = SOHomoscedasticGP{T, P}(ρ_t, θ_t, T(lml_t), k_t, X_t, y_t)
-            ρ_n = build_post(k_n, θ_n, ColVecs(X_n), y_n, 0)
-            noise = SOHomoscedasticGP{T, P}(ρ_n, θ_n, T(lml_n), k_n, X_n, y_n)
-            return SOImprovedMLHGP(signal, noise, v)
-
-        elseif kind === :mlhgp
-            θ_t = f["θ_signal"]
-            X_t = f["X_signal"]
-            y_t = f["y_signal"]
-            lml_t = f["lml_signal"]
-            k_t = f["kernel_signal"]
-            θ_n = f["θ_noise"]
-            X_n = f["X_noise"]
-            y_n = f["y_noise"]
-            lml_n = f["lml_noise"]
-            k_n = f["kernel_noise"]
-            ρ_t = build_het_post(k_t, θ_t, ColVecs(X_t), y_t, 0)
-            signal = SOHomoscedasticGP{T, P}(ρ_t, θ_t, T(lml_t), k_t, X_t, y_t)
-            ρ_n = build_post(k_n, θ_n, ColVecs(X_n), y_n, 0)
-            noise = SOHomoscedasticGP{T, P}(ρ_n, θ_n, T(lml_n), k_n, X_n, y_n)
-            return SOMLHGP(signal, noise)
-
-        elseif kind === :indep_homoscedastic || kind === :indep_improved_mlhgp ||
-               kind === :indep_mlhgp
-            return _load_independent_mo(kind, T, P, f["D"], f)
-
-        elseif kind === :residual_copula
-            return _load_residual_copula_mo(T, P, f)
-
-        elseif kind === :residual_pca
-            return _load_residual_pca_gp(T, P, f)
-
-        else
-            throw(ArgumentError("Unknown GP kind: $kind"))
-        end
+        kind, T, P = f["kind"], f["T"], f["P"]
+        format == _GP_FORMAT_VERSION && return _load_v2(kind, T, P, f)
+        format == 1 && return _load_v1(kind, T, P, f)
+        throw(ArgumentError(
+            "Unsupported GP serialization format $format (expected 1 or $_GP_FORMAT_VERSION)"))
     end
+end
+
+function _load_v2(kind, T, P, f)
+    kind === :single && return _load_model(T, P, f, "gp_")
+    base = IndependentMOGP([_load_model(T, P, f, "m$(d)_") for d in 1:f["D"]])
+    kind === :independent && return base
+    kind === :residual_copula && return _load_copula(base, f)
+    kind === :residual_pca &&
+        return _load_pca(base, [_load_model(T, P, f, "pc$(k)_") for k in 1:f["n_pcs"]], f)
+    throw(ArgumentError("Unknown GP kind: $kind"))
+end
+
+# Format-1 kinds of an Independent* GP's models, and of a ResidualPCAGP's PC models by base kind
+const _V1_MODEL_KIND = Dict(:indep_homoscedastic => :homoscedastic,
+    :indep_mlhgp => :mlhgp, :indep_improved_mlhgp => :improved_mlhgp)
+const _V1_PC_KIND = Dict(:indep_homoscedastic => :homoscedastic,
+    :indep_mlhgp => :mlhgp, :indep_improved_mlhgp => :homoscedastic)
+
+function _load_v1(kind, T, P, f)
+    kind in (:homoscedastic, :mlhgp, :improved_mlhgp) &&
+        return _load_v1_model(kind, T, P, f, "")
+    base_kind = kind in (:residual_copula, :residual_pca) ? f["base_kind"] : kind
+    haskey(_V1_MODEL_KIND, base_kind) || throw(ArgumentError("Unknown GP kind: $kind"))
+    base = IndependentMOGP([_load_v1_model(_V1_MODEL_KIND[base_kind], T, P, f, "m$(d)_")
+                            for d in 1:f["D"]])
+    kind === :residual_copula && return _load_copula(base, f)
+    kind === :residual_pca && return _load_pca(base,
+        [_load_v1_model(_V1_PC_KIND[base_kind], T, P, f, "pc$(k)_") for k in 1:f["n_pcs"]], f)
+    return base
+end
+
+function _load_copula(base, f)
+    ResidualCopulaGP(base, _copula_from_params(f["copula"]), f["R_ns"], f["mean_a"])
+end
+
+function _load_pca(base::IndependentMOGP{T, P}, pcs, f) where {T, P}
+    isempty(pcs) && (pcs = HomoscedasticGP{T, P}[])
+    ResidualPCAGP(base, f["W"], f["λ_pc"], f["W_res"], pcs, f["varying"], f["mean_a"])
 end

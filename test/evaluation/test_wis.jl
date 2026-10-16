@@ -12,8 +12,8 @@ using Test
     emb = Embedding(y_sss, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
     prop = Propagator(
         emb.z, y_sss; prop_mode = DeltaMode(),
-        propagate = 1:2, Δt = 1,
-        noise = Homoscedastic()
+        propagate = 1:2, dt = 1,
+        noise = Homoscedastic(), iterations = 5
     )
     dyn = Dynamics(emb, prop)
     sys = DynamicalSystem(dyn, y_sss)
@@ -28,20 +28,20 @@ using Test
         @test_throws ArgumentError DelayDynamics.interval_score(0.0, 0.0, 1.0, 1.0)
     end
 
-    @testset "wis(x_true, sol.y) on a StateSpaceSet of true values" begin
+    @testset "wis(x_true, sol) on a StateSpaceSet of true values" begin
         x_true = StateSpaceSet(zeros(length(sol.t), 2))   # T × Do
-        ws = wis(x_true, sol.y; sig = [0.5, 0.9])
+        ws = wis(x_true, sol; sig = [0.5, 0.9])
         @test size(Matrix(ws)) == (length(sol.t), 2)
         @test all(>=(0), Matrix(ws))
         @test all(isfinite, Matrix(ws))
         # raw 3D array dispatch produces the same result
-        ws2 = wis(x_true, Array(sol.y); sig = [0.5, 0.9])
+        ws2 = wis(x_true, Array(sol; var = :y); sig = [0.5, 0.9])
         @test Matrix(ws) ≈ Matrix(ws2)
     end
 
-    @testset "wis(x_true_vec, sol.y[v,:,:]) for one variable" begin
+    @testset "wis(x_true_vec, Array(sol; var = :y)[v,:,:]) for one variable" begin
         x_true_v = zeros(length(sol.t))
-        ws = wis(x_true_v, sol.y[1, :, :]; sig = [0.5, 0.9])
+        ws = wis(x_true_v, Array(sol; var = :y)[1, :, :]; sig = [0.5, 0.9])
         @test ws isa Vector{Float64}
         @test length(ws) == length(sol.t)
         @test all(>=(0), ws)

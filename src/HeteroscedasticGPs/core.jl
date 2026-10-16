@@ -1,27 +1,15 @@
-## GP type hierarchy ##
+## GP type root ##
 
 """
-    GaussianProcess{T<:AbstractFloat}
+    AbstractPredictiveGP{T<:AbstractFloat}
 
-Unified abstract root for all GP predictors — both single-output (SO) and
-multi-output (MO). `T` is the floating-point precision.
+Supertype of every fitted GP predictor in this module, single- and multi-output. `T` is the
+floating-point precision. Not a subtype of `AbstractGPs.AbstractGP`; [`latent`](@ref)
+returns the AbstractGPs posterior of a single-output model.
 """
-abstract type GaussianProcess{T <: AbstractFloat} end
+abstract type AbstractPredictiveGP{T <: AbstractFloat} end
 
-Base.eltype(::GaussianProcess{T}) where {T} = T
-
-"""
-    AbstractHomoscedasticGP{T<:AbstractFloat}
-
-Abstract family type for all homoscedastic GPs. These are GPs with constant noise that
-does not depend on the input. Concrete subtypes are [`SOHomoscedasticGP`](@ref)
-(single-output) and [`AbstractMOHomoscedasticGP`](@ref) (multi-output, abstract parent
-of `IndependentHomoscedasticGP`). This type lives here, not in `single/`, alongside [`AbstractHeteroscedasticGP`](@ref) — both share
-the same MO-and-SO shape.
-
-Use `fit(AbstractHomoscedasticGP, X, y)` for SO. Use `fit(AbstractHomoscedasticGP, X, Y)` for MO.
-"""
-abstract type AbstractHomoscedasticGP{T <: AbstractFloat} <: GaussianProcess{T} end
+Base.eltype(::AbstractPredictiveGP{T}) where {T} = T
 
 ## Input type alias ##
 
@@ -35,13 +23,7 @@ and Vector{Vector}.
 const _GPInput = Union{AbstractMatrix{<:Real}, AbstractVector}
 
 ## Input normalization helper ##
-#
-# All `fit` methods call `_to_colmajor` at entry so that:
-#   - raw AbstractMatrix  → @warn + use as-is (column-major assumed)
-#   - ColVecs(X)          → extract underlying P×n matrix, no warning
-#   - RowVecs(X)          → transpose to P×n, no warning
-#   - generic Vector{Vector} → hcat to P×n, no warning
-
+# Return the P×n column-major matrix of X; a raw matrix is taken as column-major, with a warning
 function _to_colmajor(X::AbstractMatrix{<:Real})
     @warn "Passing a raw `AbstractMatrix` for X is ambiguous. " *
           "Use `ColVecs(X)` for column-major or `RowVecs(X)` for row-major inputs " *
@@ -71,14 +53,14 @@ _to_colmajor_y(v::AbstractVector{<:Real}) = reshape(v, 1, length(v))
 build_prior(k::Kernel, θ::NamedTuple) = GP(θ.m, θ.σ^2 * with_lengthscale(k, θ.l))
 
 function build_post(
-        k::Kernel, θ::NamedTuple, X::ColVecs, y::AbstractVector{<:Real}, δ::Real)
+        k::Kernel, θ::NamedTuple, X::ColVecs, y::AbstractVector{<:Real}, jitter::Real)
     ρ_prior = build_prior(k, θ)
-    posterior(ρ_prior(X, θ.ϵ^2 + δ), y)
+    posterior(ρ_prior(X, θ.ϵ^2 + jitter), y)
 end
 
-function loss(k::Kernel, θ::NamedTuple, X::ColVecs, y::AbstractVector{<:Real}, δ::Real)
+function loss(k::Kernel, θ::NamedTuple, X::ColVecs, y::AbstractVector{<:Real}, jitter::Real)
     ρ_prior = build_prior(k, θ)
-    -logpdf(ρ_prior(X, θ.ϵ^2 + δ), y)    # negative log marginal likelihood
+    -logpdf(ρ_prior(X, θ.ϵ^2 + jitter), y)    # negative log marginal likelihood
 end
 
 ## Hyperparameter optimization ##
@@ -106,60 +88,35 @@ cap guards large `n`, where some GP hyperparameter directions do not gain curvat
 """
 default_g_tol(n::Integer) = min(4.0e-5 * sqrt(n), 1.0e-2)
 
-# This must stay reverse-mode (Zygote). Do not use forward-mode (ForwardDiff).
-# `loss` goes through `logpdf`, then `cholesky`, on the n×n covariance matrix.
-# LAPACK/BLAS supports only Float64/Float32/Complex, not `ForwardDiff.Dual`.
-# Under `AutoForwardDiff()`, `cholesky` silently falls back to a generic,
-# unvectorized, non-BLAS Julia implementation for *every* gradient evaluation.
-# This is catastrophically slower. Measured effect: single Propagator() calls
-# went from seconds to 100+s, using 90+ GiB. Some runs did not converge at all
-# within 1000 LBFGS iterations.
-# Zygote differentiates `cholesky` differently: via a ChainRules adjoint that
-# factorizes the plain Float64 matrix (LAPACK) and computes the gradient
-# analytically. It never hits the Dual-typed fallback. We confirmed this by
-# catching a hung fit mid-run: the live backtrace sat inside `_chol!`, reached
-# through ForwardDiff's `vector_mode_gradient!` — see git history around
-# 2026-07-03 for the incident.
-# Other reverse-mode backends work through the `backend` keyword, e.g. `using Mooncake`
-# then `backend = AutoMooncake(; config = nothing)`. Mooncake fits ran 1.3× faster once
-# compiled but compile per new argument-type signature (~10 s each), so it is not the
-# default.
-const default_backend = AutoZygote()
+# Reverse mode only: under ForwardDiff, `cholesky` takes the generic non-BLAS path for
+# `Dual`s (100+ s, 90+ GiB per Propagator fit, 2026-07-03). Other reverse-mode backends
+# (e.g. `AutoMooncake(; config = nothing)`) work through the `autodiff` keyword.
+const default_autodiff = AutoZygote()
 
 function optimize_loss(
         loss,
-        θ_init;
+        init_params;
         optimizer = default_optimizer,
-        backend = default_backend,
+        autodiff = default_autodiff,
         iterations = default_options.iterations,
         g_tol = default_options.g_tol,
         show_trace = default_options.show_trace
 )
     options = Optim.Options(; iterations = iterations, g_tol = g_tol, show_trace = show_trace)
 
-    θ_flat_init, unflatten = ParameterHandling.value_flatten(θ_init)
+    θ_flat_init, unflatten = ParameterHandling.value_flatten(init_params)
     loss_packed = loss ∘ unflatten
 
-    extras = DifferentiationInterface.prepare_gradient(loss_packed, backend, θ_flat_init)
+    extras = DifferentiationInterface.prepare_gradient(loss_packed, autodiff, θ_flat_init)
 
     function fg!(F, G, x)
         if G !== nothing
-            val, grad = DifferentiationInterface.value_and_gradient(loss_packed, extras, backend, x)
+            val, grad = DifferentiationInterface.value_and_gradient(loss_packed, extras, autodiff, x)
             G .= grad
             return F !== nothing ? val : nothing
         elseif F !== nothing
-            # Value-only query. This is exactly the path LineSearches.jl's BackTracking
-            # uses for its trial steps (`make_ϕ_dϕ`'s `ϕ(α)` → `NLSolversBase.value!` →
-            # `only_fg!`'s `make_f`). It never runs Zygote/AD — AD only runs in the
-            # G!==nothing branch above, at the initial point and at line-search-accepted
-            # iterates.
-            # A transient ill-conditioned trial point here is expected and routine during
-            # backtracking. It is not a reason to abort the whole optimization. Catching
-            # it here and returning Inf lets BackTracking shrink the step and keep
-            # searching. Otherwise the exception would propagate out to
-            # `_fit_with_jitter` and force a full restart from θ_init at coarser jitter.
-            # It is safe to catch inside this closure, unlike the G!==nothing branch,
-            # because no AD runs on this path.
+            # Line-search trial value: no AD runs here, so a PosDefException can return Inf
+            # and BackTracking shrinks the step instead of `_fit_with_jitter` restarting.
             return try
                 loss_packed(x)
             catch e
@@ -176,38 +133,32 @@ end
 ## Jitter retry helper ##
 
 """
-    _fit_with_jitter(builder, δ_start, δ_max) -> (result, δ_used)
+    _fit_with_jitter(builder, δ_start, max_jitter) -> (result, δ_used)
 
-Call `builder(δ)` with increasing jitter until it succeeds (Cholesky does not
-throw `PosDefException`) or the jitter exceeds `δ_max`. Non-Cholesky exceptions
+Call `builder(jitter)` with increasing jitter until it succeeds (Cholesky does not
+throw `PosDefException`) or the jitter exceeds `max_jitter`. Non-Cholesky exceptions
 are re-thrown immediately.
 
 This was originally written for retrying a Cholesky-dependent GP *fit*. `builder`
 is generic: its try/catch wraps the entire call, not just a posterior construction.
 This lets it also retry a Cholesky-dependent posterior *sample* —
-`builder(δ) = rand(rng, gp(X, δ))`. See `_indep_rand` in `multi/predict.jl` and
+`builder(jitter) = rand(rng, gp(X, jitter))`. See `_indep_rand` in `multi/predict.jl` and
 `_dec_gp_rand` in `decoding/predict.jl`.
 """
-function _fit_with_jitter(builder, δ_start::Real, δ_max::Real)
-    # Use `oftype(δ_max, ...)`, not `float(...)` or a bare `1.0e-9` literal. If the
-    # caller already narrowed δ_max to the working precision (e.g. Float32), δ stays
-    # in that precision. Otherwise it silently promotes to Float64.
-    δ = oftype(δ_max, δ_start)
-    while δ ≤ δ_max
+function _fit_with_jitter(builder, δ_start::Real, max_jitter::Real)
+    jitter = oftype(max_jitter, δ_start)
+    while jitter ≤ max_jitter
         try
-            return builder(δ), δ
+            return builder(jitter), jitter
         catch e
             e isa LinearAlgebra.PosDefException || rethrow(e)
-            # Multiply by 10 each retry. Treat exact zero as unset and use 1e-9 instead.
-            # This matches the `δ_start` default below and AbstractGPs.jl's own
-            # convention for a jitter value chosen "to avoid numerical issues" (e.g.
-            # `SamplePlot`'s `gp(x, 1e-9)`).
-            δ = δ > 0 ? δ * 10 : oftype(δ_max, 1.0e-9)
+            # ×10 per retry; from zero, start at AbstractGPs' customary 1e-9
+            jitter = jitter > 0 ? jitter * 10 : oftype(max_jitter, 1.0e-9)
         end
     end
-    error("Cholesky decomposition failed at all jitter levels up to δ_max=$δ_max. " *
-          "δ_max is a user-configurable keyword on `fit`/`Propagator`/`PhaseValuePropagator`/" *
-          "`JointPhasePropagator` (default 1e-3) — consider passing a larger δ_max if this persists.")
+    error("Cholesky decomposition failed at all jitter levels up to max_jitter=$max_jitter. " *
+          "max_jitter is a keyword on `fit`, `Propagator`, `Decoder` and `Dynamics` (default " *
+          "1e-3); consider passing a larger max_jitter if this persists.")
 end
 
 """
@@ -219,7 +170,7 @@ outside its training manifold: the predicted noise variance clamps to exactly ze
 (see [`moment_to_noise_var`](@ref)), while the posterior covariance is a hair negative
 from floating-point roundoff.
 
-This reuses the fit-time `δ_max` default (`1e-3`). Both bound the same kind of additive
+This reuses the fit-time `max_jitter` default (`1e-3`). Both bound the same kind of additive
 diagonal loading needed to recover positive-definiteness, on the same standardized-target
 scale established at fit time. This applies the same way whether the query is a single
 point (N=1, the common autoregressive-rollout case) or a larger N-point batch (e.g.
@@ -258,7 +209,7 @@ Diagonal(ϵ²)` for a per-point noise vector) at the training points, i.e. how m
 training point's own target leaks into its own posterior mean. Reuses `ρ`'s already-
 computed Cholesky factor of `K+D` (`ρ.data.C`, from `posterior(fx, y)` in AbstractGPs)
 via the identity `H_ii = 1 - ϵ²ᵢ·[C⁻¹]_ii` — no new factorization is needed. The vector
-form of `ϵ²` is for `AbstractMLHGP`'s EM loop (`single/fit.jl`), whose signal GP carries
+form of `ϵ²` is for the `MLHGP` EM loop (`single/fit.jl`), whose signal GP carries
 per-point noise from its second iteration onward.
 """
 function _hat_diag(ρ::AbstractGPs.PosteriorGP, ϵ²::Union{Real, AbstractVector{<:Real}})
@@ -268,12 +219,15 @@ end
 # Diagonal of (K + D)⁻¹ at the training points, from the posterior's stored Cholesky factor
 _inv_diag(ρ::AbstractGPs.PosteriorGP) = diag(inv(ρ.data.C))
 
-# Kernel evaluations can return Float64 for a Float32 GP: KernelFunctions' Matern32/52
-# `kappa` uses a bare `sqrt(3)`/`sqrt(5)` (upstream issue reported by the maintainer of this
-# package). The kernel matrices, and with them the fit-time Cholesky and gradients, then run
-# in Float64. Until that is fixed upstream, cast results that feed a dependent fit or a
-# typed container back to the GP's precision. Do not use this to hide Float64 outputs.
-_as_eltype(::Type{T}, x) where {T} = T.(x)
+# A kernel with wider parameters (e.g. `MaternKernel()`'s Float64 `ν`) would promote a
+# T-typed fit; reject it here rather than let the GP leak a wider type.
+function _check_kernel_eltype(kernel, X::AbstractVector, ::Type{T}) where {T}
+    S = typeof(kernel(first(X), first(X)))
+    promote_type(S, T) == T || throw(ArgumentError(
+        "the kernel returns $S for $T data; give its parameters as $T " *
+        "(e.g. MaternKernel(; ν = $T(1.5)))"))
+    return nothing
+end
 
 """
     default_loo_hat_max

@@ -19,10 +19,7 @@ end
 
 @testset "LOO residual correction" begin
     @testset "studentized residual matches the noise variance" begin
-        # docs/src/coupled_noise.md §4: under the model, the raw in-sample residual has
-        # variance ϵ²(1-H_ii) (too small), the LOO residual R/(1-H) has variance
-        # ϵ² + σ²_{f,-i} (too large), and the studentized R/√(1-H) has variance ϵ².
-        # Averaged over many draws, because a single draw is too noisy.
+        # Variances ϵ²(1-H) raw, ϵ² + σ²_{f,-i} LOO, ϵ² studentized (coupled_noise.md §4)
         σ²_true = 0.25
         N = 25
         n_draws = 200
@@ -35,7 +32,7 @@ end
             y = f.(xs) .+ sqrt(σ²_true) .* randn(rng, N)
             X = ColVecs(reshape(xs, 1, :))
 
-            gp = fit(AbstractHomoscedasticGP, X, y)
+            gp = fit(HomoscedasticGP, X, y)
             R = reshape(y .- mean(gp.ρ(X)), 1, :)
             hat = reshape(_hat_diag(gp.ρ, gp.θ.ϵ^2), 1, :)
             mse .+= [mean(abs2, R), mean(abs2, R ./ (1 .- hat)),
@@ -58,9 +55,7 @@ end
     end
 
     @testset "coupled fit stays finite/PSD under near-duplicate points" begin
-        # Near-duplicate x's push a signal GP's hat-matrix diagonal close to 1. The
-        # `default_loo_hat_max` cutoff in `_loo_scores` must keep the coupled fit finite
-        # and PSD in this regime.
+        # Near-duplicate x's push H_ii → 1; `default_loo_hat_max` keeps the coupled fit PSD
         rng = MersenneTwister(101)
         V0 = [1.0; -1.0] ./ sqrt(2)
         Σfun = x -> V0 * V0' .* 0.3 + 0.05 * I
@@ -72,8 +67,7 @@ end
         X = ColVecs(reshape(xs, 1, :))
         xt = collect(0.05:0.1:0.95)
 
-        gpH = fit(
-            GaussianProcess, X, ColVecs(Y); multi = ResidualPCA(), noise = Homoscedastic())
+        gpH = fit(ResidualPCAGP, X, ColVecs(Y); noise = Homoscedastic())
         @test all(isfinite, gpH.W)
         @test all(isfinite, gpH.λ_pc)
         Σ = cov(gpH(reshape(xt, 1, :)))

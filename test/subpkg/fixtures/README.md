@@ -8,10 +8,11 @@ below); `pacmap_*` covers `PaCMAPs`.
 
 | prefix | manifold | kernel(s)/subpackage covered | reference(s) | test |
 |---|---|---|---|---|
-| `circle_*` | non-uniform unit circle, `N=300`, `d=1` | `VariableBwDiffusionMap` | `VBDM.m` (Octave) | `test_diffusion_maps_vbdm_parity.jl` |
-| `swissroll_*` | non-uniform Swiss roll, `N=1500`, `d=2` | `FixedBwDiffusionMap`, `VariableBwDiffusionMap` | pyDiffMap 0.2.0.1, `VBDM.m` | `test_diffusion_maps_swissroll_parity.jl` |
+| `circle_*` | non-uniform unit circle, `N=300`, `d=1` | `VariableBandwidth` | `VBDM.m` (Octave) | `test_diffusion_maps_vbdm_parity.jl` |
+| `swissroll_*` | non-uniform Swiss roll, `N=1500`, `d=2` | `FixedBandwidth`, `VariableBandwidth` | pyDiffMap 0.2.0.1, `VBDM.m` | `test_diffusion_maps_swissroll_parity.jl` |
 | `pacmap_rng_*` | none (raw RNG streams) | `PaCMAPs`' NumPy-legacy MT19937 port | `numpy.random.RandomState` 2.0.2 | `test_pacmap_rng_parity.jl` |
 | `pacmap_pair_*`/`pacmap_grad_*`/`pacmap_snapshots_*`/`pacmap_lrt_*` | non-uniform Swiss roll, first `N=300` rows | `PaCMAPs`' loss/gradient kernel and weight schedule (bit-exact); Adam trajectory (to a tolerance — see below) | `pacmap` 0.9.1 | `test_pacmap_optimizer_parity.jl` |
+| `gp_v1_*` | none (format-1 `save_gp` file) | `HeteroscedasticGPs`' format-1 `load_gp` reader | this package before the GP type restructure | `test_heteroscedastic_gps.jl` |
 
 Both sets follow the same recipe: recreate one example manifold in the reference language
 and in Julia, run both on identical inputs with **identical neighbour semantics**, pin `ϵ`
@@ -35,7 +36,7 @@ Non-uniformly sampled unit circle (Berry & Harlim 2016, ACHA, Fig. 6 setup):
 `u_i = (i - 0.5)/N`, `i = 1..300`; embedded as `x = [cos θ, sin θ] ∈ ℝ²`.
 
 `circle_x_ref.csv` is `N × 2` (points as rows, matching `VBDM.m`'s convention — transpose
-before passing to `fit(VariableBwDiffusionMap, X, ...)`, which expects `n_in × n`).
+before passing to `fit(DiffusionMap, X, ...)`, which expects `n_in × n`).
 `circle_psi_ref.csv` is `N × r`, `circle_lambda_ref.csv` is `r × 1`. Both have the trivial
 (eigenvalue ≈ 1, constant eigenvector) leading pair already dropped, matching
 `spectral_decomp`'s convention in `src/DiffusionMaps/fit.jl`.
@@ -89,8 +90,8 @@ dependency.
 ## `swissroll_*` — non-uniform Swiss roll
 
 The same kind of fixture as `circle_*`, on a harder manifold, and against **both**
-references at once: pyDiffMap for `FixedBwDiffusionMap` and `VBDM.m` for
-`VariableBwDiffusionMap`. Neither implementation has ever been tuned against this dataset.
+references at once: pyDiffMap for `FixedBandwidth` and `VBDM.m` for
+`VariableBandwidth`. Neither implementation has ever been tuned against this dataset.
 
 ### Dataset
 
@@ -308,9 +309,9 @@ against each reference, and against the same code with the kernel self-loop remo
 
 | kernel | reference | with the bug | current |
 |---|---|---|---|
-| `FixedBwDiffusionMap`, `α=0.5` | pyDiffMap | 50.0 % | 1.0e-11 |
-| `FixedBwDiffusionMap`, `α=1.0` | pyDiffMap | 58.4 % | 1.4e-11 |
-| `VariableBwDiffusionMap` | `VBDM.m` | 29.8 % | 5.6e-12 |
+| `FixedBandwidth`, `α=0.5` | pyDiffMap | 50.0 % | 1.0e-11 |
+| `FixedBandwidth`, `α=1.0` | pyDiffMap | 58.4 % | 1.4e-11 |
+| `VariableBandwidth` | `VBDM.m` | 29.8 % | 5.6e-12 |
 
 Sign-matched relative error on `Ψ` is ≤ 2.3e-9 in all three cases (the first three modes
 agree to 1e-12; the ~2e-9 floor is `spectral_decomp`'s `tol=1e-10` ARPACK convergence
@@ -415,8 +416,8 @@ weight-schedule and Adam-trajectory parity
 
 `PaCMAPs`' loss/gradient kernel (`_pacmap_grad!`) and 3-phase weight schedule
 (`_phase_weights`) are checked bit-for-bit against the installed reference `pacmap` package
-directly — no k-NN backend involved (Julia's exact search and the reference's approximate
-ANN backend are not comparable bit-for-bit; see `test_pacmap_pairs_parity.jl`, not this
+directly — no k-NN autodiff involved (Julia's exact search and the reference's approximate
+ANN autodiff are not comparable bit-for-bit; see `test_pacmap_pairs_parity.jl`, not this
 section, for that). The Adam trajectory is checked to a tolerance, not bit for bit — see below.
 
 Dataset: first `N=300` rows of the already-checked-in `swissroll_x_ref.csv` (`D=3`). Fit with
@@ -428,7 +429,7 @@ intermediate_snapshots=[0,10,30,60,100,120,140,170,200,250,300,350,450])`.
 `pair_FP` from that fit (0-based COO, `random_state`-seeded so the MN/FP sampling is the
 reference's own reproducible path). Used to construct a `PaCMAPPairs` that bypasses Julia's
 own graph construction, isolating the kernel/schedule from the (unavoidably non-bit-portable)
-k-NN backend.
+k-NN autodiff.
 
 `pacmap_snapshots_ref.csv`: 13 stacked `N×2` embedding blocks at the fit's own
 `intermediate_snapshots` checkpoints; block 1 is `Y0` (already `0.01`-scaled PCA init).
@@ -531,3 +532,17 @@ references, and — through the Swiss roll — the fully automatic BGH path for 
 2. **The Nyström out-of-sample path.** Both fixtures check `fit` only. `predict` on unseen
    points has no cross-implementation reference at all; `VBDM.m` has no out-of-sample mode,
    so pyDiffMap (`dm.transform`) would have to be the reference.
+
+---
+
+## `gp_v1_*` — format-1 GP file
+
+`gp_v1_residual_pca.jld2` is a `ResidualPCAGP` (`ImprovedMLHGP` noise, `P=2`, `D=3`, `n=50`)
+written by `save_gp` in serialization format 1, before the GP type restructure. Its data are
+`rng = MersenneTwister(4)`, `X = randn(rng, 2, 50)`, `Y = [sin(2x₁); cos(x₂); x₁x₂] .+
+(0.1 .+ 0.3|x₁|) .* randn(rng, 3, 50)`, fit with `iterations = 20`. The query points are the
+next draw, `Xq = randn(rng, 2, 7)`, stored in `gp_v1_residual_pca_xq.csv` (2×7) because the
+`MersenneTwister` stream differs between Julia versions (1.10 and 1.13 give different `Xq`).
+`gp_v1_residual_pca_ref.csv` holds the fitted model's
+`vec(mean(gp(Xq)))` (row 1) and `vec(var(gp(Xq)))` (row 2), from the same code before the file
+was saved.

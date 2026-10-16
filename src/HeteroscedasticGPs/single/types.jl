@@ -1,29 +1,30 @@
 ## Homoscedastic GP ##
 
 """
-    SOHomoscedasticGP{T, P}
+    HomoscedasticGP{T, P, Po, Θ, K}
 
-A single-output, homoscedastic Gaussian process predictor. It has a GP signal with
-constant additive Gaussian noise of standard deviation `θ.ϵ`. It wraps an
-`AbstractGPs.PosteriorGP`, plus the fitted hyperparameter `NamedTuple` and the
-log-marginal-likelihood at the optimum.
+Single-output GP with constant additive Gaussian noise of standard deviation `θ.ϵ` on `P`
+inputs. Holds the `AbstractGPs.PosteriorGP` `ρ`, the fitted hyperparameters `θ`, the
+log-marginal-likelihood `lml` at the optimum, the `kernel`, and the training data `X`, `y`.
+Fit one with `fit(HomoscedasticGP, X, y)`.
 """
-struct SOHomoscedasticGP{T <: AbstractFloat, P} <: AbstractHomoscedasticGP{T}
-    ρ::AbstractGPs.PosteriorGP
-    θ::NamedTuple
+struct HomoscedasticGP{T <: AbstractFloat, P, Po <: AbstractGPs.PosteriorGP,
+    Θ <: NamedTuple, K <: Kernel} <: AbstractPredictiveGP{T}
+    ρ::Po
+    θ::Θ
     lml::T
-    kernel::Kernel
+    kernel::K
     X::Matrix{T}              # training inputs  (P × n) — retained for serialization
     y::Vector{T}              # training targets (n)     — retained for serialization
 
-    function SOHomoscedasticGP{T, P}(
-            ρ::AbstractGPs.PosteriorGP,
-            θ::NamedTuple,
+    function HomoscedasticGP{T, P}(
+            ρ::Po, θ::Θ,
             lml::T,
-            kernel::Kernel,
+            kernel::K,
             X::AbstractMatrix{T},
             y::AbstractVector{T}
-    ) where {T <: AbstractFloat, P}
+    ) where {T <: AbstractFloat, P, Po <: AbstractGPs.PosteriorGP, Θ <: NamedTuple,
+            K <: Kernel}
         length(ρ.data.x[1]) == P || throw(
             DimensionMismatch(
             "PosteriorGP has input dimension $(length(ρ.data.x[1])) but P=$P"
@@ -39,200 +40,101 @@ struct SOHomoscedasticGP{T <: AbstractFloat, P} <: AbstractHomoscedasticGP{T}
             "X has $(size(X, 2)) columns but y has $(length(y)) entries"
         )
         )
-        return new{T, P}(ρ, θ, lml, kernel, Matrix{T}(X), Vector{T}(y))
+        return new{T, P, Po, Θ, K}(ρ, θ, lml, kernel, Matrix{T}(X), Vector{T}(y))
     end
 end
-function SOHomoscedasticGP(
+function HomoscedasticGP(
         ρ::AbstractGPs.PosteriorGP, θ::NamedTuple, lml::Real, kernel::Kernel,
         X::AbstractMatrix, y::AbstractVector
 )
     T = typeof(float(lml))
     P = length(ρ.data.x[1])
-    SOHomoscedasticGP{T, P}(ρ, θ, T(lml), kernel, Matrix{T}(X), Vector{T}(y))
+    HomoscedasticGP{T, P}(ρ, θ, T(lml), kernel, Matrix{T}(X), Vector{T}(y))
 end
 
-indim(::SOHomoscedasticGP{T, P}) where {T, P} = P
-outdim(::SOHomoscedasticGP) = 1
-
-## Callable (JuliaGPs style) ##
-
 """
-    (gp::SOHomoscedasticGP)(vecs::AbstractVector{<:AbstractVector}, δ::Real = false) -> FiniteGP
+    (gp::HomoscedasticGP)(X::AbstractVector{<:AbstractVector}, jitter::Real = false) -> FiniteGP
 
-Evaluate the predictive distribution at the query inputs `vecs` (e.g. `ColVecs(X)` or
-`RowVecs(X)`). Returns an `AbstractGPs.FiniteGP` with homoscedastic noise `θ.ϵ²`. This
-lets `mean`, `var`, `rand`, `marginals`, `logpdf`, etc. all work via AbstractGPs.
+Evaluate the predictive distribution at the query inputs `X` (e.g. `ColVecs(M)` or
+`RowVecs(M)`), as an `AbstractGPs.FiniteGP` with noise `θ.ϵ² + jitter`.
 
-An optional trailing `δ` (default `false`, i.e. no jitter) adds uniform jitter to the
-noise variance before building the `FiniteGP`. `_indep_rand`/`_dec_gp_rand` use this to
-retry sampling with escalating jitter on `PosDefException`. The default is `false`, not
-`0`/`0.0`, so it never silently promotes a `Float32`-precision GP's arithmetic to `Float64`.
+`jitter` defaults to `false`, not `0.0`, so it does not promote a `Float32` GP to `Float64`.
+`_indep_rand`/`_dec_gp_rand` raise it to retry sampling on `PosDefException`.
 """
-function (gp::SOHomoscedasticGP)(X::AbstractVector{<:AbstractVector}, δ::Real = false)
-    gp.ρ(X, gp.θ.ϵ^2 + eltype(gp)(δ))
+function (gp::HomoscedasticGP)(X::AbstractVector{<:AbstractVector}, jitter::Real = false)
+    gp.ρ(X, gp.θ.ϵ^2 + eltype(gp)(jitter))
 end
 
-# Signal posterior, and observation-noise variance ϵ² at training points / at `X`
-_signal_post(gp::SOHomoscedasticGP) = gp.ρ
-_train_noise_var(gp::SOHomoscedasticGP) = gp.θ.ϵ^2
-_noise_var(gp::SOHomoscedasticGP, X::AbstractVector) = fill(gp.θ.ϵ^2, length(X))
+# Observation-noise variance ϵ² at training points / at `X`
+_train_noise_var(gp::HomoscedasticGP) = gp.θ.ϵ^2
+_noise_var(gp::HomoscedasticGP, X::AbstractVector) = fill(gp.θ.ϵ^2, length(X))
 
-## AbstractMLHGP ##
-
-"""
-    AbstractMLHGP{T<:AbstractFloat}
-
-Abstract family type for most-likely-heteroscedastic-GP predictors (Kersting et al.
-2007). Concrete subtypes: [`SOMLHGP`](@ref) (single-output) and [`AbstractMOMLHGP`](@ref)
-(multi-output, abstract parent of `IndependentMLHGP`).
-
-Use `fit(AbstractMLHGP, X, y)` for SO or `fit(AbstractMLHGP, X, Y)` for MO.
-"""
-abstract type AbstractMLHGP{T <: AbstractFloat} <: AbstractHeteroscedasticGP{T} end
+## Heteroscedastic GP ##
 
 """
-    SOMLHGP{T, P}
+    HeteroscedasticGP{T, P, N, S, G}
 
-Heteroscedastic GP fit via the most-likely-heteroscedastic-GP algorithm
-(Kersting et al. 2007, Algorithm 1). Uses an EM-like loop that iteratively
-estimates per-point noise variances from Bayesian residuals.
+Single-output GP whose noise variance depends on the input. `signal` is a
+[`HomoscedasticGP`](@ref) with per-point training noise (its `θ.ϵ` is a vector), `noise`
+a homoscedastic GP that predicts the noise at new inputs, and `spec` the
+[`MLHGP`](@ref) or [`ImprovedMLHGP`](@ref) that fit it:
 
-Two homoscedastic GPs are trained:
-- `signal`: final heteroscedastic signal GP (G3 in the paper), with per-point
-  diagonal noise `Diagonal(g̃²)`
-- `noise`: GP on `(X, log(g²))` from the last EM iteration, for predicting
-  log noise variances at new inputs
+- `MLHGP`: `noise` models `log ϵ²`, so `ϵ²(x) = exp(μ_noise(x))`.
+- `ImprovedMLHGP`: `noise` models the absolute `spec.v`-th residual moment, converted by
+  [`moment_to_noise_var`](@ref).
 
-# Fields
-- `signal::SOHomoscedasticGP{T, P}`
-- `noise::SOHomoscedasticGP{T, P}`
-
-See also [`SOImprovedMLHGP`](@ref) for a non-iterative, approximately unbiased
-alternative (Zhang & Ni 2020).
+Fit one with `fit(HeteroscedasticGP, X, y; noise)`.
 """
-struct SOMLHGP{T <: AbstractFloat, P} <: AbstractMLHGP{T}
-    signal::SOHomoscedasticGP{T, P}
-    noise::SOHomoscedasticGP{T, P}
-end
+struct HeteroscedasticGP{T <: AbstractFloat, P, N <: Union{MLHGP, ImprovedMLHGP},
+    S <: HomoscedasticGP{T, P}, G <: HomoscedasticGP{T, P}} <: AbstractPredictiveGP{T}
+    signal::S
+    noise::G
+    spec::N
 
-indim(::SOMLHGP{T, P}) where {T, P} = P
-outdim(::SOMLHGP) = 1
-
-## Callable (JuliaGPs style) ##
-
-"""
-    (gp::SOMLHGP)(X::AbstractVector{<:AbstractVector}, δ::Real = false) -> FiniteGP
-
-Evaluate the predictive distribution at `X` (e.g. `ColVecs(X_mat)` or `RowVecs(X_mat)`).
-The noise GP predicts the het noise `ϵ²` at each query point as `exp(μ_log_noise(x))`.
-This value is used as diagonal noise for the signal posterior.
-
-An optional trailing `δ` (default `false`, i.e. no jitter) adds uniform jitter to the
-noise diagonal before building the `FiniteGP`. `_indep_rand`/`_dec_gp_rand` use this to
-retry sampling with escalating jitter on `PosDefException`. The default is `false`, not
-`0`/`0.0`, so it never silently promotes a `Float32`-precision GP's arithmetic to `Float64`.
-"""
-function (gp::SOMLHGP)(X::AbstractVector{<:AbstractVector}, δ::Real = false)
-    gp.signal.ρ(X, Diagonal(_noise_var(gp, X) .+ eltype(gp)(δ)))
-end
-
-# The noise GP's kernel may return Float64 at new query points (see `_as_eltype`)
-function _noise_var(gp::SOMLHGP, X::AbstractVector)
-    _as_eltype(eltype(gp), max.(0, exp.(mean(gp.noise.ρ(X)))))
-end
-
-## Improved AbstractMLHGP ##
-
-"""
-    AbstractImprovedMLHGP{T<:AbstractFloat}
-
-Abstract family type for improved most-likely-heteroscedastic-GP predictors
-(Zhang & Ni 2020). Concrete subtypes: [`SOImprovedMLHGP`](@ref) (single-output)
-and [`AbstractMOImprovedMLHGP`](@ref) (multi-output, abstract parent of
-`IndependentImprovedMLHGP`).
-
-Use `fit(AbstractImprovedMLHGP, X, y)` for SO or `fit(AbstractImprovedMLHGP, X, Y)` for MO.
-"""
-abstract type AbstractImprovedMLHGP{T <: AbstractFloat} <: AbstractHeteroscedasticGP{T} end
-
-"""
-    SOImprovedMLHGP{T, P}
-
-Heteroscedastic GP fit via the improved most-likely-heteroscedastic-GP method
-(Zhang & Ni 2020), a refinement of the original AbstractMLHGP (Kersting et al. 2007).
-
-Two homoscedastic GPs are trained:
-- `signal`: GP on `(X, y)` for the conditional mean
-- `noise`: GP on `(X, |y - μ(X)|ᵛ)` for the conditional `v`-th absolute moment of
-  the residuals. The noise std at any new query is recovered via the
-  [`correction_factor`](@ref) of the absolute moment of a Gaussian.
-
-# Fields
-- `signal::SOHomoscedasticGP{T, P}`
-- `noise::SOHomoscedasticGP{T, P}`
-- `v::Int`: absolute-moment order (`v=1` absolute residual, default, most robust;
-  `v=2` squared residual)
-
-See also [`SOMLHGP`](@ref) for the original iterative algorithm.
-"""
-struct SOImprovedMLHGP{T <: AbstractFloat, P} <: AbstractImprovedMLHGP{T}
-    signal::SOHomoscedasticGP{T, P}
-    noise::SOHomoscedasticGP{T, P}
-    v::Int
-
-    function SOImprovedMLHGP(
-            signal::SOHomoscedasticGP{T, P},
-            noise::SOHomoscedasticGP{T, P},
-            v::Int
-    ) where {T, P}
-        v > 0 || throw(ArgumentError("absolute-moment order v must be positive, got $v"))
-        return new{T, P}(signal, noise, v)
+    function HeteroscedasticGP(signal::S,
+            noise::G,
+            spec::N) where {T, P,
+            N <: Union{MLHGP, ImprovedMLHGP}, S <: HomoscedasticGP{T, P},
+            G <: HomoscedasticGP{T, P}}
+        return new{T, P, N, S, G}(signal, noise, spec)
     end
 end
 
-indim(::SOImprovedMLHGP{T, P}) where {T, P} = P
-outdim(::SOImprovedMLHGP) = 1
-
-## Callable (JuliaGPs style) ##
-
 """
-    (gp::SOImprovedMLHGP)(X::AbstractVector{<:AbstractVector}, δ::Real = false) -> FiniteGP
+    (gp::HeteroscedasticGP)(X::AbstractVector{<:AbstractVector}, jitter::Real = false) -> FiniteGP
 
-Evaluate the predictive distribution at `X` (e.g. `ColVecs(X_mat)` or `RowVecs(X_mat)`).
-The noise GP predicts the het noise `ϵ²` at each query point, using the
-[`correction_factor`](@ref). This value is used as diagonal noise for the signal
-posterior.
-
-An optional trailing `δ` (default `false`, i.e. no jitter) adds uniform jitter to the
-noise diagonal before building the `FiniteGP`. `_indep_rand`/`_dec_gp_rand` use this to
-retry sampling with escalating jitter on `PosDefException`. The default is `false`, not
-`0`/`0.0`, so it never silently promotes a `Float32`-precision GP's arithmetic to `Float64`.
+Evaluate the predictive distribution at `X`, as an `AbstractGPs.FiniteGP` of the signal
+posterior with diagonal noise `ϵ²(x) + jitter` predicted by the noise GP. `jitter` is as
+for [`HomoscedasticGP`](@ref).
 """
-function (gp::SOImprovedMLHGP)(X::AbstractVector{<:AbstractVector}, δ::Real = false)
-    gp.signal.ρ(X, Diagonal(_noise_var(gp, X) .+ eltype(gp)(δ)))
+function (gp::HeteroscedasticGP)(X::AbstractVector{<:AbstractVector}, jitter::Real = false)
+    gp.signal.ρ(X, Diagonal(_noise_var(gp, X) .+ eltype(gp)(jitter)))
 end
 
-# Cast for the same reason as `_noise_var(::SOMLHGP, X)`
-function _noise_var(gp::SOImprovedMLHGP, X::AbstractVector)
-    s_v = eltype(gp)(correction_factor(gp.v))
-    _as_eltype(eltype(gp), moment_to_noise_var(mean(gp.noise.ρ(X)), gp.v, s_v))
+function _noise_var(gp::HeteroscedasticGP{T, P, MLHGP}, X::AbstractVector) where {T, P}
+    max.(0, exp.(mean(gp.noise.ρ(X))))
+end
+function _noise_var(
+        gp::HeteroscedasticGP{T, P, ImprovedMLHGP}, X::AbstractVector) where {T, P}
+    v = gp.spec.v
+    s_v = eltype(gp)(correction_factor(v))
+    moment_to_noise_var(mean(gp.noise.ρ(X)), v, s_v)
 end
 
-_signal_post(gp::Union{SOMLHGP, SOImprovedMLHGP}) = gp.signal.ρ
-_train_noise_var(gp::Union{SOMLHGP, SOImprovedMLHGP}) = gp.signal.θ.ϵ .^ 2
+_train_noise_var(gp::HeteroscedasticGP) = gp.signal.θ.ϵ .^ 2
 
-## SO union alias ##
+## Shared single-output interface ##
+
+const _SingleOutputGP = Union{HomoscedasticGP, HeteroscedasticGP}
 
 """
-    SOGaussianProcess
+    latent(gp::HomoscedasticGP) -> AbstractGPs.PosteriorGP
+    latent(gp::HeteroscedasticGP) -> AbstractGPs.PosteriorGP
 
-Union of all single-output (SO) GP concrete types: [`SOHomoscedasticGP`](@ref),
-[`SOMLHGP`](@ref), and [`SOImprovedMLHGP`](@ref).
-
-Useful for dispatch and `isa` checks across all SO GPs:
-
-```julia
-gp isa SOGaussianProcess   # true for any SO GP
-```
+Return the AbstractGPs `PosteriorGP` of the latent function `f`, without observation noise.
 """
-const SOGaussianProcess = Union{SOHomoscedasticGP, SOMLHGP, SOImprovedMLHGP}
+latent(gp::HomoscedasticGP) = gp.ρ
+latent(gp::HeteroscedasticGP) = latent(gp.signal)
+
+indim(::Union{HomoscedasticGP{T, P}, HeteroscedasticGP{T, P}}) where {T, P} = P
+outdim(::_SingleOutputGP) = 1

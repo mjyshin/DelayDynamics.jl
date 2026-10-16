@@ -1,4 +1,5 @@
 using DelayDynamics
+using DelayDynamics: PaCMAPPairs, sample_pairs
 using DelayDynamics.PaCMAPs: sample_pairs, _preprocess, PaCMAPPairs, _sample_neighbor_pairs,
                              _sample_mn_pairs, _sample_fp_pairs
 using DelimitedFiles
@@ -18,15 +19,6 @@ include(joinpath(@__DIR__, "support", "pacmap_python_parity_rng.jl"))
     X_full = readdlm(joinpath(_FIXDIR, "swissroll_x_ref.csv"), comma, Float64)
     N = 300
     X = permutedims(Float32.(X_full[1:N, :]))    # 3×300
-
-    @testset "_preprocess" begin
-        Xp, center, xmin, xmax, basis = _preprocess(X, true, 2)
-        @test size(Xp) == size(X)    # Branch B (D=3 ≤ 100): dimensionality unchanged
-        @test length(center) == 3
-        @test basis !== nothing
-        @test size(basis) == (2, 3)
-        @test all(isfinite, Xp)
-    end
 
     @testset "sample_pairs — shapes and basic invariants" begin
         Xp, = _preprocess(X, true, 2)

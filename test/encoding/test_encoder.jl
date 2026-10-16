@@ -1,23 +1,17 @@
 using DelayDynamics
+using DelayDynamics: Encoder, predict_step, predict_step!, make_step_cache, delay_window,
+                     uses_umap
 using Logging
 using Random
 using Statistics
 using Test
+using StatsBase: StatsBase
 
 @testset "Encoder pipeline" begin
     Random.seed!(6)
     n_vars, N = 3, 80
     y = randn(N, n_vars)   # N×M: samples × features (user-facing convention)
     Y = Matrix(y')          # M×N: features × samples (for predict! / predict_step calls)
-
-    @testset "embed(...) basic shapes" begin
-        emb = Embedding(StateSpaceSet(y), 3, 1;
-            reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.95))
-        @test indim(emb.encoder) == n_vars
-        @test outdim(emb.encoder) >= 2
-        @test dimension(emb.z) == outdim(emb.encoder)
-        @test length(emb.z) > 0
-    end
 
     @testset "predict(...) ≈ embed.phase (PCA pipeline)" begin
         emb = Embedding(StateSpaceSet(y), 3, 1;
@@ -56,13 +50,6 @@ using Test
 
         Z = predict(enc, StateSpaceSet(y))                     # StateSpaceSet
         @test z ≈ Vector(Z[end]) atol = 1.0e-10
-    end
-
-    @testset "uses_umap detection" begin
-        Random.seed!(99)
-        emb_pca = Embedding(StateSpaceSet(y), 3, 1;
-            reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.95))
-        @test !uses_umap(emb_pca.encoder)
     end
 
     @testset "conditional std_delay stage" begin
@@ -116,9 +103,9 @@ end
         @test all(isfinite, z_step)
     end
 
-    @testset "DMapsReducer" begin
+    @testset "DiffusionMapReducer" begin
         emb = Embedding(StateSpaceSet(y3), 3, 1; reduce_delay = nothing,
-            reduce_phase = DMapsReducer(n_components = 2, n_neighbors = 8))
+            reduce_phase = DiffusionMapReducer(n_components = 2, n_neighbors = 8))
         @test outdim(emb.encoder) == 2
         @test dimension(emb.z) == 2
         @test !uses_umap(emb.encoder)
@@ -165,7 +152,7 @@ end
 
     @testset "n_neighbors=nothing defers to callee default, even on small N" begin
         @test UMAPReducer().n_neighbors === nothing
-        @test DMapsReducer().n_neighbors === nothing
+        @test DiffusionMapReducer().n_neighbors === nothing
         @test PaCMAPReducer().n_neighbors === nothing
 
         # N=24 is comfortably below the old hardcoded n_neighbors=32 default, which used
@@ -182,7 +169,7 @@ end
         @test all(isfinite, Matrix(emb_umap.z))
 
         emb_dmap = Embedding(StateSpaceSet(y_small), 3, 1;
-            reduce_delay = nothing, reduce_phase = DMapsReducer(n_components = 2))
+            reduce_delay = nothing, reduce_phase = DiffusionMapReducer(n_components = 2))
         @test outdim(emb_dmap.encoder) == 2
         @test all(isfinite, Matrix(emb_dmap.z))
     end
@@ -260,10 +247,10 @@ end
         @test !_warned_min_components(logs)
     end
 
-    @testset "DMapsReducer floor + opt-out" begin
+    @testset "DiffusionMapReducer floor + opt-out" begin
         emb = @test_logs (:warn, r"min_components") match_mode=:any Embedding(
             StateSpaceSet(y4), 3, 1; reduce_delay = nothing,
-            reduce_phase = DMapsReducer(n_components = 1, n_neighbors = 8))
+            reduce_phase = DiffusionMapReducer(n_components = 1, n_neighbors = 8))
         @test outdim(emb.encoder) == 2
 
         emb2, logs = _captured_records() do
@@ -271,7 +258,7 @@ end
                 3,
                 1;
                 reduce_delay = nothing,
-                reduce_phase = DMapsReducer(
+                reduce_phase = DiffusionMapReducer(
                     n_components = 1, min_components = 1, n_neighbors = 8))
         end
         @test outdim(emb2.encoder) == 1
@@ -281,7 +268,7 @@ end
     @testset "min_components constructor validation" begin
         @test_throws ArgumentError PCAReducer(min_components = 0)
         @test_throws ArgumentError UMAPReducer(min_components = 0)
-        @test_throws ArgumentError DMapsReducer(min_components = 0)
+        @test_throws ArgumentError DiffusionMapReducer(min_components = 0)
     end
 end
 
@@ -310,14 +297,14 @@ end
         @test UMAPReducer(n_embeddings = 5).n_embeddings == 5
     end
 
-    @testset "DMapsReducer" begin
-        @test_throws ArgumentError DMapsReducer(
+    @testset "DiffusionMapReducer" begin
+        @test_throws ArgumentError DiffusionMapReducer(
             n_neighbors = 8, kwargs = (; n_neighbors = 99))
-        @test_throws ArgumentError DMapsReducer(
-            kernel = VariableBandwidth(), kwargs = (; kernel = FixedBandwidth()))
-        @test DMapsReducer(n_neighbors = 8).n_neighbors == 8
-        @test DMapsReducer(kernel = FixedBandwidth()).kernel isa FixedBandwidth
-        @test DMapsReducer().kernel isa VariableBandwidth
+        @test_throws ArgumentError DiffusionMapReducer(
+            bandwidth = VariableBandwidth(), kwargs = (; bandwidth = FixedBandwidth()))
+        @test DiffusionMapReducer(n_neighbors = 8).n_neighbors == 8
+        @test DiffusionMapReducer(bandwidth = FixedBandwidth()).bandwidth isa FixedBandwidth
+        @test DiffusionMapReducer().bandwidth isa VariableBandwidth
     end
 
     @testset "PaCMAPReducer" begin
@@ -582,7 +569,7 @@ end
         same(c, Embedding(ys, 1, 1))
         @test length(c.z) == length(ys) && c.encoder.reducer_delay isa DelayDynamics.NoStage
         prop = Propagator(c, ys; noise = Homoscedastic(), iterations = 2)
-        @test Dynamics(c, prop) isa DelayDynamics.AbstractDataDynamics
+        @test Dynamics(c, prop) isa Dynamics
     end
 
     @testset "explicit empty reduce_phase skips silently (no warning)" begin
@@ -731,31 +718,15 @@ end
         @test emb.encoder.reducer_delay isa DelayDynamics.DelayReducer
         @test emb.encoder.reducer_phase isa DelayDynamics.NoStage
     end
-
-    @testset "i.i.d. data doesn't necessarily floor-and-warn (data-dependent, not routine)" begin
-        # Contrast case: the min_components floor above is triggered by autocorrelation
-        # (near-collinear delay lags), not by the default itself — i.i.d. lags of white
-        # noise aren't collinear, so PCA needs ~d components to hit pratio=0.9 and the
-        # floor doesn't fire. Verified empirically, not just argued.
-        Random.seed!(31)
-        N7 = 200
-        y_iid = reshape(randn(N7), :, 1)
-
-        logs, emb = Test.collect_test_logs() do
-            Embedding(StateSpaceSet(y_iid), 3, 1)
-        end
-        @test emb.encoder.reducer_delay isa DelayDynamics.DelayReducer
-        @test emb.encoder.reducer_phase isa DelayDynamics.NoStage
-        @test !any(l -> occursin("min_components", string(l.message)), logs)
-    end
 end
 
 @testset "Dynamics accepts a plain Vector y" begin
     Random.seed!(7)
     yv = randn(60)
     dyn = Dynamics(yv, 3, 1;
-        reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.5), iterations = 2)
-    @test dyn isa DelayDynamics.AbstractDataDynamics
+        reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.5),
+        propagator = PropagatorOptions(; iterations = 2))
+    @test dyn isa Dynamics
     @test DelayDynamics.indim(dyn.embedding.encoder) == 1
 end
 

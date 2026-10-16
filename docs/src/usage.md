@@ -37,7 +37,7 @@ degrade one output independently of the others. A `yt` override supplying real d
 that step avoids the throw.
 
 A variable left out of the propagator's `propagate` rows (the decoder's `decode` rows, for
-`PhaseDynamics`) is not forecast. Its future values come from `yt` only, so `yt` must give a
+a phase-space `Dynamics`) is not forecast. Its future values come from `yt` only, so `yt` must give a
 finite value for it at every forecast step, or the forecast throws. If such a variable can be
 unknown at some future step, keep it in `propagate` (or `decode`), and give its known values in
 `yt`; the model samples the rest.
@@ -134,7 +134,7 @@ Encoding runs two stages:
 
 Defaults: `reduce_delay=PCAReducer()`, `reduce_phase=nothing`. Set either to `nothing` to
 skip that stage. Each takes a reducer (all variables), a list of variables (reduced with
-`PCAReducer()`), or `variables => reducer`. Use `DMapsReducer()` or `UMAPReducer()` instead
+`PCAReducer()`), or `variables => reducer`. Use `DiffusionMapReducer()` or `UMAPReducer()` instead
 of `PCAReducer()` to reduce with diffusion maps or UMAP.
 
 `reduce_delay` reduces each listed variable separately:
@@ -148,7 +148,7 @@ of `PCAReducer()` to reduce with diffusion maps or UMAP.
 - A nested list, e.g. `reduce_phase=[[1,2],[3,4],[5],[6]]`, makes independent groups.
   `reduce_phase=[1:2, 3:4, 5, 6]` is shorthand for the same thing.
 - `reduce_phase=[[1,2] => PCAReducer(pratio=0.9), [3,4] => PCAReducer(pratio=0.7)]` gives
-  each group its own reducer, and `reduce_phase=[[1,2],[3,4]] => DMapsReducer()` gives the
+  each group its own reducer, and `reduce_phase=[[1,2],[3,4]] => DiffusionMapReducer()` gives the
   groups one shared reducer.
 
 **Caution:** `reduce_phase=[5,6]` is one group of two variables, not two groups. Use

@@ -55,7 +55,7 @@ function apply_step!(out::AbstractVector{T}, std::ZScoreTransform, src::Abstract
     return out
 end
 
-# NoStage in a standardization slot is a no-op. Reducer slots have their own NoStage
+# NoStage in a standardization slot is a no-op. AbstractReducer slots have their own NoStage
 # methods below (apply_delay_reducer!/apply_phase_reducer!).
 function apply!(out::AbstractMatrix, ::NoStage, src::AbstractMatrix)
     (out === src || copyto!(out, src); out)

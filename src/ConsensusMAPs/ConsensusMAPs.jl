@@ -1,8 +1,8 @@
 module ConsensusMAPs
 
-using LinearAlgebra
-using Statistics
-using UMAP
+using LinearAlgebra: LinearAlgebra, Symmetric, dot, eigen, norm, svd
+using Statistics: Statistics, mean, median
+using UMAP: UMAP
 
 # Sibling submodule — `..` reaches DelayDynamics's scope, where `PaCMAPs` was already
 # `include`d (see DelayDynamics.jl: PaCMAPs must load before ConsensusMAPs). `import` (not
@@ -24,6 +24,6 @@ include("predict.jl")
 
 export ConsensusUMAP, ConsensusPaCMAP
 export spatial_median
-export ConsensusMetric, GeometricMedian, ArithmeticMean
+export AbstractConsensus, GeometricMedian, ArithmeticMean
 
 end  # module ConsensusMAPs

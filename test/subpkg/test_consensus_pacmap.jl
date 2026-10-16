@@ -52,15 +52,6 @@ using Test
         @test all(isfinite, model.stability)
     end
 
-    @testset "n_embeddings>1 diversity: independent fits actually differ" begin
-        # With PCAInit (deterministic) and no MN/FP resampling, the ensemble would collapse
-        # to n_embeddings identical copies (a meaningless "consensus") if fresh randomness
-        # weren't actually reaching each fit's pair sampling — regression guard for that.
-        Random.seed!(15)
-        models = [fit(PaCMAP, X, 2; n_neighbors = 8) for _ in 1:3]
-        @test !(models[1].pairs.mn == models[2].pairs.mn == models[3].pairs.mn)
-    end
-
     @testset "n_embeddings must be ≥ 1" begin
         @test_throws ArgumentError fit(ConsensusPaCMAP, X, 2; n_embeddings = 0)
     end

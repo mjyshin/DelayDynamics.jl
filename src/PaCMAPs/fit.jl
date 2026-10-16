@@ -3,7 +3,7 @@
 """
     _init_embedding(init, Xp, basis, n_components, rng) -> Matrix{T}
 
-Build the initial `n_components × n` embedding per `init` (see [`PaCMAPInit`](@ref)). Only
+Build the initial `n_components × n` embedding per `init` (see [`AbstractPaCMAPInit`](@ref)). Only
 [`RandomInit`](@ref) reads `rng`.
 """
 function _init_embedding(
@@ -144,7 +144,7 @@ Run the three-phase Adam loop in place on `Y` for `sum(n_iters_t)` iterations. R
 """
 function _pacmap_run!(
         Y::Matrix{T}, pairs::PaCMAPPairs, n_components::Int, n::Int, lr::Real,
-        n_iters_t::NTuple{3, Int}, backend::GradientBackend,
+        n_iters_t::NTuple{3, Int}, backend::AbstractGradientBackend,
         snapshots::Union{Nothing, AbstractVector{Int}}
 ) where {T <: AbstractFloat}
     total_iters = sum(n_iters_t)
@@ -189,12 +189,12 @@ Draw mid-near and further pairs from `rng`, initialize `Y`, and run the Adam loo
 """
 function _pacmap_optimize(
         prep::NamedTuple;
-        init::PaCMAPInit = PCAInit(),
+        init::AbstractPaCMAPInit = PCAInit(),
         MN_ratio::Real = 0.5,
         FP_ratio::Real = 2.0,
         lr::Real = 1.0,
         num_iters::Union{Int, NTuple{3, Int}} = (100, 100, 250),
-        backend::GradientBackend = SerialBackend(),
+        backend::AbstractGradientBackend = SerialBackend(),
         snapshots::Union{Nothing, AbstractVector{Int}} = nothing,
         rng::AbstractRNG = Random.default_rng()
 )
@@ -240,12 +240,12 @@ fit(PaCMAP, X, n_components = 2; n_neighbors = 10, MN_ratio = 0.5, FP_ratio = 2.
 - `lr`: Adam learning rate.
 - `num_iters`: iterations per phase; an `Int k` means `(100, 100, k)`, as in the reference.
 - `apply_pca`: allow the `D > 100` branch (center, then SVD to 100 dims).
-- `init`: a [`PaCMAPInit`](@ref).
+- `init`: a [`AbstractPaCMAPInit`](@ref).
 - `pairs`: a [`PaCMAPPairs`](@ref) graph to use instead of building one. The pair counts are
   then read from `pairs`, and `n_neighbors`, `MN_ratio` and `FP_ratio` are unused.
 - `rng`: randomness for pair sampling and [`RandomInit`](@ref).
 - `distance`: only `:euclidean` is implemented.
-- `backend`: a [`GradientBackend`](@ref).
+- `backend`: a [`AbstractGradientBackend`](@ref).
 - `snapshots`: 0-based iterations at which to store the embedding.
 
 !!! note
@@ -267,11 +267,11 @@ function fit(
         lr::Real = 1.0,
         num_iters::Union{Int, NTuple{3, Int}} = (100, 100, 250),
         apply_pca::Bool = true,
-        init::PaCMAPInit = PCAInit(),
+        init::AbstractPaCMAPInit = PCAInit(),
         pairs::Union{Nothing, PaCMAPPairs} = nothing,
         rng::AbstractRNG = Random.default_rng(),
         distance::Symbol = :euclidean,
-        backend::GradientBackend = SerialBackend(),
+        backend::AbstractGradientBackend = SerialBackend(),
         snapshots::Union{Nothing, AbstractVector{Int}} = nothing
 )
     if isnothing(pairs)

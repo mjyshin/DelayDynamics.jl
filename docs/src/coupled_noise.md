@@ -68,8 +68,8 @@ in-sample residual amplify floating-point noise into a spuriously large correcte
 estimator built from a GP's own in-sample residual: `μ̂(xᵢ)` is a linear smoother
 `Hy`, so `yᵢ − μ̂(xᵢ)` is short by a factor related to `H_ii`, that point's own
 hat-matrix leverage. `single/fit.jl`'s two heteroscedastic-noise algorithms both build
-their noise pseudo-targets from exactly this residual — `AbstractMLHGP`'s `g² =
-½[(y−μ̂)² + σ²_f + ϵ²]` and `AbstractImprovedMLHGP`'s `z = |y−μ̂|ᵛ` — so, in principle,
+their noise pseudo-targets from exactly this residual — `MLHGP`'s `g² =
+½[(y−μ̂)² + σ²_f + ϵ²]` and `ImprovedMLHGP`'s `z = |y−μ̂|ᵛ` — so, in principle,
 both need the same correction.
 
 **What the original papers say.** Neither addresses this. Kersting, Plagemann, Pfaff &
@@ -112,7 +112,7 @@ With heteroscedastic truth `Σ` and a homoscedastic `gp_1`, `Cov(r) = ϵ⁴C⁻�
 The studentized estimate is then pulled toward the pooled `ϵ²` by about
 `Hᵢᵢ·|σᵢ² − ϵ²|`. The correction is first-order only: every remaining error is `O(Hᵢᵢ)`.
 
-**`AbstractImprovedMLHGP`.** `loo_correct=true` (the default) studentizes `r` before the
+**`ImprovedMLHGP`.** `loo_correct=true` (the default) studentizes `r` before the
 `v`-th power (`_studentize_residual`). Synthetic check (`y = sin(6x) + σ(x)ξ`,
 `σ(x) = 0.05 + 0.3x`, `Matern52Kernel()`, 8 draws, 2000 held-out points each):
 
@@ -124,7 +124,7 @@ The studentized estimate is then pulled toward the pooled `ϵ²` by about
 | 600 | raw | 1.00 | 0.902 |
 | 600 | LOO `1/(1−H)` | 0.97 | 0.907 |
 
-**`AbstractMLHGP`.** At a training point, `σ²_{f,i} = [K − KC⁻¹K]ᵢᵢ = Hᵢᵢ·Dᵢᵢ`. So the raw
+**`MLHGP`.** At a training point, `σ²_{f,i} = [K − KC⁻¹K]ᵢᵢ = Hᵢᵢ·Dᵢᵢ`. So the raw
 `E[rᵢ² + σ²_{f,i}] = Dᵢᵢ` exactly: Kersting et al.'s `g²` already corrects for leverage, and
 the EM loop uses the raw residual. The remaining bias is in the log target. With the raw
 residual, `g²/D = ½[(1−H)X + 1 + H]` with `X ~ χ²₁`, so `E[log g²] = log D + κ(H)` with
@@ -154,7 +154,7 @@ no result above, and it made the fit 5–7× faster on Lorenz data (`N = 150`: 2
 `N = 600`: 35 s → 7 s). The small-`N` excess `z²` comes from neither the noise GP's own
 posterior variance (adding it changes `z²` by < 0.01) nor the offset.
 
-Validating this also found an unrelated bug in `fit(::Type{AbstractMLHGP})`'s EM loop,
+Validating this also found an unrelated bug in the `MLHGP` EM loop,
 now fixed: Step 5 assigned the noise **variance** `g̃²` to `θ.ϵ`, which is a **std**
 everywhere else (`build_het_post` squares it). Every EM iteration after the first was
 fit against `g̃²²`.

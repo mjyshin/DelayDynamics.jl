@@ -70,12 +70,12 @@ orientation (preferably `StateSpaceSet{Do}` of length T). `x_true` can be shorte
 than the forecast horizon.
 
 `x̂` is one of:
-  - `sol.y` or `sol.z`  (`EnsembleDataSolution` / `EnsemblePhaseSolution`)
-  - `Array(sol.y)`  (D × n_t × n_traj raw array)
+  - an [`EnsembleDelaySolution`](@ref), scored on `var` (`:y`, the default, or `:z`)
+  - `Array(sol; var=:y)`  (D × n_t × n_traj array)
   - a transformed copy:
 
-    y = copy(Array(sol.y))
-    y[2, :, :] .= exp.(Array(sol.y)[2, :, :])
+    y = Array(sol)
+    y[2, :, :] .= exp.(y[2, :, :])
     wis(x_true, y)
 
 Returns a `StateSpaceSet{Do}` of length T (each row: WIS scores for all variables).
@@ -111,21 +111,22 @@ function wis(
     return StateSpaceSet(out)
 end
 
-# Thin dispatch for sol.y / sol.z objects.
 function wis(
         x_true::_Input,
-        x̂::Union{EnsembleDataSolution, EnsemblePhaseSolution};
+        x̂::EnsembleDelaySolution;
+        var::Symbol = :y,
         sig::AbstractVector{<:Real} = DEFAULT_SIG,
         w::Function = α -> α / 2
 )
-    wis(x_true, getfield(x̂, :_data); sig, w)
+    var in (:y, :z) || throw(ArgumentError("var must be :y or :z, got :$var"))
+    wis(x_true, var === :y ? _ydata(x̂) : _zdata(x̂); sig, w)
 end
 
 """
     wis(x_true, x̂; sig=…, w=…) -> Vector{Float64}
 
 Single-variable variant. `x_true` is a length-T vector. `x̂` is the (n_t, n_traj)
-slice for one variable (e.g. `sol.y[v, :, :]` or `Array(sol.y)[v, :, :]`).
+slice for one variable (e.g. `Array(sol)[v, :, :]`).
 `x_true` can be shorter than n_t. Returns a length-T `Vector{Float64}`.
 """
 function wis(

@@ -9,8 +9,21 @@ Random.seed!(20260525)
 # encoding/decoding/propagation/dynamics/evaluation test only wiring/shapes/dispatch for
 # the corresponding src/ stage; crosscutting/ exercises one orthogonal concern (a target
 # transform, a numeric dtype) through the whole pipeline end-to-end.
+#
+# Groups (SciML convention): run one with `GROUP=Core julia --project -e 'using Pkg;
+# Pkg.test()'`. `All` (the default) runs every group.
+const GROUP = get(ENV, "GROUP", "All")
+const GROUPS = ("QA", "Subpackages", "Core", "Integration")
+GROUP == "All" || GROUP in GROUPS ||
+    error("unknown GROUP=$GROUP; use All or one of $(join(GROUPS, ", "))")
+rungroup(g) = GROUP == "All" || GROUP == g
+
 @testset "DelayDynamics" begin
-    @testset "Subpackages" begin
+    rungroup("QA") && @testset "Quality" begin
+        include("test_quality.jl")
+    end
+
+    rungroup("Subpackages") && @testset "Subpackages" begin
         include("subpkg/test_diffusion_maps.jl")
         include("subpkg/test_diffusion_maps_analytic.jl")
         include("subpkg/test_diffusion_maps_vbdm_parity.jl")
@@ -30,32 +43,32 @@ Random.seed!(20260525)
         include("subpkg/test_gaussian_process.jl")
     end
 
-    @testset "Encoding" begin
+    rungroup("Core") && @testset "Encoding" begin
         include("encoding/test_encoder.jl")
     end
 
-    @testset "Decoding" begin
+    rungroup("Core") && @testset "Decoding" begin
         include("decoding/test_decoder.jl")
     end
 
-    @testset "Propagation" begin
+    rungroup("Core") && @testset "Propagation" begin
         include("propagation/test_propagator.jl")
         include("propagation/test_propagator_correlate.jl")
         include("propagation/test_point_cache.jl")
     end
 
-    @testset "Dynamics" begin
+    rungroup("Core") && @testset "Dynamics" begin
         include("dynamics/test_dynsys.jl")
         include("dynamics/test_sciml.jl")
         include("dynamics/test_exogenous_yt.jl")
         include("dynamics/test_plotting.jl")
     end
 
-    @testset "Evaluation" begin
+    rungroup("Core") && @testset "Evaluation" begin
         include("evaluation/test_wis.jl")
     end
 
-    @testset "Cross-cutting" begin
+    rungroup("Integration") && @testset "Cross-cutting" begin
         include("crosscutting/test_transform.jl")
         include("crosscutting/test_seasonal.jl")
         include("crosscutting/test_float32.jl")

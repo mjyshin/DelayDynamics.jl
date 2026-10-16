@@ -1,33 +1,6 @@
 ## DelayDynamicalSystem ##
-#
-# Stateful, mutable wrapper around an immutable `Dynamics` model spec. Carries
-# `trajectories` independent stochastic realizations sharing the same model:
-#
-#     sys  = DynamicalSystem(dynamics, Y)       # 1 trajectory by default
-#     sol  = trajectory(sys, horizon; trajectories=200)
-#
-# Layout of the returned `EnsembleDelaySolution` object:
-#
-#     sol.y       :: EnsembleDataSolution{T,D}    # (D, n_t, n_traj) — data trajectories
-#     sol.z       :: EnsemblePhaseSolution{T,P}   # (P, n_t, n_traj) — phase trajectories
-#     sol.t       :: AbstractRange{Int}            # shared time indices (0:horizon by default)
-#     sol.idxs    :: Vector{Int}                   # which original data dims appear in `y`
-#     sol[k]                                       # DelaySolution view of sample k
-#     length(sol) == trajectories
-#
-# This resembles `DynamicalSystemsBase.ParallelDynamicalSystem`. Each copy's state is
-# a rolling-buffer `ComponentArray`. Each copy also gets its own stochastic draws
-# (decoded GP samples).
-#
-# The DynamicalSystems-style interface is implemented:
-#
-#     current_state(sys)      → NamedTuple (y, z) with Vector{Vector{T}} entries
-#     current_state(sys, k)   → NamedTuple (y, z) for trajectory k
-#     current_time(sys)       → Int (step counter)
-#     initial_state(sys)      → the IC
-#     initial_time(sys)       → 0
-#     step!(sys[, n])         → advance all trajectories
-#     reinit!(sys; …)         → restore to IC; optionally resize trajectories
+# A stateful set of independent realizations of one `Dynamics` (like DynamicalSystemsBase's
+# `ParallelDynamicalSystem`): one rolling-buffer `ComponentArray` and one rng per trajectory.
 
 ## IC resampling specs ##
 
@@ -37,7 +10,7 @@ struct NoICSpec end   # deterministic IC — all u0 copies are identical
 
 struct DataICSpec{F, M <: AbstractMatrix{F}, Z <: AbstractMatrix{F}}
     Y0_hist::M          # last n_hist cols of Y0 needed to re-run the encoder
-    z0_raw::Z           # P × Δt_max matrix (NaN = use fresh per-trajectory encode)
+    z0_raw::Z           # P × dt_max matrix (NaN = use fresh per-trajectory encode)
 end
 
 struct PhaseICSpec{F}
@@ -100,20 +73,21 @@ _z0_to_colmajor(z0::StateSpaceSet) = _to_colmajor(z0)
 """
     _normalize_z0(dyn::Dynamics, z0) -> Matrix
 
-Normalize a `z0` override input to a `P × Δt_max` matrix.
+Normalize a `z0` override input to a `P × dt_max` matrix.
 
 `z0 === nothing` means "no override". The function returns an all-`NaN` matrix in
 this case, so every entry defers to the encoder.
 
 Otherwise, `z0` must be a `StateSpaceSet`, matrix, or vector. It must have exactly
-`P` rows and **at least `Δt_max` columns** (the function uses the last `Δt_max`
-columns). A single point is only accepted when `Δt_max == 1`. It no longer
+`P` rows and **at least `dt_max` columns** (the function uses the last `dt_max`
+columns). A single point is only accepted when `dt_max == 1`. It no longer
 broadcasts across multiple lags: repeating one point across a real multi-lag history
 would silently fabricate a stationary IC that the caller may not want.
 """
-function _normalize_z0(dyn::Dynamics{F, P}, z0) where {F, P}
-    Δt_max = maximum(dyn.propagator.Δt)
-    z0 === nothing && return fill(F(NaN), P, Δt_max)
+function _normalize_z0(dyn::Dynamics{F}, z0) where {F}
+    P = outdim(dyn.embedding.encoder)
+    dt_max = maximum(_dt(dyn.propagator))
+    z0 === nothing && return fill(F(NaN), P, dt_max)
     Z = Matrix{F}(_z0_to_colmajor(z0))
     size(Z, 1) == P || throw(
         DimensionMismatch(
@@ -121,13 +95,13 @@ function _normalize_z0(dyn::Dynamics{F, P}, z0) where {F, P}
     )
     )
     n = size(Z, 2)
-    n ≥ Δt_max || throw(
+    n ≥ dt_max || throw(
         DimensionMismatch(
-        "z0 has $n time points, need ≥ Δt_max=$Δt_max — pass a full window (or `nothing` to " *
+        "z0 has $n time points, need ≥ dt_max=$dt_max — pass a full window (or `nothing` to " *
         "defer entirely to the encoder); a single point no longer broadcasts across lags"
     )
     )
-    return Matrix{F}(view(Z, :, (n - Δt_max + 1):n))
+    return Matrix{F}(view(Z, :, (n - dt_max + 1):n))
 end
 
 ## Constructor (direct) ##
@@ -136,9 +110,9 @@ end
     _z0_is_primary(dyn::Dynamics, filter_phase::Bool) -> Bool
 
 `true` iff `z0` (not `y0`) is the primary/required IC source for this `dyn`/`filter_phase`
-combination. `filter_phase` only ever means something for `PhaseDynamics`.
+combination. `filter_phase` only ever means something for phase-space `Dynamics`.
 """
-_z0_is_primary(dyn::Dynamics, filter_phase::Bool) = dyn isa PhaseDynamics && !filter_phase
+_z0_is_primary(dyn::Dynamics, filter_phase::Bool) = dyn isa _PhaseDynamics && !filter_phase
 
 """
     _dynamics_initial_state(dyn::Dynamics, y0, z0, filter_phase, rng) -> (u0, ic)
@@ -146,14 +120,14 @@ _z0_is_primary(dyn::Dynamics, filter_phase::Bool) = dyn isa PhaseDynamics && !fi
 Shared IC-building logic for [`DynamicalSystem`](@ref) and [`DiscreteProblem`](@ref).
 It covers every `Dynamics` type. Exactly one of `y0`/`z0` is required.
 [`_z0_is_primary`](@ref) decides which one:
-- `z0` primary (`PhaseDynamics` with `filter_phase=false`): `z0` (a phase-space window
+- `z0` primary (phase-space `Dynamics` with `filter_phase=false`): `z0` (a phase-space window
   or vector) is required. `y0` is an optional override of the reported `y`: the decoded
   rows and any [`Seasonal`](@ref) clock rows, or every ambient row. `NaN` entries in
   `y0` are resampled from the decoder, independently per trajectory. If `y0` is not
   given at all, the function decodes `z0`'s last column instead. A clock row must be
   given: the rollout advances it from there.
 - `y0` primary (everything else): `y0` (a real ambient-data window) is required. The
-  propagator conditions on real ambient data. For `PhaseDynamics` with
+  propagator conditions on real ambient data. For phase-space `Dynamics` with
   `filter_phase=true`, it also re-encodes the data every step. `z0` is an optional
   `NaN`-sentinel override of the encoder-derived phase — see [`_normalize_z0`](@ref).
 
@@ -186,8 +160,8 @@ function _dynamics_initial_state(
             "filter_phase=false: y0 must give the Seasonal clock row(s) $clocks, where the " *
             "rollout starts the clock"))
         _clock_window!(Z0, dyn.embedding.encoder, y0_raw, vars)
-        _check_bound(y0_raw, dyn.transform, vars, "y0")
-        y0_u = _forward_rows(dyn.transform, y0_raw, vars)
+        _check_bound(y0_raw, _transform(dyn), vars, "y0")
+        y0_u = _forward_rows(_transform(dyn), y0_raw, vars)
         y0_init = _resolve_phase_y0(dyn, Z0, y0_u, rng)
         u0 = build_initial_state(dyn, Z0, y0_init)
 
@@ -196,7 +170,7 @@ function _dynamics_initial_state(
     else
         y0 === nothing && throw(ArgumentError(
             "y0 (a real ambient-data window) is required" *
-            (dyn isa PhaseDynamics ? " when filter_phase=true" : "") *
+            (dyn isa _PhaseDynamics ? " when filter_phase=true" : "") *
             " — the propagator conditions on real ambient data, so it needs a real history " *
             "to start from."
         ))
@@ -205,8 +179,8 @@ function _dynamics_initial_state(
         isempty(clocks) || throw(ArgumentError(
             "the Seasonal clock row(s) $clocks are missing in y0's last column; the " *
             "rollout starts the clock there"))
-        _check_bound(Y0, dyn.transform, axes(Y0, 1), "y0")
-        Y0 = _forward(dyn.transform, Y0)   # raw y → u
+        _check_bound(Y0, _transform(dyn), axes(Y0, 1), "y0")
+        Y0 = _forward(_transform(dyn), Y0)   # raw y → u
         u0 = build_initial_state(dyn, Y0)
         z0_mat = _normalize_z0(dyn, z0)
         _apply_z0!(dyn, u0, z0_mat)
@@ -221,7 +195,7 @@ function _dynamics_initial_state(
 
         ic = if any(isnan, z0_mat)
             enc = dyn.embedding.encoder
-            n_hist = delay_window(enc.d, enc.τ) - 1 + maximum(dyn.propagator.Δt)
+            n_hist = delay_window(enc.d, enc.τ) - 1 + maximum(_dt(dyn.propagator))
             Y0_hist = Matrix{F}(view(Y0, :, (size(Y0, 2) - n_hist + 1):size(Y0, 2)))
             DataICSpec(Y0_hist, z0_mat)
         else
@@ -247,11 +221,11 @@ and consider `BLAS.set_num_threads(1)` so BLAS threads do not compete with them.
 
 Both are fixed at construction time here. `filter_phase` determines the
 per-trajectory state shape; `aggregator` does not, so it can differ between
-two systems built from one `Dynamics` — see [`PhaseDynamics`](@ref)'s docstring.
+two systems built from one `Dynamics`.
 
 `yt` (`dims × steps`, column `t` = step `t`) gives known future ambient data. Its non-`NaN`
 entries replace the sampled values at that step, and `NaN` marks an unobserved value. A row
-that the propagator (or decoder, for `PhaseDynamics`) does not sample takes its value from
+that the propagator (or decoder, for phase-space `Dynamics`) does not sample takes its value from
 `yt` only, so `yt` must give a finite value for that row at every step taken; else the
 constructor, `trajectory`, or `step!` throws. `filter_phase = false` takes no `yt`.
 
@@ -288,19 +262,15 @@ function DynamicalSystemsBase.DynamicalSystem(
         dyn, u0, ic, trajectories, aggregator, yt_prepared, rng, filter_phase, ensemble)
 end
 
-# A flat `y0` is a single observed data point (possibly gappy), unlike `z0`, which is a
-# user-constructed phase-space override with no observational-gap semantics — so this one
-# accepts `Missing` and coalesces it to `NaN` like every other ingestion boundary.
+# A flat `y0` is one observed data point, so it accepts `Missing` (coalesced to `NaN`)
 function DynamicalSystemsBase.DynamicalSystem(
         dyn::Dynamics, y0::AbstractVector{<:Union{Missing, Real}}; kwargs...
 )
     DynamicalSystemsBase.DynamicalSystem(dyn, reshape(_coalesce_nan(y0), :, 1); kwargs...)
 end
 
-# Normalize a `y0` input (for unfiltered `PhaseDynamics`) to a `D`-length vector.
-# The function reduces multi-point inputs (StateSpaceSet, matrix, …) to their last
-# observation — the most recent data point. A `NaN` entry means "not overridden, resample
-# from the decoder" (`_resolve_phase_y0`) — the same convention `missing` coalesces into.
+# `y0` of an unfiltered phase-space rollout as one vector (the last point of a multi-point
+# input); a `NaN` entry is resampled from the decoder (`_resolve_phase_y0`)
 function _normalize_phase_y0(y0, ::Type{F}) where {F}
     y0 isa Real && return F[y0]
     y0 isa AbstractVector{<:Union{Missing, Real}} && return Vector{F}(_coalesce_nan(y0))
@@ -310,9 +280,7 @@ end
 function _build_system(dyn, u0, ic, trajectories, agg, yt, rng, filter_phase::Bool = true,
         ensemble::SciMLBase.EnsembleAlgorithm = EnsembleSerial())
     trajectories ≥ 1 || throw(ArgumentError("trajectories must be ≥ 1, got $trajectories"))
-    # Two independent seed families, drawn once up front — one for per-trajectory IC
-    # resampling, one for per-trajectory step draws — so the two don't interleave/couple.
-    # See `_spawn_rng` (step.jl) for how a family turns into trajectory `k`'s own rng.
+    # Separate seed families for IC resampling and step draws (see `_spawn_rng`)
     ic_root_seed = rand(rng, UInt64)
     step_root_seed = rand(rng, UInt64)
     u_vec = _build_u_vec(ic, u0, dyn, trajectories, ic_root_seed)
@@ -324,10 +292,7 @@ function _build_system(dyn, u0, ic, trajectories, agg, yt, rng, filter_phase::Bo
         _check_ensemble(ensemble))
 end
 
-# Per-trajectory IC builders. `ic_root_seed` is only actually consumed by the
-# `PhaseICSpec` method (the only one with a controllable stochastic draw — see
-# `_resolve_phase_y0`); the other two ignore it, but all three share one signature so
-# `_build_system`/`reinit!` can call through `ic` polymorphically without branching.
+# Per-trajectory ICs; only the `PhaseICSpec` method draws from `ic_root_seed`
 
 _build_u_vec(::NoICSpec, u0, ::Any, n, ::UInt64) = [copy(u0) for _ in 1:n]
 
@@ -340,12 +305,13 @@ function _build_u_vec(ic::DataICSpec, ::Any, dyn::Dynamics, n, ::UInt64)
             for _ in 1:n]
 end
 
-function _build_u_vec(ic::PhaseICSpec, u0, dyn::PhaseDynamics, n, ic_root_seed::UInt64)
+function _build_u_vec(ic::PhaseICSpec, u0, dyn::_PhaseDynamics, n, ic_root_seed::UInt64)
     return [begin
                 u_k = copy(u0)
                 # independent decoder sample, trajectory k's own rng (see `_spawn_rng`)
                 y0_k = _resolve_phase_y0(dyn, u0.Z_buf, ic.y0, _spawn_rng(ic_root_seed, k))
                 u_k.y_last .= y0_k
+                _extend_last!(u_k, dyn, _input(dyn.propagator))
                 u_k
             end
             for k in 1:n]
@@ -369,11 +335,12 @@ end
 
 # Phase y0 resolver
 
-function _resolve_phase_y0(dyn::PhaseDynamics, Z, y0, rng::Random.AbstractRNG)
+function _resolve_phase_y0(dyn::_PhaseDynamics, Z, y0, rng::Random.AbstractRNG)
     F = eltype(dyn)
     if any(isnan, y0)
         resample = findall(isnan, y0)
-        z_last = Vector{F}(view(Z, :, size(Z, 2)))
+        P = outdim(dyn.embedding.encoder)
+        z_last = Vector{F}(view(Z, (size(Z, 1) - P + 1):size(Z, 1), size(Z, 2)))
         fd = _untransformed(dyn.decoder)(z_last)   # a sample in u, as `y_last` holds
         y_sample = only(rand(rng, fd; idxs = _vars_reported(dyn)[resample]))
         y0_resolved = Vector{F}(y0)
@@ -384,10 +351,10 @@ function _resolve_phase_y0(dyn::PhaseDynamics, Z, y0, rng::Random.AbstractRNG)
     end
 end
 
-# Override the phase rows of u0.Z_buf with z0 (P × Δt_max), skipping NaN entries.
-# Works for DataDynamics/PhaseDynamics (all rows are phase) and ExtendedDataDynamics
-# (last P rows are phase).
-function _apply_z0!(::Dynamics{F, P}, u0, z0::AbstractMatrix{F}) where {F, P}
+# Override the phase rows of u0.Z_buf (its last P rows) with z0 (P × dt_max), skipping
+# NaN entries
+function _apply_z0!(dyn::Dynamics{F}, u0, z0::AbstractMatrix{F}) where {F}
+    P = outdim(dyn.embedding.encoder)
     size(z0, 1) == P || throw(
         DimensionMismatch(
         "z0 has $(size(z0, 1)) rows, expected phase dim P=$P"
@@ -415,17 +382,13 @@ end
 
 Advance every currently-active sample by one discrete tick.
 """
-_apply_step!(du, u, p, t, ::DataDynamics) = simple_data_step!(du, u, p, t)
-_apply_step!(du, u, p, t, ::ExtendedDataDynamics) = extended_data_step!(du, u, p, t)
-_apply_step!(du, u, p, t, ::PhaseDynamics) = phase_step!(du, u, p, t)
+_apply_step!(du, u, p, t, ::_DataDynamics) = data_step!(du, u, p, t)
+_apply_step!(du, u, p, t, ::_PhaseDynamics) = phase_step!(du, u, p, t)
 
-# Batched over trajectories: each GP is predicted once per step for all trajectories that
-# query it, not once per trajectory. A recording pass runs every trajectory's step on a copy
-# of its rng, collecting the `(gp, z)` predictions it needs; `_fill_point_table!` computes
-# them in one batched call per GP; the real pass then draws from that table, consuming each
-# trajectory's rng exactly as a lone step would. PhaseDynamics needs a second recording
-# pass, since its decoder input is the propagator's draw. Recording writes are overwritten
-# by the real pass, which rewrites every buffer of `u_next`.
+# Batched over trajectories: a recording pass (on rng copies) collects every `(gp, z)`,
+# `_fill_point_table!` predicts them in one call per GP, and the real pass draws from the
+# table. Phase space records twice, since the decoder input is the propagator's draw.
+# Bitwise equal to unbatched stepping; see test/propagation/test_point_cache.jl.
 function step!(sys::DelayDynamicalSystem)
     late = _step_batched!(sys)
     late == 0 || @debug "$late GP predictions were not batched in this step" late
@@ -460,11 +423,8 @@ function _step_batched!(sys::DelayDynamicalSystem)
     return late
 end
 
-# Run `f(k)` for every trajectory `k` under the point table `table`. Threaded, each task gets
-# its own table that shares `table.dists` read-only (`frozen`); recorded requests are merged
-# back afterwards. Each trajectory draws only from its own rng, so the results do not depend
-# on the thread count. The first error by trajectory index is rethrown as is, as in a serial
-# run. Returns the number of late misses (see `_PointTable`).
+# Run `f(k)` for every trajectory under `table` (threaded: per-task tables sharing
+# `table.dists` read-only); returns the late misses. Results do not depend on thread count.
 function _foreach_trajectory(f, sys::DelayDynamicalSystem, table::_PointTable, threaded::Bool)
     if !threaded
         for k in eachindex(sys.u)
@@ -620,21 +580,22 @@ isdiscretetime(::DelayDynamicalSystem) = true
 # Internal: float eltype of the system
 eltype_of(dyn::Dynamics) = eltype(dyn)
 
-function _state_snapshot(dyn::AbstractDataDynamics{F, Di, P}, u) where {F, Di, P}
+function _state_snapshot(dyn::_DataDynamics, u)
+    Di, P = indim(dyn.embedding.encoder), outdim(dyn.embedding.encoder)
     return (
-        y = _inverse!(collect(u.Y_buf[:, end]), dyn.transform, 1:Di),
+        y = _inverse!(collect(u.Y_buf[:, end]), _transform(dyn), 1:Di),
         z = collect(u.Z_buf[(end - P + 1):end, end])
     )
 end
-# `u`'s shape (Y_buf-window vs. y_last-scalar) is fixed at construction time by
-# `filter_phase`. It does not depend on `dyn`'s type — see `PhaseDynamics`'s docstring.
-function _state_snapshot(dyn::PhaseDynamics, u)
+# `u` holds `Y_buf` (filtered) or `y_last` (unfiltered), fixed by `filter_phase`
+function _state_snapshot(dyn::_PhaseDynamics, u)
+    P = outdim(dyn.embedding.encoder)
     if hasproperty(u, :Y_buf)
-        y = _inverse!(collect(u.Y_buf[:, end]), dyn.transform, 1:size(u.Y_buf, 1))
-        return (y = y, z = collect(u.Z_buf[:, end]))
+        y = _inverse!(collect(u.Y_buf[:, end]), _transform(dyn), 1:size(u.Y_buf, 1))
+        return (y = y, z = collect(u.Z_buf[(end - P + 1):end, end]))
     else
-        y = _inverse!(collect(u.y_last), dyn.transform, _vars_reported(dyn))
-        return (y = y, z = collect(u.Z_buf[:, end]))
+        y = _inverse!(collect(u.y_last), _transform(dyn), _vars_reported(dyn))
+        return (y = y, z = collect(u.Z_buf[(end - P + 1):end, end]))
     end
 end
 
@@ -653,7 +614,7 @@ default. So it has `horizon + 1` time points per trajectory.
 
 This call **mutates** `sys`. After it returns, the system holds the state at time
 `horizon` for every trajectory — `step!` always runs the full `horizon` ticks regardless
-of `saveat`. So `current_state(sys).z[k]` matches `sol[k].z[end]` only when `saveat`'s
+of `saveat`. So `current_state(sys).z[k]` matches `sol.u[k].z[end]` only when `saveat`'s
 last element is `horizon` (true for the default `saveat=0:horizon`).
 
 `ensemble` (`EnsembleSerial()` or `EnsembleThreads()`) replaces `sys.ensemble`; see
@@ -697,10 +658,11 @@ _normalize_saveat(v::AbstractVector{<:Integer}) = collect(Int, v)
 
 function _rollout!(
         sys::DelayDynamicalSystem,
-        dynamics::AbstractDataDynamics{F, Di, P, Do, K},
+        dynamics::_DataDynamics{F},
         horizon::Integer,
         saveat::AbstractVector{Int}
-) where {F, Di, P, Do, K}
+) where {F}
+    Di, P = indim(dynamics.embedding.encoder), outdim(dynamics.embedding.encoder)
     n_traj = length(sys)
     n_save = length(saveat)
     saveset = Set(saveat)
@@ -729,20 +691,18 @@ function _rollout!(
         end
     end
 
-    _inverse!(y_arr, dynamics.transform, 1:Di)   # u → raw y, once per rollout
+    _inverse!(y_arr, _transform(dynamics), 1:Di)   # u → raw y, once per rollout
     return EnsembleDelaySolution(y_arr, z_arr, saveat, collect(1:Di))
 end
 
-# `sys.u[k]`'s shape (Y_buf-window vs. y_last-scalar) is fixed at construction time by
-# `filter_phase`. It does not depend on `dynamics`'s type. This function checks the
-# shape once via `hasproperty`, not through per-type dispatch — see `PhaseDynamics`'s
-# docstring.
+# `sys.u[k]` holds `Y_buf` (filtered) or `y_last` (unfiltered), fixed by `filter_phase`
 function _rollout!(
         sys::DelayDynamicalSystem,
-        dynamics::PhaseDynamics{F, Di, P, D, K},
+        dynamics::_PhaseDynamics{F},
         horizon::Integer,
         saveat::AbstractVector{Int}
-) where {F, Di, P, D, K}
+) where {F}
+    Di, P = indim(dynamics.embedding.encoder), outdim(dynamics.embedding.encoder)
     n_traj = length(sys)
     n_save = length(saveat)
     saveset = Set(saveat)
@@ -757,7 +717,7 @@ function _rollout!(
         save_idx += 1
         @inbounds for k in 1:n_traj
             y_arr[:, save_idx, k] .= filtered ? sys.u[k].Y_buf[:, end] : sys.u[k].y_last
-            z_arr[:, save_idx, k] .= sys.u[k].Z_buf[:, end]
+            z_arr[:, save_idx, k] .= sys.u[k].Z_buf[(end - P + 1):end, end]
         end
     end
 
@@ -767,11 +727,11 @@ function _rollout!(
             save_idx += 1
             @inbounds for k in 1:n_traj
                 y_arr[:, save_idx, k] .= filtered ? sys.u[k].Y_buf[:, end] : sys.u[k].y_last
-                z_arr[:, save_idx, k] .= sys.u[k].Z_buf[:, end]
+                z_arr[:, save_idx, k] .= sys.u[k].Z_buf[(end - P + 1):end, end]
             end
         end
     end
 
-    _inverse!(y_arr, dynamics.transform, idxs)   # u → raw y, once per rollout
+    _inverse!(y_arr, _transform(dynamics), idxs)   # u → raw y, once per rollout
     return EnsembleDelaySolution(y_arr, z_arr, saveat, idxs)
 end

@@ -1,25 +1,6 @@
-## Cross-type constructors for vector-of-vectors types ##
-# Type piracy: cross-package constructors (AbstractGPs' ColVecs/RowVecs,
-# DynamicalSystemsBase's StateSpaceSet).
-
-Base.Matrix(cv::ColVecs) = cv.X
-Base.Matrix(rv::RowVecs) = rv.X
-
-ColVecs(rv::RowVecs) = ColVecs(Matrix(rv.X'))
-ColVecs(s::StateSpaceSet) = ColVecs(permutedims(Matrix(s)))
-
-RowVecs(cv::ColVecs) = RowVecs(Matrix(cv.X'))
-RowVecs(s::StateSpaceSet) = RowVecs(Matrix(s))
-
-StateSpaceSet(rv::RowVecs) = StateSpaceSet(rv.X)
-StateSpaceSet(cv::ColVecs) = StateSpaceSet(Matrix(cv.X'))
-
 ## Shared input type aliases ##
 
-# Accepted multi-point input types. Preferred forms skip the ambiguity warning below.
-# `Missing`-union eltypes are accepted here (e.g. `Matrix(df)` from a `DataFrame` with
-# gaps) and coalesced to `NaN` by `_coalesce_nan` (missing.jl) inside the coercion
-# helpers below — every function past this file's boundary only ever sees `Real`.
+# Accepted multi-point inputs; `Missing` becomes `NaN` here, so later code sees only `Real`
 const _Input = Union{
     AbstractMatrix{<:Union{Missing, Real}},
     AbstractVector{<:AbstractVector},
@@ -28,11 +9,9 @@ const _Input = Union{
     StateSpaceSet
 }
 
-# `_Input`, or a plain target vector
 const _Target = Union{_Input, AbstractVector{<:Union{Missing, Real}}}
 
-# Row selectors in keywords (`reduce_delay`, `propagate`, `correlate`, ...). `Int`, not `Integer`, so a
-# `Bool` never reads as a row.
+# Row selectors (`Int`, not `Integer`, so a `Bool` never reads as a row)
 const _Rows = Union{Int, AbstractVector{Int}}
 
 # `d`/`τ`: an `Int`, one per row, or `rows => k` pairs (parsed by `_parse_delay`)
@@ -40,8 +19,7 @@ const _Delay = Union{Int, AbstractVector, Pair}
 
 ## Input coercion helpers ##
 
-# Shared by every `AbstractMatrix{<:Union{Missing,Real}}` method below whose row/column
-# convention is ambiguous (dims × samples vs. samples × dims).
+# For a matrix whose orientation is ambiguous (dims × samples or samples × dims)
 function _warn_ambiguous_matrix(for_what::AbstractString = "")
     @warn "Passing a raw `AbstractMatrix`$(for_what) is ambiguous. " *
           "Use `ColVecs(X)` for column-major (dims × samples) or " *
@@ -55,18 +33,9 @@ function _to_colmajor(X::AbstractMatrix{<:Union{Missing, Real}})
     return _coalesce_nan(X)
 end
 _to_colmajor(v::ColVecs) = _coalesce_nan(v.X)
-_to_colmajor(v::RowVecs) = _coalesce_nan(Matrix(ColVecs(v)))
+_to_colmajor(v::RowVecs) = _coalesce_nan(permutedims(v.X))
 _to_colmajor(v::AbstractVector{<:AbstractVector}) = _coalesce_nan(reduce(hcat, v))
-_to_colmajor(v::StateSpaceSet) = Matrix(ColVecs(v))
-
-# Type piracy: extends `dimension` (from StateSpaceSets) to the rest of `_Input`.
-dimension(v::ColVecs) = size(v.X, 1)
-dimension(v::RowVecs) = size(v.X, 2)
-dimension(v::AbstractVector{<:AbstractVector}) = length(first(v))
-function dimension(X::AbstractMatrix{<:Union{Missing, Real}})
-    _warn_ambiguous_matrix()
-    return size(X, 1)
-end
+_to_colmajor(v::StateSpaceSet) = permutedims(Matrix(v))
 
 # Like _to_colmajor but also accepts a plain vector of scalars (reshapes to 1×N).
 function _targets_to_colmajor(y::AbstractVector{<:Union{Missing, Real}})
@@ -81,10 +50,9 @@ function _targets_to_colmajor(y::AbstractMatrix{<:Union{Missing, Real}})
 end
 _targets_to_colmajor(y::_Input) = _to_colmajor(y)
 
-# Normalise user-supplied time-overlay data to a (dims × times) column-major Matrix.
 _normalize_yt(::Nothing, ::Type) = nothing
 _normalize_yt(yt::ColVecs, F::Type) = Matrix{F}(_coalesce_nan(yt.X))
-_normalize_yt(yt::StateSpaceSet, F::Type) = Matrix{F}(ColVecs(yt).X)
+_normalize_yt(yt::StateSpaceSet, F::Type) = Matrix{F}(_to_colmajor(yt))
 _normalize_yt(yt::RowVecs, F::Type) = Matrix{F}(_coalesce_nan(ColVecs(yt).X))
 function _normalize_yt(yt::AbstractVector{<:AbstractVector}, F::Type)
     Matrix{F}(_coalesce_nan(reduce(hcat, yt)))

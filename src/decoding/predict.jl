@@ -127,6 +127,15 @@ function Base.rand(rng::Random.AbstractRNG, fd::_PlainFiniteDecoder{T};
 end
 Base.rand(fd::_PlainFiniteDecoder; kwargs...) = rand(Random.default_rng(), fd; kwargs...)
 
+# One draw at a single query point as a `Vector{T}` (the rollout step's form, see the
+# propagator's `_rand_point`)
+function _rand_point(rng::Random.AbstractRNG, fd::_PlainFiniteDecoder{T};
+        idxs = vars_decoded(fd.decoder)) where {T}
+    M = _dec_assemble_rand(rng, fd)
+    size(M, 2) == 1 || throw(ArgumentError("_rand_point takes one query point"))
+    return Vector{T}(view(M, _dec_pos(fd, idxs), 1))
+end
+
 function StatsBase.mean_and_var(fd::_PlainFiniteDecoder{T}; idxs = vars_decoded(fd.decoder)) where {T}
     M, V = _dec_assemble_mv(fd)
     idx = _dec_pos(fd, idxs)

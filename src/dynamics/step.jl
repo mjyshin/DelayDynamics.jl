@@ -130,7 +130,7 @@ function data_step!(du, u, p, t)
     Y_past = ColVecs(view(u.Y_buf, :, _lag_columns(size(u.Y_buf, 2), dt)))
     Z_past = ColVecs(view(u.Z_buf, :, _lag_columns(size(u.Z_buf, 2), dt)))
 
-    y_sv = only(rand(p.rng, prop(Z_past), Y_past; aggregator = p.aggregator))
+    y_sv = _rand_point(p.rng, prop(Z_past), Y_past; aggregator = p.aggregator)
     _shift_write_y!(du, u, p, t, vars_propagated(prop), y_sv)
 
     w = delay_window(enc.d, enc.τ)
@@ -177,14 +177,14 @@ function phase_step!(du, u, p, t)
     Z_past = ColVecs(view(u.Z_buf, :, j_z))
 
     # Propose the next phase point; Seasonal clock coordinates are computed, not proposed.
-    z_prop = only(rand(p.rng, prop(Z_past); aggregator = p.aggregator))
+    z_prop = _rand_point(p.rng, prop(Z_past); aggregator = p.aggregator)
     if !isempty(p.clock)
         z_prop = _with_clock(z_prop, u, p, t)
     end
 
     # A NaN proposal (no usable lag) is not decoded; the checks below report its NaN rows
     y_sv = any(isnan, z_prop) ? fill(eltype(z_prop)(NaN), length(vars_decoded(dec))) :
-           only(rand(p.rng, dec(z_prop)))
+           _rand_point(p.rng, dec(z_prop))
 
     if p.filter_phase
         enc = p.dynamics.rollout_encoder

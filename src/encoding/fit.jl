@@ -283,32 +283,30 @@ function PaCMAPReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Re
 end
 
 """
-    SurrogateReducer(inner::AbstractReducer; noise=Homoscedastic(), keep_inner=false,
-                     kwargs=NamedTuple())
+    SurrogateReducer(inner::AbstractReducer; n_neighbors=15, keep_inner=false)
 
-Fit `inner`, then fit a GP from the training windows to `predict(inner, windows)`, and use
-the GP's posterior mean as the out-of-sample map ([`Surrogate`](@ref)). This replaces a slow
-`predict` (UMAP, PaCMAP), and [`uses_umap`](@ref) is `false` for it.
+Fit `inner`, then replace its out-of-sample `predict` with a Nadaraya–Watson estimate over
+the training windows and their outputs `predict(inner, windows)` ([`Surrogate`](@ref)). This
+replaces a slow `predict` (UMAP, PaCMAP), and [`uses_umap`](@ref) is `false` for it.
 
-- `noise`: the GP noise model ([`Homoscedastic`](@ref), [`MLHGP`](@ref), [`ImprovedMLHGP`](@ref)).
+- `n_neighbors`: number of nearest training windows averaged per query. The Gaussian
+  bandwidth is the median distance from a training window to its `n_neighbors` nearest
+  others.
 - `keep_inner`: store the fitted `inner` reducer, for analysis only.
-- `kwargs`: forwarded to `fit(IndependentMOGP, …)` (e.g. `kernel`, `init_params`, `jitter`).
 
-`n_transforms > 1` on a [`UMAPReducer`](@ref) smooths the training targets.
+`n_transforms > 1` on a [`UMAPReducer`](@ref) smooths the training outputs.
 """
-struct SurrogateReducer{R <: AbstractReducer, N <: AbstractNoiseModel} <: AbstractReducer
+struct SurrogateReducer{R <: AbstractReducer} <: AbstractReducer
     inner::R
-    noise::N
+    n_neighbors::Int
     keep_inner::Bool
-    kwargs::NamedTuple
 end
-function SurrogateReducer(inner::AbstractReducer;
-        noise::AbstractNoiseModel = Homoscedastic(), keep_inner::Bool = false,
-        kwargs::NamedTuple = NamedTuple())
+function SurrogateReducer(inner::AbstractReducer; n_neighbors::Int = 15,
+        keep_inner::Bool = false)
     inner isa SurrogateReducer &&
         throw(ArgumentError("SurrogateReducer cannot wrap another SurrogateReducer"))
-    _check_no_kwargs_overlap(kwargs, :noise)
-    SurrogateReducer(inner, noise, keep_inner, kwargs)
+    n_neighbors ≥ 1 || throw(ArgumentError("n_neighbors must be ≥ 1, got $n_neighbors"))
+    SurrogateReducer(inner, n_neighbors, keep_inner)
 end
 
 # PCA keyword bundle: `maxoutdim = n_components` with `pratio = 1.0` (`fit(PCA, ...)` applies
@@ -391,10 +389,21 @@ function _fit_one_reducer(spec::PaCMAPReducer, B)
 end
 function _fit_one_reducer(spec::SurrogateReducer, B::AbstractMatrix{T}) where {T}
     inner = _fit_one_reducer(spec.inner, B)
-    Z = Matrix{T}(MultivariateStats.predict(inner, B))
-    gp = fit(IndependentMOGP, ColVecs(Matrix{T}(B)), ColVecs(Z);
-        noise = spec.noise, spec.kwargs...)
-    return Surrogate(gp, spec.keep_inner ? inner : nothing)
+    X = Matrix{T}(B)
+    Z = Matrix{T}(MultivariateStats.predict(inner, X))
+    n = size(X, 2)
+    n ≥ 2 ||
+        throw(ArgumentError("SurrogateReducer needs at least 2 training windows, got $n"))
+    k = min(spec.n_neighbors, n - 1)
+    k < spec.n_neighbors &&
+        @warn "SurrogateReducer: n_neighbors=$(spec.n_neighbors) ≥ $n training windows; using $k"
+    tree = KDTree(X)
+    # k + 1 nearest include the window itself (distance 0), sorted, so drop the first
+    _, dists = knn(tree, X, k + 1, true)
+    bandwidth = T(median(d for ds in dists for d in @view ds[2:end]))
+    bandwidth > 0 || throw(ArgumentError(
+        "SurrogateReducer: training windows coincide (zero median neighbour distance)"))
+    return Surrogate(tree, Z, bandwidth, k, spec.keep_inner ? inner : nothing)
 end
 
 ## NaN-aware reducer fitting ##

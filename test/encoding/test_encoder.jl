@@ -181,13 +181,19 @@ end
     y = randn(N, 3)
     Y = Matrix(y')
 
-    @testset "PCA surrogate reproduces the linear map" begin
-        emb_pca = Embedding(StateSpaceSet(y), 3, 1; reduce_delay = nothing,
-            reduce_phase = PCAReducer(n_components = 2))
+    @testset "outputs are convex combinations of training outputs" begin
         emb = Embedding(StateSpaceSet(y), 3, 1; reduce_delay = nothing,
             reduce_phase = SurrogateReducer(PCAReducer(n_components = 2)))
-        @test only(emb.encoder.reducer_phase.reducers) isa DelayDynamics.Surrogate
-        @test isapprox(Matrix(emb.z), Matrix(emb_pca.z); rtol = 1e-3)
+        r = only(emb.encoder.reducer_phase.reducers)
+        @test r isa DelayDynamics.Surrogate
+        lo, hi = vec(minimum(r.Z; dims = 2)), vec(maximum(r.Z; dims = 2))
+        for x in (zeros(indim(r)), 1e3 .* randn(indim(r)))   # inside and far outside
+            z = predict(r, x)
+            @test all(isfinite, z)
+            @test all(lo .- 1e-12 .<= z .<= hi .+ 1e-12)
+        end
+        X = randn(indim(r), 5)
+        @test predict(r, X) ≈ reduce(hcat, [predict(r, X[:, j]) for j in 1:5])
     end
 
     @testset "UMAP surrogate with n_transforms > 1" begin
@@ -204,21 +210,24 @@ end
         @test predict_step(emb.encoder, Y) ≈ Matrix(Z)[end, :]
     end
 
-    @testset "keep_inner, heteroscedastic noise, reduce_delay" begin
+    @testset "keep_inner, reduce_delay, n_neighbors clamp" begin
         spec = SurrogateReducer(UMAPReducer(n_components = 2, n_neighbors = 8);
-            noise = ImprovedMLHGP(), keep_inner = true)
+            keep_inner = true)
         emb = Embedding(StateSpaceSet(y), 3, 1; reduce_delay = [1 => spec])
         r = emb.encoder.reducer_delay.reducers[1]
         @test r.inner isa ConsensusUMAP
         @test !uses_umap(emb.encoder)
-        @test all(isfinite, Matrix(emb.z))
         @test predict_step(emb.encoder, Y) ≈ Matrix(emb.z)[end, :]
+
+        emb_big = @test_logs (:warn, r"n_neighbors") match_mode=:any Embedding(
+            StateSpaceSet(y), 3, 1; reduce_delay = nothing,
+            reduce_phase = SurrogateReducer(PCAReducer(); n_neighbors = 500))
+        @test only(emb_big.encoder.reducer_phase.reducers).n_neighbors == N - 3
     end
 
     @testset "constructor guards" begin
         @test_throws ArgumentError SurrogateReducer(SurrogateReducer(PCAReducer()))
-        @test_throws ArgumentError SurrogateReducer(PCAReducer();
-            kwargs = (; noise = Homoscedastic()))
+        @test_throws ArgumentError SurrogateReducer(PCAReducer(); n_neighbors = 0)
     end
 end
 

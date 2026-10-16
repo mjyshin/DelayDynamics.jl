@@ -166,9 +166,10 @@ the same encoder.
 
 UMAP and PaCMAP place each new point by optimization, so `predict` is slow, and a UMAP
 encoder is not safe with `ensemble = EnsembleThreads()` (see `uses_umap`).
-`SurrogateReducer(UMAPReducer(n_transforms = 5))` fits a GP from the delay windows to the
-embedding once, at fit time. After that, `predict` is the GP mean: fast, deterministic, and
-safe to run on threads.
+`SurrogateReducer(UMAPReducer(n_transforms = 5))` embeds the training windows once, at fit
+time. After that, `predict` is a weighted mean of the embeddings of the nearest training
+windows: fast, deterministic, safe to run on threads, and never outside the training
+embedding.
 
 ## Training the propagator
 

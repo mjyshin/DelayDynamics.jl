@@ -98,28 +98,45 @@ _reducer_outdim(model::PaCMAP) = outdim(model)
 ## Surrogate ##
 
 """
-    Surrogate{T, G, I}
+    Surrogate{T, K, I}
 
-A fitted [`SurrogateReducer`](@ref). `predict` returns the posterior mean of `gp`, a GP fit
-from the inner reducer's inputs to its outputs. `inner` is the fitted inner reducer
-(`keep_inner = true`) or `nothing`; `predict` never calls it.
+A fitted [`SurrogateReducer`](@ref). `predict` returns the Nadaraya–Watson estimate at a
+query: the Gaussian-weighted mean of the targets `Z` of its `n_neighbors` nearest training
+inputs (bandwidth `bandwidth`), so every output is a convex combination of training
+outputs. `inner` is the fitted inner reducer (`keep_inner = true`) or `nothing`; `predict`
+never calls it.
 """
-struct Surrogate{T <: AbstractFloat, G <: AbstractPredictiveGP{T}, I}
-    gp::G
+struct Surrogate{T <: AbstractFloat, K <: KDTree, I}
+    tree::K
+    Z::Matrix{T}
+    bandwidth::T
+    n_neighbors::Int
     inner::I
 end
-function Surrogate(gp::AbstractPredictiveGP{T}, inner) where {T}
-    Surrogate{T, typeof(gp), typeof(inner)}(gp, inner)
-end
 
-MultivariateStats.indim(s::Surrogate) = indim(s.gp)
-MultivariateStats.outdim(s::Surrogate) = outdim(s.gp)
+MultivariateStats.indim(s::Surrogate) = length(first(s.tree.data))
+MultivariateStats.outdim(s::Surrogate) = size(s.Z, 1)
 _reducer_outdim(s::Surrogate) = outdim(s)
 
-MultivariateStats.predict(s::Surrogate, X::AbstractMatrix{<:Real}) = mean(s.gp(X))
-# Matrix route: a vector input to a 1-input GP would read as N points, not one
+# Weights are shifted by the nearest squared distance before `exp`: the normalized weights
+# are unchanged, and a query far from every training input cannot underflow to 0/0.
+function _nw_mean(s::Surrogate{T}, idx::AbstractVector{Int}, dist::AbstractVector) where {T}
+    d²_min = minimum(dist)^2
+    w = [exp(-(d^2 - d²_min) / (2 * s.bandwidth^2)) for d in dist]
+    return view(s.Z, :, idx) * (w ./ sum(w))
+end
+
 function MultivariateStats.predict(s::Surrogate, x::AbstractVector{<:Real})
-    vec(predict(s, reshape(x, :, 1)))
+    idx, dist = knn(s.tree, x, s.n_neighbors)
+    return _nw_mean(s, idx, dist)
+end
+function MultivariateStats.predict(s::Surrogate{T}, X::AbstractMatrix{<:Real}) where {T}
+    idxs, dists = knn(s.tree, X, s.n_neighbors)
+    out = Matrix{T}(undef, outdim(s), size(X, 2))
+    for j in axes(X, 2)
+        out[:, j] = _nw_mean(s, idxs[j], dists[j])
+    end
+    return out
 end
 
 ## Encoder ##

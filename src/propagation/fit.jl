@@ -21,8 +21,8 @@ function _fit_lag_gps(
     return [begin
                 Z_in, A_out = _drop_nan_pairs(
                     Zin[:, 1:(n - l)], _lag_target(mode, A, vars, l, n), "lag $l")
-                fit(GaussianProcess, ColVecs(Z_in),
-                    ColVecs(A_out); noise, multi, fit_kw...)
+                HeteroscedasticGPs._fit_gp(ColVecs(Z_in), ColVecs(A_out); noise, multi,
+                    fit_kw...)
             end
             for l in dt]
 end

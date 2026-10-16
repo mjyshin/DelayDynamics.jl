@@ -6,17 +6,17 @@ using AbstractGPs: ColVecs
 @testset "Float32 end-to-end" begin
     Random.seed!(2026)
 
-    @testset "fit(AbstractHomoscedasticGP) stays Float32 (no silent Float64 promotion)" begin
+    @testset "fit(HomoscedasticGP) stays Float32 (no silent Float64 promotion)" begin
         P, n = 2, 30
         X = randn(Float32, P, n)
         y = Float32[sin(2.5f0 * X[1, i]) + 0.1f0 * randn(Float32) for i in 1:n]
-        gp = fit(AbstractHomoscedasticGP, ColVecs(X), y)
+        gp = fit(HomoscedasticGP, ColVecs(X), y)
         @test eltype(gp) == Float32
 
-        gp_i = fit(AbstractImprovedMLHGP, ColVecs(X), y; v = 2)
+        gp_i = fit(HeteroscedasticGP, ColVecs(X), y; noise = ImprovedMLHGP(v = 2))
         @test eltype(gp_i) == Float32
 
-        gp_m = fit(AbstractMLHGP, ColVecs(X), y; maxiter = 3)
+        gp_m = fit(HeteroscedasticGP, ColVecs(X), y; noise = MLHGP(maxiter = 3))
         @test eltype(gp_m) == Float32
     end
 
@@ -30,10 +30,7 @@ using AbstractGPs: ColVecs
         emb = Embedding(y_sss, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
         @test eltype(eltype(emb.z)) == Float32
 
-        # Eltype leakage is a per-axis property (each noise model's own fit path, each
-        # corr basis's own fit path) rather than an interaction between the two, so a
-        # full 3×3 cross product is unnecessary — one pass covering every noise/corr
-        # value at least once is equivalent coverage at a third of the cost.
+        # One pass covers every noise and corr value once: eltype leaks are per axis
         noises = (Homoscedastic(), MLHGP(maxiter = 3), ImprovedMLHGP())
         corrs = (nothing, ResidualCopula(), ResidualPCA())
         # `x -> asinh(x)` has no closed-form inverse known to InverseFunctions, so this
@@ -68,22 +65,17 @@ using AbstractGPs: ColVecs
     end
 
     @testset "Matern kernels stay Float32 (kappa doesn't preserve eltype, e.g. bare sqrt(3))" begin
-        # A kernel whose `kappa` re-evaluates with an un-typed literal (Matern's sqrt(3)/
-        # sqrt(5)) can leak Float64 out of `mean(gp.ρ(X))` even when `gp` is nominally
-        # Float32 — this silently poisons a *second*, dependent fit (e.g. the noise GP
-        # built from the signal GP's residuals), producing two GPs at different T that
-        # can't be combined into one struct. Exercise both SO composite fits (which chain
-        # a residual/pseudo-target fit off a prior GP's mean) and the MO correlated fits
-        # (in "MO GP statistics" below, which also covers the Matern kernels).
+        # Matern kernels leak Float64 from `mean(gp.ρ(X))`; the dependent noise fit must still be Float32
         P, n = 2, 30
         X = randn(Float32, P, n)
         y = Float32[sin(2.5f0 * X[1, i]) + 0.1f0 * randn(Float32) for i in 1:n]
 
         for kernel in (Matern32Kernel(), Matern52Kernel())
-            gp_m = fit(AbstractMLHGP, ColVecs(X), y; maxiter = 3, kernel = kernel)
+            gp_m = fit(HeteroscedasticGP, ColVecs(X), y; noise = MLHGP(maxiter = 3), kernel)
             @test eltype(gp_m) == Float32
 
-            gp_i = fit(AbstractImprovedMLHGP, ColVecs(X), y; v = 2, kernel = kernel)
+            gp_i = fit(
+                HeteroscedasticGP, ColVecs(X), y; noise = ImprovedMLHGP(v = 2), kernel)
             @test eltype(gp_i) == Float32
         end
     end
@@ -101,7 +93,7 @@ using AbstractGPs: ColVecs
         for (i, noise) in enumerate(noises), (j, multi) in enumerate(multis)
 
             kernel = kernels[mod1(i + j, 3)]
-            gp = fit(GaussianProcess, X, Y; noise, multi, kernel)
+            gp = DelayDynamics.HeteroscedasticGPs._fit_gp(X, Y; noise, multi, kernel)
             @test eltype(gp) == Float32
             f = gp(Xq)
             @test all(isfinite, cov(f))

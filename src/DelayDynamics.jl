@@ -29,10 +29,7 @@ import BracketingNonlinearSolve          # ITP root finder for `transform`'s num
 import InverseFunctions                  # `inverse`/`setinverse` for `transform`
 using InverseFunctions: setinverse
 export setinverse
-# Re-export SciML problem types under DelayDynamics.
-# We extend `DiscreteProblem` and `solve` with qualified `SciMLBase.foo(...)`
-# definitions in dynamics/sciml.jl. We do not use `import`. `using` already
-# brings these into scope for calls and re-export, so there is no shadowing.
+# Extended by qualified `SciMLBase.foo(...)` methods in dynamics/sciml.jl, not by `import`
 export DiscreteProblem, EnsembleProblem, EnsembleSolution, EnsembleSummary, solve, remake
 export EnsembleSerial, EnsembleThreads
 @reexport using Statistics
@@ -40,13 +37,8 @@ export EnsembleSerial, EnsembleThreads
 using UMAP
 
 ## Input preprocessing ##
-# None of these depend on any submodule below, so they load first — this makes it
-# structurally impossible for ingestion/masking code to ever reach into a submodule type,
-# reinforcing the contract that every submodule is Real-only and free to error on its own
-# terms if that contract is ever violated. `standardize.jl` (z-scoring/target-warp fitting)
-# is grouped here on the same "no submodule dependency, needed before encoding/fit.jl"
-# basis, not because all of it is missing-data code — only `_fit_std` actually gained
-# NaN-awareness (preproc/missing.jl has the rest of that boundary).
+# These load before every submodule and depend on none, so ingestion/masking code cannot
+# reach a submodule type.
 
 include("preproc/missing.jl")
 include("preproc/types.jl")
@@ -76,25 +68,17 @@ export ConsensusMetric, GeometricMedian, ArithmeticMean
 
 include("HeteroscedasticGPs/HeteroscedasticGPs.jl")
 using .HeteroscedasticGPs
-# GP type hierarchy
-export GaussianProcess, SOGaussianProcess
-# Abstract family types (fit dispatch targets / isa checks)
-export AbstractHomoscedasticGP
-export AbstractHeteroscedasticGP, AbstractMLHGP, AbstractImprovedMLHGP
-# SO concrete types
-export SOHomoscedasticGP, SOMLHGP, SOImprovedMLHGP
-# MO GP types
-export MOGaussianProcess, FiniteMOGP
-export IndependentHomoscedasticGP, IndependentMLHGP, IndependentImprovedMLHGP
-export ResidualCopulaGP, ResidualPCAGP
+using .HeteroscedasticGPs: _SingleOutputGP, _MultiOutputGP
+export AbstractPredictiveGP, HomoscedasticGP, HeteroscedasticGP
+export IndependentMOGP, ResidualCopulaGP, ResidualPCAGP, FiniteMOGP
+export latent
 # Algorithm specs (noise + output coupling)
 export NoiseModel, Homoscedastic, MLHGP, ImprovedMLHGP, Heteroscedastic
 export MultiOutput, Independent, ResidualPCA, ResidualCopula
 export GaussianCopula, TCopula
 export save_gp, load_gp
 
-# utils.jl needs the MultiOutput specs above in scope (for `_parse_correlate`).
-# The HeteroscedasticGPs submodule above is self-contained. It does not need utils.jl.
+# utils.jl needs the MultiOutput specs above in scope (for `_parse_correlate`)
 include("utils.jl")
 
 include("logging.jl")
@@ -161,9 +145,8 @@ include("dynamics/dynsys.jl")   # DelayDynamicalSystem + trajectory()
 export DelayDynamicalSystem
 
 include("dynamics/plotting.jl")
-# `step!`/`trajectory`/etc. are already re-exported via `@reexport using
-# DynamicalSystemsBase` above; do not export them again here, or this clashes with
-# `using DynamicalSystems`.
+# `step!`/`trajectory`/etc. come from `@reexport using DynamicalSystemsBase`; exporting
+# them again clashes with `using DynamicalSystems`.
 
 ## Stage 5: evaluation ##
 

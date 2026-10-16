@@ -1,166 +1,96 @@
-## Compact GP I/O — single-output ##
+## Compact GP I/O — per-model payloads ##
 #
-# `AbstractGPs.PosteriorGP` stores the training data plus a Cholesky factor of
-# the kernel matrix — bulky on disk. We round-trip a minimal payload `(θ, X, y,
-# kernel, T, P)`. On load, we reconstruct the posterior via `build_post` /
-# `build_het_post`. JLD2 handles arbitrary Julia objects (NamedTuple, Kernel)
-# without a custom binary format.
-#
-# Persistence is path-based since `JLD2.jldsave` operates on file paths.
-#
-# The prefixed `_load_so_from_file`/`_load_imlhgp_from_file`/`_load_mlhgp_from_file`
-# helpers below are also called by `../multi/io.jl`. They reconstruct each per-output
-# or per-PC sub-model of a multi-output GP. Single-output persistence is the building
-# block multi-output persistence is built from.
+# A `HomoscedasticGP` is stored as `(θ, X, y, lml, kernel)` and its posterior rebuilt on
+# load with `build_post` (`build_het_post` for a heteroscedastic signal GP). Keys are
+# "$(prefix)θ$(suffix)" etc.; `prefix` names the model inside a multi-output file ("m1_",
+# "pc2_") and `suffix` the component of a `HeteroscedasticGP` ("_signal", "_noise").
 
-const _GP_FORMAT_VERSION = 1
+const _GP_FORMAT_VERSION = 2
+
+function _save_leaf(f, gp::HomoscedasticGP, prefix, suffix = "")
+    f["$(prefix)θ$(suffix)"] = gp.θ
+    f["$(prefix)X$(suffix)"] = gp.X
+    f["$(prefix)y$(suffix)"] = gp.y
+    f["$(prefix)lml$(suffix)"] = gp.lml
+    f["$(prefix)kernel$(suffix)"] = gp.kernel
+end
+
+function _load_leaf(build, T, P, f, prefix, suffix = "")
+    θ = f["$(prefix)θ$(suffix)"]
+    X = f["$(prefix)X$(suffix)"]
+    y = f["$(prefix)y$(suffix)"]
+    lml = f["$(prefix)lml$(suffix)"]
+    k = f["$(prefix)kernel$(suffix)"]
+    HomoscedasticGP{T, P}(build(k, θ, ColVecs(X), y, 0), θ, T(lml), k, X, y)
+end
+
+function _load_het(spec, T, P, f, prefix)
+    signal = _load_leaf(build_het_post, T, P, f, prefix, "_signal")
+    noise = _load_leaf(build_post, T, P, f, prefix, "_noise")
+    HeteroscedasticGP(signal, noise, spec)
+end
+
+# Noise specs are stored as NamedTuples, not as the spec structs
+_spec_params(s::MLHGP) = (kind = :mlhgp, maxiter = s.maxiter, tol = s.tol, refit = s.refit)
+function _spec_params(s::ImprovedMLHGP)
+    (kind = :improved_mlhgp, v = s.v, loo_correct = s.loo_correct)
+end
+function _spec_from_params(p::NamedTuple)
+    p.kind === :mlhgp && return MLHGP(; p.maxiter, p.tol, p.refit)
+    p.kind === :improved_mlhgp && return ImprovedMLHGP(; p.v, p.loo_correct)
+    throw(ArgumentError("Unknown noise spec: $(p.kind)"))
+end
+
+## Format 2: each model records its own kind under "$(prefix)kind" ##
+
+function _save_model(f, gp::HomoscedasticGP, prefix)
+    f["$(prefix)kind"] = :homoscedastic
+    _save_leaf(f, gp, prefix)
+end
+function _save_model(f, gp::HeteroscedasticGP, prefix)
+    f["$(prefix)kind"] = :heteroscedastic
+    f["$(prefix)spec"] = _spec_params(gp.spec)
+    _save_leaf(f, gp.signal, prefix, "_signal")
+    _save_leaf(f, gp.noise, prefix, "_noise")
+end
+
+function _load_model(T, P, f, prefix)
+    kind = f["$(prefix)kind"]
+    kind === :homoscedastic && return _load_leaf(build_post, T, P, f, prefix)
+    kind === :heteroscedastic &&
+        return _load_het(_spec_from_params(f["$(prefix)spec"]), T, P, f, prefix)
+    throw(ArgumentError("Unknown GP model kind: $kind"))
+end
+
+## Format 1: the kind comes from the file; fit-only spec fields take their defaults ##
+
+function _load_v1_model(kind, T, P, f, prefix)
+    kind === :homoscedastic && return _load_leaf(build_post, T, P, f, prefix)
+    kind === :mlhgp && return _load_het(MLHGP(), T, P, f, prefix)
+    kind === :improved_mlhgp &&
+        return _load_het(ImprovedMLHGP(; v = f["$(prefix)v"]), T, P, f, prefix)
+    throw(ArgumentError("Unknown GP kind: $kind"))
+end
+
+## save_gp ##
+
+function _write_header(f, kind, gp)
+    f["format"] = _GP_FORMAT_VERSION
+    f["kind"] = kind
+    f["T"] = eltype(gp)
+    f["P"] = indim(gp)
+end
 
 """
-    save_gp(path::AbstractString, gp::GaussianProcess)
+    save_gp(path::AbstractString, gp::AbstractPredictiveGP) -> path
 
-Serialize a [`GaussianProcess`](@ref) to `path` using JLD2. The stored payload is
-the minimum needed to reconstruct the posterior via `build_post` / `build_het_post`.
-Currently supports SO types ([`SOHomoscedasticGP`](@ref), [`SOImprovedMLHGP`](@ref),
-[`SOMLHGP`](@ref)) and all MO types.
+Serialize `gp` to `path` with JLD2: each component GP's hyperparameters, training data,
+kernel and noise spec, from which [`load_gp`](@ref) rebuilds the posteriors.
 """
-function save_gp(path::AbstractString, gp::SOHomoscedasticGP{T, P}) where {T, P}
-    JLD2.jldsave(
-        path;
-        format = _GP_FORMAT_VERSION,
-        kind = :homoscedastic,
-        T = T,
-        P = P,
-        θ = gp.θ,
-        X = gp.X,
-        y = gp.y,
-        lml = gp.lml,
-        kernel = gp.kernel
-    )
+function save_gp(path::AbstractString, gp::_SingleOutputGP)
+    JLD2.jldopen(path, "w") do f
+        _write_header(f, :single, gp)
+        _save_model(f, gp, "gp_")
+    end
     return path
-end
-
-function save_gp(path::AbstractString, gp::SOImprovedMLHGP{T, P}) where {T, P}
-    JLD2.jldsave(
-        path;
-        format = _GP_FORMAT_VERSION,
-        kind = :improved_mlhgp,
-        T = T,
-        P = P,
-        θ_signal = gp.signal.θ,
-        X_signal = gp.signal.X,
-        y_signal = gp.signal.y,
-        lml_signal = gp.signal.lml,
-        kernel_signal = gp.signal.kernel,
-        θ_noise = gp.noise.θ,
-        X_noise = gp.noise.X,
-        y_noise = gp.noise.y,
-        lml_noise = gp.noise.lml,
-        kernel_noise = gp.noise.kernel,
-        v = gp.v
-    )
-    return path
-end
-
-function save_gp(path::AbstractString, gp::SOMLHGP{T, P}) where {T, P}
-    JLD2.jldsave(
-        path;
-        format = _GP_FORMAT_VERSION,
-        kind = :mlhgp,
-        T = T,
-        P = P,
-        θ_signal = gp.signal.θ,
-        X_signal = gp.signal.X,
-        y_signal = gp.signal.y,
-        lml_signal = gp.signal.lml,
-        kernel_signal = gp.signal.kernel,
-        θ_noise = gp.noise.θ,
-        X_noise = gp.noise.X,
-        y_noise = gp.noise.y,
-        lml_noise = gp.noise.lml,
-        kernel_noise = gp.noise.kernel
-    )
-    return path
-end
-
-## SO I/O — per-model helpers (also used by ../multi/io.jl) ##
-
-function _save_so_to_file(f, gp::SOHomoscedasticGP, prefix)
-    f["$(prefix)_θ"] = gp.θ
-    f["$(prefix)_X"] = gp.X
-    f["$(prefix)_y"] = gp.y
-    f["$(prefix)_lml"] = gp.lml
-    f["$(prefix)_kernel"] = gp.kernel
-end
-
-function _save_imlhgp_to_file(f, gp::SOImprovedMLHGP, prefix)
-    f["$(prefix)_θ_signal"] = gp.signal.θ
-    f["$(prefix)_X_signal"] = gp.signal.X
-    f["$(prefix)_y_signal"] = gp.signal.y
-    f["$(prefix)_lml_signal"] = gp.signal.lml
-    f["$(prefix)_kernel_signal"] = gp.signal.kernel
-    f["$(prefix)_θ_noise"] = gp.noise.θ
-    f["$(prefix)_X_noise"] = gp.noise.X
-    f["$(prefix)_y_noise"] = gp.noise.y
-    f["$(prefix)_lml_noise"] = gp.noise.lml
-    f["$(prefix)_kernel_noise"] = gp.noise.kernel
-    f["$(prefix)_v"] = gp.v
-end
-
-function _save_mlhgp_to_file(f, gp::SOMLHGP, prefix)
-    f["$(prefix)_θ_signal"] = gp.signal.θ
-    f["$(prefix)_X_signal"] = gp.signal.X
-    f["$(prefix)_y_signal"] = gp.signal.y
-    f["$(prefix)_lml_signal"] = gp.signal.lml
-    f["$(prefix)_kernel_signal"] = gp.signal.kernel
-    f["$(prefix)_θ_noise"] = gp.noise.θ
-    f["$(prefix)_X_noise"] = gp.noise.X
-    f["$(prefix)_y_noise"] = gp.noise.y
-    f["$(prefix)_lml_noise"] = gp.noise.lml
-    f["$(prefix)_kernel_noise"] = gp.noise.kernel
-end
-
-function _load_so_from_file(T, P, f, prefix)
-    θ = f["$(prefix)_θ"]
-    X = f["$(prefix)_X"]
-    y = f["$(prefix)_y"]
-    lml = f["$(prefix)_lml"]
-    k = f["$(prefix)_kernel"]
-    SOHomoscedasticGP{T, P}(build_post(k, θ, ColVecs(X), y, 0), θ, T(lml), k, X, y)
-end
-
-function _load_imlhgp_from_file(T, P, f, prefix)
-    θ_t = f["$(prefix)_θ_signal"]
-    X_t = f["$(prefix)_X_signal"]
-    y_t = f["$(prefix)_y_signal"]
-    lml_t = f["$(prefix)_lml_signal"]
-    k_t = f["$(prefix)_kernel_signal"]
-    θ_n = f["$(prefix)_θ_noise"]
-    X_n = f["$(prefix)_X_noise"]
-    y_n = f["$(prefix)_y_noise"]
-    lml_n = f["$(prefix)_lml_noise"]
-    k_n = f["$(prefix)_kernel_noise"]
-    v = f["$(prefix)_v"]
-    signal = SOHomoscedasticGP{T, P}(build_het_post(k_t, θ_t, ColVecs(X_t), y_t, 0),
-        θ_t, T(lml_t), k_t, X_t, y_t)
-    noise = SOHomoscedasticGP{T, P}(build_post(k_n, θ_n, ColVecs(X_n), y_n, 0),
-        θ_n, T(lml_n), k_n, X_n, y_n)
-    SOImprovedMLHGP(signal, noise, v)
-end
-
-function _load_mlhgp_from_file(T, P, f, prefix)
-    θ_t = f["$(prefix)_θ_signal"]
-    X_t = f["$(prefix)_X_signal"]
-    y_t = f["$(prefix)_y_signal"]
-    lml_t = f["$(prefix)_lml_signal"]
-    k_t = f["$(prefix)_kernel_signal"]
-    θ_n = f["$(prefix)_θ_noise"]
-    X_n = f["$(prefix)_X_noise"]
-    y_n = f["$(prefix)_y_noise"]
-    lml_n = f["$(prefix)_lml_noise"]
-    k_n = f["$(prefix)_kernel_noise"]
-    signal = SOHomoscedasticGP{T, P}(build_het_post(k_t, θ_t, ColVecs(X_t), y_t, 0),
-        θ_t, T(lml_t), k_t, X_t, y_t)
-    noise = SOHomoscedasticGP{T, P}(build_post(k_n, θ_n, ColVecs(X_n), y_n, 0),
-        θ_n, T(lml_n), k_n, X_n, y_n)
-    SOMLHGP(signal, noise)
 end

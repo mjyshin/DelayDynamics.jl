@@ -41,10 +41,10 @@ using Test
     end
 
     @testset "P=1 scalar propagator (SO GP P=1 dispatch)" begin
-        # D=1 output var collapses vars_independent's group fit to a bare SOGaussianProcess
-        # (HeteroscedasticGPs/multi/fit.jl's size(Y_mat,1)==1 fallback), and P=1 phase
+        # D=1 output var collapses vars_independent's group fit to a single-output GP
+        # (HeteroscedasticGPs/fit.jl's size(Y_mat,1)==1 fallback), and P=1 phase
         # dim makes that GP's indim==1 — the exact combination that used to trip the
-        # SOHomoscedasticGP{T,1} shadow dispatch (gp(vector) returning a raw FiniteGP
+        # HomoscedasticGP{T,1} shadow dispatch (gp(vector) returning a raw FiniteGP
         # instead of a Normal) and crash with a Vector{Float64}→Float64 convert error.
         P1, D1, N1 = 1, 1, 80
         z1_sss = StateSpaceSet(randn(N1, P1))

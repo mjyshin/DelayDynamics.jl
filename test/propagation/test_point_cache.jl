@@ -10,8 +10,8 @@ const DD = DelayDynamics
 @testset "point-distribution cache" begin
     @testset "point table: scope and memoization" begin
         rng = MersenneTwister(1)
-        gp = fit(GaussianProcess, ColVecs(rand(rng, 1, 30)), randn(rng, 30);
-            noise = Homoscedastic(), iterations = 5)
+        gp = fit(HomoscedasticGP, ColVecs(rand(rng, 1, 30)), randn(rng, 30);
+            iterations = 5)
         @test !DD._in_point_cache()
         DD._with_point_cache() do
             @test DD._in_point_cache()

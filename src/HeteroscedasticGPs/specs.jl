@@ -1,19 +1,13 @@
 ## Algorithm specs ##
 #
-# SciML/MLJ-style strategy objects controlling *how* a GP is fit. These are
-# immutable spec (algorithm) objects — the counterpart of the fitted-result
-# types (`SOMLHGP`, `ResidualPCAGP`, …). Each spec bundles the
-# hyperparameters that belong to that strategy, so they no longer clutter the
-# `fit`/constructor keyword surface. Consumed by `fit(GaussianProcess, …)` and
-# dispatched via multiple dispatch instead of `Symbol` `if/elseif` chains
-# (mirrors the `aggregator=Wasserstein()` pattern in propagation/specs.jl).
+# Strategy objects that select how a GP is fit, dispatched on by `_fit` and `_fit_gp`.
 
 ## Noise model — the per-output / per-PC scalar noise strategy ##
 
 """
     NoiseModel
 
-Supertype for the noise-model spec passed as `noise=…` to [`fit`](@ref) and the
+Supertype for the noise-model spec passed as `noise=…` to `fit` and the
 `Propagator`/`Decoder` constructors. Concrete specs:
 
 - [`Homoscedastic`](@ref) — constant observation noise.
@@ -30,9 +24,22 @@ struct Homoscedastic <: NoiseModel end
 """
     MLHGP(; maxiter=20, tol=1e-4, refit=2)
 
-Kersting (2007) most-likely heteroscedastic GP, fit by an EM loop of `maxiter`
-iterations with convergence tolerance `tol`. The first `refit` iterations optimize the
-noise GP's hyperparameters; later iterations keep them and only update its posterior.
+Kersting et al. (2007) most-likely heteroscedastic GP, fit by the EM loop of its
+Algorithm 1. Each iteration:
+
+1. Get posterior mean `μ_y`, latent variance `σ²_f` and hat diagonal `H` from the current
+   signal GP with per-point noise `D`.
+2. Form `g²ᵢ = ½[rᵢ² + σ²_fi + Dᵢ]` from the raw residual `r = y − μ_y`, then
+   `zᵢ = log(g²ᵢ) − κ(Hᵢ)` with the Jensen offset [`_log_target_offset`](@ref).
+3. Fit a noise GP on `(X, z)`. Iterations after the first `refit` keep its hyperparameters
+   and only update its posterior.
+4. Predict `g̃²ᵢ = exp(μ_z(xᵢ))` at training points.
+5. Refit the signal GP with diagonal noise `Diagonal(g̃²)`.
+6. Convergence: `‖log.(g̃²_new) − log.(g̃²_prev)‖ / (‖log.(g̃²_prev)‖ + ϵ) < tol`.
+
+The loop stops after `maxiter` iterations, with a warning (once per session) if step 6 has
+not converged. At a training point `σ²_fi = Hᵢ·Dᵢ`, so `E[g²ᵢ] = Dᵢ` with the raw residual;
+step 2 removes the offset `κ(Hᵢ)` of `log g²`. See `docs/src/coupled_noise.md` §4.
 """
 struct MLHGP <: NoiseModel
     maxiter::Int
@@ -46,16 +53,34 @@ end
 """
     ImprovedMLHGP(; v=1, loo_correct=true)
 
-Zhang & Ni (2020) improved MLHGP. `v` is the moment power used to build the noise
-pseudo-targets: `v=1` (default) uses absolute deviations — the most robust choice;
-`v=2` uses variance moments. `loo_correct` (default on) studentizes the residuals
-before the noise fit; it is passed through to [`fit(::Type{AbstractImprovedMLHGP})`](@ref).
+Zhang & Ni (2020) improved most-likely heteroscedastic GP:
+
+1. Fit a homoscedastic signal GP `gp_1` on `(X, y)`.
+2. Form pseudo-targets `zᵢ = |rᵢ|ᵛ` from the residual `rᵢ = yᵢ − μ_1(xᵢ)`. If
+   `loo_correct=true` (default), `r` is first studentized, `rᵢ/√(1−Hᵢᵢ)` (see
+   [`_hat_diag`](@ref)/[`_studentize_residual`](@ref)).
+3. Fit a homoscedastic noise GP `gp_2` on `(X, z)`, the absolute `v`-th moment.
+4. Recover per-point noise stds `ϵᵢ = (max(0, μ_2(xᵢ)) · s_v)^(1/v)`
+   ([`moment_to_noise_var`](@ref)).
+5. Refit the signal GP with the recovered diagonal noise.
+
+`v=1` (default) uses absolute deviations, `v=2` variance moments.
+
+`loo_correct`: `μ_1(xᵢ)` is `gp_1`'s own posterior mean at its own training points, so
+the raw `rᵢ` has variance `ϵ²(1−Hᵢᵢ)`, not `ϵ²`. The studentized residual has variance
+`ϵ²` exactly under `gp_1`'s model and stays Gaussian, so `s_v` applies to it unchanged.
+Zhang & Ni (2020) do not correct for this. On synthetic data with `N=100` it moves 90%
+held-out coverage from 0.888 to 0.900. Pass `loo_correct=false` for the paper's raw
+residual. See `docs/src/coupled_noise.md` §4 for the derivation and its limits.
 """
 struct ImprovedMLHGP <: NoiseModel
     v::Int
     loo_correct::Bool
 end
-ImprovedMLHGP(; v::Int = 1, loo_correct::Bool = true) = ImprovedMLHGP(v, loo_correct)
+function ImprovedMLHGP(; v::Int = 1, loo_correct::Bool = true)
+    v > 0 || throw(ArgumentError("absolute-moment order v must be positive, got $v"))
+    ImprovedMLHGP(v, loo_correct)
+end
 
 """
     Heteroscedastic(; v=1, loo_correct=true)
@@ -64,7 +89,7 @@ The recommended heteroscedastic noise model. A convenience alias constructor tha
 returns an [`ImprovedMLHGP`](@ref). It is *not* a distinct type — you cannot dispatch
 on `::Heteroscedastic`. This is the default `noise` everywhere.
 """
-Heteroscedastic(; v::Int = 1, loo_correct::Bool = true) = ImprovedMLHGP(v, loo_correct)
+Heteroscedastic(; v::Int = 1, loo_correct::Bool = true) = ImprovedMLHGP(; v, loo_correct)
 
 ## Multi-output coupling — how multiple outputs share structure ##
 

@@ -12,6 +12,7 @@ below); `pacmap_*` covers `PaCMAPs`.
 | `swissroll_*` | non-uniform Swiss roll, `N=1500`, `d=2` | `FixedBwDiffusionMap`, `VariableBwDiffusionMap` | pyDiffMap 0.2.0.1, `VBDM.m` | `test_diffusion_maps_swissroll_parity.jl` |
 | `pacmap_rng_*` | none (raw RNG streams) | `PaCMAPs`' NumPy-legacy MT19937 port | `numpy.random.RandomState` 2.0.2 | `test_pacmap_rng_parity.jl` |
 | `pacmap_pair_*`/`pacmap_grad_*`/`pacmap_snapshots_*`/`pacmap_lrt_*` | non-uniform Swiss roll, first `N=300` rows | `PaCMAPs`' loss/gradient kernel and weight schedule (bit-exact); Adam trajectory (to a tolerance — see below) | `pacmap` 0.9.1 | `test_pacmap_optimizer_parity.jl` |
+| `gp_v1_*` | none (format-1 `save_gp` file) | `HeteroscedasticGPs`' format-1 `load_gp` reader | this package before the GP type restructure | `test_heteroscedastic_gps.jl` |
 
 Both sets follow the same recipe: recreate one example manifold in the reference language
 and in Julia, run both on identical inputs with **identical neighbour semantics**, pin `ϵ`
@@ -531,3 +532,15 @@ references, and — through the Swiss roll — the fully automatic BGH path for 
 2. **The Nyström out-of-sample path.** Both fixtures check `fit` only. `predict` on unseen
    points has no cross-implementation reference at all; `VBDM.m` has no out-of-sample mode,
    so pyDiffMap (`dm.transform`) would have to be the reference.
+
+---
+
+## `gp_v1_*` — format-1 GP file
+
+`gp_v1_residual_pca.jld2` is a `ResidualPCAGP` (`ImprovedMLHGP` noise, `P=2`, `D=3`, `n=50`)
+written by `save_gp` in serialization format 1, before the GP type restructure. Its data are
+`rng = MersenneTwister(4)`, `X = randn(rng, 2, 50)`, `Y = [sin(2x₁); cos(x₂); x₁x₂] .+
+(0.1 .+ 0.3|x₁|) .* randn(rng, 3, 50)`, fit with `iterations = 20`. The query points are the
+next draw, `Xq = randn(rng, 2, 7)`. `gp_v1_residual_pca_ref.csv` holds the fitted model's
+`vec(mean(gp(Xq)))` (row 1) and `vec(var(gp(Xq)))` (row 2), from the same code before the file
+was saved.

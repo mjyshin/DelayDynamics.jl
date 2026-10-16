@@ -57,7 +57,7 @@ function Decoder(
         Zi, Yi = _drop_nan_pairs(
             Z, view(Yt, vars_independent, :),
             "the (z, y) training pairs (independent outputs)")
-        fit(GaussianProcess, ColVecs(Zi), ColVecs(Yi);
+        HeteroscedasticGPs._fit_gp(ColVecs(Zi), ColVecs(Yi);
             noise, multi = Independent(), fit_kw...)
     end
     gp_correlated = if isempty(vars_correlated)
@@ -65,7 +65,8 @@ function Decoder(
     else
         Zc, Yc = _drop_nan_pairs(
             Z, view(Yt, vars_correlated, :), "the (z, y) training pairs (correlated outputs)")
-        fit(GaussianProcess, ColVecs(Zc), ColVecs(Yc); noise, multi = coupling, fit_kw...)
+        HeteroscedasticGPs._fit_gp(ColVecs(Zc), ColVecs(Yc); noise, multi = coupling,
+            fit_kw...)
     end
     decoder = Decoder(gp_independent, gp_correlated, vars_independent, vars_correlated)
     return tr isa NoStage ? decoder : TransformedDecoder(decoder, tr)

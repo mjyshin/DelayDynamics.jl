@@ -20,8 +20,8 @@ function _dec_sss(M::AbstractMatrix{T}, idx) where {T}
     StateSpaceSet(Matrix{T}(M[idx, :]'); warn = false)    # N×D_sel
 end
 
-_dec_finite_gp(gp::MOGaussianProcess, Z::AbstractMatrix) = gp(Z)
-_dec_finite_gp(gp::SOGaussianProcess, Z::AbstractMatrix) = gp(ColVecs(Z))
+_dec_finite_gp(gp::_MultiOutputGP, Z::AbstractMatrix) = gp(Z)
+_dec_finite_gp(gp::_SingleOutputGP, Z::AbstractMatrix) = gp(ColVecs(Z))
 
 _dec_fgp_mean(fgp::FiniteMOGP) = mean(fgp)
 _dec_fgp_mean(fgp) = reshape(mean(fgp), 1, :)
@@ -39,8 +39,7 @@ _dec_fgp_rand(rng, fgp) = reshape(rand(rng, fgp), 1, :)
 _dec_gp_mean(gp, Z) = _dec_fgp_mean(_dec_finite_gp(gp, Z))
 _dec_gp_var(gp, Z) = _dec_fgp_var(_dec_finite_gp(gp, Z))
 _dec_gp_std(gp, Z) = _dec_fgp_std(_dec_finite_gp(gp, Z))
-# One draw per column from its single-point distribution; the requests are `dependent`
-# (see `_point_dist_cached`)
+# One draw per column from its single-point distribution, `dependent` (`_point_dist_cached`)
 function _dec_point_rand(rng, gp, Z)
     D = HeteroscedasticGPs.outdim(gp)
     return stack(eachcol(Z)) do z
@@ -52,12 +51,12 @@ end
 
 _dec_pointwise(Z) = size(Z, 2) == 1 || _in_point_cache()
 
-function _dec_gp_rand(rng, gp::MOGaussianProcess, Z)
+function _dec_gp_rand(rng, gp::_MultiOutputGP, Z)
     _dec_pointwise(Z) && return _dec_point_rand(rng, gp, Z)
     return _dec_fgp_rand(rng, _dec_finite_gp(gp, Z))
 end
 # SO jitter goes in before `FiniteGP` construction, as in `_indep_rand` (multi/predict.jl)
-function _dec_gp_rand(rng, gp::SOGaussianProcess, Z)
+function _dec_gp_rand(rng, gp::_SingleOutputGP, Z)
     _dec_pointwise(Z) && return _dec_point_rand(rng, gp, Z)
     T = eltype(gp)
     max_jitter = T(HeteroscedasticGPs.default_sample_δmax)
@@ -141,10 +140,8 @@ function StatsBase.mean_and_std(fd::_PlainFiniteDecoder{T}; idxs = _vars_decoded
 end
 
 ## Transformed FiniteDecoder — u-space predictions inverted to raw y units ##
-# `rand` inverts a single exact sample (deterministic, O(1)) — the only method the
-# rollout machinery uses (src/dynamics/{dynsys,step}.jl). A warped Gaussian's mean/
-# variance has no closed form, so `mean`/`var`/`std` come from Monte Carlo over that
-# same `rand` path instead, off the rollout hot path.
+# `rand` inverts one exact sample; a warped Gaussian's moments have no closed form, so
+# `mean`/`var`/`std` are Monte Carlo over that `rand`.
 
 # The same query points on the wrapped (u-space) decoder, without copying `Z`
 function _inner_fd(fd::_TransformedFiniteDecoder{T, P, D}) where {T, P, D}

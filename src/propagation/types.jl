@@ -136,8 +136,8 @@ rows `vars_correlated`; either is `nothing` when it has no rows. `pos_independen
 `pos_correlated` are their positions in `vars`.
 """
 struct Predictor{
-    GI <: Union{Nothing, Vector{<:GaussianProcess}},
-    GC <: Union{Nothing, Vector{<:GaussianProcess}}
+    GI <: Union{Nothing, Vector{<:AbstractPredictiveGP}},
+    GC <: Union{Nothing, Vector{<:AbstractPredictiveGP}}
 }
     gps_independent::GI
     gps_correlated::GC

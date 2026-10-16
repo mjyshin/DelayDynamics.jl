@@ -1,13 +1,13 @@
 ## Consensus metric spec ##
 
 """
-    ConsensusMetric
+    AbstractConsensus
 
 Spec selecting the consensus metric used by [`procrustes`](@ref) /
 `fit(ConsensusUMAP, …)`/`fit(ConsensusPaCMAP, …)`: [`GeometricMedian`](@ref) (default,
 robust to an outlier *run*) or [`ArithmeticMean`](@ref).
 """
-abstract type ConsensusMetric end
+abstract type AbstractConsensus end
 
 """
     GeometricMedian
@@ -18,7 +18,7 @@ default, robust to a single outlier run (an entire embedding whose overall resid
 with the rest). Reflection already handles the more common "mirrored solution" case; see
 [`procrustes`](@ref)'s docstring.
 """
-struct GeometricMedian <: ConsensusMetric end
+struct GeometricMedian <: AbstractConsensus end
 
 """
     ArithmeticMean
@@ -27,7 +27,7 @@ Selects the arithmetic mean as the consensus metric for
 [`procrustes`](@ref)/`fit(ConsensusUMAP, …)`/`fit(ConsensusPaCMAP, …)` — fastest, but not
 robust to outlier runs.
 """
-struct ArithmeticMean <: ConsensusMetric end
+struct ArithmeticMean <: AbstractConsensus end
 
 ## Spatial (geometric / L1) median ##
 
@@ -273,7 +273,7 @@ function procrustes(
         X::AbstractVector{<:AbstractMatrix{T}};
         iterations::Int = 1_000,
         tol::Real = 1.0e-9,
-        consensus::ConsensusMetric = GeometricMedian()
+        consensus::AbstractConsensus = GeometricMedian()
 ) where {T <: Real}
     L = length(X)
     L ≥ 1 || throw(ArgumentError("X must be non-empty"))

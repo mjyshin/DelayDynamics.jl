@@ -1,12 +1,12 @@
 ## Propagation space ##
 
 """
-    PropSpace
+    AbstractPropSpace
 
 Supertype of the space tags passed as `prop_space=…` to [`Propagator`](@ref) and
 [`Dynamics`](@ref): [`DataSpace`](@ref) (the default) and [`PhaseSpace`](@ref).
 """
-abstract type PropSpace end
+abstract type AbstractPropSpace end
 
 """
     DataSpace()
@@ -14,7 +14,7 @@ abstract type PropSpace end
 A propagator in data space forecasts rows of the data `y`; each rollout step re-encodes the
 new data window into the next phase point.
 """
-struct DataSpace <: PropSpace end
+struct DataSpace <: AbstractPropSpace end
 
 """
     PhaseSpace()
@@ -22,12 +22,12 @@ struct DataSpace <: PropSpace end
 A propagator in phase space forecasts the phase coordinates `z`; in a [`Dynamics`](@ref), a
 [`Decoder`](@ref) maps them to the data rows.
 """
-struct PhaseSpace <: PropSpace end
+struct PhaseSpace <: AbstractPropSpace end
 
-## PropMode ##
+## AbstractPropMode ##
 
 """
-    PropMode
+    AbstractPropMode
 
 Singleton-trait supertype. It selects the *rollout rule* of a [`Propagator`](@ref),
 passed as `prop_mode=…` to the [`Propagator`](@ref) constructors. Concrete subtypes:
@@ -36,7 +36,7 @@ passed as `prop_mode=…` to the [`Propagator`](@ref) constructors. Concrete sub
 - [`ValueMode`](@ref): `y' = f(z)`     — the propagator GPs model raw values.
 - [`JointMode`](@ref): fits both a delta and a value propagator (the default).
 """
-abstract type PropMode end
+abstract type AbstractPropMode end
 
 """
     DeltaMode
@@ -45,7 +45,7 @@ Rollout rule `y' = y + f(z)` (`z' = z + f(z)` for a phase propagator): the propa
 GPs model increments. Pass as `prop_mode=DeltaMode()` to the [`Propagator`](@ref)
 constructors.
 """
-struct DeltaMode <: PropMode end
+struct DeltaMode <: AbstractPropMode end
 
 """
     ValueMode
@@ -53,7 +53,7 @@ struct DeltaMode <: PropMode end
 Rollout rule `y' = f(z)` (`z' = f(z)` for a phase propagator): the propagator GPs model
 raw values. Pass as `prop_mode=ValueMode()` to the [`Propagator`](@ref) constructors.
 """
-struct ValueMode <: PropMode end
+struct ValueMode <: AbstractPropMode end
 
 """
     JointMode
@@ -61,7 +61,7 @@ struct ValueMode <: PropMode end
 Fits both a delta and a value propagator (the default `prop_mode` for the
 [`Propagator`](@ref) constructors).
 """
-struct JointMode <: PropMode end
+struct JointMode <: AbstractPropMode end
 
 ## Propagator components ##
 

@@ -24,6 +24,6 @@ include("predict.jl")
 
 export ConsensusUMAP, ConsensusPaCMAP
 export spatial_median
-export ConsensusMetric, GeometricMedian, ArithmeticMean
+export AbstractConsensus, GeometricMedian, ArithmeticMean
 
 end  # module ConsensusMAPs

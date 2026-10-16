@@ -87,7 +87,7 @@ function PhaseReducer(::Type{T}, vars_reduced_phase::Vector{Vector{Int}},
     PhaseReducer{T, R}(vars_reduced_phase, pos_reduced_phase, reducers, pos_passthrough)
 end
 
-## Reducer outdim ##
+## AbstractReducer outdim ##
 
 # Shared by DelayReducer and PhaseReducer layout math.
 _reducer_outdim(model::PCA) = size(model, 2)

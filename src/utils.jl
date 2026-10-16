@@ -46,21 +46,21 @@ function _parse_vars(rows, base::AbstractVector{Int}, name::AbstractString,
 end
 
 ## Output-coupling group resolution ##
-# NOTE: loads after HeteroscedasticGPs (see DelayDynamics.jl) — the MultiOutput specs
+# NOTE: loads after HeteroscedasticGPs (see DelayDynamics.jl) — the AbstractMultiOutput specs
 # below need to already be in scope.
 
 """
     _parse_correlate(vars_out, correlate, outputs) -> (vars_independent, vars_correlated, coupling)
 
 Split `vars_out` into independent and coupled rows. `correlate` is `nothing`, a
-[`MultiOutput`](@ref) spec (couple every row), rows (with [`ResidualCopula`](@ref)`()`), or
+[`AbstractMultiOutput`](@ref) spec (couple every row), rows (with [`ResidualCopula`](@ref)`()`), or
 `rows => spec`. A spec over a single row falls back to `Independent()`. `outputs` names
 what `vars_out` index, for error messages.
 """
 function _parse_correlate(vars_out::Vector{Int}, ::Nothing, ::String)
     (vars_out, Int[], Independent())
 end
-function _parse_correlate(vars_out::Vector{Int}, m::MultiOutput, ::String)
+function _parse_correlate(vars_out::Vector{Int}, m::AbstractMultiOutput, ::String)
     (m isa Independent || length(vars_out) <= 1) && return (vars_out, Int[], Independent())
     return (Int[], vars_out, m)
 end
@@ -68,7 +68,7 @@ function _parse_correlate(vars_out::Vector{Int}, rows::_Rows, outputs::String)
     _parse_correlate(vars_out, rows => ResidualCopula(), outputs)
 end
 function _parse_correlate(
-        vars_out::Vector{Int}, p::Pair{<:_Rows, <:MultiOutput}, outputs::String)
+        vars_out::Vector{Int}, p::Pair{<:_Rows, <:AbstractMultiOutput}, outputs::String)
     vars_correlated = sort(unique(collect(Int, p.first)))
     bad = setdiff(vars_correlated, vars_out)
     isempty(bad) || throw(ArgumentError(
@@ -79,11 +79,11 @@ function _parse_correlate(
     return (sort(setdiff(vars_out, vars_correlated)), vars_correlated, p.second)
 end
 function _parse_correlate(::Vector{Int}, ::Bool, ::String)
-    throw(ArgumentError("`correlate` takes rows or a `MultiOutput` spec, not a `Bool`: use " *
+    throw(ArgumentError("`correlate` takes rows or a `AbstractMultiOutput` spec, not a `Bool`: use " *
                         "`ResidualCopula()` to couple every row, or `nothing` for none"))
 end
 function _parse_correlate(::Vector{Int}, correlate, ::String)
-    throw(ArgumentError("`correlate` takes `nothing`, a `MultiOutput` spec, rows, or a " *
+    throw(ArgumentError("`correlate` takes `nothing`, a `AbstractMultiOutput` spec, rows, or a " *
                         "`rows => spec` pair; got $(repr(correlate))"))
 end
 

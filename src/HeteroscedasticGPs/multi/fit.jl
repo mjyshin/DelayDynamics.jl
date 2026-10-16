@@ -21,7 +21,7 @@ each with noise model `noise` and the keywords of `fit(HomoscedasticGP, …)`. A
 gives a one-model `IndependentMOGP`.
 """
 function fit(::Type{IndependentMOGP}, X::_GPInput, Y::_GPInput;
-        noise::NoiseModel = ImprovedMLHGP(), kwargs...)
+        noise::AbstractNoiseModel = ImprovedMLHGP(), kwargs...)
     _fit_independent(noise, ColVecs(_to_colmajor(X)), _to_colmajor_y(Y); kwargs...)
 end
 
@@ -32,7 +32,7 @@ Fit an [`IndependentMOGP`](@ref) as for `fit(IndependentMOGP, …)` and couple i
 the copula family of `multi`. `Y` needs at least two rows.
 """
 function fit(::Type{ResidualCopulaGP}, X::_GPInput, Y::_GPInput;
-        multi::ResidualCopula = ResidualCopula(), noise::NoiseModel = ImprovedMLHGP(),
+        multi::ResidualCopula = ResidualCopula(), noise::AbstractNoiseModel = ImprovedMLHGP(),
         kwargs...)
     _fit_coupled(multi, noise, ColVecs(_to_colmajor(X)), _check_coupled_y(Y); kwargs...)
 end
@@ -44,7 +44,7 @@ Fit an [`IndependentMOGP`](@ref) as for `fit(IndependentMOGP, …)` and couple i
 through the residual principal components selected by `multi`. `Y` needs at least two rows.
 """
 function fit(::Type{ResidualPCAGP}, X::_GPInput, Y::_GPInput;
-        multi::ResidualPCA = ResidualPCA(), noise::NoiseModel = ImprovedMLHGP(), kwargs...)
+        multi::ResidualPCA = ResidualPCA(), noise::AbstractNoiseModel = ImprovedMLHGP(), kwargs...)
     _fit_coupled(multi, noise, ColVecs(_to_colmajor(X)), _check_coupled_y(Y); kwargs...)
 end
 
@@ -57,7 +57,7 @@ end
 
 ## MO fitting — Independent ##
 
-function _fit_independent(noise::NoiseModel, X::_GPInput, Y::AbstractMatrix{<:Real}; kwargs...)
+function _fit_independent(noise::AbstractNoiseModel, X::_GPInput, Y::AbstractMatrix{<:Real}; kwargs...)
     IndependentMOGP([_fit(noise, X, Y[d, :]; kwargs...) for d in axes(Y, 1)])
 end
 
@@ -93,7 +93,7 @@ function _loo_scores(base::IndependentMOGP{T}) where {T}
 end
 
 function _fit_coupled(
-        c::ResidualCopula, n::NoiseModel, X_col::ColVecs, Y_mat::AbstractMatrix{<:Real};
+        c::ResidualCopula, n::AbstractNoiseModel, X_col::ColVecs, Y_mat::AbstractMatrix{<:Real};
         kwargs...
 )
     base = _fit_independent(n, X_col, Y_mat; kwargs...)
@@ -124,7 +124,7 @@ _loo_pc_var(::MLHGP, m) = exp.(_loo_mean(m.noise))
 
 # Whether each PC's x-varying variance beats its constant variance λ_k in LOO log score
 _pc_varying(::Homoscedastic, pcs, S, λ_pc) = falses(length(λ_pc))
-function _pc_varying(n::NoiseModel, pcs, S, λ_pc)
+function _pc_varying(n::AbstractNoiseModel, pcs, S, λ_pc)
     map(axes(S, 1)) do k
         σ² = _loo_pc_var(n, pcs[k])
         sum(logpdf.(Normal.(0, sqrt.(σ²)), S[k, :])) >
@@ -133,7 +133,7 @@ function _pc_varying(n::NoiseModel, pcs, S, λ_pc)
 end
 
 function _fit_coupled(
-        c::ResidualPCA, n::NoiseModel, X_col::ColVecs, Y_mat::AbstractMatrix{<:Real};
+        c::ResidualPCA, n::AbstractNoiseModel, X_col::ColVecs, Y_mat::AbstractMatrix{<:Real};
         kwargs...
 )
     base = _fit_independent(n, X_col, Y_mat; kwargs...)
@@ -146,6 +146,7 @@ function _fit_coupled(
     return ResidualPCAGP(base, W, λ_pc, W_drop .* sqrt.(λ_drop'), pcs, varying, mean_a)
 end
 
-function _fit_coupled(::Independent, n::NoiseModel, X_col::ColVecs, Y_mat; kwargs...)
+function _fit_coupled(
+        ::Independent, n::AbstractNoiseModel, X_col::ColVecs, Y_mat; kwargs...)
     _fit_independent(n, X_col, Y_mat; kwargs...)
 end

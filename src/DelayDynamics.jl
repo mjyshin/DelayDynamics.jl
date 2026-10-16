@@ -55,8 +55,8 @@ include("PaCMAPs/PaCMAPs.jl")
 using .PaCMAPs
 export PaCMAP
 export PaCMAPPairs
-export PaCMAPInit, PCAInit, RandomInit, GivenInit, ReferenceInit
-export GradientBackend, SerialBackend
+export AbstractPaCMAPInit, PCAInit, RandomInit, GivenInit, ReferenceInit
+export AbstractGradientBackend, SerialBackend
 export sample_pairs
 
 # Must load after PaCMAPs — ConsensusMAPs's `ConsensusPaCMAP` wraps `PaCMAP`.
@@ -64,7 +64,7 @@ include("ConsensusMAPs/ConsensusMAPs.jl")
 using .ConsensusMAPs
 export ConsensusUMAP, ConsensusPaCMAP
 export spatial_median
-export ConsensusMetric, GeometricMedian, ArithmeticMean
+export AbstractConsensus, GeometricMedian, ArithmeticMean
 
 include("HeteroscedasticGPs/HeteroscedasticGPs.jl")
 using .HeteroscedasticGPs
@@ -73,12 +73,12 @@ export AbstractPredictiveGP, HomoscedasticGP, HeteroscedasticGP
 export IndependentMOGP, ResidualCopulaGP, ResidualPCAGP, FiniteMOGP
 export latent
 # Algorithm specs (noise + output coupling)
-export NoiseModel, Homoscedastic, MLHGP, ImprovedMLHGP, Heteroscedastic
-export MultiOutput, Independent, ResidualPCA, ResidualCopula
+export AbstractNoiseModel, Homoscedastic, MLHGP, ImprovedMLHGP, Heteroscedastic
+export AbstractMultiOutput, Independent, ResidualPCA, ResidualCopula
 export GaussianCopula, TCopula
 export save_gp, load_gp
 
-# utils.jl needs the MultiOutput specs above in scope (for `_parse_correlate`)
+# utils.jl needs the AbstractMultiOutput specs above in scope (for `_parse_correlate`)
 include("utils.jl")
 
 include("logging.jl")
@@ -100,7 +100,7 @@ include("encoding/apply.jl")     # shared stage-application primitives (used by 
 include("encoding/predict.jl")
 export predict_step, predict_step!, make_step_cache
 include("encoding/fit.jl")
-export Reducer, PCAReducer, UMAPReducer, DMapsReducer, PaCMAPReducer
+export AbstractReducer, PCAReducer, UMAPReducer, DMapsReducer, PaCMAPReducer
 
 ## Stage 2: propagation ##
 
@@ -110,8 +110,8 @@ export AbstractAggregator, AbstractGaussianAggregator, Mixture, MomentMatching, 
 include("propagation/types.jl")
 export AbstractPropagator, Propagator, JointPropagator, TransformedPropagator
 export FinitePropagator
-export PropMode, DeltaMode, ValueMode, JointMode
-export PropSpace, DataSpace, PhaseSpace
+export AbstractPropMode, DeltaMode, ValueMode, JointMode
+export AbstractPropSpace, DataSpace, PhaseSpace
 
 include("propagation/predict.jl")
 

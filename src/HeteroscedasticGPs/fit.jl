@@ -10,12 +10,12 @@ for a vector `y` or a one-row `Y`, else the multi-output GP of coupling `multi`.
     A coupled `multi` on a one-row `Y` warns and fits a single-output GP instead.
 """
 function _fit_gp(X::_GPInput, y::AbstractVector{<:Real};
-        noise::NoiseModel = ImprovedMLHGP(), multi = Independent(), kwargs...)
+        noise::AbstractNoiseModel = ImprovedMLHGP(), multi = Independent(), kwargs...)
     _fit(noise, X, y; kwargs...)
 end
 
 function _fit_gp(X::_GPInput, Y::_GPInput;
-        noise::NoiseModel = ImprovedMLHGP(), multi = Independent(), kwargs...)
+        noise::AbstractNoiseModel = ImprovedMLHGP(), multi = Independent(), kwargs...)
     X_col = ColVecs(_to_colmajor(X))
     Y_mat = _to_colmajor_y(Y)
     coupling = _check_multi(multi)

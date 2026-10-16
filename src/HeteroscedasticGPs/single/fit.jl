@@ -41,7 +41,7 @@ Fit a single-output heteroscedastic GP with the algorithm `noise`, an [`MLHGP`](
 `fit(HomoscedasticGP, …)`; they configure every component GP fit.
 """
 function fit(::Type{HeteroscedasticGP}, X::_GPInput, y::AbstractVector{<:Real};
-        noise::NoiseModel = ImprovedMLHGP(), kwargs...)
+        noise::AbstractNoiseModel = ImprovedMLHGP(), kwargs...)
     _fit(_check_het_noise(noise), X, y; kwargs...)
 end
 

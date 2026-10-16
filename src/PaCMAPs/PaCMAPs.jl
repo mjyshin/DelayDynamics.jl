@@ -17,8 +17,8 @@ include("predict.jl")
 
 export PaCMAP
 export PaCMAPPairs
-export PaCMAPInit, PCAInit, RandomInit, GivenInit, ReferenceInit
-export GradientBackend, SerialBackend
+export AbstractPaCMAPInit, PCAInit, RandomInit, GivenInit, ReferenceInit
+export AbstractGradientBackend, SerialBackend
 export sample_pairs
 
 # `_randint1` gets one more method in test/subpkg/support/pacmap_python_parity_rng.jl.

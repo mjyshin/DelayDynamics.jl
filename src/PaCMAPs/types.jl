@@ -45,27 +45,27 @@ end
 ## Initialization specs ##
 
 """
-    PaCMAPInit
+    AbstractPaCMAPInit
 
 Spec selecting how `fit(PaCMAP, ...)` initializes the embedding `Y`, passed as `init=…`:
 [`PCAInit`](@ref) (default), [`RandomInit`](@ref), [`GivenInit`](@ref), or
 [`ReferenceInit`](@ref).
 """
-abstract type PaCMAPInit end
+abstract type AbstractPaCMAPInit end
 
 """
     PCAInit()
 
 Initialize `Y` as `0.01 ×` the PCA scores of the preprocessed data (reference default).
 """
-struct PCAInit <: PaCMAPInit end
+struct PCAInit <: AbstractPaCMAPInit end
 
 """
     RandomInit()
 
 Initialize `Y` as `1e-4 × N(0, 1)` draws from `fit`'s `rng` (reference `Yinit="random"`).
 """
-struct RandomInit <: PaCMAPInit end
+struct RandomInit <: AbstractPaCMAPInit end
 
 """
     GivenInit(Y0)
@@ -73,7 +73,7 @@ struct RandomInit <: PaCMAPInit end
 Initialize `Y` from `Y0` (`n_components × n`) unchanged. Use [`ReferenceInit`](@ref) to
 reproduce the reference's `Yinit=<array>`, which rescales `Y0`.
 """
-struct GivenInit{T <: AbstractFloat} <: PaCMAPInit
+struct GivenInit{T <: AbstractFloat} <: AbstractPaCMAPInit
     Y0::Matrix{T}
 end
 
@@ -83,26 +83,26 @@ end
 Initialize `Y` as the reference's `Yinit=<array>` does: z-score each row of `Y0` with the
 population std (`corrected=false`), then scale by `1e-4`. A constant row becomes zeros.
 """
-struct ReferenceInit{T <: AbstractFloat} <: PaCMAPInit
+struct ReferenceInit{T <: AbstractFloat} <: AbstractPaCMAPInit
     Y0::Matrix{T}
 end
 
 ## Gradient-accumulation backend ##
 
 """
-    GradientBackend
+    AbstractGradientBackend
 
 Gradient accumulation strategy, passed as `fit(PaCMAP, ...; backend=)`.
 [`SerialBackend`](@ref) is the only implementation.
 """
-abstract type GradientBackend end
+abstract type AbstractGradientBackend end
 
 """
     SerialBackend()
 
 Accumulate the gradient in the reference's pair order, which bit-exact parity needs.
 """
-struct SerialBackend <: GradientBackend end
+struct SerialBackend <: AbstractGradientBackend end
 
 ## The fitted model ##
 

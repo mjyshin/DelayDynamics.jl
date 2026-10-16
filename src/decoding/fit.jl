@@ -8,7 +8,7 @@ Train a [`Decoder`](@ref) from phase coordinates `z` to data `y` (auto-aligned).
 
 - `decode`: the rows of `y` to decode to (`Int` or vector). Default `nothing`, all rows.
 - `correlate`: which outputs to couple, and how, as for [`Propagator`](@ref): `nothing`
-  (default), a [`MultiOutput`](@ref) spec (every output), rows, or `rows => spec`.
+  (default), a [`AbstractMultiOutput`](@ref) spec (every output), rows, or `rows => spec`.
 - `transform=nothing`: a per-variable data transform, as for [`Propagator`](@ref): a spec
   is fitted on `y`, a fitted one (`emb.encoder.transform`) is reused as is. Returns a
   [`TransformedDecoder`](@ref), whose predictions are reported in raw `y` units.
@@ -25,7 +25,7 @@ function Decoder(
         y::_Target;
         decode::Union{Nothing, _Rows} = nothing,
         correlate = nothing,
-        noise::NoiseModel = ImprovedMLHGP(),
+        noise::AbstractNoiseModel = ImprovedMLHGP(),
         transform = nothing,
         bound = nothing,
         init_params::NamedTuple = NamedTuple(),
@@ -81,7 +81,7 @@ fitted `transform` (`embedding.encoder.transform`), so `y` is raw data, as for `
 passing a `transform` here throws `ArgumentError`. [`Seasonal`](@ref) clock rows are left out
 of the default `decode`; naming one throws.
 
-GP training: `noise::`[`NoiseModel`](@ref), `init_params`, `kernel`, `jitter`, `max_jitter`,
+GP training: `noise::`[`AbstractNoiseModel`](@ref), `init_params`, `kernel`, `jitter`, `max_jitter`,
 `optimizer`, `autodiff`, `iterations`, `g_tol`, `show_trace`.
 """
 function Decoder(
@@ -89,7 +89,7 @@ function Decoder(
         y::_Target;
         decode::Union{Nothing, _Rows} = nothing,
         correlate = nothing,
-        noise::NoiseModel = ImprovedMLHGP(),
+        noise::AbstractNoiseModel = ImprovedMLHGP(),
         transform = nothing,
         init_params::NamedTuple = NamedTuple(),
         kernel::Kernel = Matern52Kernel(),

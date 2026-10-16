@@ -14,7 +14,7 @@ point — analogous to `fit(PCA, X)` and `fit(DiffusionMap, X)`.
   consensus averages out basin-to-basin variance.
 - `n_transforms::Int=1`: number of `UMAP.transform` calls medianed per `predict`
   invocation. Smooths the per-call SGD (negative-sampling) noise.
-- `consensus::`[`ConsensusMetric`](@ref)`=GeometricMedian()`: consensus statistic across the
+- `consensus::`[`AbstractConsensus`](@ref)`=GeometricMedian()`: consensus statistic across the
   `n_embeddings` fits. `GeometricMedian()` uses the Frobenius geometric median (50%
   breakdown — recommended). `ArithmeticMean()` uses the arithmetic mean.
 
@@ -32,7 +32,7 @@ function fit(
         n_components::Int = 2;
         n_embeddings::Int = 1,
         n_transforms::Int = 1,
-        consensus::ConsensusMetric = GeometricMedian(),
+        consensus::AbstractConsensus = GeometricMedian(),
         kwargs...
 )
     n_embeddings ≥ 1 || throw(ArgumentError("n_embeddings must be ≥ 1"))
@@ -105,7 +105,7 @@ point — analogous to `fit(PCA, X)` and `fit(ConsensusUMAP, X)`.
   UMAP's SGD, PaCMAP's optimization is deterministic full-batch gradient descent given a
   fixed pair set, so successive `fit(PaCMAP, …)` calls here diverge only because each one
   draws fresh pairs from `Random.default_rng()` (or whatever `rng=` is forwarded).
-- `consensus::`[`ConsensusMetric`](@ref)`=GeometricMedian()`: as in `fit(ConsensusUMAP, …)`.
+- `consensus::`[`AbstractConsensus`](@ref)`=GeometricMedian()`: as in `fit(ConsensusUMAP, …)`.
 
 Remaining kwargs are forwarded to `fit(PaCMAP, …)`.
 
@@ -120,7 +120,7 @@ function fit(
         X::AbstractMatrix{<:Real},
         n_components::Int = 2;
         n_embeddings::Int = 1,
-        consensus::ConsensusMetric = GeometricMedian(),
+        consensus::AbstractConsensus = GeometricMedian(),
         kwargs...
 )
     n_embeddings ≥ 1 || throw(ArgumentError("n_embeddings must be ≥ 1"))

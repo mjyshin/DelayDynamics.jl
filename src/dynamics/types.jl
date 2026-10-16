@@ -209,7 +209,7 @@ function Dynamics(
         y::_Target,
         d::_Delay,
         τ::_Delay = 1;
-        prop_space::PropSpace = DataSpace(),
+        prop_space::AbstractPropSpace = DataSpace(),
         propagator::PropagatorOptions = PropagatorOptions(),
         decoder::DecoderOptions = DecoderOptions(),
         reduce_delay = PCAReducer(),

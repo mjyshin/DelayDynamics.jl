@@ -5,7 +5,7 @@
 ## Noise model — the per-output / per-PC scalar noise strategy ##
 
 """
-    NoiseModel
+    AbstractNoiseModel
 
 Supertype for the noise-model spec passed as `noise=…` to `fit` and the
 `Propagator`/`Decoder` constructors. Concrete specs:
@@ -16,10 +16,10 @@ Supertype for the noise-model spec passed as `noise=…` to `fit` and the
 - [`Heteroscedastic`](@ref) — alias constructor for the recommended heteroscedastic
   model (currently `ImprovedMLHGP`); the default everywhere.
 """
-abstract type NoiseModel end
+abstract type AbstractNoiseModel end
 
 "Constant (homoscedastic) observation noise."
-struct Homoscedastic <: NoiseModel end
+struct Homoscedastic <: AbstractNoiseModel end
 
 """
     MLHGP(; maxiter=20, tol=1e-4, refit=2)
@@ -41,7 +41,7 @@ The loop stops after `maxiter` iterations, with a warning (once per session) if 
 not converged. At a training point `σ²_fi = Hᵢ·Dᵢ`, so `E[g²ᵢ] = Dᵢ` with the raw residual;
 step 2 removes the offset `κ(Hᵢ)` of `log g²`. See `docs/src/coupled_noise.md` §4.
 """
-struct MLHGP <: NoiseModel
+struct MLHGP <: AbstractNoiseModel
     maxiter::Int
     tol::Float64
     refit::Int
@@ -73,7 +73,7 @@ Zhang & Ni (2020) do not correct for this. On synthetic data with `N=100` it mov
 held-out coverage from 0.888 to 0.900. Pass `loo_correct=false` for the paper's raw
 residual. See `docs/src/coupled_noise.md` §4 for the derivation and its limits.
 """
-struct ImprovedMLHGP <: NoiseModel
+struct ImprovedMLHGP <: AbstractNoiseModel
     v::Int
     loo_correct::Bool
 end
@@ -94,7 +94,7 @@ Heteroscedastic(; v::Int = 1, loo_correct::Bool = true) = ImprovedMLHGP(; v, loo
 ## Multi-output coupling — how multiple outputs share structure ##
 
 """
-    MultiOutput
+    AbstractMultiOutput
 
 Supertype for the output-coupling spec passed as `multi=…`. Concrete specs:
 
@@ -103,10 +103,10 @@ Supertype for the output-coupling spec passed as `multi=…`. Concrete specs:
 - [`ResidualCopula`](@ref) — couples the noise through a constant copula of any family.
 
 """
-abstract type MultiOutput end
+abstract type AbstractMultiOutput end
 
 "No output coupling — fit one GP per output."
-struct Independent <: MultiOutput end
+struct Independent <: AbstractMultiOutput end
 
 """
     ResidualPCA(; pratio=1.0)
@@ -116,7 +116,7 @@ residuals, each divided by its output's own noise scale (the residuals
 [`ResidualCopula`](@ref) uses). `pratio` is the explained-variance ratio setting how many
 principal components may vary with the input. See [`ResidualPCAGP`](@ref).
 """
-struct ResidualPCA <: MultiOutput
+struct ResidualPCA <: AbstractMultiOutput
     pratio::Float64
 end
 ResidualPCA(; pratio::Real = 1.0) = ResidualPCA(Float64(pratio))
@@ -134,14 +134,14 @@ per-output GPs. See [`ResidualCopulaGP`](@ref).
     or more outputs, and each fitted `ν` is a new type that recompiles prediction once.
     The default `GaussianCopula` has neither cost.
 """
-struct ResidualCopula{F <: Copulas.Copula} <: MultiOutput
+struct ResidualCopula{F <: Copulas.Copula} <: AbstractMultiOutput
     family::Type{F}
 end
 ResidualCopula(; family = GaussianCopula) = ResidualCopula(family)
 
-# Return `multi` if it is a `MultiOutput` spec; throw a targeted error for a `Bool`
-_check_multi(multi::MultiOutput) = multi
+# Return `multi` if it is a `AbstractMultiOutput` spec; throw a targeted error for a `Bool`
+_check_multi(multi::AbstractMultiOutput) = multi
 function _check_multi(multi::Bool)
-    throw(ArgumentError("`multi` takes a `MultiOutput` spec, not a `Bool`: use " *
+    throw(ArgumentError("`multi` takes a `AbstractMultiOutput` spec, not a `Bool`: use " *
                         "`Independent()` or a coupled spec such as `ResidualCopula()`"))
 end

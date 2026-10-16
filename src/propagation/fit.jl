@@ -9,8 +9,8 @@ _lag_target(::ValueMode, A, vars, l, n) = A[vars, (1 + l):n]
 # Fit one GP per lag in `dt`, from the input columns `Zin` to rows `vars` of `A` (the data
 # for a data propagator, the phase point for a phase propagator)
 function _fit_lag_gps(
-        mode::PropMode, Zin::AbstractMatrix, A::AbstractMatrix, vars::Vector{Int},
-        dt::Vector{Int}; multi::MultiOutput, noise::NoiseModel, init_params::NamedTuple,
+        mode::AbstractPropMode, Zin::AbstractMatrix, A::AbstractMatrix, vars::Vector{Int},
+        dt::Vector{Int}; multi::AbstractMultiOutput, noise::AbstractNoiseModel, init_params::NamedTuple,
         kernel::Kernel, jitter::Real, max_jitter::Real, optimizer, autodiff,
         iterations::Int, g_tol::Union{Nothing, Real}, show_trace::Bool
 )
@@ -28,7 +28,7 @@ function _fit_lag_gps(
 end
 
 function _fit_predictor(
-        mode::PropMode, Zin, A, vars::Vector{Int}; correlate, dt::Vector{Int},
+        mode::AbstractPropMode, Zin, A, vars::Vector{Int}; correlate, dt::Vector{Int},
         what::String, gp_kw...)
     vars_independent, vars_correlated, coupling = _parse_correlate(vars, correlate, what)
     gps_independent = isempty(vars_independent) ? nothing :
@@ -42,7 +42,7 @@ end
 
 # A `Propagator` for `DeltaMode`/`ValueMode`, a `JointPropagator` for `JointMode`
 function _fit_propagator(
-        prop_mode::PropMode, output, input, Zin, A, vars::Vector{Int};
+        prop_mode::AbstractPropMode, output, input, Zin, A, vars::Vector{Int};
         correlate, dt::Union{Int, AbstractVector{Int}}, gp_kw...)
     dt_vec = dt isa Int ? [dt] : sort(unique(collect(Int, dt)))
     what = output isa DataOutput ? "data propagator rows" : "phase propagator coordinates"
@@ -84,16 +84,16 @@ end
 
 Fit a propagator on the phase points `z` (or `embedding.z`) and the data `y`.
 
-- `prop_space::`[`PropSpace`](@ref): [`DataSpace`](@ref)`()` forecasts rows of `y`;
+- `prop_space::`[`AbstractPropSpace`](@ref): [`DataSpace`](@ref)`()` forecasts rows of `y`;
   [`PhaseSpace`](@ref)`()` forecasts the phase coordinates. `Propagator(z)` and
   `Propagator(embedding)` are phase propagators without extended input.
-- `prop_mode::`[`PropMode`](@ref): rollout rule ([`DeltaMode`](@ref) /
+- `prop_mode::`[`AbstractPropMode`](@ref): rollout rule ([`DeltaMode`](@ref) /
   [`ValueMode`](@ref) give a [`Propagator`](@ref); [`JointMode`](@ref) gives a
   [`JointPropagator`](@ref)).
 - `propagate`: the rows of `y` a data propagator forecasts (`Int` or vector). Default
   `nothing`, all rows.
 - `correlate`: which outputs to couple, and how. `nothing` (default) trains independent GPs. A
-  [`MultiOutput`](@ref) spec ([`ResidualCopula`](@ref)`()`, [`ResidualPCA`](@ref)`()`)
+  [`AbstractMultiOutput`](@ref) spec ([`ResidualCopula`](@ref)`()`, [`ResidualPCA`](@ref)`()`)
   couples every output; rows (at least 2) couple those rows with `ResidualCopula()`;
   `rows => spec` couples those rows with `spec`. The other outputs use independent GPs.
 - `extend_phase`: train the GP(s) on `vcat(U_std, z)` instead of just `z`, where `U_std` is
@@ -108,7 +108,7 @@ Fit a propagator on the phase points `z` (or `embedding.z`) and the data `y`.
   units.
 - `bound=nothing`: per-variable data bounds, as for `Embedding`, fitted with `transform`.
 
-GP training: `noise::`[`NoiseModel`](@ref) (default
+GP training: `noise::`[`AbstractNoiseModel`](@ref) (default
 [`ImprovedMLHGP`](@ref)`()`), `init_params`, `kernel`, `jitter`, `max_jitter`,
 `optimizer`, `autodiff`, `iterations`, `g_tol`, `show_trace`.
 
@@ -135,7 +135,7 @@ GP for their phase coordinates: they are known.
 function Propagator(
         z::_Input,
         y::_Target;
-        prop_space::PropSpace = DataSpace(),
+        prop_space::AbstractPropSpace = DataSpace(),
         extend_phase::Union{Nothing, Bool} = false,
         kwargs...
 )
@@ -146,13 +146,13 @@ function Propagator(
     return _fit_from_data(prop_space, z, y; vars_extended = rows, kwargs...)
 end
 
-function Propagator(z::_Input; prop_mode::PropMode = JointMode(), kwargs...)
+function Propagator(z::_Input; prop_mode::AbstractPropMode = JointMode(), kwargs...)
     _fit_from_data(PhaseSpace(), z, nothing; prop_mode, vars_extended = nothing, kwargs...)
 end
 
 function Propagator(
         embedding::Embedding, y::_Target;
-        prop_space::PropSpace = DataSpace(),
+        prop_space::AbstractPropSpace = DataSpace(),
         extend_phase::Union{Nothing, Bool} = nothing,
         propagate::Union{Nothing, _Rows} = nothing,
         transform = nothing,
@@ -178,7 +178,7 @@ function Propagator(
         vars_known = _clock_phase_coords(enc), transform = enc.transform, kwargs...)
 end
 
-function Propagator(embedding::Embedding; prop_mode::PropMode = JointMode(), kwargs...)
+function Propagator(embedding::Embedding; prop_mode::AbstractPropMode = JointMode(), kwargs...)
     _fit_from_data(PhaseSpace(), embedding.z, nothing; prop_mode, vars_extended = nothing,
         vars_known = _clock_phase_coords(embedding.encoder), kwargs...)
 end
@@ -186,16 +186,16 @@ end
 # Fit in `prop_space` from phase points `z`, data `y` (or `nothing` for a phase propagator
 # without extended input), and the extended rows `vars_extended` (or `nothing`)
 function _fit_from_data(
-        prop_space::PropSpace, z::_Input, y;
+        prop_space::AbstractPropSpace, z::_Input, y;
         vars_extended::Union{Nothing, Vector{Int}},
         vars_known::Vector{Int} = Int[],
-        prop_mode::PropMode = JointMode(),
+        prop_mode::AbstractPropMode = JointMode(),
         propagate::Union{Nothing, _Rows} = nothing,
         correlate = nothing,
         transform = nothing,
         bound = nothing,
         dt::Union{Int, AbstractVector{Int}} = 1,
-        noise::NoiseModel = ImprovedMLHGP(),
+        noise::AbstractNoiseModel = ImprovedMLHGP(),
         init_params::NamedTuple = NamedTuple(),
         kernel::Kernel = Matern52Kernel(),
         jitter::Real = 1.0e-9,

@@ -22,7 +22,7 @@ import MultivariateStats: fit, indim, outdim
 
 include("core.jl")              # AbstractPredictiveGP, input handling, GP primitives, LBFGS
 include("heteroscedastic.jl")   # shared heteroscedastic-noise primitives
-include("specs.jl")             # NoiseModel / MultiOutput algorithm specs
+include("specs.jl")             # AbstractNoiseModel / AbstractMultiOutput algorithm specs
 
 include("single/types.jl")      # HomoscedasticGP, HeteroscedasticGP, latent
 include("single/fit.jl")        # fit(HomoscedasticGP | HeteroscedasticGP, …), _fit per noise spec
@@ -44,8 +44,8 @@ export IndependentMOGP, ResidualCopulaGP, ResidualPCAGP, FiniteMOGP
 export latent
 
 ## Algorithm specs (noise + output coupling) ##
-export NoiseModel, Homoscedastic, MLHGP, ImprovedMLHGP, Heteroscedastic
-export MultiOutput, Independent, ResidualPCA, ResidualCopula
+export AbstractNoiseModel, Homoscedastic, MLHGP, ImprovedMLHGP, Heteroscedastic
+export AbstractMultiOutput, Independent, ResidualPCA, ResidualCopula
 # Copula families accepted by `ResidualCopula(; family)`
 export GaussianCopula, TCopula
 

@@ -1,4 +1,5 @@
 using DelayDynamics
+using DelayDynamics: spatial_median
 using DelayDynamics.ConsensusMAPs: spatial_median, align    # private utilities; imported explicitly for testing
 using LinearAlgebra
 using Random

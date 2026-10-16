@@ -1,4 +1,5 @@
 using DelayDynamics
+using DelayDynamics: PaCMAPPairs, sample_pairs
 using DelayDynamics.PaCMAPs: sample_pairs, _preprocess, PaCMAPPairs, _sample_neighbor_pairs,
                              _sample_mn_pairs, _sample_fp_pairs
 using DelimitedFiles

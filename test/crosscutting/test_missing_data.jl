@@ -1,4 +1,5 @@
 using DelayDynamics
+using DelayDynamics: delay_window
 using Distributions
 using Random
 using Statistics

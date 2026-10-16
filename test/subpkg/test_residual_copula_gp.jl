@@ -5,6 +5,7 @@
 # (its noise eigenvectors rotate with x); a constant copula over the noise shocks can.
 
 using DelayDynamics
+using DelayDynamics: AbstractPredictiveGP
 using DelayDynamics.HeteroscedasticGPs: _point_dist   # private; imported for testing
 using Test
 using LinearAlgebra

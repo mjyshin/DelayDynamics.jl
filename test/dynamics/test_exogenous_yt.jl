@@ -1,4 +1,5 @@
 using DelayDynamics
+using DelayDynamics: DelayDynamicalSystem
 using Random
 using Test
 

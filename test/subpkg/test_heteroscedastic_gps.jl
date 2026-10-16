@@ -1,4 +1,5 @@
 using DelayDynamics
+using DelayDynamics: AbstractPredictiveGP
 using Random
 using Test
 using AbstractGPs: SEKernel, ColVecs, RowVecs, marginals
@@ -194,7 +195,6 @@ using StatsBase: mean_and_var
 
     @testset "fit targets, router, latent" begin
         HG = DelayDynamics.HeteroscedasticGPs
-        @test Heteroscedastic() === ImprovedMLHGP()
         @test_throws ArgumentError ImprovedMLHGP(v = 0)
         gp_iml = fit(HeteroscedasticGP, ColVecs(X), y)
         gp_ml = fit(HeteroscedasticGP, ColVecs(X), y; noise = MLHGP(maxiter = 3, refit = 1))

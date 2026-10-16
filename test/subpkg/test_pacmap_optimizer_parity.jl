@@ -1,4 +1,5 @@
 using DelayDynamics
+using DelayDynamics: PaCMAPPairs, SerialBackend
 using DelayDynamics.PaCMAPs: PaCMAPPairs, SerialBackend,
                              _pacmap_grad!, _phase_weights, _adam_state, _adam_step!
 using DelimitedFiles

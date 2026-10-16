@@ -1,4 +1,5 @@
 using DelayDynamics
+using DelayDynamics: AbstractPropagator, JointPropagator, FinitePropagator, ExtendedInput
 using Distributions
 using Random
 using Statistics

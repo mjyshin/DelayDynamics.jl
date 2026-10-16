@@ -1,4 +1,5 @@
 using DelayDynamics
+using DelayDynamics: AbstractPropagator, JointPropagator
 using Random
 using Statistics
 using Test

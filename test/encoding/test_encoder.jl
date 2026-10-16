@@ -1,4 +1,6 @@
 using DelayDynamics
+using DelayDynamics: Encoder, predict_step, predict_step!, make_step_cache, delay_window,
+                     uses_umap
 using Logging
 using Random
 using Statistics

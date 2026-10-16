@@ -6,6 +6,7 @@
 # The scaled model contains both, so it should be close to the truth on each.
 
 using DelayDynamics
+using DelayDynamics: AbstractPredictiveGP
 using Test
 using LinearAlgebra
 using Random

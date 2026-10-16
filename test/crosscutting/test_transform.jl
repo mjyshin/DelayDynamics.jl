@@ -1,4 +1,5 @@
 using DelayDynamics
+using DelayDynamics: TransformedPropagator
 using Random
 using Statistics
 using StatsBase

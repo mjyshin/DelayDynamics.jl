@@ -1,4 +1,6 @@
 using DelayDynamics
+using DelayDynamics: AbstractDelaySolution, JointPropagator, DelayDynamicalSystem
+using DelayDynamics.DynamicalSystemsBase.StateSpaceSets: SVector
 using Random
 using Test
 

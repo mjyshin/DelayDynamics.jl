@@ -44,7 +44,7 @@ export IndependentMOGP, ResidualCopulaGP, ResidualPCAGP, FiniteMOGP
 export latent
 
 ## Algorithm specs (noise + output coupling) ##
-export AbstractNoiseModel, Homoscedastic, MLHGP, ImprovedMLHGP, Heteroscedastic
+export AbstractNoiseModel, Homoscedastic, MLHGP, ImprovedMLHGP
 export AbstractMultiOutput, Independent, ResidualPCA, ResidualCopula
 # Copula families accepted by `ResidualCopula(; family)`
 export GaussianCopula, TCopula

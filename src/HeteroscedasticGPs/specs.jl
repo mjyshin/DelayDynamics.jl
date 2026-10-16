@@ -13,8 +13,6 @@ Supertype for the noise-model spec passed as `noise=…` to `fit` and the
 - [`Homoscedastic`](@ref) — constant observation noise.
 - [`MLHGP`](@ref) — Kersting (2007) most-likely heteroscedastic GP (EM loop).
 - [`ImprovedMLHGP`](@ref) — Zhang & Ni (2020) improved MLHGP (moment GP with power `v`).
-- [`Heteroscedastic`](@ref) — alias constructor for the recommended heteroscedastic
-  model (currently `ImprovedMLHGP`); the default everywhere.
 """
 abstract type AbstractNoiseModel end
 
@@ -81,15 +79,6 @@ function ImprovedMLHGP(; v::Int = 1, loo_correct::Bool = true)
     v > 0 || throw(ArgumentError("absolute-moment order v must be positive, got $v"))
     ImprovedMLHGP(v, loo_correct)
 end
-
-"""
-    Heteroscedastic(; v=1, loo_correct=true)
-
-The recommended heteroscedastic noise model. A convenience alias constructor that
-returns an [`ImprovedMLHGP`](@ref). It is *not* a distinct type — you cannot dispatch
-on `::Heteroscedastic`. This is the default `noise` everywhere.
-"""
-Heteroscedastic(; v::Int = 1, loo_correct::Bool = true) = ImprovedMLHGP(; v, loo_correct)
 
 ## Multi-output coupling — how multiple outputs share structure ##
 

@@ -1,6 +1,7 @@
 ## Tests for multi-output GP types
 
 using DelayDynamics
+using DelayDynamics: FiniteMOGP
 using Random
 using Statistics
 using StatsBase

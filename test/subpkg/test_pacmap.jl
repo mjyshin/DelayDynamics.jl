@@ -1,4 +1,5 @@
 using DelayDynamics
+using DelayDynamics: PaCMAPPairs, SerialBackend
 using DelayDynamics.PaCMAPs: PaCMAPPairs, GivenInit, ReferenceInit, PCAInit, RandomInit
 using DelayDynamics.PaCMAPs: _pacmap_grad_transform!, _pacmap_grad!, SerialBackend
 using DelimitedFiles

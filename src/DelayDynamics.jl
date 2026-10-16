@@ -154,7 +154,7 @@ export wis, quietly, @quietly, setinverse
 AbstractPropSpace, AbstractPropagator, AbstractDecoder, AbstractDynamics,
 AbstractDelaySolution, AbstractPredictiveGP, AbstractNoiseModel, AbstractMultiOutput,
 AbstractBandwidth, AbstractPaCMAPInit, AbstractGradientBackend, AbstractConsensus
-@public Encoder, Surrogate,
+@public Encoder, NadarayaWatson,
 JointPropagator, TransformedPropagator, FinitePropagator, TransformedDecoder,
 FiniteDecoder, FiniteMOGP, Predictor, PhaseInput, ExtendedInput, DataOutput,
 PhaseOutput, DelayDynamicalSystem, EnsembleDelaySummary

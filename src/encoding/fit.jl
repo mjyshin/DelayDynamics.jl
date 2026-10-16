@@ -283,31 +283,31 @@ function PaCMAPReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Re
 end
 
 """
-    SurrogateReducer(inner::AbstractReducer; n_neighbors=15, keep_inner=false)
+    SurrogateReducer(inner::AbstractReducer; n_neighbors=15, save_inner=false)
 
 Fit `inner`, then replace its out-of-sample `predict` with a Nadaraya–Watson estimate over
-the training windows and their outputs `predict(inner, windows)` ([`Surrogate`](@ref)). This
+the training windows and their outputs `predict(inner, windows)` ([`NadarayaWatson`](@ref)). This
 replaces a slow `predict` (UMAP, PaCMAP), and [`uses_umap`](@ref) is `false` for it.
 
 - `n_neighbors`: number of nearest training windows averaged per query (separate from the
   `inner` spec's own `n_neighbors`). The Gaussian bandwidth is the median distance from a
   training window to its `n_neighbors` nearest
   others.
-- `keep_inner`: store the fitted `inner` reducer, for analysis only.
+- `save_inner`: store the fitted `inner` reducer, for analysis only.
 
 `n_transforms > 1` on a [`UMAPReducer`](@ref) smooths the training outputs.
 """
 struct SurrogateReducer{R <: AbstractReducer} <: AbstractReducer
     inner::R
     n_neighbors::Int
-    keep_inner::Bool
+    save_inner::Bool
 end
 function SurrogateReducer(inner::AbstractReducer; n_neighbors::Int = 15,
-        keep_inner::Bool = false)
+        save_inner::Bool = false)
     inner isa SurrogateReducer &&
         throw(ArgumentError("SurrogateReducer cannot wrap another SurrogateReducer"))
     n_neighbors ≥ 1 || throw(ArgumentError("n_neighbors must be ≥ 1, got $n_neighbors"))
-    SurrogateReducer(inner, n_neighbors, keep_inner)
+    SurrogateReducer(inner, n_neighbors, save_inner)
 end
 
 # PCA keyword bundle: `maxoutdim = n_components` with `pratio = 1.0` (`fit(PCA, ...)` applies
@@ -408,7 +408,7 @@ function _fit_one_reducer(spec::SurrogateReducer, B::AbstractMatrix{T}) where {T
         "SurrogateReducer: every training window has identical neighbours (zero distances)"))
     # Repeated windows (e.g. constant runs) can make the plain median 0
     bandwidth = T(median(d_all) > 0 ? median(d_all) : median(d_pos))
-    return Surrogate(tree, Z, bandwidth, k, spec.keep_inner ? inner : nothing)
+    return NadarayaWatson(tree, Z, bandwidth, k, spec.save_inner ? inner : nothing)
 end
 
 ## NaN-aware reducer fitting ##

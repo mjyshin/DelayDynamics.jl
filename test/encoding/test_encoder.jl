@@ -185,7 +185,7 @@ end
         emb = Embedding(StateSpaceSet(y), 3, 1; reduce_delay = nothing,
             reduce_phase = SurrogateReducer(PCAReducer(n_components = 2)))
         r = only(emb.encoder.reducer_phase.reducers)
-        @test r isa DelayDynamics.Surrogate
+        @test r isa DelayDynamics.NadarayaWatson
         lo, hi = vec(minimum(r.Z; dims = 2)), vec(maximum(r.Z; dims = 2))
         for x in (zeros(indim(r)), 1e3 .* randn(indim(r)))   # inside and far outside
             z = predict(r, x)
@@ -210,9 +210,9 @@ end
         @test predict_step(emb.encoder, Y) ≈ Matrix(Z)[end, :]
     end
 
-    @testset "keep_inner, reduce_delay, n_neighbors clamp" begin
+    @testset "save_inner, reduce_delay, n_neighbors clamp" begin
         spec = SurrogateReducer(UMAPReducer(n_components = 2, n_neighbors = 8);
-            keep_inner = true)
+            save_inner = true)
         emb = Embedding(StateSpaceSet(y), 3, 1; reduce_delay = [1 => spec])
         r = emb.encoder.reducer_delay.reducers[1]
         @test r.inner isa ConsensusUMAP
@@ -230,7 +230,7 @@ end
             PaCMAPReducer(n_components = 2, n_neighbors = 8))
             emb = Embedding(StateSpaceSet(y), 3, 1; reduce_delay = nothing,
                 reduce_phase = SurrogateReducer(inner))
-            @test only(emb.encoder.reducer_phase.reducers) isa DelayDynamics.Surrogate
+            @test only(emb.encoder.reducer_phase.reducers) isa DelayDynamics.NadarayaWatson
             @test predict_step(emb.encoder, Y) ≈ Matrix(emb.z)[end, :]
         end
     end

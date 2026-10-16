@@ -95,18 +95,18 @@ _reducer_outdim(model::DiffusionMap) = MultivariateStats.outdim(model)
 _reducer_outdim(model::UMAP.UMAPResult) = size(model.embedding, 1)
 _reducer_outdim(model::PaCMAP) = outdim(model)
 
-## Surrogate ##
+## NadarayaWatson ##
 
 """
-    Surrogate{T, K, I}
+    NadarayaWatson{T, K, I}
 
 A fitted [`SurrogateReducer`](@ref). `predict` returns the Nadaraya–Watson estimate at a
 query: the Gaussian-weighted mean of the targets `Z` of its `n_neighbors` nearest training
 inputs (bandwidth `bandwidth`), so every output is a convex combination of training
-outputs. `inner` is the fitted inner reducer (`keep_inner = true`) or `nothing`; `predict`
+outputs. `inner` is the fitted inner reducer (`save_inner = true`) or `nothing`; `predict`
 never calls it.
 """
-struct Surrogate{T <: AbstractFloat, K <: NNTree, I}
+struct NadarayaWatson{T <: AbstractFloat, K <: NNTree, I}
     tree::K
     Z::Matrix{T}
     bandwidth::T
@@ -114,23 +114,23 @@ struct Surrogate{T <: AbstractFloat, K <: NNTree, I}
     inner::I
 end
 
-MultivariateStats.indim(s::Surrogate) = length(first(s.tree.data))
-MultivariateStats.outdim(s::Surrogate) = size(s.Z, 1)
-_reducer_outdim(s::Surrogate) = outdim(s)
+MultivariateStats.indim(s::NadarayaWatson) = length(first(s.tree.data))
+MultivariateStats.outdim(s::NadarayaWatson) = size(s.Z, 1)
+_reducer_outdim(s::NadarayaWatson) = outdim(s)
 
 # Weights are shifted by the nearest squared distance before `exp`: the normalized weights
 # are unchanged, and a query far from every training input cannot underflow to 0/0.
-function _nw_mean(s::Surrogate{T}, idx::AbstractVector{Int}, dist::AbstractVector) where {T}
+function _nw_mean(s::NadarayaWatson{T}, idx::AbstractVector{Int}, dist::AbstractVector) where {T}
     d²_min = minimum(dist)^2
     w = [exp(-(d^2 - d²_min) / (2 * s.bandwidth^2)) for d in dist]
     return view(s.Z, :, idx) * (w ./ sum(w))
 end
 
-function MultivariateStats.predict(s::Surrogate, x::AbstractVector{<:Real})
+function MultivariateStats.predict(s::NadarayaWatson, x::AbstractVector{<:Real})
     idx, dist = knn(s.tree, x, s.n_neighbors)
     return _nw_mean(s, idx, dist)
 end
-function MultivariateStats.predict(s::Surrogate{T}, X::AbstractMatrix{<:Real}) where {T}
+function MultivariateStats.predict(s::NadarayaWatson{T}, X::AbstractMatrix{<:Real}) where {T}
     idxs, dists = knn(s.tree, X, s.n_neighbors)
     out = Matrix{T}(undef, outdim(s), size(X, 2))
     for j in axes(X, 2)
@@ -364,7 +364,7 @@ end
 ## UMAP usage detection ##
 
 # UMAP.jl's `transform` runs NearestNeighborDescent's `@threads :static` search for 4096 or
-# more training points, which Base forbids nested or concurrent. A `Surrogate` never calls
+# more training points, which Base forbids nested or concurrent. A `NadarayaWatson` never calls
 # its inner reducer.
 _stage_uses_umap(::NoStage) = false
 # Runtime check, not type-parameter dispatch: `DelayReducer{T,R}`'s `R` can be a small

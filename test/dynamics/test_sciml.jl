@@ -23,7 +23,7 @@ const _sincos = let
     y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N)))   # N×M → SSS
     emb = Embedding(y, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
     prop = Propagator(
-        emb.z, y; prop_mode = DeltaMode(), propagate = 1:2, dt = 1,
+        emb.z, y; mode = DeltaMode(), propagate = 1:2, dt = 1,
         noise = Homoscedastic(), iterations = 5)
     (; y, emb, prop)
 end
@@ -112,7 +112,7 @@ end
 
     emb = Embedding(y, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
     prop = Propagator(
-        emb.z, y; prop_mode = DeltaMode(), extend_phase = true, propagate = 1:2, dt = 1,
+        emb.z, y; mode = DeltaMode(), extend_phase = true, propagate = 1:2, dt = 1,
         noise = Homoscedastic(), iterations = 5
     )
     @test prop isa Propagator{
@@ -158,9 +158,9 @@ end
     y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N)))
 
     dyn = Dynamics(
-        y, 3; reduce_delay = [1] => PCAReducer(), reduce_phase = nothing,
-        propagator = PropagatorOptions(;
-            extend_phase = true, prop_mode = DeltaMode(), dt = 1,
+        y, 3; embedding = (; reduce_delay = [1] => PCAReducer(), reduce_phase = nothing),
+        propagator = (;
+            extend_phase = true, mode = DeltaMode(), dt = 1,
             noise = Homoscedastic(), iterations = 5))
     @test (dyn.decoder === nothing &&
            DelayDynamics._input(dyn.propagator) isa DelayDynamics.ExtendedInput)
@@ -180,10 +180,10 @@ end
 
     emb = Embedding(y, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
     plain_prop = Propagator(
-        emb, y; prop_mode = DeltaMode(), extend_phase = false,
+        emb, y; mode = DeltaMode(), extend_phase = false,
         noise = Homoscedastic(), iterations = 5)
     @test Dynamics(emb, plain_prop).decoder === nothing
-    phase_prop = Propagator(emb; prop_mode = DeltaMode(), noise = Homoscedastic(), iterations = 5)
+    phase_prop = Propagator(emb; mode = DeltaMode(), noise = Homoscedastic(), iterations = 5)
     @test_throws "needs a decoder" Dynamics(emb, phase_prop)
     emb_wide = Embedding(y, 4; reduce_delay = nothing)
     @test_throws DimensionMismatch Dynamics(emb_wide, plain_prop)
@@ -193,23 +193,27 @@ end
     Random.seed!(20260525)
     t = range(0, 4π, length = 80)
     y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(80), cos.(t) .+ 0.05randn(80)))
-    kw = (; propagator = PropagatorOptions(; noise = Homoscedastic(), iterations = 2))
+    kw = (; propagator = (; noise = Homoscedastic(), iterations = 2))
 
     dyn = Dynamics(
-        y, 3, 1; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99), kw...)
+        y, 3, 1;
+        embedding = (; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99)),
+        kw...)
     @test (dyn.decoder === nothing &&
            DelayDynamics._input(dyn.propagator) isa DelayDynamics.ExtendedInput)
 
     dyn_off = Dynamics(
-        y, 3, 1; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99),
-        propagator = PropagatorOptions(; extend_phase = false, noise = Homoscedastic(),
+        y, 3, 1;
+        embedding = (; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99)),
+        propagator = (; extend_phase = false, noise = Homoscedastic(),
             iterations = 2))
     @test (dyn_off isa Dynamics && dyn_off.decoder === nothing)
 
     # Nothing reduced: the default falls back to a plain propagator without a warning.
     logger = Test.TestLogger()
     dyn_raw = Base.CoreLogging.with_logger(logger) do
-        Dynamics(y, 3, 1; reduce_delay = nothing, reduce_phase = nothing, kw...)
+        Dynamics(
+            y, 3, 1; embedding = (; reduce_delay = nothing, reduce_phase = nothing), kw...)
     end
     @test (dyn_raw isa Dynamics && dyn_raw.decoder === nothing)
     @test !any(l -> occursin("extend", string(l.message)), logger.logs)
@@ -236,7 +240,7 @@ end
 
     emb = Embedding(y, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
     prop = Propagator(
-        emb.z, y; prop_mode = JointMode(), dt = [1, 3], noise = Homoscedastic(), iterations = 5)
+        emb.z, y; mode = JointMode(), dt = [1, 3], noise = Homoscedastic(), iterations = 5)
     dyn = Dynamics(emb, prop)
     @test (dyn isa Dynamics && dyn.decoder === nothing)
 
@@ -260,7 +264,7 @@ end
 
     emb = Embedding(y, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
     prop = Propagator(
-        emb; prop_mode = DeltaMode(), dt = 1, noise = Homoscedastic(), iterations = 5)
+        emb; mode = DeltaMode(), dt = 1, noise = Homoscedastic(), iterations = 5)
     dec = Decoder(emb, y; decode = 1:2, noise = Homoscedastic(), iterations = 5)
     dyn = Dynamics(emb, prop, dec)
     @test (dyn isa Dynamics && dyn.decoder !== nothing)
@@ -305,7 +309,7 @@ end
 
     @testset "filter_phase is a no-op (not an error) for data-space Dynamics" begin
         prop_data = Propagator(
-            emb, y; prop_mode = DeltaMode(), extend_phase = false, propagate = 1:2, dt = 1,
+            emb, y; mode = DeltaMode(), extend_phase = false, propagate = 1:2, dt = 1,
             noise = Homoscedastic(), iterations = 5)
         dyn_data = Dynamics(emb, prop_data)
         @test (dyn_data isa Dynamics && dyn_data.decoder === nothing)
@@ -314,7 +318,7 @@ end
     end
 
     @testset "z0 no longer broadcasts a single point across multiple lags" begin
-        prop_lags = Propagator(emb; prop_mode = DeltaMode(), dt = [1, 2],
+        prop_lags = Propagator(emb; mode = DeltaMode(), dt = [1, 2],
             noise = Homoscedastic(), iterations = 5)
         dyn_lags = Dynamics(emb, prop_lags, dec)
         @test maximum(prop_lags.dt) == 2
@@ -341,12 +345,13 @@ end
         _test_dynamicalsystem_bridge(DiscreteProblem(dyn, y, (0, 3); filter_phase = true))
     end
 
-    @testset "from-data: Dynamics(y, d, τ; prop_space=PhaseSpace())" begin
+    @testset "from-data: Dynamics(y, d, τ; space=PhaseSpace())" begin
         dyn2 = Dynamics(
-            y, 3, 1; prop_space = PhaseSpace(), reduce_delay = nothing,
-            reduce_phase = PCAReducer(pratio = 0.99),
-            propagator = PropagatorOptions(; noise = Homoscedastic(), iterations = 5),
-            decoder = DecoderOptions(; noise = Homoscedastic(), iterations = 5)
+            y, 3, 1; space = PhaseSpace(),
+            embedding = (;
+                reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99)),
+            propagator = (; noise = Homoscedastic(), iterations = 5),
+            decoder = (; noise = Homoscedastic(), iterations = 5)
         )
         @test (dyn2 isa Dynamics && dyn2.decoder !== nothing)
         sol2_f = solve(DiscreteProblem(dyn2, y, (0, 5); filter_phase = true))
@@ -357,34 +362,58 @@ end
     end
 
     @testset "from-data: each part's options reach that part" begin
-        kw = (; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
+        kw = (;
+            embedding = (;
+            reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99)))
         gp = (; noise = Homoscedastic(), iterations = 5)
-        po(; k...) = PropagatorOptions(; prop_mode = DeltaMode(), gp..., k...)
-        dyn_p = Dynamics(y, 3, 1; prop_space = PhaseSpace(), kw...,
+        po(; k...) = (; mode = DeltaMode(), gp..., k...)
+        dyn_p = Dynamics(y, 3, 1; space = PhaseSpace(), kw...,
             propagator = po(; correlate = ResidualCopula()),
-            decoder = DecoderOptions(; decode = 2, gp...))
+            decoder = (; decode = 2, gp...))
         P = size(Matrix(dyn_p.embedding.z), 2)
         @test vars_decoded(dyn_p.decoder) == [2]
         @test isempty(dyn_p.decoder.predictor.vars_correlated)
         @test P ≥ 2
         @test dyn_p.propagator.predictor.vars_correlated == collect(1:P)
-        dyn_c = Dynamics(y, 3, 1; prop_space = PhaseSpace(), kw..., propagator = po(),
-            decoder = DecoderOptions(; correlate = ResidualCopula(), gp...))
+        dyn_c = Dynamics(y, 3, 1; space = PhaseSpace(), kw..., propagator = po(),
+            decoder = (; correlate = ResidualCopula(), gp...))
         @test dyn_c.decoder.predictor.vars_correlated == [1, 2]
         @test isempty(dyn_c.propagator.predictor.vars_correlated)
         dyn_d = Dynamics(y, 3, 1; kw..., propagator = po(; propagate = 1))
         @test vars_propagated(dyn_d.propagator) == [1]
         @test_throws "not among the decoder rows" Dynamics(
-            y, 3, 1; prop_space = PhaseSpace(),
-            kw..., propagator = po(), decoder = DecoderOptions(; correlate = [1, 9], gp...))
+            y, 3, 1; space = PhaseSpace(),
+            kw..., propagator = po(), decoder = (; correlate = [1, 9], gp...))
         @test_throws "not among the phase propagator coordinates" Dynamics(
-            y, 3, 1; prop_space = PhaseSpace(), kw..., propagator = po(;
+            y, 3, 1; space = PhaseSpace(), kw..., propagator = po(;
                 correlate = [1, 99]))
         @test_throws "not among the data propagator rows" Dynamics(
             y, 3, 1; kw..., propagator = po(; correlate = [1, 99]))
-        @test_throws "DecoderOptions apply" Dynamics(
-            y, 3, 1; kw..., decoder = DecoderOptions(; decode = 1))
-        @test_throws "does not take decode" PropagatorOptions(; decode = 1)
+        @test_throws "`decoder` applies to `space = PhaseSpace()`" Dynamics(
+            y, 3, 1; kw..., decoder = (; decode = 1))
+        @test_throws "`propagator` does not take decode" Dynamics(
+            y, 3, 1; kw..., propagator = (; decode = 1))
+        @test_throws "set it on `Dynamics` itself" Dynamics(
+            y, 3, 1; kw..., propagator = (; space = PhaseSpace()))
+        @test_throws "`embedding` does not take transform" Dynamics(
+            y, 3, 1; embedding = (; transform = log))
+        @test_throws "`decoder` does not take bound" Dynamics(
+            y, 3, 1; space = PhaseSpace(), kw..., decoder = (; bound = 0))
+    end
+
+    @testset "from-data: the key lists match the part constructors" begin
+        DD = DelayDynamics
+        emb = Embedding(y, 3)
+        kws(f, T) = Set(Base.kwarg_decl(which(f, T)))
+        fixed = Set([
+            :space, :transform, :bound, :vars_extended, :vars_known, Symbol("kwargs...")])
+        @test setdiff(kws(DD._fit_embedding, Tuple{Matrix{Float64}, Int, Int}), fixed) ==
+              Set(DD._EMBEDDING_KEYS)
+        prop_kws = kws(Propagator, Tuple{typeof(emb), typeof(y)}) ∪
+                   kws(DD._fit_from_data, Tuple{DataSpace, typeof(emb.z), typeof(y)})
+        @test setdiff(prop_kws, fixed) == Set(DD._PROPAGATOR_KEYS)
+        @test setdiff(kws(Decoder, Tuple{typeof(emb), typeof(y)}), fixed) ==
+              Set(DD._DECODER_KEYS)
     end
 end
 
@@ -417,7 +446,7 @@ end
         # rather than silently truncating or erroring somewhere deep in a step function.
         y3 = StateSpaceSet(hcat(Matrix(y), sin.(t .+ 1) .+ 0.05randn(N)))
         prop3 = Propagator(
-            emb.z, y3; prop_mode = DeltaMode(), propagate = 1:3,
+            emb.z, y3; mode = DeltaMode(), propagate = 1:3,
             dt = 1, noise = Homoscedastic(), iterations = 5)
         @test_throws ArgumentError Dynamics(emb, prop3)
     end
@@ -476,7 +505,7 @@ end
     end
 
     @testset "selecting a row the propagator does not propagate throws" begin
-        p1 = Propagator(emb.z, y; prop_mode = ValueMode(), propagate = 1, dt = 1,
+        p1 = Propagator(emb.z, y; mode = ValueMode(), propagate = 1, dt = 1,
             noise = Homoscedastic(), iterations = 5)
         @test_throws "not propagated" rand(p1(emb.z[end:end]); idxs = 2)
     end
@@ -490,11 +519,11 @@ end
         0.5 .* sin.(2t) .+ 0.05randn(rng, N)))
     gp = (; noise = Homoscedastic(), iterations = 5)
     emb = Embedding(y, 3; reduce_delay = PCAReducer(n_components = 2))
-    prop = Propagator(emb, y; prop_space = PhaseSpace(), extend_phase = true,
-        prop_mode = DeltaMode(), gp...)
+    prop = Propagator(emb, y; space = PhaseSpace(), extend_phase = true,
+        mode = DeltaMode(), gp...)
     @test vars_extended(prop) == [1, 2, 3]
     @test indim(prop) == 3 + outdim(emb.encoder)
-    @test DelayDynamics._input(Propagator(emb, y; prop_space = PhaseSpace(), gp...)) isa
+    @test DelayDynamics._input(Propagator(emb, y; space = PhaseSpace(), gp...)) isa
           DelayDynamics.PhaseInput                      # PhaseSpace default: no extension
     dec = Decoder(emb, y; gp...)
     dyn = Dynamics(emb, prop, dec)
@@ -509,19 +538,19 @@ end
 
     # unfiltered with dt = [1, 2]: the first step drops lag 2 (its extended rows are NaN,
     # no data history) and uses lag 1
-    prop_dt = Propagator(emb, y; prop_space = PhaseSpace(), extend_phase = true,
-        prop_mode = DeltaMode(), dt = [1, 2], gp...)
+    prop_dt = Propagator(emb, y; space = PhaseSpace(), extend_phase = true,
+        mode = DeltaMode(), dt = [1, 2], gp...)
     sys_dt = DynamicalSystem(Dynamics(emb, prop_dt, dec), nothing; filter_phase = false,
         z0 = emb.z[(end - 1):end], rng = MersenneTwister(2))
     @test all(isfinite, Array(trajectory(sys_dt, 5; trajectories = 2)))
 
     # unfiltered: the extended rows must be decoded rows
-    dyn_part = Dynamics(y, 3; prop_space = PhaseSpace(),
-        reduce_delay = PCAReducer(n_components = 2),
-        propagator = PropagatorOptions(; extend_phase = true, gp...),
-        decoder = DecoderOptions(; decode = 1:2, gp...))
+    dyn_part = Dynamics(y, 3; space = PhaseSpace(),
+        embedding = (; reduce_delay = PCAReducer(n_components = 2)),
+        propagator = (; extend_phase = true, gp...),
+        decoder = (; decode = 1:2, gp...))
     @test_throws "must be decoded rows" DynamicalSystem(
         dyn_part, nothing; filter_phase = false, z0 = dyn_part.embedding.z[end:end])
     @test_throws "propagate selects" Propagator(
-        emb, y; prop_space = PhaseSpace(), propagate = 1, gp...)
+        emb, y; space = PhaseSpace(), propagate = 1, gp...)
 end

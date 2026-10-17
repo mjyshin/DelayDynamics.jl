@@ -42,15 +42,15 @@ end
 
 # A `Propagator` for `DeltaMode`/`ValueMode`, a `JointPropagator` for `JointMode`
 function _fit_propagator(
-        prop_mode::AbstractPropMode, output, input, Zin, A, vars::Vector{Int};
+        mode::AbstractPropMode, output, input, Zin, A, vars::Vector{Int};
         correlate, dt::Union{Int, AbstractVector{Int}}, gp_kw...)
     dt_vec = dt isa Int ? [dt] : sort(unique(collect(Int, dt)))
     what = output isa DataOutput ? "data propagator rows" : "phase propagator coordinates"
-    fit_mode(mode) = Propagator(mode, output, input,
-        _fit_predictor(mode, Zin, A, vars; correlate, dt = dt_vec, what, gp_kw...), dt_vec)
-    prop_mode isa JointMode &&
+    fit_mode(m) = Propagator(m, output, input,
+        _fit_predictor(m, Zin, A, vars; correlate, dt = dt_vec, what, gp_kw...), dt_vec)
+    mode isa JointMode &&
         return JointPropagator(fit_mode(DeltaMode()), fit_mode(ValueMode()))
-    return fit_mode(prop_mode)
+    return fit_mode(mode)
 end
 
 # Wrap a fitted propagator so its public outputs are in raw `y` units
@@ -76,18 +76,18 @@ end
 ## Public constructors ##
 
 """
-    Propagator(z, y; prop_space=DataSpace(), prop_mode=JointMode(), propagate=nothing,
+    Propagator(z, y; space=DataSpace(), mode=JointMode(), propagate=nothing,
                correlate=nothing, extend_phase=false, transform=nothing, bound=nothing, dt=1, …)
-    Propagator(z; prop_mode=JointMode(), correlate=nothing, dt=1, …)
-    Propagator(embedding, y; prop_space=DataSpace(), extend_phase=nothing, …)
+    Propagator(z; mode=JointMode(), correlate=nothing, dt=1, …)
+    Propagator(embedding, y; space=DataSpace(), extend_phase=nothing, …)
     Propagator(embedding; …)
 
 Fit a propagator on the phase points `z` (or `embedding.z`) and the data `y`.
 
-- `prop_space::`[`AbstractPropSpace`](@ref): [`DataSpace`](@ref)`()` forecasts rows of `y`;
+- `space::`[`AbstractPropSpace`](@ref): [`DataSpace`](@ref)`()` forecasts rows of `y`;
   [`PhaseSpace`](@ref)`()` forecasts the phase coordinates. `Propagator(z)` and
   `Propagator(embedding)` are phase propagators without extended input.
-- `prop_mode::`[`AbstractPropMode`](@ref): rollout rule ([`DeltaMode`](@ref) /
+- `mode::`[`AbstractPropMode`](@ref): rollout rule ([`DeltaMode`](@ref) /
   [`ValueMode`](@ref) give a [`Propagator`](@ref); [`JointMode`](@ref) gives a
   [`JointPropagator`](@ref)).
 - `propagate`: the rows of `y` a data propagator forecasts (`Int` or vector). Default
@@ -135,7 +135,7 @@ GP for their phase coordinates: they are known.
 function Propagator(
         z::_Input,
         y::_Target;
-        prop_space::AbstractPropSpace = DataSpace(),
+        space::AbstractPropSpace = DataSpace(),
         extend_phase::Union{Nothing, Bool} = false,
         kwargs...
 )
@@ -143,16 +143,16 @@ function Propagator(
         "extend_phase = nothing (the reduced variables) needs an Embedding; " *
         "pass true or false to Propagator(z, y)"))
     rows = extend_phase ? collect(axes(_targets_to_colmajor(y), 1)) : nothing
-    return _fit_from_data(prop_space, z, y; vars_extended = rows, kwargs...)
+    return _fit_from_data(space, z, y; vars_extended = rows, kwargs...)
 end
 
-function Propagator(z::_Input; prop_mode::AbstractPropMode = JointMode(), kwargs...)
-    _fit_from_data(PhaseSpace(), z, nothing; prop_mode, vars_extended = nothing, kwargs...)
+function Propagator(z::_Input; mode::AbstractPropMode = JointMode(), kwargs...)
+    _fit_from_data(PhaseSpace(), z, nothing; mode, vars_extended = nothing, kwargs...)
 end
 
 function Propagator(
         embedding::Embedding, y::_Target;
-        prop_space::AbstractPropSpace = DataSpace(),
+        space::AbstractPropSpace = DataSpace(),
         extend_phase::Union{Nothing, Bool} = nothing,
         propagate::Union{Nothing, _Rows} = nothing,
         transform = nothing,
@@ -161,11 +161,11 @@ function Propagator(
     _check_inherited_transform(transform, "Propagator")
     enc = embedding.encoder
     vars_seasonal = _vars_seasonal(enc)
-    if prop_space isa DataSpace
+    if space isa DataSpace
         propagate = _rows_without_seasonal(propagate, vars_seasonal, indim(enc), "propagate")
     end
     vars_reduced = setdiff(_vars_reduced(enc), vars_seasonal)
-    extend = something(extend_phase, prop_space isa DataSpace)
+    extend = something(extend_phase, space isa DataSpace)
     if extend && isempty(vars_reduced)
         extend_phase === true &&
             @warn "extend_phase=true has no effect for this Embedding: every input " *
@@ -173,23 +173,23 @@ function Propagator(
                   "`embedding.z`; returning a plain (non-extended) propagator instead."
         extend = false
     end
-    return _fit_from_data(prop_space, embedding.z, y;
+    return _fit_from_data(space, embedding.z, y;
         vars_extended = extend ? vars_reduced : nothing, propagate,
         vars_known = _clock_phase_coords(enc), transform = enc.transform, kwargs...)
 end
 
-function Propagator(embedding::Embedding; prop_mode::AbstractPropMode = JointMode(), kwargs...)
-    _fit_from_data(PhaseSpace(), embedding.z, nothing; prop_mode, vars_extended = nothing,
+function Propagator(embedding::Embedding; mode::AbstractPropMode = JointMode(), kwargs...)
+    _fit_from_data(PhaseSpace(), embedding.z, nothing; mode, vars_extended = nothing,
         vars_known = _clock_phase_coords(embedding.encoder), kwargs...)
 end
 
-# Fit in `prop_space` from phase points `z`, data `y` (or `nothing` for a phase propagator
+# Fit in `space` from phase points `z`, data `y` (or `nothing` for a phase propagator
 # without extended input), and the extended rows `vars_extended` (or `nothing`)
 function _fit_from_data(
-        prop_space::AbstractPropSpace, z::_Input, y;
+        space::AbstractPropSpace, z::_Input, y;
         vars_extended::Union{Nothing, Vector{Int}},
         vars_known::Vector{Int} = Int[],
-        prop_mode::AbstractPropMode = JointMode(),
+        mode::AbstractPropMode = JointMode(),
         propagate::Union{Nothing, _Rows} = nothing,
         correlate = nothing,
         transform = nothing,
@@ -206,7 +206,7 @@ function _fit_from_data(
         g_tol::Union{Nothing, Real} = nothing,
         show_trace::Bool = false
 )
-    prop_space isa PhaseSpace && !isnothing(propagate) &&
+    space isa PhaseSpace && !isnothing(propagate) &&
         throw(ArgumentError(
             "propagate selects the rows of a data propagator; a PhaseSpace propagator " *
             "forecasts every phase coordinate"))
@@ -216,7 +216,7 @@ function _fit_from_data(
             autodiff, iterations, g_tol, show_trace)...)
     if y === nothing
         vars = setdiff(1:size(Z, 1), vars_known)
-        return _fit_propagator(prop_mode, PhaseOutput(), PhaseInput(), Z, Z, vars;
+        return _fit_propagator(mode, PhaseOutput(), PhaseInput(), Z, Z, vars;
             correlate, dt, gp_kw...)
     end
     Y_raw = _targets_to_colmajor(y)
@@ -225,13 +225,13 @@ function _fit_from_data(
     isnothing(vars_extended) ||
         _parse_vars(vars_extended, axes(U, 1), "extend_phase", "the rows of y")
     input, Zin = _extended_input(Z, U, vars_extended, tr)
-    if prop_space isa PhaseSpace
+    if space isa PhaseSpace
         vars = setdiff(1:size(Z, 1), vars_known)
-        return _fit_propagator(prop_mode, PhaseOutput(), input, Zin, Z, vars;
+        return _fit_propagator(mode, PhaseOutput(), input, Zin, Z, vars;
             correlate, dt, gp_kw...)
     end
     vars_propagated = _parse_vars(propagate, axes(U, 1), "propagate", "the rows of y")
-    prop = _fit_propagator(prop_mode, DataOutput(), input, Zin, U, vars_propagated;
+    prop = _fit_propagator(mode, DataOutput(), input, Zin, U, vars_propagated;
         correlate, dt, gp_kw...)
     return _wrap_transf(prop, tr)
 end

@@ -3,7 +3,7 @@
 """
     AbstractPropSpace
 
-Supertype of the space tags passed as `prop_space=…` to [`Propagator`](@ref) and
+Supertype of the space tags passed as `space=…` to [`Propagator`](@ref) and
 [`Dynamics`](@ref): [`DataSpace`](@ref) (the default) and [`PhaseSpace`](@ref).
 """
 abstract type AbstractPropSpace end
@@ -30,7 +30,7 @@ struct PhaseSpace <: AbstractPropSpace end
     AbstractPropMode
 
 Singleton-trait supertype. It selects the *rollout rule* of a [`Propagator`](@ref),
-passed as `prop_mode=…` to the [`Propagator`](@ref) constructors. Concrete subtypes:
+passed as `mode=…` to the [`Propagator`](@ref) constructors. Concrete subtypes:
 
 - [`DeltaMode`](@ref): `y' = y + f(z)` — the propagator GPs model increments.
 - [`ValueMode`](@ref): `y' = f(z)`     — the propagator GPs model raw values.
@@ -42,7 +42,7 @@ abstract type AbstractPropMode end
     DeltaMode
 
 Rollout rule `y' = y + f(z)` (`z' = z + f(z)` for a phase propagator): the propagator
-GPs model increments. Pass as `prop_mode=DeltaMode()` to the [`Propagator`](@ref)
+GPs model increments. Pass as `mode=DeltaMode()` to the [`Propagator`](@ref)
 constructors.
 """
 struct DeltaMode <: AbstractPropMode end
@@ -51,14 +51,14 @@ struct DeltaMode <: AbstractPropMode end
     ValueMode
 
 Rollout rule `y' = f(z)` (`z' = f(z)` for a phase propagator): the propagator GPs model
-raw values. Pass as `prop_mode=ValueMode()` to the [`Propagator`](@ref) constructors.
+raw values. Pass as `mode=ValueMode()` to the [`Propagator`](@ref) constructors.
 """
 struct ValueMode <: AbstractPropMode end
 
 """
     JointMode
 
-Fits both a delta and a value propagator (the default `prop_mode` for the
+Fits both a delta and a value propagator (the default `mode` for the
 [`Propagator`](@ref) constructors).
 """
 struct JointMode <: AbstractPropMode end

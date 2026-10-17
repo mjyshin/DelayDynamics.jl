@@ -279,8 +279,8 @@ end
 function _exogenous_msg(rows)
     "ambient row(s) $rows are not modelled (not in the propagator's `propagate` or the " *
     "decoder's `decode` rows), so `yt` must give a finite value for them at every step. " *
-    "Supply them in `yt`, or refit with them in `PropagatorOptions(; propagate)` or " *
-    "`DecoderOptions(; decode)`."
+    "Supply them in `yt`, or refit with them in `propagator = (; propagate)` or " *
+    "`decoder = (; decode)`."
 end
 
 """

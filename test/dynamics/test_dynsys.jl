@@ -13,13 +13,13 @@ using Test
     y = hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N))   # N×M
 
     # Shared Embedding→Propagator→Dynamics build — every testset below fits the same
-    # pipeline off the same `y`, differing only in `prop_mode` and what it does with the
+    # pipeline off the same `y`, differing only in `mode` and what it does with the
     # result afterward.
-    _build(prop_mode) = begin
+    _build(mode) = begin
         y_sss = StateSpaceSet(y)
         emb = Embedding(y_sss, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
         prop = Propagator(
-            emb.z, y_sss; prop_mode, propagate = 1:2, dt = 1, noise = Homoscedastic(),
+            emb.z, y_sss; mode, propagate = 1:2, dt = 1, noise = Homoscedastic(),
             iterations = 5)
         dyn = Dynamics(emb, prop)
         return y_sss, emb, prop, dyn
@@ -159,8 +159,9 @@ using Test
     end
 
     @testset "EnsembleThreads: opt-in, same results as EnsembleSerial" begin
-        dyn_t = Dynamics(StateSpaceSet(y), 3, 1; reduce_phase = PCAReducer(pratio = 0.99),
-            propagator = PropagatorOptions(; dt = 1, noise = Homoscedastic(), iterations = 5))
+        dyn_t = Dynamics(StateSpaceSet(y), 3, 1;
+            embedding = (; reduce_phase = PCAReducer(pratio = 0.99)),
+            propagator = (; dt = 1, noise = Homoscedastic(), iterations = 5))
         sys = DynamicalSystem(dyn_t, StateSpaceSet(y))
         @test sys.ensemble isa EnsembleSerial
         @test_throws ArgumentError DynamicalSystem(dyn_t, StateSpaceSet(y);
@@ -175,11 +176,11 @@ using Test
         t = range(0, 4π, length = 100)
         y = StateSpaceSet(hcat(sin.(t), cos.(t)) .+ 0.05 .* randn(Xoshiro(1), 100, 2))
         gp = (; noise = Homoscedastic(), iterations = 5)
-        dyn = Dynamics(y, 3, 1; reduce_phase = PCAReducer(pratio = 0.99),
-            propagator = PropagatorOptions(; dt = 1, correlate = ResidualCopula(), gp...))
-        dyn_p = Dynamics(y, 3, 1; reduce_phase = PCAReducer(pratio = 0.99),
-            prop_space = PhaseSpace(), propagator = PropagatorOptions(; dt = 1, gp...),
-            decoder = DecoderOptions(; gp...))
+        dyn = Dynamics(y, 3, 1; embedding = (; reduce_phase = PCAReducer(pratio = 0.99)),
+            propagator = (; dt = 1, correlate = ResidualCopula(), gp...))
+        dyn_p = Dynamics(y, 3, 1; embedding = (; reduce_phase = PCAReducer(pratio = 0.99)),
+            space = PhaseSpace(), propagator = (; dt = 1, gp...),
+            decoder = (; gp...))
         same = map((dyn, dyn_p)) do d
             sys = DynamicalSystem(d, y; trajectories = 300)
             function run(alg)

@@ -132,104 +132,80 @@ function _check_shared_transf(embedding::Embedding, part, name::String)
     return nothing
 end
 
-## Part options ##
+## Part keywords ##
 
+# The keywords every part must share, set on `Dynamics` itself
+const _SHARED_KEYS = (:transform, :bound, :space)
 const _GP_KEYS = (
     :noise, :init_params, :kernel, :jitter, :max_jitter, :optimizer, :autodiff,
     :iterations, :g_tol, :show_trace)
-const _PROPAGATOR_KEYS = (
-    :prop_mode, :propagate, :correlate, :extend_phase, :dt, _GP_KEYS...)
+const _EMBEDDING_KEYS = (:reduce_delay, :reduce_phase)
+const _PROPAGATOR_KEYS = (:mode, :propagate, :correlate, :extend_phase, :dt, _GP_KEYS...)
 const _DECODER_KEYS = (:decode, :correlate, _GP_KEYS...)
 
-function _check_option_keys(kw::NamedTuple, allowed, name::String, part::String)
+function _check_part_keys(kw::NamedTuple, allowed, box::Symbol, part::String)
+    shared = intersect(keys(kw), _SHARED_KEYS)
+    isempty(shared) || throw(ArgumentError(
+        "`$box` does not take $(join(shared, ", ")): every part must share it, so set it " *
+        "on `Dynamics` itself"))
     bad = setdiff(keys(kw), allowed)
     isempty(bad) || throw(ArgumentError(
-        "$name does not take $(join(bad, ", ")); it takes the keywords of `$part` except " *
+        "`$box` does not take $(join(bad, ", ")); it takes the keywords of `$part` except " *
         "those `Dynamics` sets: $(join(allowed, ", "))"))
     return nothing
 end
 
-"""
-    PropagatorOptions(; kwargs...)
-
-Settings for the propagator that the from-data [`Dynamics`](@ref) constructor fits: the
-keywords of [`Propagator`](@ref)`(embedding, y; …)` that `Dynamics` does not set —
-`prop_mode`, `propagate`, `correlate`, `extend_phase`, `dt` and the GP settings (`noise`,
-`init_params`, `kernel`, `jitter`, `max_jitter`, `optimizer`, `autodiff`, `iterations`,
-`g_tol`, `show_trace`). A keyword left out takes `Propagator`'s default.
-"""
-struct PropagatorOptions{K <: NamedTuple}
-    kwargs::K
-
-    function PropagatorOptions(kwargs::K) where {K <: NamedTuple}
-        _check_option_keys(kwargs, _PROPAGATOR_KEYS, "PropagatorOptions", "Propagator")
-        return new{K}(kwargs)
-    end
-end
-PropagatorOptions(; kwargs...) = PropagatorOptions(NamedTuple(kwargs))
-
-"""
-    DecoderOptions(; kwargs...)
-
-Settings for the decoder that the from-data [`Dynamics`](@ref) constructor fits in
-[`PhaseSpace`](@ref): the keywords of [`Decoder`](@ref)`(embedding, y; …)` — `decode`,
-`correlate` and the GP settings, as for [`PropagatorOptions`](@ref). A keyword left out
-takes `Decoder`'s default.
-"""
-struct DecoderOptions{K <: NamedTuple}
-    kwargs::K
-
-    function DecoderOptions(kwargs::K) where {K <: NamedTuple}
-        _check_option_keys(kwargs, _DECODER_KEYS, "DecoderOptions", "Decoder")
-        return new{K}(kwargs)
-    end
-end
-DecoderOptions(; kwargs...) = DecoderOptions(NamedTuple(kwargs))
-
 ## From-data constructor ##
 
 """
-    Dynamics(y, d, τ=1; prop_space=DataSpace(), propagator=PropagatorOptions(),
-             decoder=DecoderOptions(), reduce_delay=PCAReducer(), reduce_phase=nothing,
-             transform=nothing, bound=nothing)
+    Dynamics(y, d, τ=1; transform=nothing, bound=nothing, space=DataSpace(),
+             embedding=(;), propagator=(;), decoder=(;))
 
-Fit an [`Embedding`](@ref) of `y`, then the parts `prop_space` needs, and compose them: a
-data propagator in [`DataSpace`](@ref), or a phase propagator and a decoder in
+Fit an [`Embedding`](@ref) of `y`, then the parts `space` needs, and compose them: a data
+propagator in [`DataSpace`](@ref), or a phase propagator and a [`Decoder`](@ref) in
 [`PhaseSpace`](@ref).
 
-- `d`, `τ`, `reduce_delay`, `reduce_phase`, `transform`, `bound` → `Embedding`. The other
-  parts inherit `transform`, so `y` is raw data and the dynamics returns raw data.
-- `propagator::`[`PropagatorOptions`](@ref): the propagator's settings.
-- `decoder::`[`DecoderOptions`](@ref): the decoder's settings; `PhaseSpace` only.
+The top-level keywords are the ones every part must share, which
+`Dynamics(embedding, propagator[, decoder])` checks: `transform` and `bound` (as for
+`Embedding`; the parts inherit them, so `y` is raw data and the dynamics returns raw data)
+and `space`. Each `NamedTuple` holds the other keywords of one part's constructor:
 
-Each part takes only its own options, so the propagator and the decoder can have different
-GP settings.
+- `embedding`: [`Embedding`](@ref)`(y, d, τ; …)` — `reduce_delay`, `reduce_phase`.
+- `propagator`: [`Propagator`](@ref)`(embedding, y; …)` — `mode`, `dt`, `propagate`,
+  `extend_phase`, `correlate` and the GP settings.
+- `decoder`: [`Decoder`](@ref)`(embedding, y; …)` — `decode`, `correlate` and the GP
+  settings; `PhaseSpace` only.
+
+Every key is checked before any fit. To give both GP parts the same settings, splat one
+`NamedTuple` into both: `gp = (; iterations = 200); propagator = (; gp..., dt = 7),
+decoder = gp`.
 """
 function Dynamics(
         y::_Target,
         d::_Delay,
         τ::_Delay = 1;
-        prop_space::AbstractPropSpace = DataSpace(),
-        propagator::PropagatorOptions = PropagatorOptions(),
-        decoder::DecoderOptions = DecoderOptions(),
-        reduce_delay = PCAReducer(),
-        reduce_phase = nothing,
         transform = nothing,
-        bound = nothing
+        bound = nothing,
+        space::AbstractPropSpace = DataSpace(),
+        embedding::NamedTuple = (;),
+        propagator::NamedTuple = (;),
+        decoder::NamedTuple = (;)
 )
-    emb = Embedding(y, d, τ; transform, bound, reduce_delay, reduce_phase)
-    return _fit_dynamics(prop_space, emb, y, propagator, decoder)
+    _check_part_keys(embedding, _EMBEDDING_KEYS, :embedding, "Embedding")
+    _check_part_keys(propagator, _PROPAGATOR_KEYS, :propagator, "Propagator")
+    _check_part_keys(decoder, _DECODER_KEYS, :decoder, "Decoder")
+    space isa DataSpace && !isempty(decoder) &&
+        throw(ArgumentError(
+            "`decoder` applies to `space = PhaseSpace()`; a DataSpace() Dynamics has no decoder"))
+    emb = Embedding(y, d, τ; transform, bound, embedding...)
+    return _fit_dynamics(space, emb, y, propagator, decoder)
 end
 
-function _fit_dynamics(
-        ::DataSpace, emb::Embedding, y, p::PropagatorOptions, d::DecoderOptions)
-    isempty(d.kwargs) || throw(ArgumentError(
-        "DecoderOptions apply to PhaseSpace(); a DataSpace() Dynamics has no decoder"))
-    return Dynamics(emb, Propagator(emb, y; prop_space = DataSpace(), p.kwargs...))
+function _fit_dynamics(::DataSpace, emb::Embedding, y, propagator, decoder)
+    Dynamics(emb, Propagator(emb, y; space = DataSpace(), propagator...))
 end
 
-function _fit_dynamics(
-        ::PhaseSpace, emb::Embedding, y, p::PropagatorOptions, d::DecoderOptions)
-    propagator = Propagator(emb, y; prop_space = PhaseSpace(), p.kwargs...)
-    return Dynamics(emb, propagator, Decoder(emb, y; d.kwargs...))
+function _fit_dynamics(::PhaseSpace, emb::Embedding, y, propagator, decoder)
+    prop = Propagator(emb, y; space = PhaseSpace(), propagator...)
+    return Dynamics(emb, prop, Decoder(emb, y; decoder...))
 end

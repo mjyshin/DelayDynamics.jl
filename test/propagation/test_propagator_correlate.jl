@@ -17,7 +17,7 @@ using Test
     y_sss = StateSpaceSet(y_raw')
     # Full iterations: the aggregator-flip test needs a well-fitted correlation
     prop_v = Propagator(
-        z_sss, y_sss; prop_mode = ValueMode(), dt = 1,
+        z_sss, y_sss; mode = ValueMode(), dt = 1,
         correlate = ResidualCopula(), noise = Homoscedastic())
 
     @testset "data ValueMode Propagator correlate=ResidualCopula() — types and shapes" begin
@@ -50,7 +50,7 @@ using Test
 
     @testset "data JointPropagator correlate=ResidualCopula() — types and shapes" begin
         prop = Propagator(
-            z_sss, y_sss; prop_mode = JointMode(), dt = 1, correlate = ResidualCopula(),
+            z_sss, y_sss; mode = JointMode(), dt = 1, correlate = ResidualCopula(),
             noise = Homoscedastic(), iterations = 5)
         @test prop isa JointPropagator{<:Any,
             <:Propagator{
@@ -70,7 +70,7 @@ using Test
     end
 
     @testset "pratio < 1 — dropped components kept" begin
-        prop = Propagator(z_sss, y_sss; prop_mode = ValueMode(),
+        prop = Propagator(z_sss, y_sss; mode = ValueMode(),
             dt = 1, correlate = ResidualPCA(pratio = 0.8), noise = Homoscedastic(), iterations = 5)
         gp = prop.predictor.gps_correlated[1]
         @test size(gp.W, 2) < 3
@@ -138,7 +138,7 @@ using Test
 
     @testset "phase JointPropagator correlate=ResidualCopula()" begin
         prop = Propagator(
-            z_sss; prop_mode = JointMode(), dt = 1, correlate = ResidualCopula(),
+            z_sss; mode = JointMode(), dt = 1, correlate = ResidualCopula(),
             noise = Homoscedastic(), iterations = 5)
         @test prop isa JointPropagator{
             <:Any, <:Propagator{<:Any, DeltaMode, DelayDynamics.PhaseOutput}}

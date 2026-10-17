@@ -260,8 +260,9 @@ end
 
     @testset "data-space rollout under EnsembleThreads" begin
         dyn = Dynamics(StateSpaceSet(y), 3, 1;
-            reduce_delay = SurrogateReducer(UMAPReducer(n_components = 2, n_neighbors = 8)),
-            propagator = PropagatorOptions(; dt = 1, noise = Homoscedastic(), iterations = 5))
+            embedding = (;
+                reduce_delay = SurrogateReducer(UMAPReducer(n_components = 2, n_neighbors = 8))),
+            propagator = (; dt = 1, noise = Homoscedastic(), iterations = 5))
         sys = DynamicalSystem(dyn, StateSpaceSet(y); trajectories = 4,
             ensemble = EnsembleThreads())
         step!(sys, 3)
@@ -825,8 +826,8 @@ end
     Random.seed!(7)
     yv = randn(60)
     dyn = Dynamics(yv, 3, 1;
-        reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.5),
-        propagator = PropagatorOptions(; iterations = 2))
+        embedding = (; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.5)),
+        propagator = (; iterations = 2))
     @test dyn isa Dynamics
     @test DelayDynamics.indim(dyn.embedding.encoder) == 1
 end

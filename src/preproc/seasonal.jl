@@ -202,7 +202,7 @@ function _bound_without(bound, rows, D::Int)
     return bound
 end
 
-# A `predict`/`extend_phase` row selection over `D` rows, without the Seasonal rows
+# A `predict` row selection over `D` rows, without the Seasonal rows
 function _rows_without_seasonal(rows, idxs_seasonal, D::Int, name::String)
     isempty(idxs_seasonal) && return rows
     rows === nothing && return setdiff(1:D, idxs_seasonal)

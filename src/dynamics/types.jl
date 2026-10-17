@@ -94,7 +94,7 @@ function _check_parts(embedding::Embedding, propagator, decoder::AbstractDecoder
         "a data propagator takes no decoder: use Dynamics(embedding, propagator)"))
     _check_input(embedding, _input(propagator), indim(propagator))
     all(idxs_predicted(decoder) .≤ indim(enc)) || throw(ArgumentError(
-        "decoder idxs_predicted exceed indim(embedding.encoder) = $(indim(enc))"))
+        "the decoder's rows $(idxs_predicted(decoder)) exceed indim(embedding.encoder) = $(indim(enc))"))
     _check_not_seasonal(embedding, idxs_predicted(decoder), "decoded rows")
     clock = intersect(idxs_predicted(propagator), _clock_phase_coords(enc))
     isempty(clock) || throw(ArgumentError(

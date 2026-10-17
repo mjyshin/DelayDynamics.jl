@@ -271,7 +271,7 @@ using Test
             @test size(prop)[1] < n_vars3 + outdim(emb_partial.encoder)
         end
 
-        @testset "extend_phase=true + unrelated propagate= (output selection) don't interfere" begin
+        @testset "extend_phase=true + unrelated predict= (output selection) don't interfere" begin
             prop = Propagator(emb_partial, Yt3; mode = DeltaMode(),
                 extend_phase = true, predict = [2, 4], noise = Homoscedastic(), iterations = 5)
             @test idxs_extended(prop) == [1, 3]
@@ -437,8 +437,8 @@ using Test
         # Propagator(z, y; ...) always derives a disjoint idxs_independent/idxs_correlated and a
         # sorted/deduped dt internally, so these invariants can only be violated by calling
         # the 5-arg positional constructor directly — still worth guarding since it's
-        # public API. (The vars/D consistency check is not independently reachable this
-        # way: vars is always re-derived as sort(union(idxs_independent, idxs_correlated)) before it
+        # public API. (The idxs_predicted/D consistency check is not independently reachable this
+        # way: idxs_predicted is always re-derived as sort(union(idxs_independent, idxs_correlated)) before it
         # gets there, so it can never be unsorted/mismatched at that point.)
         pd_c1 = Propagator(
             z_sss, y_sss; mode = DeltaMode(), dt = [1], correlate = ResidualCopula(),

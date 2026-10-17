@@ -130,10 +130,10 @@ _n_extended(input::ExtendedInput) = length(input.idxs_extended)
 """
     Predictor{GI, GC}
 
-Per-lag multi-output GPs that map an input column to the output rows `idxs`.
+Per-lag multi-output GPs that map an input column to the output rows `idxs_predicted`.
 `gps_independent[k]` predicts rows `idxs_independent` at lag `k`, and `gps_correlated[k]`
 rows `idxs_correlated`; either is `nothing` when it has no rows. `pos_independent` and
-`pos_correlated` are their positions in `idxs`.
+`pos_correlated` are their positions in `idxs_predicted`.
 """
 struct Predictor{
     GI <: Union{Nothing, Vector{<:AbstractPredictiveGP}},

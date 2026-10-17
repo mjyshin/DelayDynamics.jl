@@ -288,7 +288,7 @@ end
 Shift `Y_buf` left by one column. Fill the new last column with `NaN`, write `y_sv` into
 rows `idxs`, clamp them to the data bounds ([`_bound!`](@ref)), advance each
 [`Seasonal`](@ref) clock row by its increment, and apply any `yt` overlay. Then throw if a
-row `idxs` is still NaN (see [`_check_informative`](@ref)), or if any other row is (`yt`
+row in `idxs` is still NaN (see [`_check_informative`](@ref)), or if any other row is (`yt`
 gave no value for it).
 
 Shared tail of every step function that produces a new ambient-data sample each

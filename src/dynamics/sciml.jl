@@ -69,20 +69,17 @@ end
 
 ## yt validation ##
 
-_vars_sampled(dyn::_DataDynamics) = vars_propagated(dyn.propagator)
-_vars_sampled(dyn::_PhaseDynamics) = vars_decoded(dyn.decoder)
-
 # Rows of the unfiltered phase-space state `y_last`: decoded rows and Seasonal clocks
-function _vars_reported(dyn::_PhaseDynamics)
-    clocks = _vars_seasonal(dyn.embedding.encoder)
-    isempty(clocks) ? vars_decoded(dyn.decoder) :
-    sort(union(vars_decoded(dyn.decoder), clocks))
+function _idxs_reported(dyn::_PhaseDynamics)
+    clocks = _idxs_seasonal(dyn.embedding.encoder)
+    isempty(clocks) ? idxs_predicted(dyn.decoder) :
+    sort(union(idxs_predicted(dyn.decoder), clocks))
 end
 
 # Rows of `dyn`'s ambient buffer that its step does not sample (they come from `yt`)
-function _vars_exogenous(dyn::Dynamics)
-    setdiff(1:indim(dyn.embedding.encoder), _vars_sampled(dyn),
-        _vars_seasonal(dyn.embedding.encoder))
+function _idxs_exogenous(dyn::Dynamics)
+    setdiff(1:indim(dyn.embedding.encoder), idxs_predicted(dyn),
+        _idxs_seasonal(dyn.embedding.encoder))
 end
 
 """
@@ -96,7 +93,7 @@ or if such rows exist and `yt === nothing`. The unfiltered phase-space rollout t
 function _prepare_yt(dyn::Dynamics, yt, filter_phase::Bool)
     Di = indim(dyn.embedding.encoder)
     if _z0_is_primary(dyn, filter_phase)
-        clocks = _vars_seasonal(dyn.embedding.encoder)
+        clocks = _idxs_seasonal(dyn.embedding.encoder)
         yt === nothing && return nothing
         isempty(clocks) && throw(ArgumentError(
             "`yt` is not used when filter_phase=false: the unfiltered phase-space rollout " *
@@ -111,7 +108,7 @@ function _prepare_yt(dyn::Dynamics, yt, filter_phase::Bool)
         any(isinf, Yt) && throw(ArgumentError("yt has an infinite entry"))
         return Yt
     end
-    exog = _vars_exogenous(dyn)
+    exog = _idxs_exogenous(dyn)
     if yt === nothing
         isempty(exog) || throw(ArgumentError("no `yt` given, but " * _exogenous_msg(exog)))
         return nothing
@@ -133,7 +130,7 @@ end
 # Throw if `yt` has too few columns for a `horizon`-step rollout that needs its exogenous rows
 function _check_yt_horizon(p::DelayStepParams, horizon::Integer)
     p.Yt === nothing && return nothing
-    exog = _vars_exogenous(p.dynamics)
+    exog = _idxs_exogenous(p.dynamics)
     (isempty(exog) || size(p.Yt, 2) ≥ horizon) && return nothing
     throw(DimensionMismatch(
         "yt has $(size(p.Yt, 2)) columns (steps), but the rollout has $horizon steps and " *

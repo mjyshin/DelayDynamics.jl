@@ -23,7 +23,7 @@ const _sincos = let
     y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N)))   # N×M → SSS
     emb = Embedding(y, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
     prop = Propagator(
-        emb.z, y; mode = DeltaMode(), propagate = 1:2, dt = 1,
+        emb.z, y; mode = DeltaMode(), predict = 1:2, dt = 1,
         noise = Homoscedastic(), iterations = 5)
     (; y, emb, prop)
 end
@@ -112,7 +112,7 @@ end
 
     emb = Embedding(y, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
     prop = Propagator(
-        emb.z, y; mode = DeltaMode(), extend_phase = true, propagate = 1:2, dt = 1,
+        emb.z, y; mode = DeltaMode(), extend_phase = true, predict = 1:2, dt = 1,
         noise = Homoscedastic(), iterations = 5
     )
     @test prop isa Propagator{
@@ -146,9 +146,9 @@ end
     # ("extend_phase's input transform …") and test_float32.jl ("round trip").
 end
 
-@testset "Data-space Dynamics with an extended input rollout — partially-reduced embedding (vars_extended fix)" begin
+@testset "Data-space Dynamics with an extended input rollout — partially-reduced embedding (idxs_extended fix)" begin
     # Regression test for the extend_phase duplication fix: only var 1 is reduced by
-    # reducer_delay (var 2 stays as raw, delayed-but-unreduced) — vars_extended must be [1],
+    # reducer_delay (var 2 stays as raw, delayed-but-unreduced) — idxs_extended must be [1],
     # not [1,2], and the whole rollout stack (build_initial_state/data_step!/
     # _make_cache) must agree on that width end-to-end (mismatched sizing would surface as
     # a dimension error or a misaligned buffer, not just a numerically-wrong answer).
@@ -164,7 +164,7 @@ end
             noise = Homoscedastic(), iterations = 5))
     @test (dyn.decoder === nothing &&
            DelayDynamics._input(dyn.propagator) isa DelayDynamics.ExtendedInput)
-    @test vars_extended(dyn.propagator) == [1]
+    @test idxs_extended(dyn.propagator) == [1]
     @test size(dyn.propagator)[1] == 1 + outdim(dyn.embedding.encoder)
 
     sol = solve(DiscreteProblem(dyn, y, 5))
@@ -265,7 +265,7 @@ end
     emb = Embedding(y, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
     prop = Propagator(
         emb; mode = DeltaMode(), dt = 1, noise = Homoscedastic(), iterations = 5)
-    dec = Decoder(emb, y; decode = 1:2, noise = Homoscedastic(), iterations = 5)
+    dec = Decoder(emb, y; predict = 1:2, noise = Homoscedastic(), iterations = 5)
     dyn = Dynamics(emb, prop, dec)
     @test (dyn isa Dynamics && dyn.decoder !== nothing)
 
@@ -309,7 +309,7 @@ end
 
     @testset "filter_phase is a no-op (not an error) for data-space Dynamics" begin
         prop_data = Propagator(
-            emb, y; mode = DeltaMode(), extend_phase = false, propagate = 1:2, dt = 1,
+            emb, y; mode = DeltaMode(), extend_phase = false, predict = 1:2, dt = 1,
             noise = Homoscedastic(), iterations = 5)
         dyn_data = Dynamics(emb, prop_data)
         @test (dyn_data isa Dynamics && dyn_data.decoder === nothing)
@@ -368,19 +368,19 @@ end
         gp = (; noise = Homoscedastic(), iterations = 5)
         po(; k...) = (; mode = DeltaMode(), gp..., k...)
         dyn_p = Dynamics(y, 3, 1; space = PhaseSpace(), kw...,
-            propagator = po(; correlate = ResidualCopula()),
-            decoder = (; decode = 2, gp...))
+            propagator = po(; correlate = ResidualCopula()), predict = 2, decoder = gp)
         P = size(Matrix(dyn_p.embedding.z), 2)
-        @test vars_decoded(dyn_p.decoder) == [2]
-        @test isempty(dyn_p.decoder.predictor.vars_correlated)
+        @test idxs_predicted(dyn_p.decoder) == [2]
+        @test idxs_predicted(dyn_p) == [2]
+        @test isempty(dyn_p.decoder.predictor.idxs_correlated)
         @test P ≥ 2
-        @test dyn_p.propagator.predictor.vars_correlated == collect(1:P)
+        @test dyn_p.propagator.predictor.idxs_correlated == collect(1:P)
         dyn_c = Dynamics(y, 3, 1; space = PhaseSpace(), kw..., propagator = po(),
             decoder = (; correlate = ResidualCopula(), gp...))
-        @test dyn_c.decoder.predictor.vars_correlated == [1, 2]
-        @test isempty(dyn_c.propagator.predictor.vars_correlated)
-        dyn_d = Dynamics(y, 3, 1; kw..., propagator = po(; propagate = 1))
-        @test vars_propagated(dyn_d.propagator) == [1]
+        @test dyn_c.decoder.predictor.idxs_correlated == [1, 2]
+        @test isempty(dyn_c.propagator.predictor.idxs_correlated)
+        dyn_d = Dynamics(y, 3, 1; kw..., predict = 1, propagator = po())
+        @test idxs_predicted(dyn_d.propagator) == idxs_predicted(dyn_d) == [1]
         @test_throws "not among the decoder rows" Dynamics(
             y, 3, 1; space = PhaseSpace(),
             kw..., propagator = po(), decoder = (; correlate = [1, 9], gp...))
@@ -390,9 +390,11 @@ end
         @test_throws "not among the data propagator rows" Dynamics(
             y, 3, 1; kw..., propagator = po(; correlate = [1, 99]))
         @test_throws "`decoder` applies to `space = PhaseSpace()`" Dynamics(
-            y, 3, 1; kw..., decoder = (; decode = 1))
-        @test_throws "`propagator` does not take decode" Dynamics(
-            y, 3, 1; kw..., propagator = (; decode = 1))
+            y, 3, 1; kw..., decoder = (; iterations = 1))
+        @test_throws "`propagator` does not take predict: these keywords describe the whole model" Dynamics(
+            y, 3, 1; kw..., propagator = (; predict = 1))
+        @test_throws "`decoder` does not take predict" Dynamics(
+            y, 3, 1; space = PhaseSpace(), kw..., decoder = (; predict = 1))
         @test_throws "set them on `Dynamics` itself" Dynamics(
             y, 3, 1; kw..., propagator = (; space = PhaseSpace()))
         @test_throws "`embedding` does not take transform" Dynamics(
@@ -406,7 +408,8 @@ end
         emb = Embedding(y, 3)
         kws(f, T) = Set(Base.kwarg_decl(which(f, T)))
         fixed = Set([
-            :space, :transform, :bound, :vars_extended, :vars_known, Symbol("kwargs...")])
+            :space, :transform, :bound, :predict, :idxs_extended,
+            :idxs_known, Symbol("kwargs...")])
         @test setdiff(kws(DD._fit_embedding, Tuple{Matrix{Float64}, Int, Int}), fixed) ==
               Set(DD._EMBEDDING_KEYS)
         prop_kws = kws(Propagator, Tuple{typeof(emb), typeof(y)}) ∪
@@ -446,7 +449,7 @@ end
         # rather than silently truncating or erroring somewhere deep in a step function.
         y3 = StateSpaceSet(hcat(Matrix(y), sin.(t .+ 1) .+ 0.05randn(N)))
         prop3 = Propagator(
-            emb.z, y3; mode = DeltaMode(), propagate = 1:3,
+            emb.z, y3; mode = DeltaMode(), predict = 1:3,
             dt = 1, noise = Homoscedastic(), iterations = 5)
         @test_throws ArgumentError Dynamics(emb, prop3)
     end
@@ -505,7 +508,7 @@ end
     end
 
     @testset "selecting a row the propagator does not propagate throws" begin
-        p1 = Propagator(emb.z, y; mode = ValueMode(), propagate = 1, dt = 1,
+        p1 = Propagator(emb.z, y; mode = ValueMode(), predict = 1, dt = 1,
             noise = Homoscedastic(), iterations = 5)
         @test_throws "not propagated" rand(p1(emb.z[end:end]); idxs = 2)
     end
@@ -521,7 +524,7 @@ end
     emb = Embedding(y, 3; reduce_delay = PCAReducer(n_components = 2))
     prop = Propagator(emb, y; space = PhaseSpace(), extend_phase = true,
         mode = DeltaMode(), gp...)
-    @test vars_extended(prop) == [1, 2, 3]
+    @test idxs_extended(prop) == [1, 2, 3]
     @test indim(prop) == 3 + outdim(emb.encoder)
     @test DelayDynamics._input(Propagator(emb, y; space = PhaseSpace(), gp...)) isa
           DelayDynamics.PhaseInput                      # PhaseSpace default: no extension
@@ -544,13 +547,12 @@ end
         z0 = emb.z[(end - 1):end], rng = MersenneTwister(2))
     @test all(isfinite, Array(trajectory(sys_dt, 5; trajectories = 2)))
 
-    # unfiltered: the extended rows must be decoded rows
+    # unfiltered: the extended rows must be predicted rows
     dyn_part = Dynamics(y, 3; space = PhaseSpace(),
         embedding = (; reduce_delay = PCAReducer(n_components = 2)),
-        propagator = (; extend_phase = true, gp...),
-        decoder = (; decode = 1:2, gp...))
-    @test_throws "must be decoded rows" DynamicalSystem(
+        propagator = (; extend_phase = true, gp...), predict = 1:2, decoder = gp)
+    @test_throws "must be predicted rows" DynamicalSystem(
         dyn_part, nothing; filter_phase = false, z0 = dyn_part.embedding.z[end:end])
-    @test_throws "propagate selects" Propagator(
-        emb, y; space = PhaseSpace(), propagate = 1, gp...)
+    @test_throws "`predict` selects" Propagator(
+        emb, y; space = PhaseSpace(), predict = 1, gp...)
 end

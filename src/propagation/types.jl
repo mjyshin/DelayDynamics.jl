@@ -89,51 +89,51 @@ struct PhaseInput end
 """
     ExtendedInput{T, Tr}
 
-Input of a propagator that reads `vcat(std_extend(u[vars_extended]), z)` at each lag:
-the transformed data rows `vars_extended`, standardized by the propagator's own fitted
+Input of a propagator that reads `vcat(std_extend(u[idxs_extended]), z)` at each lag:
+the transformed data rows `idxs_extended`, standardized by the propagator's own fitted
 `std_extend`, above the phase point `z`. `transform` is the data transform `u = f(y / s)`
 those rows were fit in (`NoStage()` if none).
 """
 struct ExtendedInput{T <: AbstractFloat, Tr <: Union{NoStage, RowTransform{T}}}
-    vars_extended::Vector{Int}
+    idxs_extended::Vector{Int}
     std_extend::ZScoreTransform{T, Vector{T}}
     transform::Tr
 
     function ExtendedInput(
-            vars_extended::AbstractVector{Int}, std_extend::ZScoreTransform{T, Vector{T}},
+            idxs_extended::AbstractVector{Int}, std_extend::ZScoreTransform{T, Vector{T}},
             transform::Tr = _NO
     ) where {T, Tr <: Union{NoStage, RowTransform{T}}}
-        isempty(vars_extended) && throw(ArgumentError(
-            "vars_extended must be non-empty; use extend_phase=false for a plain propagator"))
-        issorted(vars_extended) && allunique(vars_extended) && all(vars_extended .> 0) ||
-            throw(ArgumentError("vars_extended must be sorted, unique, positive indices"))
-        length(vars_extended) == length(std_extend.mean) || throw(DimensionMismatch(
-            "vars_extended has length $(length(vars_extended)) but std_extend is fit to " *
+        isempty(idxs_extended) && throw(ArgumentError(
+            "idxs_extended must be non-empty; use extend_phase=false for a plain propagator"))
+        issorted(idxs_extended) && allunique(idxs_extended) && all(idxs_extended .> 0) ||
+            throw(ArgumentError("idxs_extended must be sorted, unique, positive indices"))
+        length(idxs_extended) == length(std_extend.mean) || throw(DimensionMismatch(
+            "idxs_extended has length $(length(idxs_extended)) but std_extend is fit to " *
             "$(length(std_extend.mean)) rows"))
-        return new{T, Tr}(Vector{Int}(vars_extended), std_extend, transform)
+        return new{T, Tr}(Vector{Int}(idxs_extended), std_extend, transform)
     end
 end
 
 function Base.:(==)(a::ExtendedInput, b::ExtendedInput)
-    a.vars_extended == b.vars_extended && a.std_extend.mean == b.std_extend.mean &&
+    a.idxs_extended == b.idxs_extended && a.std_extend.mean == b.std_extend.mean &&
         a.std_extend.scale == b.std_extend.scale && a.transform == b.transform
 end
 
 function Base.hash(a::ExtendedInput, h::UInt)
     hash(a.transform,
-        hash(a.std_extend.scale, hash(a.std_extend.mean, hash(a.vars_extended, h))))
+        hash(a.std_extend.scale, hash(a.std_extend.mean, hash(a.idxs_extended, h))))
 end
 
 _n_extended(::PhaseInput) = 0
-_n_extended(input::ExtendedInput) = length(input.vars_extended)
+_n_extended(input::ExtendedInput) = length(input.idxs_extended)
 
 """
     Predictor{GI, GC}
 
-Per-lag multi-output GPs that map an input column to the output rows `vars`.
-`gps_independent[k]` predicts rows `vars_independent` at lag `k`, and `gps_correlated[k]`
-rows `vars_correlated`; either is `nothing` when it has no rows. `pos_independent` and
-`pos_correlated` are their positions in `vars`.
+Per-lag multi-output GPs that map an input column to the output rows `idxs`.
+`gps_independent[k]` predicts rows `idxs_independent` at lag `k`, and `gps_correlated[k]`
+rows `idxs_correlated`; either is `nothing` when it has no rows. `pos_independent` and
+`pos_correlated` are their positions in `idxs`.
 """
 struct Predictor{
     GI <: Union{Nothing, Vector{<:AbstractPredictiveGP}},
@@ -141,45 +141,45 @@ struct Predictor{
 }
     gps_independent::GI
     gps_correlated::GC
-    vars_independent::Vector{Int}
-    vars_correlated::Vector{Int}
-    vars::Vector{Int}
+    idxs_independent::Vector{Int}
+    idxs_correlated::Vector{Int}
+    idxs_predicted::Vector{Int}
     pos_independent::Vector{Int}
     pos_correlated::Vector{Int}
 
     function Predictor(
             gps_independent::GI, gps_correlated::GC,
-            vars_independent::AbstractVector{Int}, vars_correlated::AbstractVector{Int}
+            idxs_independent::AbstractVector{Int}, idxs_correlated::AbstractVector{Int}
     ) where {GI, GC}
         (isnothing(gps_independent) && isnothing(gps_correlated)) && throw(ArgumentError(
             "at least one of gps_independent, gps_correlated must be non-nothing"))
-        isnothing(gps_independent) == isempty(vars_independent) || throw(ArgumentError(
-            "gps_independent must be nothing exactly when vars_independent is empty"))
-        isnothing(gps_correlated) == isempty(vars_correlated) || throw(ArgumentError(
-            "gps_correlated must be nothing exactly when vars_correlated is empty"))
+        isnothing(gps_independent) == isempty(idxs_independent) || throw(ArgumentError(
+            "gps_independent must be nothing exactly when idxs_independent is empty"))
+        isnothing(gps_correlated) == isempty(idxs_correlated) || throw(ArgumentError(
+            "gps_correlated must be nothing exactly when idxs_correlated is empty"))
         isnothing(gps_independent) || isnothing(gps_correlated) ||
             length(gps_independent) == length(gps_correlated) ||
             throw(DimensionMismatch(
                 "gps_independent and gps_correlated must have one GP per lag each"))
-        all(v -> issorted(v) && allunique(v), (vars_independent, vars_correlated)) ||
-            throw(ArgumentError("vars_independent and vars_correlated must be sorted and unique"))
-        isempty(intersect(vars_independent, vars_correlated)) ||
-            throw(ArgumentError("vars_independent and vars_correlated must be disjoint"))
-        _check_gp_outdim(gps_independent, vars_independent, "vars_independent")
-        _check_gp_outdim(gps_correlated, vars_correlated, "vars_correlated")
-        vars = sort(union(vars_independent, vars_correlated))
-        all(vars .> 0) || throw(ArgumentError("output rows must be positive indices"))
+        all(v -> issorted(v) && allunique(v), (idxs_independent, idxs_correlated)) ||
+            throw(ArgumentError("idxs_independent and idxs_correlated must be sorted and unique"))
+        isempty(intersect(idxs_independent, idxs_correlated)) ||
+            throw(ArgumentError("idxs_independent and idxs_correlated must be disjoint"))
+        _check_gp_outdim(gps_independent, idxs_independent, "idxs_independent")
+        _check_gp_outdim(gps_correlated, idxs_correlated, "idxs_correlated")
+        idxs = sort(union(idxs_independent, idxs_correlated))
+        all(idxs .> 0) || throw(ArgumentError("output rows must be positive indices"))
         return new{GI, GC}(gps_independent, gps_correlated,
-            Vector{Int}(vars_independent), Vector{Int}(vars_correlated), vars,
-            _positions_in(vars, vars_independent), _positions_in(vars, vars_correlated))
+            Vector{Int}(idxs_independent), Vector{Int}(idxs_correlated), idxs,
+            _positions_in(idxs, idxs_independent), _positions_in(idxs, idxs_correlated))
     end
 end
 
-_check_gp_outdim(::Nothing, vars, name) = nothing
-function _check_gp_outdim(gps, vars, name)
-    all(gp -> HeteroscedasticGPs.outdim(gp) == length(vars), gps) ||
+_check_gp_outdim(::Nothing, idxs, name) = nothing
+function _check_gp_outdim(gps, idxs, name)
+    all(gp -> HeteroscedasticGPs.outdim(gp) == length(idxs), gps) ||
         throw(DimensionMismatch(
-            "$name has length $(length(vars)), but a GP predicts a different number of outputs"))
+            "$name has length $(length(idxs)), but a GP predicts a different number of outputs"))
     return nothing
 end
 
@@ -258,9 +258,10 @@ struct JointPropagator{
             throw(ArgumentError("the delta and value parts must have the same output kind"))
         delta.input == value.input ||
             throw(ArgumentError("the delta and value parts must read the same input"))
-        delta.predictor.vars == value.predictor.vars || throw(ArgumentError(
-            "the delta and value parts must forecast the same rows, got " *
-            "$(delta.predictor.vars) and $(value.predictor.vars)"))
+        delta.predictor.idxs_predicted == value.predictor.idxs_predicted ||
+            throw(ArgumentError(
+                "the delta and value parts must forecast the same rows, got " *
+                "$(delta.predictor.idxs_predicted) and $(value.predictor.idxs_predicted)"))
         indim(delta) == indim(value) ||
             throw(DimensionMismatch("the delta and value parts must have one input size"))
         dt = sort(union(delta.dt, value.dt))
@@ -315,26 +316,27 @@ _dt(p::Union{Propagator, JointPropagator}) = p.dt
 _dt(p::TransformedPropagator) = _dt(p.propagator)
 
 """
-    vars_propagated(prop) -> Vector{Int}
+    idxs_predicted(model) -> Vector{Int}
 
-The data rows (data space) or phase coordinates (phase space) that `prop` forecasts.
+The output indices that `model` predicts: rows of `y` for a data propagator, a
+[`Decoder`](@ref) or a [`Dynamics`](@ref), and phase coordinates for a phase propagator.
 """
-vars_propagated(p::AbstractPropagator) = _core(p).predictor.vars
+idxs_predicted(p::AbstractPropagator) = _core(p).predictor.idxs_predicted
 
 """
-    vars_extended(prop) -> Union{Nothing, Vector{Int}}
+    idxs_extended(prop) -> Union{Nothing, Vector{Int}}
 
 The data rows prepended to `prop`'s input (`extend_phase`), or `nothing`.
 """
-vars_extended(p::AbstractPropagator) = vars_extended(_input(p))
-vars_extended(::PhaseInput) = nothing
-vars_extended(input::ExtendedInput) = input.vars_extended
+idxs_extended(p::AbstractPropagator) = idxs_extended(_input(p))
+idxs_extended(::PhaseInput) = nothing
+idxs_extended(input::ExtendedInput) = input.idxs_extended
 
 Base.eltype(::AbstractPropagator{T}) where {T} = T
 function MultivariateStats.indim(p::AbstractPropagator)
     HeteroscedasticGPs.indim(_first_gp(_core(p).predictor))
 end
-MultivariateStats.outdim(p::AbstractPropagator) = length(vars_propagated(p))
+MultivariateStats.outdim(p::AbstractPropagator) = length(idxs_predicted(p))
 Base.size(p::AbstractPropagator) = (indim(p), outdim(p), length(_dt(p)))
 Base.size(p::AbstractPropagator, i::Int) = size(p)[i]
 

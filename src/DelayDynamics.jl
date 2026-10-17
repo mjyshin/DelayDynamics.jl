@@ -128,7 +128,7 @@ export Embedding, Seasonal, PCAReducer, UMAPReducer, DiffusionMapReducer, PaCMAP
 export Propagator, DeltaMode, ValueMode, JointMode, DataSpace, PhaseSpace
 export Mixture, MomentMatching, Wasserstein
 export Decoder
-export vars_propagated, vars_extended, vars_decoded
+export idxs_predicted, idxs_extended
 export Dynamics
 export DelaySolution, EnsembleDelaySolution
 

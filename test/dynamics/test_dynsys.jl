@@ -19,7 +19,7 @@ using Test
         y_sss = StateSpaceSet(y)
         emb = Embedding(y_sss, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
         prop = Propagator(
-            emb.z, y_sss; mode, propagate = 1:2, dt = 1, noise = Homoscedastic(),
+            emb.z, y_sss; mode, predict = 1:2, dt = 1, noise = Homoscedastic(),
             iterations = 5)
         dyn = Dynamics(emb, prop)
         return y_sss, emb, prop, dyn

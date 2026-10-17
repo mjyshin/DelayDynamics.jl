@@ -42,7 +42,7 @@ using AbstractGPs: ColVecs
         for (noise, corr) in zip(noises, corrs)
             propagator = Propagator(
                 emb_t, y_sss; mode = JointMode(), extend_phase = true,
-                propagate = 1:2, dt = 1, noise = noise, correlate = corr, iterations = 5
+                predict = 1:2, dt = 1, noise = noise, correlate = corr, iterations = 5
             )
             dyn = Dynamics(emb_t, propagator)
             sol = solve(DiscreteProblem(dyn, y_sss, 4))
@@ -59,7 +59,7 @@ using AbstractGPs: ColVecs
         y_sss = StateSpaceSet(Float32.(y))
         emb = Embedding(y_sss, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
 
-        dec = Decoder(emb.z, y_sss; transform = asinh, decode = 1:2, iterations = 5)
+        dec = Decoder(emb.z, y_sss; transform = asinh, predict = 1:2, iterations = 5)
         zq = emb.z[1]
         @test eltype(eltype(mean(dec(zq)))) == Float32
         @test eltype(eltype(var(dec(zq)))) == Float32

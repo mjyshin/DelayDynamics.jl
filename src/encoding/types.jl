@@ -17,7 +17,7 @@ const _NO = NoStage()
     DelayReducer{T, R}
 
 A per-variable dimensionality reducer applied after delay embedding. Variable `i` is a
-`d[i]`-row block. `vars_reduced_delay` lists the variables actually reduced, one fitted
+`d[i]`-row block. `idxs_reduced_delay` lists the variables actually reduced, one fitted
 reducer per entry; the rest pass through as raw `d[i]`-row blocks (see
 [`apply_delay_reducer!`](@ref)).
 
@@ -25,22 +25,22 @@ reducer per entry; the rest pass through as raw `d[i]`-row blocks (see
 [`SeasonalFeatures{T}`](@ref), or a wider type when variables use different reducers.
 """
 struct DelayReducer{T <: AbstractFloat, R}
-    vars_reduced_delay::Vector{Int}
+    idxs_reduced_delay::Vector{Int}
     reducers::Vector{R}
     outdims::Vector{Int}    # outdim of each reducer, cached for layout math
 
-    function DelayReducer{T, R}(vars::Vector{Int}, reducers::Vector{R}) where {T, R}
-        length(vars) == length(reducers) ||
-            throw(DimensionMismatch("vars and reducers must have equal length"))
-        issorted(vars) && allunique(vars) ||
-            throw(ArgumentError("vars must be sorted and unique"))
+    function DelayReducer{T, R}(idxs::Vector{Int}, reducers::Vector{R}) where {T, R}
+        length(idxs) == length(reducers) ||
+            throw(DimensionMismatch("idxs and reducers must have equal length"))
+        issorted(idxs) && allunique(idxs) ||
+            throw(ArgumentError("idxs must be sorted and unique"))
         outdims = Int[_reducer_outdim(r) for r in reducers]
-        return new{T, R}(vars, reducers, outdims)
+        return new{T, R}(idxs, reducers, outdims)
     end
 end
-function DelayReducer(::Type{T}, vars::Vector{Int},
+function DelayReducer(::Type{T}, idxs::Vector{Int},
         reducers::Vector{R}) where {T <: AbstractFloat, R}
-    DelayReducer{T, R}(vars, reducers)
+    DelayReducer{T, R}(idxs, reducers)
 end
 
 ## PhaseReducer ##
@@ -49,7 +49,7 @@ end
     PhaseReducer{T, R}
 
 Dimensionality reduction applied to one or more disjoint, independently-pooled
-row groups of the post-delay-reduction matrix. `vars_reduced_phase[k]` is group `k`'s data
+row groups of the post-delay-reduction matrix. `idxs_reduced_phase[k]` is group `k`'s data
 variables (groups left with fewer than 2 pooled rows are dropped), and `pos_reduced_phase[k]` gives
 the rows pooled into `reducers[k]`; `pos_passthrough` gives the rows that pass through
 unchanged. Output layout: `vcat(predict(reducers[1], ...), ...,
@@ -61,7 +61,7 @@ predict(reducers[end], ...), passthrough rows)` — see
 these `Int` fields instead of `size(predict(...), 1)`.
 """
 struct PhaseReducer{T <: AbstractFloat, R}
-    vars_reduced_phase::Vector{Vector{Int}}
+    idxs_reduced_phase::Vector{Vector{Int}}
     pos_reduced_phase::Vector{Vector{UnitRange{Int}}}
     reducers::Vector{R}
     outdims::Vector{Int}
@@ -69,22 +69,22 @@ struct PhaseReducer{T <: AbstractFloat, R}
     outdim::Int
 
     function PhaseReducer{T, R}(
-            vars_reduced_phase::Vector{Vector{Int}},
+            idxs_reduced_phase::Vector{Vector{Int}},
             pos_reduced_phase::Vector{Vector{UnitRange{Int}}}, reducers::Vector{R},
             pos_passthrough::Vector{UnitRange{Int}}) where {T, R}
-        length(vars_reduced_phase) == length(pos_reduced_phase) == length(reducers) ||
+        length(idxs_reduced_phase) == length(pos_reduced_phase) == length(reducers) ||
             throw(DimensionMismatch(
-                "vars_reduced_phase, pos_reduced_phase and reducers must have equal length"))
+                "idxs_reduced_phase, pos_reduced_phase and reducers must have equal length"))
         outdims = Int[_reducer_outdim(r) for r in reducers]
         outdim = sum(outdims; init = 0) + sum(length, pos_passthrough; init = 0)
-        new{T, R}(vars_reduced_phase, pos_reduced_phase,
+        new{T, R}(idxs_reduced_phase, pos_reduced_phase,
             reducers, outdims, pos_passthrough, outdim)
     end
 end
-function PhaseReducer(::Type{T}, vars_reduced_phase::Vector{Vector{Int}},
+function PhaseReducer(::Type{T}, idxs_reduced_phase::Vector{Vector{Int}},
         pos_reduced_phase::Vector{Vector{UnitRange{Int}}}, reducers::Vector{R},
         pos_passthrough::Vector{UnitRange{Int}}) where {T <: AbstractFloat, R}
-    PhaseReducer{T, R}(vars_reduced_phase, pos_reduced_phase, reducers, pos_passthrough)
+    PhaseReducer{T, R}(idxs_reduced_phase, pos_reduced_phase, reducers, pos_passthrough)
 end
 
 ## AbstractReducer outdim ##
@@ -261,18 +261,18 @@ function delay_window(d::AbstractVector{Int}, τ::AbstractVector{Int})
 end
 
 """
-    _var_row_spans(vars, outdims, d) -> Vector{UnitRange{Int}}
+    _var_row_spans(idxs, outdims, d) -> Vector{UnitRange{Int}}
 
 Row span (into the `reducer_delay`-stage matrix) contributed by each
-original variable: `outdims[k]` if reduced (`i = vars[k]`), else `d[i]`. Pass
-`vars = outdims = Int[]` when there is no `reducer_delay` stage.
+original variable: `outdims[k]` if reduced (`i = idxs[k]`), else `d[i]`. Pass
+`idxs = outdims = Int[]` when there is no `reducer_delay` stage.
 """
-function _var_row_spans(vars::Vector{Int}, outdims::Vector{Int}, d::Vector{Int})
+function _var_row_spans(idxs::Vector{Int}, outdims::Vector{Int}, d::Vector{Int})
     spans = Vector{UnitRange{Int}}(undef, length(d))
     row = 1
     ri = 1
     @inbounds for i in eachindex(d)
-        if ri ≤ length(vars) && vars[ri] == i
+        if ri ≤ length(idxs) && idxs[ri] == i
             w = outdims[ri]
             ri += 1
         else
@@ -288,7 +288,7 @@ end
     _merge_var_ranges(spans, var_idxs) -> Vector{UnitRange{Int}}
 
 Fold `spans[var_idxs]` into maximal contiguous row ranges. `var_idxs` must be
-sorted and unique (as produced by `_parse_vars`).
+sorted and unique (as produced by `_parse_idxs`).
 """
 function _merge_var_ranges(spans::Vector{UnitRange{Int}}, var_idxs::Vector{Int})
     isempty(var_idxs) && return UnitRange{Int}[]
@@ -310,8 +310,8 @@ end
 
 ## Unreduced-variable detection (feeds Propagator's extend_phase de-duplication) ##
 
-_vars_reduced_delay(::NoStage) = Int[]
-_vars_reduced_delay(dr::DelayReducer) = dr.vars_reduced_delay
+_idxs_reduced_delay(::NoStage) = Int[]
+_idxs_reduced_delay(dr::DelayReducer) = dr.idxs_reduced_delay
 _outdims_reduced_delay(::NoStage) = Int[]
 _outdims_reduced_delay(dr::DelayReducer) = dr.outdims
 
@@ -321,35 +321,35 @@ function _span_unreduced(pr::PhaseReducer, span::UnitRange{Int})
 end
 
 """
-    _vars_unreduced(enc::Encoder) -> Vector{Int}
+    _idxs_unreduced(enc::Encoder) -> Vector{Int}
 
 Original variable indices whose contribution to `enc`'s phase output `Z` is
 entirely raw/passthrough. Used by `Propagator(emb, y; extend_phase=true)`
-(see [`_vars_reduced`](@ref), `propagation/types.jl`) to avoid prepending a
+(see [`_idxs_reduced`](@ref), `propagation/types.jl`) to avoid prepending a
 variable that already appears raw inside `emb.z`.
 """
-function _vars_unreduced(enc::Encoder)
-    vars_reduced_delay = _vars_reduced_delay(enc.reducer_delay)
+function _idxs_unreduced(enc::Encoder)
+    idxs_reduced_delay = _idxs_reduced_delay(enc.reducer_delay)
     outdims_reduced_delay = _outdims_reduced_delay(enc.reducer_delay)
-    spans = _var_row_spans(vars_reduced_delay, outdims_reduced_delay, enc.d)
+    spans = _var_row_spans(idxs_reduced_delay, outdims_reduced_delay, enc.d)
     return filter(
-        v -> v ∉ vars_reduced_delay && _span_unreduced(enc.reducer_phase, spans[v]), 1:enc.dim_data)
+        v -> v ∉ idxs_reduced_delay && _span_unreduced(enc.reducer_phase, spans[v]), 1:enc.dim_data)
 end
 
 """
-    _vars_reduced(enc::Encoder) -> Vector{Int}
+    _idxs_reduced(enc::Encoder) -> Vector{Int}
 
-The variables reduced by either reducer: the complement of [`_vars_unreduced`](@ref), the subset
+The variables reduced by either reducer: the complement of [`_idxs_unreduced`](@ref), the subset
 `Propagator(emb, y; extend_phase=true)` prepends alongside `emb.z`.
 """
-_vars_reduced(enc::Encoder) = sort(setdiff(1:enc.dim_data, _vars_unreduced(enc)))
+_idxs_reduced(enc::Encoder) = sort(setdiff(1:enc.dim_data, _idxs_unreduced(enc)))
 
 ## Seasonal clock rows ##
 
-_vars_seasonal(enc::Encoder) = _vars_seasonal(enc.reducer_delay)
-_vars_seasonal(::NoStage) = Int[]
-function _vars_seasonal(dr::DelayReducer)
-    dr.vars_reduced_delay[findall(r -> r isa SeasonalFeatures, dr.reducers)]
+_idxs_seasonal(enc::Encoder) = _idxs_seasonal(enc.reducer_delay)
+_idxs_seasonal(::NoStage) = Int[]
+function _idxs_seasonal(dr::DelayReducer)
+    dr.idxs_reduced_delay[findall(r -> r isa SeasonalFeatures, dr.reducers)]
 end
 
 # `(row, increment)` of every Seasonal clock row of `enc`
@@ -357,7 +357,7 @@ _clock_increments(enc::Encoder{T}) where {T} = _clock_increments(T, enc.reducer_
 _clock_increments(::Type{T}, ::NoStage) where {T} = Tuple{Int, T}[]
 function _clock_increments(::Type{T}, dr::DelayReducer) where {T}
     Tuple{Int, T}[(v, r.increment)
-                  for (v, r) in zip(dr.vars_reduced_delay, dr.reducers)
+                  for (v, r) in zip(dr.idxs_reduced_delay, dr.reducers)
                   if r isa SeasonalFeatures]
 end
 

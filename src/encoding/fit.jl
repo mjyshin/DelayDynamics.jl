@@ -422,65 +422,65 @@ function _finite_columns(block::AbstractMatrix, label::AbstractString)
 end
 
 """
-    _fit_delay_reducer(X, vars, d, specs) -> (DelayReducer or NoStage, Z)
+    _fit_delay_reducer(X, idxs, d, specs) -> (DelayReducer or NoStage, Z)
 
-Fit `specs[i]` independently on the `d[vars[i]]`-row delay block of `vars[i]`, and add the
+Fit `specs[i]` independently on the `d[idxs[i]]`-row delay block of `idxs[i]`, and add the
 fitted `seasonal` clock rows as they are. Return `NoStage`/`X` unchanged if both are empty.
 """
 function _fit_delay_reducer(
         X::AbstractMatrix{T},
-        vars::Vector{Int},
+        idxs::Vector{Int},
         d::Vector{Int},
         specs::Vector{<:AbstractReducer},
         seasonal::AbstractDict{Int} = Dict{Int, SeasonalFeatures{T}}()
 ) where {T <: AbstractFloat}
-    if isempty(vars) && isempty(seasonal)
+    if isempty(idxs) && isempty(seasonal)
         return _NO, copy(X)
     end
-    blocks = _extract_delay_blocks(X, vars, d)
+    blocks = _extract_delay_blocks(X, idxs, d)
     reducers = Any[_fit_one_reducer(specs[i],
                        _finite_columns(blocks[i],
-                           "variable $(vars[i]) (see `Embedding`'s docstring)"))
-                   for i in eachindex(vars)]
-    all_vars = [vars; collect(keys(seasonal))]
+                           "variable $(idxs[i]) (see `Embedding`'s docstring)"))
+                   for i in eachindex(idxs)]
+    all_idxs = [idxs; collect(keys(seasonal))]
     append!(reducers, values(seasonal))
-    perm = sortperm(all_vars)
+    perm = sortperm(all_idxs)
     reducers = [r for r in reducers[perm]]
-    dr = DelayReducer(T, all_vars[perm], reducers)
+    dr = DelayReducer(T, all_idxs[perm], reducers)
     Z_out = _apply_delay_reducer_alloc(dr, X, d)
     return dr, Z_out
 end
 
 """
-    _fit_phase_reducer(Z_in, specs, vars_reduced_phase, spans, dim_data) -> (PhaseReducer or NoStage, Z)
+    _fit_phase_reducer(Z_in, specs, idxs_reduced_phase, spans, dim_data) -> (PhaseReducer or NoStage, Z)
 
 Fit `specs[k]` independently on the pooled rows of `Z_in` named by
-`vars_reduced_phase[k]`. An empty group is dropped silently; a 1-row group is
+`idxs_reduced_phase[k]`. An empty group is dropped silently; a 1-row group is
 dropped with a `@warn` (reducing one row is meaningless) — either way its
 variables fall through to `pos_passthrough`. Returns `NoStage`/`Z_in` unchanged
 if every group degenerates.
 """
 function _fit_phase_reducer(
         Z_in::AbstractMatrix{T}, specs::Vector{<:AbstractReducer},
-        vars_reduced_phase::Vector{Vector{Int}}, spans::Vector{UnitRange{Int}}, dim_data::Int
+        idxs_reduced_phase::Vector{Vector{Int}}, spans::Vector{UnitRange{Int}}, dim_data::Int
 ) where {T <: AbstractFloat}
     n = size(Z_in, 2)
     kept_pos = Vector{UnitRange{Int}}[]
-    kept_vars = Vector{Int}[]
+    kept_idxs = Vector{Int}[]
     kept_specs = AbstractReducer[]
     claimed = Int[]
-    for (k, g) in enumerate(vars_reduced_phase)
+    for (k, g) in enumerate(idxs_reduced_phase)
         pos = _merge_var_ranges(spans, g)
         n_pos = sum(length, pos; init = 0)
         if n_pos == 0
             continue
         elseif n_pos == 1
-            @warn "reduce_phase group $k (vars $g) needs more than 1 pooled row to " *
+            @warn "reduce_phase group $k (variables $g) needs more than 1 pooled row to " *
                   "reduce (got 1); skipping — kept at raw (unreduced) value."
             continue
         end
         push!(kept_pos, pos)
-        push!(kept_vars, g)
+        push!(kept_idxs, g)
         push!(kept_specs, specs[k])
         append!(claimed, g)
     end
@@ -497,7 +497,7 @@ function _fit_phase_reducer(
                     _finite_columns(Z_groups[i],
                         "reduce_phase group $i (see `Embedding`'s docstring)"))
                 for i in eachindex(kept_pos)]
-    pr = PhaseReducer(T, kept_vars, kept_pos, reducers, pos_passthrough)
+    pr = PhaseReducer(T, kept_idxs, kept_pos, reducers, pos_passthrough)
 
     Z = Matrix{T}(undef, pr.outdim, n)
     row = 1
@@ -511,9 +511,9 @@ function _fit_phase_reducer(
 end
 
 function _extract_delay_blocks(
-        X::AbstractMatrix{T}, vars::Vector{Int}, d::Vector{Int}) where {T}
+        X::AbstractMatrix{T}, idxs::Vector{Int}, d::Vector{Int}) where {T}
     starts = cumsum([1; d])
-    return [Matrix{T}(view(X, starts[i]:(starts[i + 1] - 1), :)) for i in vars]
+    return [Matrix{T}(view(X, starts[i]:(starts[i + 1] - 1), :)) for i in idxs]
 end
 
 function _apply_delay_reducer_alloc(
@@ -571,7 +571,7 @@ groups; bare integers among them become singleton groups (`5` → `[5]`).
 """
 function _normalise_phase_groups(rows, dim_data::Int)
     if !_is_multi_group(rows)
-        return [_parse_vars(rows, 1:dim_data, "reduce_phase", "1:dim_data")]
+        return [_parse_idxs(rows, 1:dim_data, "reduce_phase", "1:dim_data")]
     end
     groups = Vector{Int}[]
     for g in rows
@@ -664,10 +664,10 @@ end
 function _parse_reduce_delay(reduce_delay, d::Vector{Int})
     reducer, rows = _split_reduce_delay(reduce_delay)
     isnothing(reducer) && return (nothing, Int[])
-    vars = _parse_vars(
+    idxs = _parse_idxs(
         rows, findall(>(1), d), "reduce_delay rows", "the rows with d > 1")
-    isempty(vars) && return (nothing, Int[])
-    return (_normalise_delay_reducers(reducer, length(vars)), vars)
+    isempty(idxs) && return (nothing, Int[])
+    return (_normalise_delay_reducers(reducer, length(idxs)), idxs)
 end
 
 function _parse_reduce_phase(reduce_phase, dim_data::Int)
@@ -766,16 +766,16 @@ function _fit_embedding(
 ) where {T <: AbstractFloat}
     dim_data = size(Y, 1)
     N = size(Y, 2)
-    specs_phase, vars_reduced_phase = _parse_reduce_phase(reduce_phase, dim_data)
+    specs_phase, idxs_reduced_phase = _parse_reduce_phase(reduce_phase, dim_data)
 
     transform, seasonal = _split_seasonal(transform, dim_data)
-    vars_seasonal = sort!(collect(keys(seasonal)))
-    bound = _bound_without(bound, vars_seasonal, dim_data)
-    if !isempty(vars_seasonal) && !isnothing(specs_phase)
+    idxs_seasonal = sort!(collect(keys(seasonal)))
+    bound = _bound_without(bound, idxs_seasonal, dim_data)
+    if !isempty(idxs_seasonal) && !isnothing(specs_phase)
         if _split_reduce_phase(reduce_phase)[2] === nothing   # one reducer for every row
-            vars_reduced_phase = [setdiff(g, vars_seasonal) for g in vars_reduced_phase]
+            idxs_reduced_phase = [setdiff(g, idxs_seasonal) for g in idxs_reduced_phase]
         else
-            pooled = intersect(reduce(vcat, vars_reduced_phase), vars_seasonal)
+            pooled = intersect(reduce(vcat, idxs_reduced_phase), idxs_seasonal)
             isempty(pooled) || throw(ArgumentError(
                 "reduce_phase: Seasonal clock row(s) $pooled cannot be pooled; their phase " *
                 "coordinates must stay known"))
@@ -785,9 +785,9 @@ function _fit_embedding(
     d_vec = _parse_delay(d, dim_data, "d")
     τ_vec = _parse_delay(τ, dim_data, "τ")
     if d isa Integer
-        d_vec[vars_seasonal] .= 1
-    elseif any(>(1), d_vec[vars_seasonal])
-        throw(ArgumentError("d: Seasonal clock row(s) $vars_seasonal take no delay: the " *
+        d_vec[idxs_seasonal] .= 1
+    elseif any(>(1), d_vec[idxs_seasonal])
+        throw(ArgumentError("d: Seasonal clock row(s) $idxs_seasonal take no delay: the " *
                             "delayed cos/sin pair is a rotation of the current one"))
     end
     τ_vec[d_vec .== 1] .= 1
@@ -797,24 +797,24 @@ function _fit_embedding(
                         "$(delay_window(d_vec, τ_vec) - 1) columns"))
 
     _, rows_delay = _split_reduce_delay(reduce_delay)
-    rows_delay === nothing || isdisjoint(rows_delay, vars_seasonal) ||
+    rows_delay === nothing || isdisjoint(rows_delay, idxs_seasonal) ||
         throw(ArgumentError("reduce_delay: Seasonal clock row(s) " *
-                            "$(intersect(rows_delay, vars_seasonal)) take no delay reducer"))
-    specs_delay, vars_reduced_delay = _parse_reduce_delay(reduce_delay, d_vec)
+                            "$(intersect(rows_delay, idxs_seasonal)) take no delay reducer"))
+    specs_delay, idxs_reduced_delay = _parse_reduce_delay(reduce_delay, d_vec)
     isnothing(specs_delay) && (specs_delay = AbstractReducer[])
 
     a0 = _fit_transf(Y, transform; bound)
     s0, Y_std = _fit_std(_forward(a0, Y))
-    s0.mean[vars_seasonal] .= 0    # the features read the raw clock
-    s0.scale[vars_seasonal] .= 1
-    Y_std[vars_seasonal, :] .= view(Y, vars_seasonal, :)
+    s0.mean[idxs_seasonal] .= 0    # the features read the raw clock
+    s0.scale[idxs_seasonal] .= 1
+    Y_std[idxs_seasonal, :] .= view(Y, idxs_seasonal, :)
     features = Dict(r => _fit_seasonal(T, seasonal[r], view(Y, r, :), r)
-    for r in vars_seasonal)
+    for r in idxs_seasonal)
 
     X = Matrix{T}(undef, delay_rows(d_vec), n)
     delay_embed!(X, Y_std, d_vec, τ_vec)
 
-    r0, Z_delay = _fit_delay_reducer(X, vars_reduced_delay, d_vec, specs_delay, features)
+    r0, Z_delay = _fit_delay_reducer(X, idxs_reduced_delay, d_vec, specs_delay, features)
 
     # Standardize between the two reducers only when it earns its keep: a real delay
     # reduction happened AND a phase reducer follows. Otherwise the mandatory std_phase
@@ -826,8 +826,8 @@ function _fit_embedding(
         (_NO, copy(Z_delay))
     else
         spans = _var_row_spans(
-            _vars_reduced_delay(r0), _outdims_reduced_delay(r0), d_vec)
-        _fit_phase_reducer(Z_delay, specs_phase, vars_reduced_phase, spans, dim_data)
+            _idxs_reduced_delay(r0), _outdims_reduced_delay(r0), d_vec)
+        _fit_phase_reducer(Z_delay, specs_phase, idxs_reduced_phase, spans, dim_data)
     end
 
     s2, Z_final = _fit_std(Z_phase)

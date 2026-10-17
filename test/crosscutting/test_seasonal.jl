@@ -67,7 +67,7 @@ const DD = DelayDynamics
     @testset "Embedding" begin
         emb = Embedding(y, 3; transform = 2 => sea)
         @test emb.encoder.d == [3, 1]
-        @test DD._vars_seasonal(emb.encoder) == [2]
+        @test DD._idxs_seasonal(emb.encoder) == [2]
         @test emb.encoder.transform isa DD.NoStage
         @test predict(emb, y) == emb.z
         @test outdim(emb.encoder) == 2 + 2    # PCA floor 2, plus cos/sin
@@ -83,12 +83,12 @@ const DD = DelayDynamics
         yp = StateSpaceSet(hcat(exp.(x), t))
         e4 = Embedding(yp, 2; transform = [1 => log, 2 => sea],
             reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
-        @test e4.encoder.transform.vars_transformed == [1]
+        @test e4.encoder.transform.idxs_transformed == [1]
         @test predict(e4, yp) ≈ e4.z
 
         # A scalar bound skips the clock; a named one throws
         e5 = Embedding(y, 2; transform = 2 => sea, bound = (-5, 5))
-        @test e5.encoder.transform.vars_transformed == [1]
+        @test e5.encoder.transform.idxs_transformed == [1]
         @test_throws "take no bound" Embedding(y, 2; transform = 2 => sea, bound = 2 => 0)
 
         @test_throws "take no delay" Embedding(y, [3, 2]; transform = 2 => sea)
@@ -116,22 +116,22 @@ const DD = DelayDynamics
     @testset "propagate / decode / extend_phase" begin
         emb = Embedding(y, 3; transform = 2 => sea)
         prop = Propagator(emb, y; mode = ValueMode(), gp_kw...)
-        @test vars_propagated(prop) == [1]
-        @test vars_extended(prop) == [1]
-        @test_throws "Seasonal clocks" Propagator(emb, y; propagate = [1, 2], gp_kw...)
+        @test idxs_predicted(prop) == [1]
+        @test idxs_extended(prop) == [1]
+        @test_throws "Seasonal clocks" Propagator(emb, y; predict = [1, 2], gp_kw...)
         dec = Decoder(emb, y; gp_kw...)
-        @test vars_decoded(dec) == [1]
-        @test_throws "Seasonal clocks" Decoder(emb, y; decode = 2, gp_kw...)
+        @test idxs_predicted(dec) == [1]
+        @test_throws "Seasonal clocks" Decoder(emb, y; predict = 2, gp_kw...)
 
         # The clock is the only "reduced" variable: no extension
         e1 = Embedding(y, 1; transform = 2 => sea)
         p1 = Propagator(e1, y; gp_kw...)
-        @test vars_extended(p1) === nothing
+        @test idxs_extended(p1) === nothing
 
         # A propagator fit on z directly cannot sample the clock in a Dynamics
         praw = Propagator(emb.z, y; mode = ValueMode(), gp_kw...)
         @test_throws "Seasonal clock row(s) [2]" Dynamics(emb, praw)
-        pext = Propagator(emb.z, y; mode = ValueMode(), propagate = 1,
+        pext = Propagator(emb.z, y; mode = ValueMode(), predict = 1,
             extend_phase = true, gp_kw...)
         @test_throws "extended rows" Dynamics(emb, pext)
     end
@@ -195,7 +195,7 @@ const DD = DelayDynamics
         ts = [160.0, 161.0, 10.0, 11.0, 12.0]
         for mode in (ValueMode(), DeltaMode(), JointMode())
             prop = Propagator(emb; mode = mode, gp_kw...)
-            @test vars_propagated(prop) ==
+            @test idxs_predicted(prop) ==
                   setdiff(1:outdim(emb.encoder), rows)
             @test dimension(rand(prop(emb.z[end:end]))) == outdim(emb.encoder) - 2
             @test size(prop(emb.z[end:end])) == size(prop)

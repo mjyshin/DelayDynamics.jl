@@ -306,7 +306,7 @@ using AbstractGPs: ColVecs, RowVecs
         dec_gap = Decoder(StateSpaceSet(permutedims(z)), RowVecs(permutedims(y_gap));
             correlate = [3, 4], noise = Homoscedastic(), iterations = 5)
         dec_clean = Decoder(StateSpaceSet(permutedims(z)), RowVecs(permutedims(y));
-            decode = [3, 4], correlate = [3, 4], noise = Homoscedastic(), iterations = 5)
+            predict = [3, 4], correlate = [3, 4], noise = Homoscedastic(), iterations = 5)
 
         zq = z[:, 1]
         @test Matrix(mean(dec_gap(zq); idxs = [3, 4])) ≈ Matrix(mean(dec_clean(zq))) atol=1.0e-6

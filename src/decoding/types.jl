@@ -13,9 +13,9 @@ abstract type AbstractDecoder{T <: AbstractFloat, P, D} end
 """
     Decoder{T, P, D, Pr}
 
-Maps phase-space coordinates back to the data rows `predictor.vars` (a one-lag
-[`Predictor`](@ref)): its independent GPs predict rows `vars_independent`, its correlated
-GPs rows `vars_correlated`. Fit one with `Decoder(z, y; …)` or `Decoder(embedding, y; …)`.
+Maps phase-space coordinates back to the data rows `predictor.idxs_predicted` (a one-lag
+[`Predictor`](@ref)): its independent GPs predict rows `idxs_independent`, its correlated
+GPs rows `idxs_correlated`. Fit one with `Decoder(z, y; …)` or `Decoder(embedding, y; …)`.
 """
 struct Decoder{T <: AbstractFloat, P, D, Pr <: Predictor} <: AbstractDecoder{T, P, D}
     predictor::Pr
@@ -24,17 +24,18 @@ struct Decoder{T <: AbstractFloat, P, D, Pr <: Predictor} <: AbstractDecoder{T, 
         length(predictor) == 1 ||
             throw(ArgumentError("a decoder's predictor has one GP per row group, not per lag"))
         gp = _first_gp(predictor)
-        return new{eltype(gp), HeteroscedasticGPs.indim(gp), length(predictor.vars), Pr}(
+        return new{
+            eltype(gp), HeteroscedasticGPs.indim(gp), length(predictor.idxs_predicted), Pr}(
             predictor)
     end
 end
 
 function Decoder(
         gp_independent, gp_correlated,
-        vars_independent::AbstractVector{Int}, vars_correlated::AbstractVector{Int}
+        idxs_independent::AbstractVector{Int}, idxs_correlated::AbstractVector{Int}
 )
     Decoder(Predictor(_one_lag(gp_independent), _one_lag(gp_correlated),
-        vars_independent, vars_correlated))
+        idxs_independent, idxs_correlated))
 end
 
 _one_lag(::Nothing) = nothing
@@ -121,10 +122,5 @@ end
 _untransformed(dec::Decoder) = dec
 _untransformed(tdec::TransformedDecoder) = tdec.decoder
 
-"""
-    vars_decoded(dec) -> Vector{Int}
-
-The data rows that `dec` decodes.
-"""
-vars_decoded(dec::Decoder) = dec.predictor.vars
-vars_decoded(tdec::TransformedDecoder) = vars_decoded(tdec.decoder)
+idxs_predicted(dec::Decoder) = dec.predictor.idxs_predicted
+idxs_predicted(tdec::TransformedDecoder) = idxs_predicted(tdec.decoder)

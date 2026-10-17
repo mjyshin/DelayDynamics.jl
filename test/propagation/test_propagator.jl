@@ -23,9 +23,9 @@ using Test
         @test pd isa Propagator{
             <:Any, DeltaMode, DelayDynamics.DataOutput, DelayDynamics.PhaseInput}
         @test pd isa AbstractPropagator
-        @test vars_propagated(pd) == collect(1:D)
-        @test isempty(pd.predictor.vars_correlated)
-        @test pd.predictor.vars_independent == collect(1:D)
+        @test idxs_predicted(pd) == collect(1:D)
+        @test isempty(pd.predictor.idxs_correlated)
+        @test pd.predictor.idxs_independent == collect(1:D)
 
         Z_past = randn(P, length(dt))
         Y_past = randn(D, length(dt))
@@ -42,7 +42,7 @@ using Test
     end
 
     @testset "P=1 scalar propagator (SO GP P=1 dispatch)" begin
-        # D=1 output var collapses vars_independent's group fit to a single-output GP
+        # D=1 output var collapses idxs_independent's group fit to a single-output GP
         # (HeteroscedasticGPs/fit.jl's size(Y_mat,1)==1 fallback), and P=1 phase
         # dim makes that GP's indim==1 — the exact combination that used to trip the
         # HomoscedasticGP{T,1} shadow dispatch (gp(vector) returning a raw FiniteGP
@@ -55,8 +55,8 @@ using Test
         pd_s = Propagator(
             z1_sss, y1_sss; mode = DeltaMode(), dt = dt1,
             noise = Homoscedastic(), iterations = 5)
-        @test isempty(pd_s.predictor.vars_correlated)
-        @test pd_s.predictor.vars_independent == [1]
+        @test isempty(pd_s.predictor.idxs_correlated)
+        @test pd_s.predictor.idxs_independent == [1]
 
         Z1_past = randn(P1, length(dt1))
         Y1_past = randn(D1, length(dt1))
@@ -77,7 +77,7 @@ using Test
         @test pv isa Propagator{
             <:Any, ValueMode, DelayDynamics.DataOutput, DelayDynamics.PhaseInput}
         @test pv isa AbstractPropagator
-        @test isempty(pv.predictor.vars_correlated)
+        @test isempty(pv.predictor.idxs_correlated)
 
         fp = pv(ColVecs(randn(P, length(dt))))
         out = rand(fp)
@@ -102,9 +102,9 @@ using Test
         )
         @test pd_mix isa Propagator{
             <:Any, DeltaMode, DelayDynamics.DataOutput, DelayDynamics.PhaseInput}
-        @test pd_mix.predictor.vars_correlated == corr_sel
-        @test pd_mix.predictor.vars_independent == setdiff(collect(1:D), corr_sel)
-        @test vars_propagated(pd_mix) == collect(1:D)
+        @test pd_mix.predictor.idxs_correlated == corr_sel
+        @test pd_mix.predictor.idxs_independent == setdiff(collect(1:D), corr_sel)
+        @test idxs_predicted(pd_mix) == collect(1:D)
 
         fp = pd_mix(ColVecs(randn(P, length(dt))))
         out = rand(fp, ColVecs(randn(D, length(dt))))
@@ -126,15 +126,15 @@ using Test
         # A spec over a single-output model falls back to independent
         pd_v3 = Propagator(
             z_sss, y_sss; mode = DeltaMode(), dt,
-            propagate = [3], correlate = ResidualCopula(),
+            predict = [3], correlate = ResidualCopula(),
             noise = Homoscedastic(), iterations = 5)
-        @test isempty(pd_v3.predictor.vars_correlated)
-        @test pd_v3.predictor.vars_independent == [3]
+        @test isempty(pd_v3.predictor.idxs_correlated)
+        @test pd_v3.predictor.idxs_independent == [3]
 
         # rows alone couple with ResidualCopula()
         pd_rows = Propagator(
             z_sss, y_sss; mode = DeltaMode(), correlate = [1, 2], corr_kw...)
-        @test pd_rows.predictor.vars_correlated == [1, 2]
+        @test pd_rows.predictor.idxs_correlated == [1, 2]
 
         # Two corr entries are kept: see "data DeltaMode Propagator — mixed indep+PCA"
     end
@@ -146,7 +146,7 @@ using Test
             <:Propagator{
                 <:Any, DeltaMode, DelayDynamics.DataOutput, DelayDynamics.PhaseInput}}
         @test jp isa AbstractPropagator
-        @test vars_propagated(jp) == collect(1:D)
+        @test idxs_predicted(jp) == collect(1:D)
 
         fp_j = jp(ColVecs(randn(P, length(dt))))
         Y_past = randn(D, length(dt))
@@ -223,8 +223,8 @@ using Test
         @test std_s.mean != emb.encoder.std_data.mean || length(z) == N
 
         # Fully-reduced embedding: exact backward-compatible behavior
-        @test DelayDynamics._vars_reduced(emb.encoder) == collect(1:D)
-        @test vars_extended(p_wrapped) == collect(1:D)
+        @test DelayDynamics._idxs_reduced(emb.encoder) == collect(1:D)
+        @test idxs_extended(p_wrapped) == collect(1:D)
         @test size(p_wrapped)[1] == D + outdim(emb.encoder)
     end
 
@@ -245,15 +245,15 @@ using Test
                 PCAReducer(n_components = 1, min_components = 1),
             reduce_phase = nothing)
 
-        @testset "_vars_unreduced / _vars_reduced — reduce_phase pos_passthrough subset" begin
+        @testset "_idxs_unreduced / _idxs_reduced — reduce_phase pos_passthrough subset" begin
             # No reducer_delay at all; reducer_phase only pools vars 1 and 3 — var 2 (in
             # d > 1 but unreduced) and vars 4/5 (never delayed) fall to pos_passthrough.
             emb_phase = Embedding(StateSpaceSet(y3), [1:3 => d3], 1;
                 reduce_delay = nothing, reduce_phase = [1, 3] =>
                     PCAReducer(pratio = 0.5))
             enc = emb_phase.encoder
-            @test DelayDynamics._vars_unreduced(enc) == [2, 4, 5]
-            @test DelayDynamics._vars_reduced(enc) == [1, 3]
+            @test DelayDynamics._idxs_unreduced(enc) == [2, 4, 5]
+            @test DelayDynamics._idxs_reduced(enc) == [1, 3]
         end
 
         n3 = length(emb_partial.z)
@@ -265,7 +265,7 @@ using Test
             @test prop isa JointPropagator{<:Any,
                 <:Propagator{<:Any, DeltaMode, DelayDynamics.DataOutput,
                     <:DelayDynamics.ExtendedInput}}
-            @test vars_extended(prop) == [1, 3]
+            @test idxs_extended(prop) == [1, 3]
             @test size(prop)[1] == 2 + outdim(emb_partial.encoder)
             # Not duplicated: strictly less than the old (buggy) dim_data + outdim total.
             @test size(prop)[1] < n_vars3 + outdim(emb_partial.encoder)
@@ -273,15 +273,15 @@ using Test
 
         @testset "extend_phase=true + unrelated propagate= (output selection) don't interfere" begin
             prop = Propagator(emb_partial, Yt3; mode = DeltaMode(),
-                extend_phase = true, propagate = [2, 4], noise = Homoscedastic(), iterations = 5)
-            @test vars_extended(prop) == [1, 3]
-            @test vars_propagated(prop) == [2, 4]
+                extend_phase = true, predict = [2, 4], noise = Homoscedastic(), iterations = 5)
+            @test idxs_extended(prop) == [1, 3]
+            @test idxs_predicted(prop) == [2, 4]
         end
 
         @testset "fully-unreduced embedding — extend_phase=true downgrades to a plain propagator" begin
             emb_raw = Embedding(StateSpaceSet(y3), 1, 1;
                 reduce_delay = nothing, reduce_phase = nothing)
-            @test DelayDynamics._vars_reduced(emb_raw.encoder) == Int[]
+            @test DelayDynamics._idxs_reduced(emb_raw.encoder) == Int[]
 
             n_raw = length(emb_raw.z)
             Yt_raw = StateSpaceSet(Matrix(y3)[(end - n_raw + 1):end, :])
@@ -293,7 +293,7 @@ using Test
                 <:Propagator{
                     <:Any, DeltaMode, DelayDynamics.DataOutput, DelayDynamics.PhaseInput}}
             @test DelayDynamics._input(prop) isa DelayDynamics.PhaseInput
-            @test vars_extended(prop) === nothing
+            @test idxs_extended(prop) === nothing
             @test size(prop)[1] == outdim(emb_raw.encoder)
 
             dyn = Dynamics(emb_raw, prop)
@@ -303,18 +303,18 @@ using Test
 
     @testset "Variable selection" begin
         pd = Propagator(
-            z_sss, y_sss; mode = DeltaMode(), dt, propagate = [1, 3],
+            z_sss, y_sss; mode = DeltaMode(), dt, predict = [1, 3],
             noise = Homoscedastic(), iterations = 5)
-        @test vars_propagated(pd) == [1, 3]
+        @test idxs_predicted(pd) == [1, 3]
 
         fp = pd(ColVecs(randn(P, length(dt))))
-        # Y must have enough rows to cover max(vars_propagated(prop))=3; use full D=4 here
+        # Y must have enough rows to cover max(idxs_predicted(prop))=3; use full D=4 here
         out = rand(fp, ColVecs(randn(D, length(dt))); idxs = 1)
         @test length(out) == 1
         @test dimension(out) == 1
 
-        @test_throws "propagate must be a subset of the rows of y, got [5]" Propagator(
-            z_sss, y_sss; mode = DeltaMode(), dt, propagate = 5,
+        @test_throws "predict must be a subset of the rows of y, got [5]" Propagator(
+            z_sss, y_sss; mode = DeltaMode(), dt, predict = 5,
             noise = Homoscedastic(), iterations = 5)
     end
 
@@ -323,8 +323,8 @@ using Test
             z_sss; mode = DeltaMode(), dt, noise = Homoscedastic(), iterations = 5)
         @test pp isa Propagator{<:Any, DeltaMode, DelayDynamics.PhaseOutput}
         @test pp isa AbstractPropagator
-        @test isempty(pp.predictor.vars_correlated)
-        @test pp.predictor.vars_independent == collect(1:P)
+        @test isempty(pp.predictor.idxs_correlated)
+        @test pp.predictor.idxs_independent == collect(1:P)
 
         fp_p = pp(ColVecs(randn(P, length(dt))))
         z_new = rand(fp_p)
@@ -354,7 +354,7 @@ using Test
         pp_corr = Propagator(z_sss; correlate = ResidualCopula(), noise = Homoscedastic(), iterations = 5)
         @test pp_corr isa JointPropagator{
             <:Any, <:Propagator{<:Any, DeltaMode, DelayDynamics.PhaseOutput}}
-        @test isempty(pp_corr.delta.predictor.vars_independent)
+        @test isempty(pp_corr.delta.predictor.idxs_independent)
     end
 
     @testset "mean_and_var — multiple lags" begin
@@ -434,11 +434,11 @@ using Test
     end
 
     @testset "constructor validation" begin
-        # Propagator(z, y; ...) always derives a disjoint vars_independent/vars_correlated and a
+        # Propagator(z, y; ...) always derives a disjoint idxs_independent/idxs_correlated and a
         # sorted/deduped dt internally, so these invariants can only be violated by calling
         # the 5-arg positional constructor directly — still worth guarding since it's
         # public API. (The vars/D consistency check is not independently reachable this
-        # way: vars is always re-derived as sort(union(vars_independent, vars_correlated)) before it
+        # way: vars is always re-derived as sort(union(idxs_independent, idxs_correlated)) before it
         # gets there, so it can never be unsorted/mismatched at that point.)
         pd_c1 = Propagator(
             z_sss, y_sss; mode = DeltaMode(), dt = [1], correlate = ResidualCopula(),

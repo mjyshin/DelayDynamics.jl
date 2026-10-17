@@ -1,18 +1,18 @@
 ## Row selection ##
 
 """
-    _parse_vars(rows, base, name, base_name) -> Vector{Int}
+    _parse_idxs(rows, base, name, base_name) -> Vector{Int}
 
-Normalize a row selector (`propagate`, `decode`, `reduce_delay`, `reduce_phase`): `nothing`
+Normalize a row selector (`predict`, `reduce_delay`, `reduce_phase`): `nothing`
 means every row of `base`; otherwise sort and dedupe, and require a subset of `base`.
 """
-function _parse_vars(rows, base::AbstractVector{Int}, name::AbstractString,
+function _parse_idxs(rows, base::AbstractVector{Int}, name::AbstractString,
         base_name::AbstractString)
     isnothing(rows) && return collect(Int, base)
-    vars = rows isa Int ? [rows] : sort(unique(collect(Int, rows)))
-    issubset(vars, base) ||
-        throw(ArgumentError("$name must be a subset of $base_name, got $vars"))
-    return vars
+    idxs = rows isa Int ? [rows] : sort(unique(collect(Int, rows)))
+    issubset(idxs, base) ||
+        throw(ArgumentError("$name must be a subset of $base_name, got $idxs"))
+    return idxs
 end
 
 ## Output-coupling group resolution ##
@@ -20,33 +20,33 @@ end
 # below need to already be in scope.
 
 """
-    _parse_correlate(vars_out, correlate, outputs) -> (vars_independent, vars_correlated, coupling)
+    _parse_correlate(idxs_out, correlate, outputs) -> (idxs_independent, idxs_correlated, coupling)
 
-Split `vars_out` into independent and coupled rows. `correlate` is `nothing`, a
+Split `idxs_out` into independent and coupled rows. `correlate` is `nothing`, a
 [`AbstractMultiOutput`](@ref) spec (couple every row), rows (with [`ResidualCopula`](@ref)`()`), or
 `rows => spec`. A spec over a single row falls back to `Independent()`. `outputs` names
-what `vars_out` index, for error messages.
+what `idxs_out` index, for error messages.
 """
-function _parse_correlate(vars_out::Vector{Int}, ::Nothing, ::String)
-    (vars_out, Int[], Independent())
+function _parse_correlate(idxs_out::Vector{Int}, ::Nothing, ::String)
+    (idxs_out, Int[], Independent())
 end
-function _parse_correlate(vars_out::Vector{Int}, m::AbstractMultiOutput, ::String)
-    (m isa Independent || length(vars_out) <= 1) && return (vars_out, Int[], Independent())
-    return (Int[], vars_out, m)
+function _parse_correlate(idxs_out::Vector{Int}, m::AbstractMultiOutput, ::String)
+    (m isa Independent || length(idxs_out) <= 1) && return (idxs_out, Int[], Independent())
+    return (Int[], idxs_out, m)
 end
-function _parse_correlate(vars_out::Vector{Int}, rows::_Rows, outputs::String)
-    _parse_correlate(vars_out, rows => ResidualCopula(), outputs)
+function _parse_correlate(idxs_out::Vector{Int}, rows::_Rows, outputs::String)
+    _parse_correlate(idxs_out, rows => ResidualCopula(), outputs)
 end
 function _parse_correlate(
-        vars_out::Vector{Int}, p::Pair{<:_Rows, <:AbstractMultiOutput}, outputs::String)
-    vars_correlated = sort(unique(collect(Int, p.first)))
-    bad = setdiff(vars_correlated, vars_out)
+        idxs_out::Vector{Int}, p::Pair{<:_Rows, <:AbstractMultiOutput}, outputs::String)
+    idxs_correlated = sort(unique(collect(Int, p.first)))
+    bad = setdiff(idxs_correlated, idxs_out)
     isempty(bad) || throw(ArgumentError(
-        "`correlate` rows $bad are not among the $outputs $vars_out"))
-    length(vars_correlated) >= 2 ||
-        throw(ArgumentError("`correlate` needs at least 2 rows to couple, got $vars_correlated"))
-    p.second isa Independent && return (vars_out, Int[], Independent())
-    return (sort(setdiff(vars_out, vars_correlated)), vars_correlated, p.second)
+        "`correlate` rows $bad are not among the $outputs $idxs_out"))
+    length(idxs_correlated) >= 2 ||
+        throw(ArgumentError("`correlate` needs at least 2 rows to couple, got $idxs_correlated"))
+    p.second isa Independent && return (idxs_out, Int[], Independent())
+    return (sort(setdiff(idxs_out, idxs_correlated)), idxs_correlated, p.second)
 end
 function _parse_correlate(::Vector{Int}, ::Bool, ::String)
     throw(ArgumentError("`correlate` takes rows or a `AbstractMultiOutput` spec, not a `Bool`: use " *

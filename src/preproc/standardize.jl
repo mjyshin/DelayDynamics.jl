@@ -44,12 +44,12 @@ function _check_scale(std_t::ZScoreTransform)
 end
 
 """
-    _slice_std(std, vars) -> ZScoreTransform
+    _slice_std(std, idxs) -> ZScoreTransform
 
-Restrict an already-fit `std` to rows `vars`. Since `ZScoreTransform` stats are
-per-row-independent, this gives the same numbers as fitting fresh on `Y[vars, :]`, for
+Restrict an already-fit `std` to rows `idxs`. Since `ZScoreTransform` stats are
+per-row-independent, this gives the same numbers as fitting fresh on `Y[idxs, :]`, for
 the cost of a slice instead of a second pass.
 """
-function _slice_std(std::ZScoreTransform{T}, vars::Vector{Int}) where {T}
-    ZScoreTransform(length(vars), std.dims, std.mean[vars], std.scale[vars])
+function _slice_std(std::ZScoreTransform{T}, idxs::Vector{Int}) where {T}
+    ZScoreTransform(length(idxs), std.dims, std.mean[idxs], std.scale[idxs])
 end

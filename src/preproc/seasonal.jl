@@ -202,18 +202,18 @@ function _bound_without(bound, rows, D::Int)
     return bound
 end
 
-# A `propagate`/`decode`/`extend_phase` row selection over `D` rows, without the Seasonal rows
-function _rows_without_seasonal(rows, vars_seasonal, D::Int, name::String)
-    isempty(vars_seasonal) && return rows
-    rows === nothing && return setdiff(1:D, vars_seasonal)
-    bad = intersect(rows, vars_seasonal)
+# A `predict` row selection over `D` rows, without the Seasonal rows
+function _rows_without_seasonal(rows, idxs_seasonal, D::Int, name::String)
+    isempty(idxs_seasonal) && return rows
+    rows === nothing && return setdiff(1:D, idxs_seasonal)
+    bad = intersect(rows, idxs_seasonal)
     isempty(bad) || throw(ArgumentError(
         "$name: row(s) $bad are Seasonal clocks, which are known, not modelled"))
     return rows
 end
 
 function _check_not_seasonal(emb, rows, what::String)
-    bad = intersect(rows, _vars_seasonal(emb.encoder))
+    bad = intersect(rows, _idxs_seasonal(emb.encoder))
     isempty(bad) || throw(ArgumentError(
         "the $what include Seasonal clock row(s) $bad of the embedding; refit with " *
         "`Propagator(emb, y)`/`Decoder(emb, y)`, which leave them out"))
@@ -229,12 +229,12 @@ For each Seasonal clock row `v` of `enc`, return `(v, delay_rows, phase_rows)`: 
 rows after the delay stage and in the phase output `z`.
 """
 function _clock_phase_rows(enc::Encoder)
-    vars = _vars_seasonal(enc)
+    idxs = _idxs_seasonal(enc)
     out = Tuple{Int, UnitRange{Int}, UnitRange{Int}}[]
-    isempty(vars) && return out
+    isempty(idxs) && return out
     dr = enc.reducer_delay
-    spans = _var_row_spans(dr.vars_reduced_delay, dr.outdims, enc.d)
-    for v in vars
+    spans = _var_row_spans(dr.idxs_reduced_delay, dr.outdims, enc.d)
+    for v in idxs
         push!(out, (v, spans[v], _passthrough_rows(enc.reducer_phase, spans[v])))
     end
     return out
@@ -265,7 +265,7 @@ ambient rows; only clock rows are read) into `z`, through the encoder's own stag
 function _clock_phase!(z::AbstractVector, enc::Encoder, t::AbstractVector)
     dr = enc.reducer_delay
     for (v, rows_delay, rows_phase) in _clock_phase_rows(enc)
-        f = predict(dr.reducers[searchsortedfirst(dr.vars_reduced_delay, v)], t[v:v])
+        f = predict(dr.reducers[searchsortedfirst(dr.idxs_reduced_delay, v)], t[v:v])
         f = _zscore_rows(enc.std_delay, f, rows_delay)
         z[rows_phase] .= _zscore_rows(enc.std_phase, f, rows_phase)
     end

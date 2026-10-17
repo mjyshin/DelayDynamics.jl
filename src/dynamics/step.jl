@@ -69,9 +69,9 @@ end
 # Write the standardized extended rows into the top of `Z_buf`, from the last columns of `Y`
 _extend_rows!(Z_buf, ::PhaseInput, Y) = nothing
 function _extend_rows!(Z_buf, input::ExtendedInput, Y)
-    n, n_z = length(input.vars_extended), size(Z_buf, 2)
+    n, n_z = length(input.idxs_extended), size(Z_buf, 2)
     _apply_input_transform!(view(Z_buf, 1:n, :), input,
-        view(Y, input.vars_extended, (size(Y, 2) - n_z + 1):size(Y, 2)))
+        view(Y, input.idxs_extended, (size(Y, 2) - n_z + 1):size(Y, 2)))
 end
 
 function build_initial_state(dynamics::_PhaseDynamics{F}, Z::AbstractMatrix,
@@ -90,10 +90,10 @@ function build_initial_state(dynamics::_PhaseDynamics{F}, Z::AbstractMatrix,
     )
 
     input = _input(dynamics.propagator)
-    rows_extended = something(vars_extended(input), Int[])
-    issubset(rows_extended, _vars_reported(dynamics)) || throw(ArgumentError(
-        "filter_phase=false: the extended rows $rows_extended must be decoded rows; add " *
-        "them to the decoder's `decode`"))
+    rows_extended = something(idxs_extended(input), Int[])
+    issubset(rows_extended, _idxs_reported(dynamics)) || throw(ArgumentError(
+        "filter_phase=false: the extended rows $rows_extended must be predicted rows; add " *
+        "them to `predict`"))
     Z_buf = vcat(fill(F(NaN), length(rows_extended), dt_max),
         Matrix{F}(view(Z, :, (size(Z, 2) - dt_max + 1):size(Z, 2))))
     u = ComponentArray(Z_buf = Z_buf, y_last = Vector{F}(y0))
@@ -105,7 +105,7 @@ end
 # columns of the initial window have no data history and stay NaN (those lags are unusable)
 _extend_last!(u, dyn, ::PhaseInput) = u
 function _extend_last!(u, dyn, input::ExtendedInput)
-    pos = _positions_in(_vars_reported(dyn), input.vars_extended)
+    pos = _positions_in(_idxs_reported(dyn), input.idxs_extended)
     _apply_input_transform!(view(u.Z_buf, 1:length(pos), size(u.Z_buf, 2)), input,
         u.y_last[pos])
     return u
@@ -131,7 +131,7 @@ function data_step!(du, u, p, t)
     Z_past = ColVecs(view(u.Z_buf, :, _lag_columns(size(u.Z_buf, 2), dt)))
 
     y_sv = _rand_point(p.rng, prop(Z_past), Y_past; aggregator = p.aggregator)
-    _shift_write_y!(du, u, p, t, vars_propagated(prop), y_sv)
+    _shift_write_y!(du, u, p, t, idxs_predicted(prop), y_sv)
 
     w = delay_window(enc.d, enc.τ)
     Yw = view(du.Y_buf, :, (size(du.Y_buf, 2) - w + 1):size(du.Y_buf, 2))
@@ -145,11 +145,11 @@ function _encode_step!(cache, enc, ::PhaseInput, Yw)
     predict_step!(cache.z_step, enc, Yw; cache = cache.enc_cache)
 end
 function _encode_step!(cache, enc, input::ExtendedInput, Yw)
-    n = length(input.vars_extended)
+    n = length(input.idxs_extended)
     predict_step!(view(cache.z_step, (n + 1):length(cache.z_step)), enc, Yw;
         cache = cache.enc_cache)
     _apply_input_transform!(
-        view(cache.z_step, 1:n), input, view(Yw, input.vars_extended, size(Yw, 2)))
+        view(cache.z_step, 1:n), input, view(Yw, input.idxs_extended, size(Yw, 2)))
 end
 
 """
@@ -183,14 +183,14 @@ function phase_step!(du, u, p, t)
     end
 
     # A NaN proposal (no usable lag) is not decoded; the checks below report its NaN rows
-    y_sv = any(isnan, z_prop) ? fill(eltype(z_prop)(NaN), length(vars_decoded(dec))) :
+    y_sv = any(isnan, z_prop) ? fill(eltype(z_prop)(NaN), length(idxs_predicted(dec))) :
            _rand_point(p.rng, dec(z_prop))
 
     if p.filter_phase
         enc = p.dynamics.rollout_encoder
         cache = p.cache
 
-        _shift_write_y!(du, u, p, t, vars_decoded(dec), y_sv)
+        _shift_write_y!(du, u, p, t, idxs_predicted(dec), y_sv)
 
         # Re-encode the corrected window into the phase point that gets committed.
         w = delay_window(enc.d, enc.τ)
@@ -203,14 +203,14 @@ function phase_step!(du, u, p, t)
         _check_informative(z_prop, t, dt)
         @views du.Z_buf[:, 1:(end - 1)] .= u.Z_buf[:, 2:end]
         du.Z_buf[(end - length(z_prop) + 1):end, end] .= z_prop
-        vars = _vars_reported(p.dynamics)
-        for (j, v) in enumerate(vars_decoded(dec))
-            du.y_last[searchsortedfirst(vars, v)] = y_sv[j]
+        idxs = _idxs_reported(p.dynamics)
+        for (j, v) in enumerate(idxs_predicted(dec))
+            du.y_last[searchsortedfirst(idxs, v)] = y_sv[j]
         end
         for (i, inc) in p.clock
-            du.y_last[searchsortedfirst(vars, i)] = _next_clock(u, p, t, i, inc)
+            du.y_last[searchsortedfirst(idxs, i)] = _next_clock(u, p, t, i, inc)
         end
-        _bound!(du.y_last, _transform(p.dynamics), vars)
+        _bound!(du.y_last, _transform(p.dynamics), idxs)
         _extend_last!(du, p.dynamics, _input(prop))
     end
 
@@ -225,7 +225,7 @@ function _with_clock(z_prop, u, p, t)
     enc = p.dynamics.rollout_encoder
     T = eltype(u.Z_buf)
     z = Vector{T}(undef, outdim(enc))
-    z[vars_propagated(p.dynamics.propagator)] .= z_prop
+    z[idxs_predicted(p.dynamics.propagator)] .= z_prop
     clock = fill(T(NaN), indim(enc))
     for (i, inc) in p.clock
         clock[i] = _next_clock(u, p, t, i, inc)
@@ -238,7 +238,7 @@ function _next_clock(u, p, t, i, inc)
     reset = p.Yt === nothing || t > size(p.Yt, 2) ? NaN : p.Yt[i, t]
     isnan(reset) || return reset
     hasproperty(u, :Y_buf) && return u.Y_buf[i, end] + inc
-    return u.y_last[searchsortedfirst(_vars_reported(p.dynamics), i)] + inc
+    return u.y_last[searchsortedfirst(_idxs_reported(p.dynamics), i)] + inc
 end
 
 # Copy the non-NaN entries of `yt[:, t]` (if any) into the last column of `Y_buf`
@@ -277,35 +277,34 @@ function _check_exogenous(y::AbstractVector, t)
 end
 
 function _exogenous_msg(rows)
-    "ambient row(s) $rows are not modelled (not in the propagator's `propagate` or the " *
-    "decoder's `decode` rows), so `yt` must give a finite value for them at every step. " *
-    "Supply them in `yt`, or refit with them in `propagator = (; propagate)` or " *
-    "`decoder = (; decode)`."
+    "ambient row(s) $rows are not predicted (see `idxs_predicted`), so `yt` must give a " *
+    "finite value for them at every step. Supply them in `yt`, or refit with them in " *
+    "`predict`."
 end
 
 """
-    _shift_write_y!(du, u, p, t, vars, y_sv)
+    _shift_write_y!(du, u, p, t, idxs, y_sv)
 
 Shift `Y_buf` left by one column. Fill the new last column with `NaN`, write `y_sv` into
-rows `vars`, clamp them to the data bounds ([`_bound!`](@ref)), advance each
+rows `idxs`, clamp them to the data bounds ([`_bound!`](@ref)), advance each
 [`Seasonal`](@ref) clock row by its increment, and apply any `yt` overlay. Then throw if a
-row `vars` is still NaN (see [`_check_informative`](@ref)), or if any other row is (`yt`
+row in `idxs` is still NaN (see [`_check_informative`](@ref)), or if any other row is (`yt`
 gave no value for it).
 
 Shared tail of every step function that produces a new ambient-data sample each
 tick.
 """
-function _shift_write_y!(du, u, p, t, vars, y_sv)
+function _shift_write_y!(du, u, p, t, idxs, y_sv)
     @views du.Y_buf[:, 1:(end - 1)] .= u.Y_buf[:, 2:end]
     y_new = view(du.Y_buf, :, lastindex(du.Y_buf, 2))
     fill!(y_new, NaN)
-    y_new[vars] .= y_sv
+    y_new[idxs] .= y_sv
     _bound!(y_new, _transform(p.dynamics), 1:length(y_new))   # censor at the data bounds
     for (i, inc) in p.clock
         y_new[i] = u.Y_buf[i, end] + inc
     end
     _overlay_yt!(du.Y_buf, p.Yt, t)
-    _check_informative(view(y_new, vars), t, _dt(p.dynamics.propagator), vars)
+    _check_informative(view(y_new, idxs), t, _dt(p.dynamics.propagator), idxs)
     _check_exogenous(y_new, t)
     return du
 end

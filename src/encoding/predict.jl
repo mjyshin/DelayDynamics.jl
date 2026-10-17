@@ -65,7 +65,7 @@ make_step_cache(enc::Encoder) = make_cache(enc, 0)
 _n_z_delay(enc::Encoder) = _n_z_delay(enc.reducer_delay, enc.d)
 
 function _n_z_delay(dr::DelayReducer, d::Vector{Int})
-    delay_rows(d) - sum(d[dr.vars_reduced_delay]; init = 0) + sum(dr.outdims; init = 0)
+    delay_rows(d) - sum(d[dr.idxs_reduced_delay]; init = 0) + sum(dr.outdims; init = 0)
 end
 
 _n_z_delay(::NoStage, d::Vector{Int}) = delay_rows(d)

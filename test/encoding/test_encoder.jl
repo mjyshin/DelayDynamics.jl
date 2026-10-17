@@ -462,7 +462,7 @@ end
         dr = emb.encoder.reducer_delay
         @test dr isa DelayDynamics.DelayReducer
         @test emb.encoder.d == [d2, d2, d2, 1, 1]
-        @test dr.vars_reduced_delay == [1, 3]
+        @test dr.idxs_reduced_delay == [1, 3]
         @test outdim(emb.encoder) == sum(dr.outdims) + d2 * (3 - 2) + (n_vars2 - 3)
 
         Z = predict(emb.encoder, StateSpaceSet(y2))
@@ -536,7 +536,7 @@ end
                 PCAReducer(n_components = 1, min_components = 1),
             reduce_phase = [1, 3] => PCAReducer(pratio = 0.5))
         dr = emb.encoder.reducer_delay
-        @test dr.vars_reduced_delay == [2]
+        @test dr.idxs_reduced_delay == [2]
         pr = emb.encoder.reducer_phase
         @test length(only(pr.pos_reduced_phase)) == 2
 
@@ -564,8 +564,8 @@ end
         emb_old = Embedding(StateSpaceSet(y2), d2, 1;
             reduce_delay = 1:5 => PCAReducer(),
             reduce_phase = 1:5 => PCAReducer(pratio = 0.9))
-        @test emb_new.encoder.reducer_delay.vars_reduced_delay ==
-              emb_old.encoder.reducer_delay.vars_reduced_delay
+        @test emb_new.encoder.reducer_delay.idxs_reduced_delay ==
+              emb_old.encoder.reducer_delay.idxs_reduced_delay
         @test Matrix(emb_new.z) ≈ Matrix(emb_old.z)
     end
 
@@ -589,17 +589,17 @@ end
             ys, d2, 1; reduce_phase = [[[1], [2]] => PCAReducer()])
         # rows alone use PCAReducer(); an empty vector turns the stage off
         a = Embedding(ys, d2, 1; reduce_delay = [1, 3])
-        @test a.encoder.reducer_delay.vars_reduced_delay == [1, 3]
+        @test a.encoder.reducer_delay.idxs_reduced_delay == [1, 3]
         @test Embedding(ys, d2, 1; reduce_delay = Int[]).encoder.reducer_delay isa
               DelayDynamics.NoStage
         # pairs are sorted by row, so their order does not matter
         b = Embedding(ys, d2, 1; reduce_delay = [3 => PCAReducer(), 1 => PCAReducer()])
-        @test b.encoder.reducer_delay.vars_reduced_delay == [1, 3]
+        @test b.encoder.reducer_delay.idxs_reduced_delay == [1, 3]
         @test Matrix(a.z) ≈ Matrix(b.z)
         # a nested pair left side is several groups sharing one reducer
         c = Embedding(ys, d2, 1; reduce_delay = nothing,
             reduce_phase = [[1, 2], [3]] => PCAReducer())
-        @test c.encoder.reducer_phase.vars_reduced_phase == [[1, 2], [3]]
+        @test c.encoder.reducer_phase.idxs_reduced_phase == [[1, 2], [3]]
     end
 
     @testset "degenerate width-1 reducer guards" begin
@@ -791,7 +791,7 @@ end
     @testset "per-group reducers" begin
         emb = Embedding(StateSpaceSet(y5), d5, 1; reduce_delay = nothing,
             reduce_phase = [[1, 2] => PCAReducer(pratio = 0.9), [3, 4]])
-        @test emb.encoder.reducer_phase.vars_reduced_phase == [[1, 2], [3, 4]]
+        @test emb.encoder.reducer_phase.idxs_reduced_phase == [[1, 2], [3, 4]]
     end
 
     @testset "degenerate group folds into passthrough" begin
@@ -894,7 +894,7 @@ end
         emb = Embedding(StateSpaceSet(y6), [1, d6, d6, d6, d6], 1; reduce_phase = nothing)
         dr = emb.encoder.reducer_delay
         @test dr isa DelayDynamics.DelayReducer
-        @test dr.vars_reduced_delay == [2, 3, 4, 5]
+        @test dr.idxs_reduced_delay == [2, 3, 4, 5]
         @test_throws ArgumentError Embedding(StateSpaceSet(y6), [1, d6, d6, d6, d6], 1;
             reduce_delay = [1, 2, 3] => PCAReducer(pratio = 0.9), reduce_phase = nothing)
     end

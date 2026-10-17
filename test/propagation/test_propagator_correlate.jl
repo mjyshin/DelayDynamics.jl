@@ -25,8 +25,8 @@ using Test
         @test prop isa Propagator{
             <:Any, ValueMode, DelayDynamics.DataOutput, DelayDynamics.PhaseInput}
         @test prop isa AbstractPropagator
-        @test isempty(prop.predictor.vars_independent)
-        @test prop.predictor.vars_correlated == [1, 2, 3]
+        @test isempty(prop.predictor.idxs_independent)
+        @test prop.predictor.idxs_correlated == [1, 2, 3]
         @test size(prop) == (2, 3, 1)
 
         @test prop.predictor.gps_correlated[1] isa ResidualCopulaGP
@@ -58,7 +58,7 @@ using Test
         @test size(prop) == (2, 3, 1)
         @test prop.delta isa Propagator{
             <:Any, DeltaMode, DelayDynamics.DataOutput, DelayDynamics.PhaseInput}
-        @test isempty(prop.delta.predictor.vars_independent)
+        @test isempty(prop.delta.predictor.idxs_independent)
         @test size(prop.delta) == (2, 3, 1)
 
         y0 = StateSpaceSet(y_raw[:, end]')
@@ -146,8 +146,8 @@ using Test
         @test size(prop) == (2, 2, 1)
         @test prop.value isa Propagator{<:Any, ValueMode, DelayDynamics.PhaseOutput}
         @test prop.delta isa Propagator{<:Any, DeltaMode, DelayDynamics.PhaseOutput}
-        @test isempty(prop.value.predictor.vars_independent)
-        @test isempty(prop.delta.predictor.vars_independent)
+        @test isempty(prop.value.predictor.idxs_independent)
+        @test isempty(prop.delta.predictor.idxs_independent)
 
         for fp in (prop(z_raw[:, end]), prop.value(z_raw[:, end]),
             prop.delta(z_raw[:, end]))

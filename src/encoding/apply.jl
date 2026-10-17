@@ -162,7 +162,7 @@ end
     apply_delay_reducer!(Z_out, dr, Z_in, d)
 
 Apply per-variable reduction to the delay-embedded matrix `Z_in`. Variable `i`'s
-`d[i]`-row block reduces through its reducer if `i` is in `dr.vars_reduced_delay`,
+`d[i]`-row block reduces through its reducer if `i` is in `dr.idxs_reduced_delay`,
 otherwise passes through unchanged.
 
 Layout (`Z_in`):  `[var₁'s d[1] rows] [var₂'s d[2] rows] …`
@@ -180,7 +180,7 @@ function apply_delay_reducer!(
     @inbounds for i in eachindex(d)
         di = d[i]
         d_block = view(Z_in, in_row:(in_row + di - 1), :)
-        if ri ≤ length(dr.vars_reduced_delay) && dr.vars_reduced_delay[ri] == i
+        if ri ≤ length(dr.idxs_reduced_delay) && dr.idxs_reduced_delay[ri] == i
             outdim_k = dr.outdims[ri]
             reduced = _predict_masked(dr.reducers[ri], d_block)
             copyto!(view(Z_out, out_row:(out_row + outdim_k - 1), :), reduced)
@@ -215,7 +215,7 @@ function apply_delay_reducer_step!(
     @inbounds for i in eachindex(d)
         di = d[i]
         block = view(z_in, in_row:(in_row + di - 1))
-        if ri ≤ length(dr.vars_reduced_delay) && dr.vars_reduced_delay[ri] == i
+        if ri ≤ length(dr.idxs_reduced_delay) && dr.idxs_reduced_delay[ri] == i
             outdim_k = dr.outdims[ri]
             reduced = _predict_masked(dr.reducers[ri], block)
             copyto!(view(z_out, out_row:(out_row + outdim_k - 1)), reduced)

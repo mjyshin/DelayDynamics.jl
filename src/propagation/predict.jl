@@ -77,11 +77,11 @@ end
 """
     _normals(pr::Predictor, Z, lags) -> Matrix{Normal}
 
-The `length(pr.vars) × length(lags)` predictive `Normal`s of `pr`, querying the GPs of each
+The `length(pr.idxs_predicted) × length(lags)` predictive `Normal`s of `pr`, querying the GPs of each
 of `lags` at its column of `Z`.
 """
 function _normals(pr::Predictor, Z::AbstractMatrix{T}, lags::AbstractVector{<:Integer}) where {T}
-    out = Matrix{Normal{T}}(undef, length(pr.vars), length(lags))
+    out = Matrix{Normal{T}}(undef, length(pr.idxs_predicted), length(lags))
     @inbounds for (j, k) in enumerate(lags)
         z = view(Z, :, k)
         isnothing(pr.gps_independent) ||
@@ -94,7 +94,7 @@ end
 
 # One joint draw of `pr`'s rows at lag `k`
 function _draw(rng, pr::Predictor, Z::AbstractMatrix{T}, k::Int) where {T}
-    out = Vector{T}(undef, length(pr.vars))
+    out = Vector{T}(undef, length(pr.idxs_predicted))
     z = view(Z, :, k)
     if !isnothing(pr.gps_independent)
         out[pr.pos_independent] .= _gp_sample(rng, pr.gps_independent[k], z)
@@ -126,9 +126,11 @@ _phase_rows(input, Z::AbstractMatrix) = (_n_extended(input) + 1):size(Z, 1)
 
 # The DeltaMode offset of a part (its output rows × lags), or `nothing` for ValueMode
 _offset(::Propagator{T, ValueMode}, Z, Y) where {T} = nothing
-_offset(p::Propagator{T, DeltaMode, DataOutput}, Z, Y) where {T} = Y[p.predictor.vars, :]
+function _offset(p::Propagator{T, DeltaMode, DataOutput}, Z, Y) where {T}
+    Y[p.predictor.idxs_predicted, :]
+end
 function _offset(p::Propagator{T, DeltaMode, PhaseOutput}, Z, Y) where {T}
-    Z[_phase_rows(p.input, Z)[p.predictor.vars], :]
+    Z[_phase_rows(p.input, Z)[p.predictor.idxs_predicted], :]
 end
 
 _offset_col(off, k) = view(off, :, size(off, 2) == 1 ? 1 : k)
@@ -159,7 +161,7 @@ function _rand_vec(rng, prop, Z::AbstractMatrix{T}, Y, ::Mixture) where {T}
                 push!(candidates, (i, k))
         end
     end
-    isempty(candidates) && return fill(T(NaN), length(vars_propagated(prop)))
+    isempty(candidates) && return fill(T(NaN), length(idxs_predicted(prop)))
     i, k = rand(rng, candidates)
     p, Zp, _ = parts[i]
     samp = _draw(rng, p.predictor, Zp, k)
@@ -173,20 +175,21 @@ end
 
 ## Arguments ##
 
-# Positions of the requested rows `idxs` among the forecast rows `vars`
+# Positions of the requested rows `idxs` among the forecast rows
 function _select_positions(prop, idxs::Union{Int, AbstractVector{Int}})
-    vars = vars_propagated(prop)
+    predicted = idxs_predicted(prop)
     query = idxs isa Int ? [idxs] : collect(Int, idxs)
-    missed = setdiff(query, vars)
-    isempty(missed) || throw(ArgumentError(_unmodelled_msg(_output(prop), missed, vars)))
-    return [searchsortedfirst(vars, v) for v in query]
+    missed = setdiff(query, predicted)
+    isempty(missed) ||
+        throw(ArgumentError(_unmodelled_msg(_output(prop), missed, predicted)))
+    return [searchsortedfirst(predicted, v) for v in query]
 end
 
-function _unmodelled_msg(::DataOutput, missed, vars)
-    "data row(s) $missed are not propagated by this propagator (it propagates $vars)"
+function _unmodelled_msg(::DataOutput, missed, idxs)
+    "data row(s) $missed are not propagated by this propagator (it propagates $idxs)"
 end
-function _unmodelled_msg(::PhaseOutput, missed, vars)
-    "phase coordinate(s) $missed are not modelled by this propagator (it models $vars)"
+function _unmodelled_msg(::PhaseOutput, missed, idxs)
+    "phase coordinate(s) $missed are not modelled by this propagator (it models $idxs)"
 end
 
 # The data history in column-major form; required by a data propagator with a delta part
@@ -219,7 +222,7 @@ lag); a phase propagator takes none.
 """
 function Base.rand(
         rng::Random.AbstractRNG, fp::_UntransformedFP, y::Union{Nothing, _Input} = nothing;
-        idxs::Union{Int, AbstractVector{Int}} = vars_propagated(fp.propagator),
+        idxs::Union{Int, AbstractVector{Int}} = idxs_predicted(fp.propagator),
         aggregator::AbstractAggregator = Mixture()
 )
     _row_sss(_rand_point(rng, fp, y; idxs, aggregator))
@@ -232,7 +235,7 @@ end
 # dimension is a type parameter known only at run time here
 function _rand_point(
         rng::Random.AbstractRNG, fp::_UntransformedFP{T}, y::Union{Nothing, _Input} = nothing;
-        idxs::Union{Int, AbstractVector{Int}} = vars_propagated(fp.propagator),
+        idxs::Union{Int, AbstractVector{Int}} = idxs_predicted(fp.propagator),
         aggregator::AbstractAggregator = Mixture()
 ) where {T}
     prop = fp.propagator
@@ -243,7 +246,7 @@ end
 
 function StatsBase.mean_and_var(
         fp::_UntransformedFP{T}, y::Union{Nothing, _Input} = nothing;
-        idxs::Union{Int, AbstractVector{Int}} = vars_propagated(fp.propagator),
+        idxs::Union{Int, AbstractVector{Int}} = idxs_predicted(fp.propagator),
         aggregator::AbstractAggregator = Mixture()
 ) where {T}
     prop = fp.propagator
@@ -257,7 +260,7 @@ end
 
 function Statistics.mean(
         fp::_UntransformedFP{T}, y::Union{Nothing, _Input} = nothing;
-        idxs::Union{Int, AbstractVector{Int}} = vars_propagated(fp.propagator),
+        idxs::Union{Int, AbstractVector{Int}} = idxs_predicted(fp.propagator),
         aggregator::AbstractAggregator = Mixture()
 ) where {T}
     prop = fp.propagator
@@ -270,7 +273,7 @@ end
 # Variance is translation-invariant, so the DeltaMode offset (and `y`) does not enter it
 function Statistics.var(
         fp::_UntransformedFP{T}, y::Union{Nothing, _Input} = nothing;
-        idxs::Union{Int, AbstractVector{Int}} = vars_propagated(fp.propagator),
+        idxs::Union{Int, AbstractVector{Int}} = idxs_predicted(fp.propagator),
         aggregator::AbstractAggregator = Mixture()
 ) where {T}
     prop = fp.propagator
@@ -309,13 +312,13 @@ function _prop_rand_vec(
         aggregator::AbstractAggregator; warn::Bool = true
 )
     ζ = _rand_point(rng, _inner_fp(fp), yζ; idxs, aggregator)
-    vars_selected = vars_propagated(fp.propagator)[_select_positions(fp.propagator, idxs)]
-    return _inverse!(ζ, fp.propagator.transform, vars_selected; warn)
+    idxs_selected = idxs_predicted(fp.propagator)[_select_positions(fp.propagator, idxs)]
+    return _inverse!(ζ, fp.propagator.transform, idxs_selected; warn)
 end
 
 """
     rand([rng,] fp::FinitePropagator{...,<:TransformedPropagator}, y=nothing;
-         idxs=vars_propagated(fp.propagator), aggregator=Mixture()) -> StateSpaceSet
+         idxs=idxs_predicted(fp.propagator), aggregator=Mixture()) -> StateSpaceSet
 
 Sample from the posterior predictive distribution, in native `y` units. `y` (the current
 data history) is required for `DeltaMode`/`JointMode` propagators, exactly as for the
@@ -324,7 +327,7 @@ untransformed propagator this wraps.
 function Base.rand(
         rng::Random.AbstractRNG, fp::_TransformedFDP,
         y::Union{Nothing, _Input} = nothing;
-        idxs::Union{Int, AbstractVector{Int}} = vars_propagated(fp.propagator),
+        idxs::Union{Int, AbstractVector{Int}} = idxs_predicted(fp.propagator),
         aggregator::AbstractAggregator = Mixture()
 )
     out = _prop_rand_vec(rng, fp, _forward_y(fp, y), idxs, aggregator)
@@ -353,7 +356,7 @@ end
 
 """
     mean_and_var(fp::FinitePropagator{...,<:TransformedPropagator}, y=nothing;
-                 idxs=vars_propagated(fp.propagator), aggregator=Mixture(), n_samples=1_000,
+                 idxs=idxs_predicted(fp.propagator), aggregator=Mixture(), n_samples=1_000,
                  rng=Random.default_rng())
 
 Monte Carlo mean/variance in native `y` units: a warped Gaussian has no closed-form
@@ -362,7 +365,7 @@ Pass `rng` for a reproducible draw.
 """
 function StatsBase.mean_and_var(
         fp::_TransformedFDP, y::Union{Nothing, _Input} = nothing;
-        idxs::Union{Int, AbstractVector{Int}} = vars_propagated(fp.propagator),
+        idxs::Union{Int, AbstractVector{Int}} = idxs_predicted(fp.propagator),
         aggregator::AbstractAggregator = Mixture(),
         n_samples::Int = _TRANSFORMED_PROP_MC_SAMPLES,
         rng::Random.AbstractRNG = Random.default_rng()

@@ -14,7 +14,7 @@ const DD = DelayDynamics
     gp_kw = (; noise = Homoscedastic(), iterations = 5)
     prop = Propagator(
         emb, y; mode = DeltaMode(), extend_phase = false,
-        propagate = [1], dt = 1, gp_kw...)
+        predict = [1], dt = 1, gp_kw...)
     dyn = Dynamics(emb, prop)
     @test (dyn isa Dynamics && dyn.decoder === nothing)
 
@@ -23,8 +23,8 @@ const DD = DelayDynamics
     yt_ok[2, :] = range(-0.5, 0.5, length = h)
 
     @testset "constructor checks" begin
-        @test_throws "row(s) [2] are not modelled" DynamicalSystem(dyn, y)
-        @test_throws "row(s) [2] are not modelled" DiscreteProblem(dyn, y, h)
+        @test_throws "row(s) [2] are not predicted" DynamicalSystem(dyn, y)
+        @test_throws "row(s) [2] are not predicted" DiscreteProblem(dyn, y, h)
 
         yt_gap = copy(yt_ok)
         yt_gap[2, 3] = NaN
@@ -108,13 +108,13 @@ const DD = DelayDynamics
 
     @testset "Data-space Dynamics with an extended input: an exogenous row feeds the extended phase" begin
         prop_ext = Propagator(emb, y; mode = DeltaMode(), extend_phase = true,
-            propagate = [1], dt = 1, gp_kw...)
+            predict = [1], dt = 1, gp_kw...)
         dyn_ext = Dynamics(emb, prop_ext)
         @test (dyn_ext.decoder === nothing &&
                DelayDynamics._input(dyn_ext.propagator) isa DelayDynamics.ExtendedInput)
-        @test_throws "row(s) [2] are not modelled" DynamicalSystem(dyn_ext, y)
+        @test_throws "row(s) [2] are not predicted" DynamicalSystem(dyn_ext, y)
         sys = DynamicalSystem(dyn_ext, y; yt = ColVecs(yt_ok))
-        Dr = length(vars_extended(prop_ext))
+        Dr = length(idxs_extended(prop_ext))
         for j in 1:h
             step!(sys)
             u = only(sys.u)
@@ -122,18 +122,18 @@ const DD = DelayDynamics
             z_top = similar(u.Z_buf, Dr)
             DD._apply_input_transform!(
                 z_top, DD._input(prop_ext),
-                view(u.Y_buf, vars_extended(prop_ext), size(u.Y_buf, 2)))
+                view(u.Y_buf, idxs_extended(prop_ext), size(u.Y_buf, 2)))
             @test u.Z_buf[1:Dr, end] ≈ z_top
         end
     end
 
     @testset "Phase-space Dynamics" begin
         prop_z = Propagator(emb; mode = DeltaMode(), dt = 1, gp_kw...)
-        dec = Decoder(emb, y; decode = [1], gp_kw...)
+        dec = Decoder(emb, y; predict = [1], gp_kw...)
         dyn_z = Dynamics(emb, prop_z, dec)
         @test (dyn_z isa Dynamics && dyn_z.decoder !== nothing)
 
-        @test_throws "row(s) [2] are not modelled" DynamicalSystem(dyn_z, y)
+        @test_throws "row(s) [2] are not predicted" DynamicalSystem(dyn_z, y)
         Y = Array(trajectory(DynamicalSystem(dyn_z, y; yt = ColVecs(yt_ok)), h))
         @test Y[2, 2:end, 1] == yt_ok[2, :]
 
@@ -146,7 +146,7 @@ const DD = DelayDynamics
 
     @testset "fully modelled rows: yt stays optional and may be short" begin
         prop_all = Propagator(emb, y; mode = DeltaMode(), extend_phase = false,
-            propagate = 1:2, dt = 1, gp_kw...)
+            predict = 1:2, dt = 1, gp_kw...)
         dyn_all = Dynamics(emb, prop_all)
         yt_short = fill(NaN, 2, 1)
         yt_short[2, 1] = 0.3

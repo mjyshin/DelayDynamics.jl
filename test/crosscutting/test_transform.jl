@@ -25,15 +25,15 @@ const DD = DelayDynamics
         @test DD._fit_transf(D2, nothing) isa DD.NoStage
         @test DD._fit_transf(D2, identity) isa DD.NoStage
         tr = DD._fit_transf(D2, log)
-        @test tr.vars_transformed == [1, 2]
+        @test tr.idxs_transformed == [1, 2]
         tr = DD._fit_transf(D2, 2 => log)
-        @test tr.vars_transformed == [2]
+        @test tr.idxs_transformed == [2]
         tr = DD._fit_transf(D2, [2 => log, 1 => asinh])
-        @test tr.vars_transformed == [1, 2] && tr.fs[1].f === asinh && tr.fs[2].f === log
+        @test tr.idxs_transformed == [1, 2] && tr.fs[1].f === asinh && tr.fs[2].f === log
         tr = DD._fit_transf(D2, [[1] => asinh, 2 => x -> x^2])   # mixed pair types
-        @test tr.vars_transformed == [1, 2] && tr.fs[1].f === asinh
+        @test tr.idxs_transformed == [1, 2] && tr.fs[1].f === asinh
         tr = DD._fit_transf(D2, [[1, 2] => sqrt])
-        @test tr.vars_transformed == [1, 2]
+        @test tr.idxs_transformed == [1, 2]
         @test tr.s ≈ vec(std(D2; dims = 2))
         @test_throws "need a function" DD._fit_transf(D2, [1, 2])
         @test_throws "names a row twice" DD._fit_transf(D2, [1 => log, [1, 2] => asinh])
@@ -223,8 +223,8 @@ const DD = DelayDynamics
         A = Array(trajectory(DynamicalSystem(dyn, y; trajectories = 3), 5))
         @test size(A, 1) == 2 && all(>(0), A)
         dyn = Dynamics(y, 3; space = PhaseSpace(), transform = log, embedding = emb_kw,
-            data_kw..., decoder = (; decode = [2], gp_kw...))
-        # unfiltered: z0 drives, the reported rows are `decode = [2]`, raw
+            data_kw..., predict = [2], decoder = gp_kw)
+        # unfiltered: z0 drives, the reported rows are `predict = [2]`, raw
         z0 = ColVecs(Matrix(Embedding(y, 3; transform = log, emb_kw...).z)[end:end, :]')
         sys = DynamicalSystem(dyn; z0, filter_phase = false, trajectories = 3)
         sol = trajectory(sys, 5)
@@ -237,7 +237,7 @@ const DD = DelayDynamics
 
     @testset "exogenous row with yt in raw units" begin
         emb = Embedding(y, 3; transform = log, emb_kw...)
-        prop = Propagator(emb, y; propagate = [1], extend_phase = false, gp_kw...)
+        prop = Propagator(emb, y; predict = [1], extend_phase = false, gp_kw...)
         dyn = Dynamics(emb, prop)
         h = 4
         yt = fill(NaN, 2, h)
@@ -249,10 +249,10 @@ const DD = DelayDynamics
     @testset "bound" begin
         D2 = permutedims(Y)
         tr = DD._fit_transf(D2, nothing; bound = 0)      # bound only, no transform
-        @test tr.vars_transformed == [1, 2] && tr.s == [1.0, 1.0] && tr.ulo == [0.0, 0.0]
+        @test tr.idxs_transformed == [1, 2] && tr.s == [1.0, 1.0] && tr.ulo == [0.0, 0.0]
         @test all(f -> f.f === identity, tr.fs)
         tr = DD._fit_transf(D2, 1 => asinh; bound = [2 => (0, 10)])
-        @test tr.vars_transformed == [1, 2] && tr.uhi == [Inf, 10.0]
+        @test tr.idxs_transformed == [1, 2] && tr.uhi == [Inf, 10.0]
         @test DD._inverse!([-1.0; 12.0;;], tr, 1:2) ≈ [sinh(-1.0) * tr.s[1]; 10.0;;]   # row 1 unbounded
         @test_throws "lower bound 1 ≥ upper bound 0" DD._fit_transf(
             D2, nothing; bound = (1, 0))

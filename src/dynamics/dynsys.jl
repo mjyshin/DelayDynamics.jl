@@ -146,22 +146,22 @@ function _dynamics_initial_state(
             "only used for the reported y."
         ))
         Z0 = Matrix{F}(_to_colmajor(z0))
-        vars = _vars_reported(dyn)
-        # `y0` holds the reported rows `vars` (or every ambient row); map them to `u`
-        y0_raw = y0 === nothing ? fill(F(NaN), length(vars)) : _normalize_phase_y0(y0, F)
+        idxs = _idxs_reported(dyn)
+        # `y0` holds the reported rows `idxs` (or every ambient row); map them to `u`
+        y0_raw = y0 === nothing ? fill(F(NaN), length(idxs)) : _normalize_phase_y0(y0, F)
         Di = indim(dyn.embedding.encoder)
-        length(y0_raw) in (Di, length(vars)) || throw(DimensionMismatch(
-            "y0 has $(length(y0_raw)) entries, expected the reported rows $vars or all " *
+        length(y0_raw) in (Di, length(idxs)) || throw(DimensionMismatch(
+            "y0 has $(length(y0_raw)) entries, expected the reported rows $idxs or all " *
             "$Di ambient rows"))
-        length(y0_raw) == Di && Di != length(vars) && (y0_raw = y0_raw[vars])
-        clocks = filter(i -> isnan(y0_raw[searchsortedfirst(vars, i)]),
-            _vars_seasonal(dyn.embedding.encoder))
+        length(y0_raw) == Di && Di != length(idxs) && (y0_raw = y0_raw[idxs])
+        clocks = filter(i -> isnan(y0_raw[searchsortedfirst(idxs, i)]),
+            _idxs_seasonal(dyn.embedding.encoder))
         isempty(clocks) || throw(ArgumentError(
             "filter_phase=false: y0 must give the Seasonal clock row(s) $clocks, where the " *
             "rollout starts the clock"))
-        _clock_window!(Z0, dyn.embedding.encoder, y0_raw, vars)
-        _check_bound(y0_raw, _transform(dyn), vars, "y0")
-        y0_u = _forward_rows(_transform(dyn), y0_raw, vars)
+        _clock_window!(Z0, dyn.embedding.encoder, y0_raw, idxs)
+        _check_bound(y0_raw, _transform(dyn), idxs, "y0")
+        y0_u = _forward_rows(_transform(dyn), y0_raw, idxs)
         y0_init = _resolve_phase_y0(dyn, Z0, y0_u, rng)
         u0 = build_initial_state(dyn, Z0, y0_init)
 
@@ -175,7 +175,7 @@ function _dynamics_initial_state(
             "to start from."
         ))
         Y0 = Matrix{F}(_to_colmajor(y0))
-        clocks = filter(i -> isnan(Y0[i, end]), _vars_seasonal(dyn.embedding.encoder))
+        clocks = filter(i -> isnan(Y0[i, end]), _idxs_seasonal(dyn.embedding.encoder))
         isempty(clocks) || throw(ArgumentError(
             "the Seasonal clock row(s) $clocks are missing in y0's last column; the " *
             "rollout starts the clock there"))
@@ -319,14 +319,14 @@ end
 
 # Overwrite the clock coordinates of the phase window `Z0` from y0's clock, stepped back by
 # its increment per column, so the rollout's clock and its phase start together
-function _clock_window!(Z0::AbstractMatrix, enc::Encoder, y0, vars)
+function _clock_window!(Z0::AbstractMatrix, enc::Encoder, y0, idxs)
     incs = _clock_increments(enc)
     isempty(incs) && return Z0
     n = size(Z0, 2)
     clock = fill(eltype(Z0)(NaN), indim(enc))
     for j in 1:n
         for (i, inc) in incs
-            clock[i] = y0[searchsortedfirst(vars, i)] - (n - j) * inc
+            clock[i] = y0[searchsortedfirst(idxs, i)] - (n - j) * inc
         end
         _clock_phase!(view(Z0, :, j), enc, clock)
     end
@@ -342,7 +342,7 @@ function _resolve_phase_y0(dyn::_PhaseDynamics, Z, y0, rng::Random.AbstractRNG)
         P = outdim(dyn.embedding.encoder)
         z_last = Vector{F}(view(Z, (size(Z, 1) - P + 1):size(Z, 1), size(Z, 2)))
         fd = _untransformed(dyn.decoder)(z_last)   # a sample in u, as `y_last` holds
-        y_sample = _rand_point(rng, fd; idxs = _vars_reported(dyn)[resample])
+        y_sample = _rand_point(rng, fd; idxs = _idxs_reported(dyn)[resample])
         y0_resolved = Vector{F}(y0)
         y0_resolved[resample] .= y_sample
         return y0_resolved
@@ -594,7 +594,7 @@ function _state_snapshot(dyn::_PhaseDynamics, u)
         y = _inverse!(collect(u.Y_buf[:, end]), _transform(dyn), 1:size(u.Y_buf, 1))
         return (y = y, z = collect(u.Z_buf[(end - P + 1):end, end]))
     else
-        y = _inverse!(collect(u.y_last), _transform(dyn), _vars_reported(dyn))
+        y = _inverse!(collect(u.y_last), _transform(dyn), _idxs_reported(dyn))
         return (y = y, z = collect(u.Z_buf[(end - P + 1):end, end]))
     end
 end
@@ -708,7 +708,7 @@ function _rollout!(
     saveset = Set(saveat)
     filtered = hasproperty(sys.u[1], :Y_buf)
 
-    idxs = filtered ? collect(1:Di) : _vars_reported(dynamics)
+    idxs = filtered ? collect(1:Di) : _idxs_reported(dynamics)
     y_arr = Array{F, 3}(undef, length(idxs), n_save, n_traj)
     z_arr = Array{F, 3}(undef, P, n_save, n_traj)
 

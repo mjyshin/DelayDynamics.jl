@@ -71,9 +71,9 @@ using Test
     end
 
     @testset "constructor validation" begin
-        # Decoder(z, y; ...) always derives disjoint/sorted/positive vars_independent/vars_correlated
+        # Decoder(z, y; ...) always derives disjoint/sorted/positive idxs_independent/idxs_correlated
         # internally, so these invariants can only be violated by calling the low-level
-        # positional Decoder(gp_independent, gp_correlated, vars_independent, vars_correlated) constructor
+        # positional Decoder(gp_independent, gp_correlated, idxs_independent, idxs_correlated) constructor
         # directly — still worth guarding since it's public API.
         dec_corr = Decoder(z, Yt; noise = Homoscedastic(), correlate = ResidualCopula())
         @test only(dec_corr.predictor.gps_correlated) !== nothing
@@ -85,7 +85,7 @@ using Test
         @test_throws ArgumentError Decoder(gp_i, nothing, [0, 1], Int[])   # non-positive
         @test_throws ArgumentError Decoder(gp_i, nothing, [2, 1], Int[])   # unsorted
         @test_throws DimensionMismatch Decoder(gp_i, nothing, [1], Int[])   # length mismatch
-        @test_throws "decode must be a subset of the rows of y, got [5]" Decoder(
-            z, Yt; decode = 5, noise = Homoscedastic(), iterations = 5)
+        @test_throws "predict must be a subset of the rows of y, got [5]" Decoder(
+            z, Yt; predict = 5, noise = Homoscedastic(), iterations = 5)
     end
 end

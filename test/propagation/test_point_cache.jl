@@ -41,11 +41,11 @@ const DD = DelayDynamics
         t = range(0, 6π, length = 120)
         y = StateSpaceSet(hcat(sin.(t), cos.(t), sin.(2t)) .+ 0.05 .* randn(rng, 120, 3))
         gp = (; noise = Homoscedastic(), iterations = 5)
-        kw = (; reduce_phase = PCAReducer(pratio = 0.99))
+        kw = (; embedding = (; reduce_phase = PCAReducer(pratio = 0.99)))
         dyn_data = Dynamics(y, 3, 1; kw...,                                             # Joint propagator
-            propagator = PropagatorOptions(; dt = [1, 2], correlate = ResidualCopula(), gp...))
-        dyn_phase = Dynamics(y, 3, 1; prop_space = PhaseSpace(), kw...,
-            propagator = PropagatorOptions(; dt = [1, 2], gp...), decoder = DecoderOptions(;
+            propagator = (; dt = [1, 2], correlate = ResidualCopula(), gp...))
+        dyn_phase = Dynamics(y, 3, 1; space = PhaseSpace(), kw...,
+            propagator = (; dt = [1, 2], gp...), decoder = (;
                 gp...))
         y0 = y[(end - 10):end]
         y0_gap = Matrix{Union{Missing, Float64}}(Matrix(y0))
@@ -93,7 +93,7 @@ const DD = DelayDynamics
         Yt = StateSpaceSet(y[(end - length(z) + 1):end, :])
         zs = ColVecs(Matrix(z)[end:end, :]')
         y_hist = Matrix(Yt)'[:, end:end]
-        fps = Dict(corr => Propagator(z, Yt; prop_mode = DeltaMode(), transform = asinh,
+        fps = Dict(corr => Propagator(z, Yt; mode = DeltaMode(), transform = asinh,
                        correlate = corr, iterations = 5)(zs)
         for corr in (nothing, ResidualCopula()))
         for corr in (nothing, ResidualCopula())

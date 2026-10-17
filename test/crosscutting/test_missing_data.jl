@@ -161,9 +161,9 @@ using AbstractGPs: ColVecs, RowVecs
         z = randn(P, n)
         zsss = StateSpaceSet(permutedims(z))
 
-        prop_full = Propagator(zsss; prop_mode = ValueMode(), dt = [1, 2, 3],
+        prop_full = Propagator(zsss; mode = ValueMode(), dt = [1, 2, 3],
             correlate = nothing, noise = Homoscedastic(), iterations = 5)
-        prop_sub = Propagator(zsss; prop_mode = ValueMode(), dt = [1, 3],
+        prop_sub = Propagator(zsss; mode = ValueMode(), dt = [1, 3],
             correlate = nothing, noise = Homoscedastic(), iterations = 5)
 
         ic_col = z[:, 20]
@@ -185,10 +185,10 @@ using AbstractGPs: ColVecs, RowVecs
         @test all(isnan, Matrix(rand(fp_allnan)))
     end
 
-    @testset "DeltaMode/JointMode (default prop_mode) doesn't crash on a NaN lag" begin
+    @testset "DeltaMode/JointMode (default mode) doesn't crash on a NaN lag" begin
         # DeltaMode/JointMode add a y-offset after the GP call (unlike ValueMode);
         # confirms that extra step doesn't crash, across all 3 aggregators, when an
-        # entire lag is NaN. JointMode is Propagator's own default prop_mode, so this is
+        # entire lag is NaN. JointMode is Propagator's own default mode, so this is
         # reachable with no special setup.
         Random.seed!(13)
         P, D, n = 2, 2, 40
@@ -201,7 +201,7 @@ using AbstractGPs: ColVecs, RowVecs
         Y_hist = hcat(y[:, 20], y[:, 20])
 
         for mode in (DeltaMode(), JointMode())
-            prop = Propagator(zsss, ysss; prop_mode = mode, dt = [1, 2],
+            prop = Propagator(zsss, ysss; mode = mode, dt = [1, 2],
                 noise = Homoscedastic(), iterations = 5)
             fp = prop(ic)
             for agg in (Mixture(), MomentMatching(), Wasserstein())
@@ -226,7 +226,7 @@ using AbstractGPs: ColVecs, RowVecs
         zsss = StateSpaceSet(permutedims(z))
         ysss = StateSpaceSet(permutedims(y))
 
-        prop = Propagator(zsss, ysss; prop_mode = DeltaMode(), dt = [1, 2],
+        prop = Propagator(zsss, ysss; mode = DeltaMode(), dt = [1, 2],
             noise = Homoscedastic(), iterations = 5)
         ic = hcat(z[:, 20], z[:, 19])   # both lags clean
         fp = prop(ic)
@@ -258,7 +258,7 @@ using AbstractGPs: ColVecs, RowVecs
         zsss = StateSpaceSet(permutedims(z))
         ysss = StateSpaceSet(permutedims(y))
 
-        prop_clean = Propagator(zsss, ysss; prop_mode = ValueMode(), dt = 1,
+        prop_clean = Propagator(zsss, ysss; mode = ValueMode(), dt = 1,
             noise = Homoscedastic(), iterations = 5)
 
         # Padding both z and y with NaN at the same appended columns makes the surviving
@@ -268,7 +268,7 @@ using AbstractGPs: ColVecs, RowVecs
         z_pad = hcat(z, fill(NaN, P, 5))
         y_pad = hcat(y, fill(NaN, P, 5))
         prop_padded = Propagator(StateSpaceSet(permutedims(z_pad)),
-            StateSpaceSet(permutedims(y_pad)); prop_mode = ValueMode(), dt = 1,
+            StateSpaceSet(permutedims(y_pad)); mode = ValueMode(), dt = 1,
             noise = Homoscedastic(), iterations = 5)
 
         zq = z[:, 1]
@@ -333,7 +333,7 @@ using AbstractGPs: ColVecs, RowVecs
         emb = Embedding(StateSpaceSet(y), 3, 1;
             reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.95))
         prop = Propagator(
-            emb; prop_mode = ValueMode(), dt = 1, noise = Homoscedastic(), iterations = 5)
+            emb; mode = ValueMode(), dt = 1, noise = Homoscedastic(), iterations = 5)
         dec = Decoder(emb, RowVecs(y); noise = Homoscedastic(), iterations = 5)
         dyn = Dynamics(emb, prop, dec)
         @test (dyn isa Dynamics && dyn.decoder !== nothing)
@@ -365,8 +365,9 @@ using AbstractGPs: ColVecs, RowVecs
         n_vars, N = 2, 60
         y = randn(N, n_vars)
         dyn = Dynamics(
-            StateSpaceSet(y), 3, 1; reduce_phase = PCAReducer(pratio = 0.95),
-            propagator = PropagatorOptions(; dt = 1, noise = Homoscedastic(), iterations = 5))
+            StateSpaceSet(y), 3, 1; embedding = (;
+                reduce_phase = PCAReducer(pratio = 0.95)),
+            propagator = (; dt = 1, noise = Homoscedastic(), iterations = 5))
 
         # dt=1 means Z_buf keeps only the *last* delay-embedded point, so the gap must
         # fall inside the final delay window (the last d*τ raw samples) to contaminate it
@@ -425,8 +426,9 @@ using AbstractGPs: ColVecs, RowVecs
             # surviving lags and only the 3rd — once every lag's history covers the gap
             # — has none left. A check that only ran at IC construction would miss this.
             dyn_multi = Dynamics(
-                StateSpaceSet(y), 3, 1; reduce_phase = PCAReducer(pratio = 0.95),
-                propagator = PropagatorOptions(;
+                StateSpaceSet(y), 3, 1; embedding = (;
+                    reduce_phase = PCAReducer(pratio = 0.95)),
+                propagator = (;
                     dt = [1, 2, 3], noise = Homoscedastic(), iterations = 5))
             sys_multi = DynamicalSystem(dyn_multi, RowVecs(y0_gap))
             step!(sys_multi)

@@ -13,7 +13,7 @@ const DD = DelayDynamics
     emb = Embedding(y, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
     gp_kw = (; noise = Homoscedastic(), iterations = 5)
     prop = Propagator(
-        emb, y; prop_mode = DeltaMode(), extend_phase = false,
+        emb, y; mode = DeltaMode(), extend_phase = false,
         propagate = [1], dt = 1, gp_kw...)
     dyn = Dynamics(emb, prop)
     @test (dyn isa Dynamics && dyn.decoder === nothing)
@@ -107,7 +107,7 @@ const DD = DelayDynamics
     end
 
     @testset "Data-space Dynamics with an extended input: an exogenous row feeds the extended phase" begin
-        prop_ext = Propagator(emb, y; prop_mode = DeltaMode(), extend_phase = true,
+        prop_ext = Propagator(emb, y; mode = DeltaMode(), extend_phase = true,
             propagate = [1], dt = 1, gp_kw...)
         dyn_ext = Dynamics(emb, prop_ext)
         @test (dyn_ext.decoder === nothing &&
@@ -128,7 +128,7 @@ const DD = DelayDynamics
     end
 
     @testset "Phase-space Dynamics" begin
-        prop_z = Propagator(emb; prop_mode = DeltaMode(), dt = 1, gp_kw...)
+        prop_z = Propagator(emb; mode = DeltaMode(), dt = 1, gp_kw...)
         dec = Decoder(emb, y; decode = [1], gp_kw...)
         dyn_z = Dynamics(emb, prop_z, dec)
         @test (dyn_z isa Dynamics && dyn_z.decoder !== nothing)
@@ -145,7 +145,7 @@ const DD = DelayDynamics
     end
 
     @testset "fully modelled rows: yt stays optional and may be short" begin
-        prop_all = Propagator(emb, y; prop_mode = DeltaMode(), extend_phase = false,
+        prop_all = Propagator(emb, y; mode = DeltaMode(), extend_phase = false,
             propagate = 1:2, dt = 1, gp_kw...)
         dyn_all = Dynamics(emb, prop_all)
         yt_short = fill(NaN, 2, 1)

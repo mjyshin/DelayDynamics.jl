@@ -41,7 +41,7 @@ using AbstractGPs: ColVecs
             reduce_phase = PCAReducer(pratio = 0.99))
         for (noise, corr) in zip(noises, corrs)
             propagator = Propagator(
-                emb_t, y_sss; prop_mode = JointMode(), extend_phase = true,
+                emb_t, y_sss; mode = JointMode(), extend_phase = true,
                 propagate = 1:2, dt = 1, noise = noise, correlate = corr, iterations = 5
             )
             dyn = Dynamics(emb_t, propagator)

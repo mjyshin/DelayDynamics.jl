@@ -129,7 +129,7 @@ export Propagator, DeltaMode, ValueMode, JointMode, DataSpace, PhaseSpace
 export Mixture, MomentMatching, Wasserstein
 export Decoder
 export vars_propagated, vars_extended, vars_decoded
-export Dynamics, PropagatorOptions, DecoderOptions
+export Dynamics
 export DelaySolution, EnsembleDelaySolution
 
 # DynamicalSystems and SciML interfaces

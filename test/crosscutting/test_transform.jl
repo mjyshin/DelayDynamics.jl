@@ -10,8 +10,8 @@ const DD = DelayDynamics
 @testset "transform" begin
     Random.seed!(42)
     gp_kw = (; noise = Homoscedastic(), iterations = 5)
-    data_kw = (; propagator = PropagatorOptions(; gp_kw...))
-    phase_kw = (; data_kw..., decoder = DecoderOptions(; gp_kw...))
+    data_kw = (; propagator = (; gp_kw...))
+    phase_kw = (; data_kw..., decoder = (; gp_kw...))
     emb_kw = (; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
 
     # Positive, seasonal, 2-variable data: valid for log and asinh alike
@@ -179,8 +179,8 @@ const DD = DelayDynamics
 
     @testset "Data-space Dynamics (extend_phase = $extend) rollout ≡ hand-transformed" for extend in (false, true)
         # `extend_phase` needs a delay reducer to have anything to prepend
-        kw = extend ? (; reduce_delay = PCAReducer()) : emb_kw
-        opts = (; propagator = PropagatorOptions(; extend_phase = extend, gp_kw...))
+        kw = (; embedding = extend ? (; reduce_delay = PCAReducer()) : emb_kw)
+        opts = (; propagator = (; extend_phase = extend, gp_kw...))
         dyn = Dynamics(y, 3; transform = log, kw..., opts...)
         dyn_u = Dynamics(yu, 3; kw..., opts...)
         @test ((dyn.decoder === nothing &&
@@ -217,13 +217,13 @@ const DD = DelayDynamics
 
     @testset "Phase-space Dynamics rollouts in raw units" begin
         dyn = Dynamics(
-            y, 3; prop_space = PhaseSpace(), transform = log, emb_kw..., phase_kw...)
+            y, 3; space = PhaseSpace(), transform = log, embedding = emb_kw, phase_kw...)
         @test DelayDynamics._transform(dyn) ==
               Embedding(y, 3; transform = log, emb_kw...).encoder.transform
         A = Array(trajectory(DynamicalSystem(dyn, y; trajectories = 3), 5))
         @test size(A, 1) == 2 && all(>(0), A)
-        dyn = Dynamics(y, 3; prop_space = PhaseSpace(), transform = log, emb_kw...,
-            data_kw..., decoder = DecoderOptions(; decode = [2], gp_kw...))
+        dyn = Dynamics(y, 3; space = PhaseSpace(), transform = log, embedding = emb_kw,
+            data_kw..., decoder = (; decode = [2], gp_kw...))
         # unfiltered: z0 drives, the reported rows are `decode = [2]`, raw
         z0 = ColVecs(Matrix(Embedding(y, 3; transform = log, emb_kw...).z)[end:end, :]')
         sys = DynamicalSystem(dyn; z0, filter_phase = false, trajectories = 3)
@@ -276,8 +276,8 @@ const DD = DelayDynamics
         # unbounded, never with `bound = 0`
         Random.seed!(3)
         Z0 = StateSpaceSet(hcat(max.(0, sin.(t)) .+ 0.02 .* rand(N), Y[:, 2]))
-        kw = (; emb_kw...,
-            propagator = PropagatorOptions(; extend_phase = false, prop_mode = DeltaMode(), gp_kw...))
+        kw = (; embedding = emb_kw,
+            propagator = (; extend_phase = false, mode = DeltaMode(), gp_kw...))
         A0 = Array(trajectory(
             DynamicalSystem(Dynamics(Z0, 3; kw...), Z0;
                 trajectories = 50, rng = MersenneTwister(1)),
@@ -311,7 +311,7 @@ const DD = DelayDynamics
         _, v = mean_and_var(fd; rng = MersenneTwister(1), n_samples = 1000)
         S = reduce(hcat, [Vector(rand(MersenneTwister(k), fd)[1]) for k in 1:1000])
         @test Vector(v[1]) ≈ vec(var(Float64.(S); dims = 2)) rtol = 0.2
-        fp = Propagator(emb, y32; prop_mode = ValueMode(), extend_phase = false, gp_kw...)(
+        fp = Propagator(emb, y32; mode = ValueMode(), extend_phase = false, gp_kw...)(
             emb.z[end:end])
         _, vp = mean_and_var(fp, y32; rng = MersenneTwister(1), n_samples = 1000)
         Sp = reduce(hcat, [Vector(rand(MersenneTwister(k), fp, y32)[1]) for k in 1:1000])
@@ -324,7 +324,7 @@ const DD = DelayDynamics
         n = length(z)
         zs = ColVecs(Matrix(z)[end:end, :]')
         for mode in (ValueMode(), DeltaMode(), JointMode())
-            fp = Propagator(emb, y; prop_mode = mode, extend_phase = false, gp_kw...)(zs)
+            fp = Propagator(emb, y; mode = mode, extend_phase = false, gp_kw...)(zs)
             smp = mode isa ValueMode ? rand(fp) :
                   rand(fp, ColVecs(permutedims(Y[end:end, :])))
             @test all(>(0), smp[1])

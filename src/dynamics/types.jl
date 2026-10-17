@@ -146,12 +146,12 @@ const _DECODER_KEYS = (:decode, :correlate, _GP_KEYS...)
 function _check_part_keys(kw::NamedTuple, allowed, box::Symbol, part::String)
     shared = intersect(keys(kw), _SHARED_KEYS)
     isempty(shared) || throw(ArgumentError(
-        "`$box` does not take $(join(shared, ", ")): every part must share it, so set it " *
-        "on `Dynamics` itself"))
+        "`$box` does not take $(join(shared, ", ")): every part must share these keywords, so " *
+        "set them on `Dynamics` itself"))
     bad = setdiff(keys(kw), allowed)
     isempty(bad) || throw(ArgumentError(
-        "`$box` does not take $(join(bad, ", ")); it takes the keywords of `$part` except " *
-        "those `Dynamics` sets: $(join(allowed, ", "))"))
+        "`$box` does not take $(join(bad, ", ")); the `$part` keywords it takes are: " *
+        "$(join(allowed, ", "))"))
     return nothing
 end
 
@@ -176,9 +176,12 @@ and `space`. Each `NamedTuple` holds the other keywords of one part's constructo
 - `decoder`: [`Decoder`](@ref)`(embedding, y; …)` — `decode`, `correlate` and the GP
   settings; `PhaseSpace` only.
 
-Every key is checked before any fit. To give both GP parts the same settings, splat one
-`NamedTuple` into both: `gp = (; iterations = 200); propagator = (; gp..., dt = 7),
-decoder = gp`.
+Every key is checked before any fit. To share GP settings, splat one `NamedTuple` into both:
+
+```julia
+gp = (; iterations = 200)
+Dynamics(y, 3; space = PhaseSpace(), propagator = (; gp..., dt = 7), decoder = gp)
+```
 """
 function Dynamics(
         y::_Target,
@@ -202,7 +205,7 @@ function Dynamics(
 end
 
 function _fit_dynamics(::DataSpace, emb::Embedding, y, propagator, decoder)
-    Dynamics(emb, Propagator(emb, y; space = DataSpace(), propagator...))
+    return Dynamics(emb, Propagator(emb, y; space = DataSpace(), propagator...))
 end
 
 function _fit_dynamics(::PhaseSpace, emb::Embedding, y, propagator, decoder)

@@ -393,7 +393,7 @@ end
             y, 3, 1; kw..., decoder = (; decode = 1))
         @test_throws "`propagator` does not take decode" Dynamics(
             y, 3, 1; kw..., propagator = (; decode = 1))
-        @test_throws "set it on `Dynamics` itself" Dynamics(
+        @test_throws "set them on `Dynamics` itself" Dynamics(
             y, 3, 1; kw..., propagator = (; space = PhaseSpace()))
         @test_throws "`embedding` does not take transform" Dynamics(
             y, 3, 1; embedding = (; transform = log))

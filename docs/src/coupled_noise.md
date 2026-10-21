@@ -124,6 +124,21 @@ The studentized estimate is then pulled toward the pooled `ϵ²` by about
 | 600 | raw | 1.00 | 0.902 |
 | 600 | LOO `1/(1−H)` | 0.97 | 0.907 |
 
+**`ImprovedMLHGP` noise-GP bound and noise minimum.** The targets `|rᵢ|ᵛ` are very noisy
+(coefficient of variation ≈ 0.76 for `v = 1`). Without a bound, the noise GP can reach
+optima with very short lengthscales that follow single residuals, and the start decides which
+optimum it reaches. `l_min` (default 0.5) bounds each noise-GP lengthscale below by `l_min`
+times the median pairwise spacing of the inputs along that input. The noise GP's mean can also
+fall below 0 where the true noise is small; the bare `max(0, ·)` then leaves almost no noise
+(test NLPD ≈ 1e6 in one Williams (1996) case, n = 400). The noise std is therefore at least
+`default_noise_sd_min` (1 %) of the noise GP's global level. Both apply to the noise GPs of
+`ResidualPCA` too. Evidence (held-out NLPD on z-scored data, 4 independent seed sets, smooth,
+correlated and localized noise, n = 100–1000): with the bound, the mean NLPD was not worse
+than without it in any test case, up to 0.66 nats per point better for `ResidualPCA` at
+n = 100. The spread over optimizer starts fell to near 0 for single-output fits and to
+0.01–0.20 nats for `ResidualPCA`. `l_min = 0.25` was worse; `1.0` was better for smooth noise
+but worse for a localized noise feature.
+
 **`MLHGP`.** At a training point, `σ²_{f,i} = [K − KC⁻¹K]ᵢᵢ = Hᵢᵢ·Dᵢᵢ`. So the raw
 `E[rᵢ² + σ²_{f,i}] = Dᵢᵢ` exactly: Kersting et al.'s `g²` already corrects for leverage, and
 the EM loop uses the raw residual. The remaining bias is in the log target. With the raw

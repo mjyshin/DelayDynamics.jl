@@ -33,11 +33,13 @@ end
 # Noise specs are stored as NamedTuples, not as the spec structs
 _spec_params(s::MLHGP) = (kind = :mlhgp, maxiter = s.maxiter, tol = s.tol, refit = s.refit)
 function _spec_params(s::ImprovedMLHGP)
-    (kind = :improved_mlhgp, v = s.v, loo_correct = s.loo_correct)
+    (kind = :improved_mlhgp, v = s.v, loo_correct = s.loo_correct, l_min = s.l_min)
 end
 function _spec_from_params(p::NamedTuple)
     p.kind === :mlhgp && return MLHGP(; p.maxiter, p.tol, p.refit)
-    p.kind === :improved_mlhgp && return ImprovedMLHGP(; p.v, p.loo_correct)
+    # Files written before `l_min` existed were fit without the noise-lengthscale bound
+    p.kind === :improved_mlhgp &&
+        return ImprovedMLHGP(; p.v, p.loo_correct, l_min = get(p, :l_min, 0.0))
     throw(ArgumentError("Unknown noise spec: $(p.kind)"))
 end
 
@@ -68,7 +70,7 @@ function _load_v1_model(kind, T, P, f, prefix)
     kind === :homoscedastic && return _load_leaf(build_post, T, P, f, prefix)
     kind === :mlhgp && return _load_het(MLHGP(), T, P, f, prefix)
     kind === :improved_mlhgp &&
-        return _load_het(ImprovedMLHGP(; v = f["$(prefix)v"]), T, P, f, prefix)
+        return _load_het(ImprovedMLHGP(; v = f["$(prefix)v"], l_min = 0.0), T, P, f, prefix)
     throw(ArgumentError("Unknown GP kind: $kind"))
 end
 

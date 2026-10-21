@@ -351,7 +351,10 @@ using Test
     end
 
     @testset "phase Propagator: default mode is JointMode" begin
-        pp_corr = Propagator(z_sss; correlate = ResidualCopula(), noise = Homoscedastic(), iterations = 5)
+        # A structure check only: a fixed start keeps the 5-iteration fit on these smooth,
+        # near-noise-free data away from collinear residuals, where the copula fit fails
+        pp_corr = Propagator(z_sss; correlate = ResidualCopula(), noise = Homoscedastic(),
+            iterations = 5, init_params = (l = 1.0,))
         @test pp_corr isa JointPropagator{
             <:Any, <:Propagator{<:Any, DeltaMode, DelayDynamics.PhaseOutput}}
         @test isempty(pp_corr.delta.predictor.idxs_independent)

@@ -55,6 +55,40 @@ end
 
 const θ_default = (σ = 1, l = 1, ϵ = 1.0e-1)
 
+# Per-input std of the training inputs (`P × n`); 1 for a constant input
+function _input_scale(X::AbstractMatrix)
+    s = vec(Statistics.std(X; dims = 2))
+    return map(x -> iszero(x) || !isfinite(x) ? one(x) : x, s)
+end
+
+# Lengthscale parameter: free and positive, or bounded below per input by `l_floor`
+# (ParameterHandling's `positive(val, exp, ε)` has the value `exp(u) + ε`). The start is
+# moved above the floor (at least 1.5 × floor) so the inverse transform is defined.
+_lengthscale_param(l0, ::Nothing) = positive(l0)
+function _lengthscale_param(l0, l_floor)
+    fl = convert.(eltype(l0), l_floor)
+    return [positive(max(l0[d], 3fl[d] / 2), exp, fl[d]) for d in eachindex(l0)]
+end
+
+"""
+    _median_spacing(X) -> Vector
+
+Median of `|x_id − x_jd|` over pairs of training inputs, per input `d` (`X` is `P × n`).
+Uses at most 400 evenly spaced points, so the cost stays below 80 000 pairs.
+"""
+function _median_spacing(X::AbstractMatrix)
+    n = size(X, 2)
+    idx = n > 400 ? round.(Int, range(1, n; length = 400)) : (1:n)
+    return [Statistics.median(abs(X[d, i] - X[d, j]) for i in idx for j in idx if i < j)
+            for d in axes(X, 1)]
+end
+
+# Lower bound on the noise-GP lengthscales of an ImprovedMLHGP spec (`nothing` when off)
+function _noise_l_floor(spec::ImprovedMLHGP, X::AbstractMatrix{T}) where {T}
+    # float(T): integer inputs (e.g. a time index) must not round the bound
+    iszero(spec.l_min) ? nothing : float(T)(spec.l_min) .* _median_spacing(X)
+end
+
 function _fit(
         ::Homoscedastic,
         X_raw::_GPInput,
@@ -63,6 +97,7 @@ function _fit(
         kernel::Kernel = SEKernel(),
         jitter::Real = 1.0e-9,
         max_jitter::Real = 1.0e-3,
+        l_floor::Union{Nothing, AbstractVector{<:Real}} = nothing,
         kwargs...
 )
     X_mat = _to_colmajor(X_raw)
@@ -73,14 +108,18 @@ function _fit(
     jitter = T(jitter)
     max_jitter = T(max_jitter)
     _check_kernel_eltype(kernel, X, T)
+    # Without a user `l`, each lengthscale starts at its input's std: for a stationary kernel
+    # this equals standardizing the inputs, so the start does not depend on input units
+    l_user = haskey(init_params, :l)
     init_params = (; θ_default..., init_params...)
     # `l` is one lengthscale for every input dimension, or a length-P vector (ARD)
-    l_init = init_params.l isa Real ? fill(init_params.l, P) : collect(init_params.l)
+    l_init = !l_user ? _input_scale(X_mat) :
+             init_params.l isa Real ? fill(init_params.l, P) : collect(init_params.l)
     length(l_init) == P || throw(DimensionMismatch(
         "init_params.l has length $(length(l_init)); expected a scalar or length $P"))
     init_params = (
         σ = positive(T(init_params.σ)),
-        l = positive(T.(l_init)),
+        l = _lengthscale_param(T.(l_init), l_floor),
         ϵ = positive(T(init_params.ϵ)),
         m = fixed(zero(T))
     )
@@ -243,11 +282,12 @@ function _fit(
 
     # Step 3: GP2 — standard homoscedastic fit on pseudo-targets
     gp_2 = _fit(Homoscedastic(), X, z; init_params = init_params,
-        kernel = kernel, jitter = jitter, max_jitter = max_jitter, kwargs...)
+        kernel = kernel, jitter = jitter, max_jitter = max_jitter,
+        l_floor = _noise_l_floor(spec, X_mat), kwargs...)
 
     # Step 4: heteroscedastic noise at training points
     μ_z = mean(gp_2.ρ(X))
-    ϵ = sqrt.(moment_to_noise_var(μ_z, v, s_v))
+    ϵ = sqrt.(max.(moment_to_noise_var(μ_z, v, s_v), _noise_var_min(gp_2, v, s_v)))
 
     # Step 5: refit signal with diagonal het noise
     θ_f = (gp_1.θ..., ϵ = ϵ)

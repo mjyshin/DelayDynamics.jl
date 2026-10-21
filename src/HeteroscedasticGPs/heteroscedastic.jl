@@ -22,12 +22,32 @@ uses it to back out a noise standard deviation via `σᵛ = s_v · mean(|residua
 correction_factor(v::Int) = sqrt(π) / (2^(v / 2) * gamma((v + 1) / 2))
 
 """
+    default_noise_sd_min
+
+Lower bound on an [`ImprovedMLHGP`](@ref) noise std, as a fraction of the noise GP's global
+level `(s_v · m_z)^(1/v)` (`m_z`, the noise GP's constant mean, is the mean of `|r|ᵛ`). The
+noise GP's mean can fall below 0 where the true noise is small. The bare `max(0, ·)` then
+leaves almost no noise there: the signal refit interpolates those points and the predictive
+density is overconfident (test NLPD ≈ 1e6 in one Williams (1996) benchmark case, n = 400).
+The bound is active only below 1 % of the global level. It also applies to models loaded
+from files written before it existed.
+"""
+const default_noise_sd_min = 0.01
+
+# Minimum noise variance of an ImprovedMLHGP noise GP `noise_gp` (see `default_noise_sd_min`)
+function _noise_var_min(noise_gp, v::Int, s_v::Real)
+    level = max(noise_gp.θ.m * s_v, zero(s_v))^(1 / oftype(s_v, v))
+    return (oftype(s_v, default_noise_sd_min) * level)^2
+end
+
+"""
     moment_to_noise_var(μ_z, v, s_v) -> AbstractVector
 
 Convert a noise-moment GP mean prediction to a noise-variance vector.
 
 Implements `g̃²ᵢ = max(0, μ_zᵢ · s_v)^(2/v)`, where `s_v = correction_factor(v)`.
 The `max(0, ·)` clips non-physical negative predictions (Algorithm 2, Zhang & Ni 2020).
+Callers then apply the lower bound [`default_noise_sd_min`](@ref).
 
 **Do not replace this with a log/exp transform** (as in the original [`MLHGP`](@ref)). The
 [`ImprovedMLHGP`](@ref)'s unbiasedness guarantee relies on fitting the noise GP on raw `|r|^v`

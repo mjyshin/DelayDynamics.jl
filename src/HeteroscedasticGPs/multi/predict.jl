@@ -190,7 +190,8 @@ _pc_model_var(gp::ResidualPCAGP, m, X) = _pc_model_var(first(gp.base.models), m,
 function _pc_model_var(
         base_model::HeteroscedasticGP{T, P, ImprovedMLHGP}, m, X) where {T, P}
     v = base_model.spec.v
-    moment_to_noise_var(mean(m.ρ(X)), v, T(correction_factor(v)))
+    s_v = T(correction_factor(v))
+    max.(moment_to_noise_var(mean(m.ρ(X)), v, s_v), _noise_var_min(m, v, s_v))
 end
 _pc_model_var(::HeteroscedasticGP{T, P, MLHGP}, m, X) where {T, P} = _noise_var(m, X)
 

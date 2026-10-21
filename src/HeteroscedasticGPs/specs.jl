@@ -49,7 +49,7 @@ function MLHGP(; maxiter::Int = 20, tol::Real = 1.0e-4, refit::Int = 2)
 end
 
 """
-    ImprovedMLHGP(; v=1, loo_correct=true)
+    ImprovedMLHGP(; v=1, loo_correct=true, l_min=0.5)
 
 Zhang & Ni (2020) improved most-likely heteroscedastic GP:
 
@@ -57,9 +57,12 @@ Zhang & Ni (2020) improved most-likely heteroscedastic GP:
 2. Form pseudo-targets `zᵢ = |rᵢ|ᵛ` from the residual `rᵢ = yᵢ − μ_1(xᵢ)`. If
    `loo_correct=true` (default), `r` is first studentized, `rᵢ/√(1−Hᵢᵢ)` (see
    [`_hat_diag`](@ref)/[`_studentize_residual`](@ref)).
-3. Fit a homoscedastic noise GP `gp_2` on `(X, z)`, the absolute `v`-th moment.
-4. Recover per-point noise stds `ϵᵢ = (max(0, μ_2(xᵢ)) · s_v)^(1/v)`
-   ([`moment_to_noise_var`](@ref)).
+3. Fit a homoscedastic noise GP `gp_2` on `(X, z)`, the absolute `v`-th moment. Each of its
+   lengthscales is at least `l_min` times the median pairwise spacing of the training inputs
+   along that input.
+4. Recover per-point noise stds `ϵᵢ = (μ_2(xᵢ) · s_v)^(1/v)`
+   ([`moment_to_noise_var`](@ref)), at least [`default_noise_sd_min`](@ref) times the noise
+   GP's global level.
 5. Refit the signal GP with the recovered diagonal noise.
 
 `v=1` (default) uses absolute deviations, `v=2` variance moments.
@@ -70,14 +73,28 @@ the raw `rᵢ` has variance `ϵ²(1−Hᵢᵢ)`, not `ϵ²`. The studentized res
 Zhang & Ni (2020) do not correct for this. On synthetic data with `N=100` it moves 90%
 held-out coverage from 0.888 to 0.900. Pass `loo_correct=false` for the paper's raw
 residual. See `docs/src/coupled_noise.md` §4 for the derivation and its limits.
+
+`l_min` (≥ 0; `0` turns it off): the targets `|rᵢ|ᵛ` are very noisy (coefficient of
+variation ≈ 0.76 for `v = 1`), and without a bound the noise GP can reach optima with very
+short lengthscales that follow single residuals. Which optimum it reaches then depends on the
+start. The bound removes them. In tests on multi-input data (n = 100–1000), `0.5` gave a
+held-out log score on average not worse than no bound in every test case, and it removed
+most of the start dependence; `0.25` was worse; `1.0` was better when the noise varies
+smoothly but worse for a localized noise feature. Lower it if the noise can change within
+half a typical input spacing. If at least half the pairs of inputs share a value along an
+input, the median spacing is 0 and that input has no bound. The same bound applies to the
+noise GPs of [`ResidualPCA`](@ref).
 """
 struct ImprovedMLHGP <: AbstractNoiseModel
     v::Int
     loo_correct::Bool
+    l_min::Float64
 end
-function ImprovedMLHGP(; v::Int = 1, loo_correct::Bool = true)
+function ImprovedMLHGP(; v::Int = 1, loo_correct::Bool = true, l_min::Real = 0.5)
     v > 0 || throw(ArgumentError("absolute-moment order v must be positive, got $v"))
-    ImprovedMLHGP(v, loo_correct)
+    (isfinite(l_min) && l_min >= 0) ||
+        throw(ArgumentError("l_min must be finite and ≥ 0, got $l_min"))
+    ImprovedMLHGP(v, loo_correct, Float64(l_min))
 end
 
 ## Multi-output coupling — how multiple outputs share structure ##

@@ -128,4 +128,15 @@ using DelayDynamics.HeteroscedasticGPs: _point_dist   # private; imported for te
             @test cov(g2(xg)) ≈ cov(g(xg))
         end
     end
+
+    @testset "PC noise GPs respect the ImprovedMLHGP lengthscale bound" begin
+        HG = DelayDynamics.HeteroscedasticGPs
+        rng = Xoshiro(11)
+        Xp = randn(rng, 3, 80)
+        Yp = vcat(sin.(Xp[1:1, :]), Xp[2:2, :] .^ 2) .+ 0.1 .* randn(rng, 2, 80)
+        gp = fit(ResidualPCAGP, ColVecs(Xp), ColVecs(Yp))
+        for m in gp.pcs
+            @test all(m.θ.l .≥ 0.5 .* HG._median_spacing(m.X) .- 1e-10)
+        end
+    end
 end

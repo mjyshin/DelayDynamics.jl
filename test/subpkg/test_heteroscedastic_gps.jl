@@ -1,5 +1,6 @@
 using DelayDynamics
 using DelayDynamics: AbstractPredictiveGP
+using Distributions: logpdf
 using Random
 using Test
 using AbstractGPs: SEKernel, ColVecs, RowVecs, marginals
@@ -255,7 +256,7 @@ using StatsBase: mean_and_var
         fixtures = joinpath(@__DIR__, "fixtures")
         gp = load_gp(joinpath(fixtures, "gp_v1_residual_pca.jld2"))
         @test gp isa ResidualPCAGP
-        @test all(m -> m isa HeteroscedasticGP && m.spec == ImprovedMLHGP(), gp.base.models)
+        @test all(m -> m isa HeteroscedasticGP && m.spec == ImprovedMLHGP(l_min = 0), gp.base.models)  # format-1 files were fit without the noise bound
         Xq = readdlm(joinpath(fixtures, "gp_v1_residual_pca_xq.csv"), ',')
         ref = readdlm(joinpath(fixtures, "gp_v1_residual_pca_ref.csv"), ',')
         μ, σ² = mean_and_var(gp(Xq))
@@ -272,4 +273,48 @@ end
         HomoscedasticGP, ColVecs(X), y; iterations = 1)
     @test_logs (:warn, r"maxiter = 1 without converging") match_mode=:any fit(
         HeteroscedasticGP, ColVecs(X), y; noise = MLHGP(maxiter = 1, tol = 0.0))
+end
+
+@testset "ImprovedMLHGP noise-GP bound and noise minimum" begin
+    HG = DelayDynamics.HeteroscedasticGPs
+    @test ImprovedMLHGP().l_min == 0.5
+    @test_throws ArgumentError ImprovedMLHGP(l_min = -0.1)
+    @test_throws ArgumentError ImprovedMLHGP(l_min = Inf)
+    rng0 = Xoshiro(1)
+    X = randn(rng0, 2, 60)
+    y = sin.(X[1, :]) .+ 0.3 .* X[2, :] .+ (0.05 .+ 0.2 .* abs.(X[1, :])) .* randn(rng0, 60)
+    # Each noise-GP lengthscale respects the bound; l_min = 0 leaves it free
+    gp_b = fit(HeteroscedasticGP, ColVecs(X), y)
+    @test all(gp_b.noise.θ.l .≥ 0.5 .* HG._median_spacing(X) .- 1e-10)
+    gp_0 = fit(HeteroscedasticGP, ColVecs(X), y; noise = ImprovedMLHGP(l_min = 0))
+    @test gp_0.spec.l_min == 0
+    @test HG._noise_l_floor(ImprovedMLHGP(l_min = 0), X) === nothing
+    # Integer inputs (e.g. a time index) fit: the bound is computed in floating point
+    t = reshape(collect(1:40), 1, :)
+    gp_t = fit(HeteroscedasticGP, ColVecs(t), sin.(vec(t) ./ 6) .+ 0.1 .* randn(rng0, 40))
+    @test all(gp_t.noise.θ.l .≥ 0.5 .* HG._median_spacing(t) .- 1e-10)
+    # Default start = per-input std (equivalent to standardized inputs): rescaling an
+    # input rescales its fitted lengthscale and leaves the predictions unchanged
+    Xs = X .* [1000.0, 0.001]
+    g1 = fit(HomoscedasticGP, ColVecs(X), y)
+    g2 = fit(HomoscedasticGP, ColVecs(Xs), y)
+    @test g2.θ.l ≈ g1.θ.l .* [1000.0, 0.001] rtol = 1e-3
+    @test mean(g2(ColVecs(Xs[:, 1:5]))) ≈ mean(g1(ColVecs(X[:, 1:5]))) rtol = 1e-4
+    # Williams (1996) benchmark, n = 400: tiny noise (sd ≥ 0.01) made the bare max(0, ·)
+    # give ~zero predictive noise (test NLPD ≈ 1e6). The minimum keeps it finite.
+    rng = Xoshiro(3)
+    xw = π .* rand(rng, 1400)
+    yw = sin.(2.5xw) .* sin.(1.5xw) .+
+         (0.01 .+ 0.25(1 .- sin.(2.5xw)) .^ 2) .* randn(rng, 1400)
+    gw = fit(HeteroscedasticGP, reshape(xw[1:400], 1, :) |> ColVecs, yw[1:400];
+        kernel = Matern52Kernel())
+    μw, vw = mean_and_var(gw(ColVecs(reshape(xw[401:end], 1, :))))
+    @test -mean(logpdf.(Normal.(μw, sqrt.(vw)), yw[401:end])) < 10
+    lvl = gw.noise.θ.m * HG.correction_factor(1)
+    @test minimum(HG._noise_var(gw, ColVecs(reshape(xw[401:end], 1, :)))) ≥
+          (HG.default_noise_sd_min * lvl)^2 * (1 - 1e-8)
+    # Saved specs keep l_min; files without it load with l_min = 0
+    @test HG._spec_from_params(HG._spec_params(ImprovedMLHGP(l_min = 0.3))).l_min == 0.3
+    @test HG._spec_from_params((kind = :improved_mlhgp, v = 1, loo_correct = true)).l_min ==
+          0
 end

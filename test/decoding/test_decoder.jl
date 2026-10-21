@@ -56,7 +56,9 @@ using Test
 
         σ2 = var(fd)
         @test dimension(σ2) == n_vars
-        @test all(Matrix(σ2) .> 0)
+        # ≥ 0, not > 0: a homoscedastic fit on near-deterministic data can reach ϵ ≈ 0, so the
+        # variance at a training input can be 0
+        @test all(x -> isfinite(x) && x ≥ 0, Matrix(σ2))
 
         σ = std(fd)
         @test Matrix(σ) ≈ sqrt.(Matrix(σ2))

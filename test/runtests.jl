@@ -37,7 +37,7 @@ const GROUPS = [
     "Integration" => [
         "crosscutting/test_transform.jl", "crosscutting/test_seasonal.jl",
         "crosscutting/test_float32.jl", "crosscutting/test_missing_data.jl",
-        "crosscutting/test_logging.jl"]
+        "crosscutting/test_logging.jl", "crosscutting/test_threads.jl"]
 ]
 
 const GROUP = get(ENV, "GROUP", "Core")

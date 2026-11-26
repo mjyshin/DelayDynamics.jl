@@ -158,7 +158,7 @@ using Test
         end
     end
 
-    @testset "EnsembleThreads: opt-in, same results as EnsembleSerial" begin
+    @testset "EnsembleThreads: opt-in" begin
         dyn_t = Dynamics(StateSpaceSet(y), 3, 1;
             embedding = (; reduce_phase = PCAReducer(pratio = 0.99)),
             propagator = (; dt = 1, noise = Homoscedastic(), iterations = 5))
@@ -166,34 +166,5 @@ using Test
         @test sys.ensemble isa EnsembleSerial
         @test_throws ArgumentError DynamicalSystem(dyn_t, StateSpaceSet(y);
             ensemble = DelayDynamics.SciMLBase.EnsembleDistributed())
-
-        # Bitwise equality across thread counts needs threads, so run it with 2 of them.
-        # 300 trajectories give two prediction batches (_POINT_BATCH = 256).
-        script = """
-        using DelayDynamics, LinearAlgebra, Random
-        BLAS.set_num_threads(1)
-        Threads.nthreads() == 2 || exit(2)
-        t = range(0, 4π, length = 100)
-        y = StateSpaceSet(hcat(sin.(t), cos.(t)) .+ 0.05 .* randn(Xoshiro(1), 100, 2))
-        gp = (; noise = Homoscedastic(), iterations = 5)
-        dyn = Dynamics(y, 3, 1; embedding = (; reduce_phase = PCAReducer(pratio = 0.99)),
-            propagator = (; dt = 1, correlate = ResidualCopula(), gp...))
-        dyn_p = Dynamics(y, 3, 1; embedding = (; reduce_phase = PCAReducer(pratio = 0.99)),
-            space = PhaseSpace(), propagator = (; dt = 1, gp...),
-            decoder = (; gp...))
-        same = map((dyn, dyn_p)) do d
-            sys = DynamicalSystem(d, y; trajectories = 300)
-            function run(alg)
-                sys.ensemble = alg
-                reinit!(sys; rng = Xoshiro(7))
-                step!(sys, 3)
-                return deepcopy(current_state(sys))
-            end
-            run(EnsembleSerial()) == run(EnsembleThreads())
-        end
-        exit(all(same) ? 0 : 1)
-        """
-        cmd = `$(Base.julia_cmd()) --threads=2 --project=$(Base.active_project()) -e $script`
-        @test success(pipeline(cmd; stderr = stdout))
     end
 end

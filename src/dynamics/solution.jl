@@ -106,7 +106,7 @@ sol(t)              # (; y, z, t): StateSpaceSets of every trajectory's point at
 sol(ts)             # EnsembleDelaySolution on the saved times `ts` (a range with the saved step)
 Array(sol; var=:y)  # dims × time × trajectory array of `y` (or `:z`)
 mean(sol), median(sol), var(sol), std(sol), quantile(sol, q)   # DelaySolution
-plot(sol; var=:y)   # median, quantile ribbons, samples (needs Plots.jl)
+plot(sol, :y)       # median, quantile ribbons, samples (needs Plots.jl)
 ```
 
 `sol.u[k]` copies trajectory `k` out of the dims × time × trajectory arrays the rollout

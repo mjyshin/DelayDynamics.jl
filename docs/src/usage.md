@@ -212,8 +212,8 @@ keywords pass through.
 ```julia
 using Plots
 plot(sol)                                  # y: median and 50%/90% quantile bands
-plot(sol; var=:z, idxs=(1, 2), samp=20)    # phase coordinates, with 20 trajectories
-plot(sol; sig=0.9, transform=exp)          # one band, on a transformed scale
+plot(sol, :z; idxs=(1, 2), samples=20)     # phase coordinates, with 20 trajectories
+plot(sol; intervals=0.9, transform=exp)    # one band, on a transformed scale
 plot(emb; idxs=1)                          # z₁ against t, last sample at t = 0
 plot(emb; idxs=(1, 2), tgrad=:viridis)     # 2D phase path, coloured by t
 plot(emb; tgrad=true, talpha=true)         # 3D phase path, coloured and faded by t
@@ -222,17 +222,16 @@ plot(emb; idxs=(1, 2), tarrow=0.1)         # 2D phase path, arrowheads on 10% of
 
 | Keyword | `plot(sol)` | `plot(emb)` |
 |:--|:--|:--|
-| `var` | `:y` (data) or `:z` (phase) | |
 | `idxs` | variables to plot (default all) | 1, 2 or 3 phase coordinates |
 | `t0` | time of the first saved step | time of the last sample |
-| `sig` | quantile band levels, default `(0.5, 0.9)` | |
-| `samp` | number of trajectories to draw | |
+| `intervals` | coverages of the quantile bands, default `(0.5, 0.9)` | |
+| `samples` | number of trajectories to draw | |
 | `transform` | map applied to each trajectory before the quantiles | |
 | `tgrad` | | colour by time; `true` or a gradient |
 | `talpha` | | fade from transparent to opaque in time |
 | `tarrow` | | share of segments with an arrowhead in the direction of time (2D or 3D); `true` is all, or a number from 0 to 1 |
 
-A forecast starts at `t = 0`, so with the same `t0`, `plot!(sol; var=:z)` continues
+A forecast starts at `t = 0`, so with the same `t0`, `plot!(sol, :z)` continues
 `plot(emb; idxs=1)`. Overlay observed data with `plot!`. For pair plots of the embedding,
 use StatsPlots.jl:
 

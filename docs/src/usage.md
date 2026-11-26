@@ -204,6 +204,25 @@ prob_ens = EnsembleProblem(prob_disc)
 sol = solve(prob_ens; trajectories=n_traj)
 ```
 
+## Fewer trajectories: quasi-Monte Carlo
+
+By default each trajectory draws independent random numbers. With a randomized
+quasi-Monte Carlo `sampler` from QuasiMonteCarlo.jl, trajectory `k` takes its draws from
+point `k` of a randomized point set, which covers the draws more evenly. Forecast bands then
+reach a given accuracy with fewer trajectories, most of all at short horizons. Use a
+power-of-2 number of trajectories.
+
+```julia
+using QuasiMonteCarlo
+sampler = SobolSample(R = OwenScramble(base = 2, pad = 32, rng = Xoshiro(1)))
+sys = DynamicalSystem(dyn, y; sampler)
+sol = trajectory(sys, h; trajectories = 1024)
+sol = solve(prob_ens; trajectories = 1024, sampler)
+```
+
+The sampler's `rng` sets the randomization, and `rng` sets the rest; seed both to replay a
+rollout. `step!` without `trajectory` draws independently.
+
 ## Plotting
 
 With Plots.jl loaded, `plot` draws a solution or an embedding. All other Plots

@@ -223,6 +223,20 @@ sol = solve(prob_ens; trajectories = 1024, sampler)
 The sampler's `rng` sets the randomization, and `rng` sets the rest; seed both to replay a
 rollout. `step!` without `trajectory` draws independently.
 
+With `save_predictive = true`, each trajectory also keeps the Normals it draws each forecast
+row from at each step. `quantile`, `median`, `wis` and `plot` then take the bands of `y` from
+the mixture of these over trajectories: exact at the first step, and with fewer trajectories
+for a given accuracy later. It combines with a `sampler`. `mean`, `var` and the bands of `z`
+still use the trajectories' values. It stores components × forecast rows × saved times ×
+trajectories means and standard deviations (about 12 MB for 2048 trajectories, 20 steps,
+3 rows and 6 components), so use it with the smaller trajectory counts it allows.
+
+```julia
+sol = trajectory(sys, h; trajectories = 256, save_predictive = true)
+quantile(sol, 0.05)
+wis(y_true, sol; transform = exp)   # score on the exp scale (the transform must be monotone)
+```
+
 ## Plotting
 
 With Plots.jl loaded, `plot` draws a solution or an embedding. All other Plots

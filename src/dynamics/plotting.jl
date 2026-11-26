@@ -18,7 +18,7 @@ plot(sol, var=:y; idxs=nothing, t0=0, intervals=(0.5, 0.9), samples=false,
 - `idxs`: variables to plot. Under `:y`, entries of `sol.save_idxs` (default all); under `:z`, phase coordinates (default all).
 - `t0`: offset added to the time axis; the solution is drawn at `t0 .+ sol.t`. `solve` already
   returns `sol.t` in `tspan` time.
-- `intervals`: coverages of the central intervals drawn as nested quantile ribbons around a median line; `true` uses the default `(0.5, 0.9)`, `()` draws the median only, `false` neither.
+- `intervals`: coverages of the central intervals drawn as nested quantile ribbons around a median line; `true` uses the default `(0.5, 0.9)`, `()` draws the median only, `false` neither. Under `:y`, the quantiles come from a recorded predictive where `sol` has one (see `trajectory`'s `save_predictive`); `transform` must then be monotone.
 - `samples`: number of trajectories drawn as thin lines, taken from the start of the ensemble; `true` draws all, `false` none.
 - `transform`: elementwise map applied to every trajectory before the median and quantiles are taken. Solutions are already in raw units (see `Embedding`'s `transform`), so this is for display only, e.g. `log10`.
 
@@ -37,6 +37,10 @@ one-trajectory ensemble.
     L = intervals === false ? Float64[] : sort!(Float64[intervals...]; rev = true)
     qs = [0.5; (1 .- L) ./ 2; (1 .+ L) ./ 2]
     nL = length(L)
+    # Quantiles from a recorded predictive, at the ascending levels `τ`, in `qs` order
+    τ = sort(unique(qs))
+    Qy = var === :y && sol.predictive !== nothing && intervals !== false ?
+         _map_quantiles(transform, _y_quantiles(sol, τ))[:, :, indexin(qs, τ)] : nothing
 
     xguide --> "\$t\$"
     yguide --> "\$\\mathbf{$var}(t)\$"
@@ -55,7 +59,9 @@ one-trajectory ensemble.
         end
         intervals === false && continue
         # n_t × length(qs); one sort per time step
-        Q = stack(quantile(view(Y, j, :), qs) for j in axes(Y, 1); dims = 1)
+        Q = Qy === nothing ?
+            stack(quantile(view(Y, j, :), qs) for j in axes(Y, 1); dims = 1) :
+            Qy[r, :, :]
         m = Q[:, 1]
         for i in 1:nL
             @series begin

@@ -43,37 +43,53 @@ end
 
 """
     wis(x_true, x̂[, var]; intervals=(0.1:0.1:0.9..., 0.95, 0.98)) -> StateSpaceSet
+    wis(x_true, sol::EnsembleDelaySolution[, var]; intervals=…, transform=identity)
 
-WIS of the ensemble forecast `x̂` at each time and variable, from its sample median and the
-sample quantiles of the central intervals with coverages `intervals` (`()` scores the median
+WIS of the ensemble forecast `x̂` at each time and variable, from its median and the
+quantiles of the central intervals with coverages `intervals` (`()` scores the median
 alone, as the absolute error). `x_true` is any `_Input` in T × Do orientation (preferably a
 `StateSpaceSet{Do}` of length T), and can be shorter than the forecast horizon.
 
 `x̂` is one of:
-  - an [`EnsembleDelaySolution`](@ref), scored on `var` (`:y`, the default, or `:z`)
-  - `Array(sol; var=:y)` (D × n_t × n_traj array)
-  - a transformed copy:
-
-    y = Array(sol)
-    y[2, :, :] .= exp.(y[2, :, :])
-    wis(x_true, y)
+  - an [`EnsembleDelaySolution`](@ref), scored on `var` (`:y`, the default, or `:z`) after
+    the elementwise `transform` (for example `exp` to score on the scale of the data before
+    a log). Its `y` quantiles come from its recorded predictive where it has one
+    (`save_predictive = true`; then `transform` must be monotone), else from its values.
+  - `Array(sol; var=:y)` (D × n_t × n_traj array), or a transformed copy of it.
 
 Returns a `StateSpaceSet{Do}` of length T (each row: WIS scores for all variables).
 """
 function wis(x_true::_Input, x̂::AbstractArray{<:Real, 3}; intervals = DEFAULT_INTERVALS)
-    x, τ = _wis_to_sss(x_true), _wis_levels(intervals)
-    Do = length(first(x))
-    size(x̂, 1) == Do ||
-        throw(DimensionMismatch("x̂ dim 1 (D=$(size(x̂,1))) ≠ Do=$Do from x_true"))
-    size(x̂, 2) >= length(x) ||
-        throw(DimensionMismatch("x̂ has $(size(x̂,2)) time steps but x_true has $(length(x))"))
-    return StateSpaceSet([wis(x[t][v], quantile(view(x̂, v, t, :), τ), τ)
-                          for t in eachindex(x), v in 1:Do])
+    τ = _wis_levels(intervals)
+    Q = Array{float(eltype(x̂))}(undef, size(x̂, 1), size(x̂, 2), length(τ))
+    for t in axes(x̂, 2), v in axes(x̂, 1)
+
+        Q[v, t, :] .= quantile(view(x̂, v, t, :), τ)
+    end
+    return _wis_quantiles(x_true, Q, τ)
 end
 
-function wis(x_true::_Input, x̂::EnsembleDelaySolution, var::Symbol = :y; kwargs...)
+function wis(x_true::_Input, x̂::EnsembleDelaySolution, var::Symbol = :y;
+        intervals = DEFAULT_INTERVALS, transform = identity)
     var in (:y, :z) || throw(ArgumentError("var must be :y or :z, got :$var"))
-    wis(x_true, var === :y ? _ydata(x̂) : _zdata(x̂); kwargs...)
+    if var === :y && x̂.predictive !== nothing
+        τ = _wis_levels(intervals)
+        return _wis_quantiles(x_true, _map_quantiles(transform, _y_quantiles(x̂, τ)), τ)
+    end
+    A = var === :y ? _ydata(x̂) : _zdata(x̂)
+    return wis(x_true, transform === identity ? A : transform.(A); intervals)
+end
+
+# WIS from the quantiles `Q` (variables × times × levels `τ`)
+function _wis_quantiles(x_true, Q::AbstractArray{<:Real, 3}, τ)
+    x = _wis_to_sss(x_true)
+    Do = length(first(x))
+    size(Q, 1) == Do ||
+        throw(DimensionMismatch("x̂ dim 1 (D=$(size(Q, 1))) ≠ Do=$Do from x_true"))
+    size(Q, 2) >= length(x) ||
+        throw(DimensionMismatch("x̂ has $(size(Q, 2)) time steps but x_true has $(length(x))"))
+    return StateSpaceSet([wis(x[t][v], view(Q, v, t, :), τ)
+                          for t in eachindex(x), v in 1:Do])
 end
 
 """

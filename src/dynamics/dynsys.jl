@@ -615,7 +615,8 @@ end
 
 """
     trajectory(sys::DelayDynamicalSystem, horizon::Integer; trajectories=length(sys),
-               saveat=0:horizon, ensemble=sys.ensemble) -> EnsembleDelaySolution
+               saveat=0:horizon, ensemble=sys.ensemble, save_predictive=false)
+        -> EnsembleDelaySolution
 
 Roll out `horizon` discrete steps starting from the IC. If `trajectories` differs
 from `length(sys)`, the function first reinitializes the system to that many
@@ -634,13 +635,24 @@ last element is `horizon` (true for the default `saveat=0:horizon`).
 
 Under `sys.sampler`, each call draws a fresh randomized point set, after a pilot rollout of
 up to 8 trajectories that counts the draws per trajectory.
+
+`save_predictive = true` also saves each trajectory's one-step predictive at each saved time
+after `0`: the Normals it draws its forecast rows of `y` from (the `Mixture` candidates, one
+aggregate Normal, or the decoder's Normal in phase space). `quantile`, `median`, `wis` and
+`plot` then take a row's quantiles from the mixture of these predictives over trajectories,
+which is exact at the first step and needs fewer trajectories than the values for a given
+accuracy. `mean`, `var` and the `z` rows still use the values. A row that `yt` sets at a
+step keeps its value there. The memory is components × rows × saved times × trajectories,
+twice, and each quantile of a time and row costs time in proportion to trajectories ×
+components.
 """
 function trajectory(
         sys::DelayDynamicalSystem,
         horizon::Integer;
         trajectories::Int = length(sys),
         saveat = 0:horizon,
-        ensemble::SciMLBase.EnsembleAlgorithm = sys.ensemble
+        ensemble::SciMLBase.EnsembleAlgorithm = sys.ensemble,
+        save_predictive::Bool = false
 )
     horizon ≥ 0 || throw(ArgumentError("horizon must be non-negative, got $horizon"))
     sys.ensemble = _check_ensemble(ensemble)
@@ -648,6 +660,7 @@ function trajectory(
     _check_saveat(saveat, horizon)
     reinit!(sys; trajectories = trajectories)
     _apply_sampler!(sys, sys.sampler, horizon)
+    save_predictive && _enable_predictive!(sys)
     return _rollout!(sys, horizon, saveat)
 end
 
@@ -719,6 +732,7 @@ function _rollout!(
         end
     end
 
+    pred = _predictive_arrays(sys, n_save)
     for t in 1:horizon
         step!(sys)
         if t ∈ saveset
@@ -727,11 +741,13 @@ function _rollout!(
                 y_arr[:, save_idx, k] .= sys.u[k].Y_buf[:, end]
                 z_arr[:, save_idx, k] .= sys.u[k].Z_buf[(end - P + 1):end, end]
             end
+            _save_predictive!(pred, sys, save_idx)
         end
     end
 
     _inverse!(y_arr, _transform(dynamics), 1:Di)   # u → raw y, once per rollout
-    return EnsembleDelaySolution(y_arr, z_arr, saveat, collect(1:Di))
+    return EnsembleDelaySolution(y_arr, z_arr, saveat, collect(1:Di), 0.0, true,
+        _predictive(pred, sys, collect(1:Di)))
 end
 
 # `sys.u[k]` holds `Y_buf` (filtered) or `y_last` (unfiltered), fixed by `filter_phase`
@@ -760,6 +776,7 @@ function _rollout!(
         end
     end
 
+    pred = _predictive_arrays(sys, n_save)
     for t in 1:horizon
         step!(sys)
         if t ∈ saveset
@@ -768,9 +785,53 @@ function _rollout!(
                 y_arr[:, save_idx, k] .= filtered ? sys.u[k].Y_buf[:, end] : sys.u[k].y_last
                 z_arr[:, save_idx, k] .= sys.u[k].Z_buf[(end - P + 1):end, end]
             end
+            _save_predictive!(pred, sys, save_idx)
         end
     end
 
     _inverse!(y_arr, _transform(dynamics), idxs)   # u → raw y, once per rollout
-    return EnsembleDelaySolution(y_arr, z_arr, saveat, idxs)
+    return EnsembleDelaySolution(y_arr, z_arr, saveat, idxs, 0.0, true,
+        _predictive(pred, sys, idxs))
+end
+
+## Predictive recording ##
+
+# The data rows a step records a predictive for, and the most components it records
+function _predictive_layout(dyn::_DataDynamics, aggregator)
+    prop = _untransformed(dyn.propagator)
+    return idxs_predicted(prop), _n_components(prop, aggregator)
+end
+_predictive_layout(dyn::_PhaseDynamics, aggregator) = (idxs_predicted(dyn.decoder), 1)
+
+function _enable_predictive!(sys::DelayDynamicalSystem)
+    rows, C = _predictive_layout(sys.f, sys.p[1].aggregator)
+    F = eltype_of(sys.f)
+    for p in sys.p
+        p.cache.predictive = (fill(F(NaN), length(rows), C), fill(F(NaN), length(rows), C))
+    end
+    return sys
+end
+
+# Components × rows × saved times × trajectories, for the means and the sds
+function _predictive_arrays(sys::DelayDynamicalSystem, n_save::Int)
+    buf = sys.p[1].cache.predictive
+    buf === nothing && return nothing
+    R, C = size(buf[1])
+    return ntuple(_ -> fill(eltype(buf[1])(NaN), C, R, n_save, length(sys)), 2)
+end
+
+_save_predictive!(::Nothing, ::DelayDynamicalSystem, ::Int) = nothing
+function _save_predictive!(arrays, sys::DelayDynamicalSystem, j::Int)
+    for (k, p) in enumerate(sys.p), (A, B) in zip(arrays, p.cache.predictive)
+
+        A[:, :, j, k] .= permutedims(B)
+    end
+end
+
+# `y_rows`: the data rows of the solution's `y`
+_predictive(::Nothing, ::DelayDynamicalSystem, ::Vector{Int}) = nothing
+function _predictive(arrays, sys::DelayDynamicalSystem, y_rows::Vector{Int})
+    rows = first(_predictive_layout(sys.f, sys.p[1].aggregator))
+    _Predictive(arrays..., [findfirst(==(r), y_rows) for r in rows], collect(rows),
+        _transform(sys.f))
 end

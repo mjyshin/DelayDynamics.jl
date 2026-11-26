@@ -112,17 +112,41 @@ plot(sol, :y)       # median, quantile ribbons, samples (needs Plots.jl)
 `sol.u[k]` copies trajectory `k` out of the dims × time × trajectory arrays the rollout
 writes, so a rollout pays for no per-trajectory containers.
 """
-struct EnsembleDelaySolution{T, D, P, R, Ay, Az} <: AbstractDelaySolution
+struct EnsembleDelaySolution{T, D, P, R, Ay, Az, Pr} <: AbstractDelaySolution
     u::_Trajectories{T, D, P, R, Ay, Az}
     t::R
     save_idxs::Vector{Int}
     elapsedTime::Float64
     converged::Bool
+    predictive::Pr
+end
+
+"""
+    _Predictive
+
+Each trajectory's one-step predictive at each saved time, recorded by
+`trajectory(…; save_predictive = true)`, for the rows `pos` of `y` (data rows `idxs`):
+Normal components with means `μ` and sds `σ`, in transformed units `u`
+(components × rows × saved times × trajectories; `NaN` past a trajectory's components and
+at times with none). `transform` maps quantiles to raw units.
+"""
+struct _Predictive{T, A <: AbstractArray{T, 4}, Tr}
+    μ::A
+    σ::A
+    pos::Vector{Int}
+    idxs::Vector{Int}
+    transform::Tr
+end
+
+_saved_times(::Nothing, i) = nothing
+function _saved_times(pr::_Predictive, i)
+    sub(A) = i isa AbstractRange ? view(A, :, :, i, :) : A[:, :, i, :]
+    _Predictive(sub(pr.μ), sub(pr.σ), pr.pos, pr.idxs, pr.transform)
 end
 
 function EnsembleDelaySolution(Y::AbstractArray{T, 3}, Z::AbstractArray{T, 3}, t,
         save_idxs::AbstractVector{Int}, elapsed::Real = 0.0,
-        converged::Bool = true) where {T <: AbstractFloat}
+        converged::Bool = true, predictive = nothing) where {T <: AbstractFloat}
     size(Y, 2) == size(Z, 2) == length(t) || throw(DimensionMismatch(
         "Y, Z and t have $(size(Y, 2)), $(size(Z, 2)) and $(length(t)) time points"))
     size(Y, 3) == size(Z, 3) || throw(DimensionMismatch(
@@ -132,7 +156,7 @@ function EnsembleDelaySolution(Y::AbstractArray{T, 3}, Z::AbstractArray{T, 3}, t
     rows = Vector{Int}(save_idxs)
     u = _Trajectories{T, size(Y, 1), size(Z, 1), typeof(t), typeof(Y), typeof(Z)}(
         Y, Z, t, rows)
-    return EnsembleDelaySolution(u, t, rows, Float64(elapsed), converged)
+    return EnsembleDelaySolution(u, t, rows, Float64(elapsed), converged, predictive)
 end
 
 Base.eltype(::EnsembleDelaySolution{T}) where {T} = T
@@ -163,7 +187,8 @@ function (sol::EnsembleDelaySolution)(ts::AbstractRange)
     Y, Z = _ydata(sol), _zdata(sol)
     sub = i isa AbstractRange ? (view(Y, :, i, :), view(Z, :, i, :)) :
           (Y[:, i, :], Z[:, i, :])
-    return EnsembleDelaySolution(sub..., ts, sol.save_idxs, sol.elapsedTime, sol.converged)
+    return EnsembleDelaySolution(sub..., ts, sol.save_idxs, sol.elapsedTime, sol.converged,
+        _saved_times(sol.predictive, i))
 end
 
 ## Time lookup ##
@@ -220,6 +245,7 @@ function Statistics.mean(sol::EnsembleDelaySolution)
     _statistic(A -> _over_trajectories(mean, A), sol)
 end
 function Statistics.median(sol::EnsembleDelaySolution)
+    sol.predictive === nothing || return quantile(sol, 0.5)
     _statistic(A -> _over_trajectories(median, A), sol)
 end
 function Statistics.var(sol::EnsembleDelaySolution; corrected::Bool = true)
@@ -229,7 +255,78 @@ function Statistics.std(sol::EnsembleDelaySolution; corrected::Bool = true)
     _statistic(A -> _over_trajectories((a; dims) -> std(a; dims, corrected), A), sol)
 end
 function Statistics.quantile(sol::EnsembleDelaySolution, q::Real)
-    _statistic(A -> _quantile_over_trajectories(A, q), sol)
+    sol.predictive === nothing &&
+        return _statistic(A -> _quantile_over_trajectories(A, q), sol)
+    return DelaySolution(_y_quantiles(sol, [q])[:, :, 1],
+        _quantile_over_trajectories(_zdata(sol), q), sol.t, sol.save_idxs)
+end
+
+## Quantiles from a recorded predictive ##
+
+# Quantiles of `y` at the levels `τ` (rows × saved times × levels): where a predictive was
+# recorded, those of the equal-weight mixture over trajectories of each one's predictive;
+# elsewhere, those of the trajectories' values
+function _y_quantiles(sol::EnsembleDelaySolution{T}, τ::AbstractVector{<:Real}) where {T}
+    Y = _ydata(sol)
+    Q = Array{T}(undef, size(Y, 1), size(Y, 2), length(τ))
+    for j in axes(Y, 2), i in axes(Y, 1)
+
+        Q[i, j, :] .= quantile(view(Y, i, j, :), τ)
+    end
+    pr = sol.predictive
+    pr === nothing && return Q
+    for (r, i) in enumerate(pr.pos)
+        rising = _rising(pr, r, T)
+        for j in axes(Y, 2)
+            d = _mixture(view(pr.μ, :, r, j, :), view(pr.σ, :, r, j, :))
+            d === nothing && continue
+            qu = reshape(T[quantile(d, rising ? p : 1 - p) for p in τ], 1, :)
+            Q[i, j, :] .= vec(_inverse!(qu, pr.transform, [pr.idxs[r]]; warn = false))
+        end
+    end
+    return Q
+end
+
+# The mixture over trajectories (columns) of each one's finite components, with equal
+# weight per trajectory; `nothing` if no trajectory has one
+function _mixture(μ::AbstractMatrix{T}, σ::AbstractMatrix{T}) where {T}
+    n = count(k -> isfinite(μ[1, k]), axes(μ, 2))
+    n == 0 && return nothing
+    components, weights = Normal{T}[], T[]
+    for k in axes(μ, 2)
+        c = count(isfinite, view(μ, :, k))
+        for i in 1:c
+            push!(components, Normal(μ[i, k], σ[i, k]))
+            push!(weights, one(T) / (n * c))
+        end
+    end
+    return MixtureModel(components, weights)
+end
+
+# Whether the inverse transform of row `r` increases, probed at the smallest and largest
+# recorded means; `true` when they map to one value
+function _rising(pr::_Predictive, r::Int, ::Type{T}) where {T}
+    m = filter(isfinite, view(pr.μ, :, r, :, :))
+    isempty(m) && return true
+    A = T[minimum(m) maximum(m)]
+    _inverse!(A, pr.transform, [pr.idxs[r]]; warn = false)
+    return !(A[1, 2] < A[1, 1])
+end
+
+# `f` applied to quantiles at symmetric ascending levels (last dimension), reordered when `f`
+# decreases; a non-monotone `f` cannot map quantiles
+function _map_quantiles(f, Q::AbstractArray{T, 3}) where {T}
+    f === identity && return Q
+    out = similar(Q)
+    for j in axes(Q, 2), i in axes(Q, 1)
+
+        v = f.(view(Q, i, j, :))
+        out[i, j, :] .= issorted(v) ? v :
+                        issorted(v; rev = true) ? reverse(v) :
+                        throw(ArgumentError("transform must be monotone to map the " *
+                                            "quantiles of a recorded predictive"))
+    end
+    return out
 end
 function Statistics.quantile(sol::EnsembleDelaySolution, qs::AbstractVector)
     [quantile(sol, q) for q in qs]

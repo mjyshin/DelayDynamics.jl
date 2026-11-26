@@ -14,7 +14,11 @@ Per-trajectory mutable scratch buffers — one fresh allocation per trajectory s
 mutable struct DelayCache{T <: AbstractFloat}
     enc_cache::EncoderCache{T}
     z_step::Vector{T}
+    # The step's predictive means and sds (reported rows × components, `NaN` past this
+    # step's components) when `trajectory(…; save_predictive = true)` records them
+    predictive::Union{Nothing, NTuple{2, Matrix{T}}}
 end
+DelayCache{T}(enc_cache, z_step) where {T} = DelayCache{T}(enc_cache, z_step, nothing)
 
 """
     DelayStepParams{D, F, M, C, R, K, I}
@@ -339,7 +343,8 @@ end
 
 """
     solve(prob::EnsembleProblem, aggregator=Mixture(), ensemble=EnsembleSerial();
-          trajectories=1, saveat=nothing, rng=Random.default_rng(), sampler=nothing)
+          trajectories=1, saveat=nothing, rng=Random.default_rng(), sampler=nothing,
+          save_predictive=false)
         -> EnsembleDelaySolution
 
 Ensemble solve returning an [`EnsembleDelaySolution`](@ref). Delegates to
@@ -354,7 +359,8 @@ with threads (`julia -t N`) for it to have an effect, and consider
 `saveat` (default `nothing`: every step) and `sol.t` are absolute times in
 `prob.prob.tspan`. `rng` seeds the rollout. `sampler`, a randomized QuasiMonteCarlo.jl
 sampler, draws the trajectories from a randomized point set instead of i.i.d.; see
-`DynamicalSystem(dyn, y0)`. A custom `prob_func`, `output_func` or `reduction` on `prob`
+`DynamicalSystem(dyn, y0)`. `save_predictive` is as in `trajectory`. A custom `prob_func`,
+`output_func` or `reduction` on `prob`
 throws, since this path does not call them.
 
 `sol.u[k]` is the [`DelaySolution`](@ref) of trajectory `k`; `sol.elapsedTime` reports
@@ -366,16 +372,16 @@ function SciMLBase.solve(
         trajectories::Int = 1,
         saveat = nothing,
         rng::Random.AbstractRNG = Random.default_rng(),
-        sampler = nothing
+        sampler = nothing,
+        save_predictive::Bool = false
 )
     clock_start = time()
     _check_ensemble_defaults(prob)
     sys = DynamicalSystem(prob.prob; aggregator, ensemble, rng, sampler)
     t0, horizon, rel = _solve_times(prob.prob, saveat)
-    ens = trajectory(sys, horizon; trajectories, saveat = rel)
-    return EnsembleDelaySolution(
-        _ydata(ens), _zdata(ens), ens.t .+ t0, ens.save_idxs, time() - clock_start, true
-    )
+    ens = trajectory(sys, horizon; trajectories, saveat = rel, save_predictive)
+    return EnsembleDelaySolution(_ydata(ens), _zdata(ens), ens.t .+ t0, ens.save_idxs,
+        time() - clock_start, true, ens.predictive)
 end
 
 # `solve(prob_ens, EnsembleThreads())`: the SciML spelling, with the default aggregator

@@ -1,36 +1,40 @@
 ## Plot recipes ##
 
+const _INTERVALS = (0.5, 0.9)
+
 """
-    plot(sol::EnsembleDelaySolution; kwargs...)
-    plot(sol::DelaySolution; kwargs...)
+    plot(sol::EnsembleDelaySolution[, var]; kwargs...)
+    plot(sol::DelaySolution[, var]; kwargs...)
 
 Plot recipe for a delay solution. Requires a plotting package that reads
 RecipesBase recipes (Plots.jl).
 
 ```julia
-plot(sol; var=:y, idxs=nothing, t0=0, sig=(0.5, 0.9), samp=false,
+plot(sol, var=:y; idxs=nothing, t0=0, intervals=(0.5, 0.9), samples=false,
      transform=identity)
 ```
 
-- `var`: `:y` (data) or `:z` (phase).
+- `var`: `:y` (data, the default) or `:z` (phase).
 - `idxs`: variables to plot. Under `:y`, entries of `sol.save_idxs` (default all); under `:z`, phase coordinates (default all).
 - `t0`: offset added to the time axis; the solution is drawn at `t0 .+ sol.t`. `solve` already
   returns `sol.t` in `tspan` time.
-- `sig`: central interval levels drawn as nested quantile ribbons around a median line; `true` uses the default levels, `()` draws the median only, `false` neither.
-- `samp`: number of trajectories drawn as thin lines, taken from the start of the ensemble; `true` draws all, `false` none.
+- `intervals`: coverages of the central intervals drawn as nested quantile ribbons around a median line; `true` uses the default `(0.5, 0.9)`, `()` draws the median only, `false` neither.
+- `samples`: number of trajectories drawn as thin lines, taken from the start of the ensemble; `true` draws all, `false` none.
 - `transform`: elementwise map applied to every trajectory before the median and quantiles are taken. Solutions are already in raw units (see `Embedding`'s `transform`), so this is for display only, e.g. `log10`.
 
 Each variable gets the palette colour of its index, so the same variable has the same
 colour across plots with different `idxs`. A `DelaySolution` is drawn as a
 one-trajectory ensemble.
 """
-@recipe function f(sol::EnsembleDelaySolution; var = :y, idxs = nothing, t0 = 0,
-        sig = (0.5, 0.9), samp = false, transform = identity)
+@recipe f(sol::EnsembleDelaySolution) = (sol, :y)
+
+@recipe function f(sol::EnsembleDelaySolution, var::Symbol; idxs = nothing, t0 = 0,
+        intervals = _INTERVALS, samples = false, transform = identity)
     A, rows, names = _plot_vars(sol, var, idxs)
     t = t0 .+ sol.t
-    k = _n_samp(samp, size(A, 3))
-    sig === true && (sig = (0.5, 0.9))
-    L = sig === false ? Float64[] : sort!(Float64[sig...]; rev = true)
+    k = _n_samples(samples, size(A, 3))
+    intervals === true && (intervals = _INTERVALS)
+    L = intervals === false ? Float64[] : sort!(Float64[intervals...]; rev = true)
     qs = [0.5; (1 .- L) ./ 2; (1 .+ L) ./ 2]
     nL = length(L)
 
@@ -45,11 +49,11 @@ one-trajectory ensemble.
                 seriescolor --> name
                 linewidth --> 0.5
                 linealpha --> 1 / sqrt(k)
-                label --> (sig === false ? lab : "")
+                label --> (intervals === false ? lab : "")
                 repeat([t; NaN], k), vec([view(Y, :, 1:k); fill(NaN, 1, k)])
             end
         end
-        sig === false && continue
+        intervals === false && continue
         # n_t × length(qs); one sort per time step
         Q = stack(quantile(view(Y, j, :), qs) for j in axes(Y, 1); dims = 1)
         m = Q[:, 1]
@@ -72,9 +76,11 @@ one-trajectory ensemble.
     end
 end
 
-@recipe function f(sol::DelaySolution)
+@recipe f(sol::DelaySolution) = (sol, :y)
+
+@recipe function f(sol::DelaySolution, var::Symbol)
     as3(X) = reshape(permutedims(Matrix(X)), dimension(X), length(X), 1)
-    EnsembleDelaySolution(as3(sol.y), as3(sol.z), sol.t, sol.save_idxs)
+    EnsembleDelaySolution(as3(sol.y), as3(sol.z), sol.t, sol.save_idxs), var
 end
 
 """
@@ -178,12 +184,12 @@ function _arrowheads(zs, n, camera; len = 0.04, half = deg2rad(20), m = 9)
     return Tuple(H[i, :] for i in 1:D), ks
 end
 
-# Number of trajectories drawn by `samp`
-function _n_samp(samp, n::Int)
-    samp isa Bool && return samp ? n : 0
-    0 ≤ samp ≤ n ||
-        throw(ArgumentError("samp = $samp outside 0:$n (number of trajectories)"))
-    return Int(samp)
+# Number of trajectories drawn by `samples`
+function _n_samples(samples, n::Int)
+    samples isa Bool && return samples ? n : 0
+    0 ≤ samples ≤ n ||
+        throw(ArgumentError("samples = $samples outside 0:$n (number of trajectories)"))
+    return Int(samples)
 end
 
 # Backing array, its rows for `idxs`, and the variable names used for labels and colours

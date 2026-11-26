@@ -1,53 +1,32 @@
 ## Weighted interval score ##
 
-"""
-    interval_score(y, l, u, α) -> Real
+const DEFAULT_INTERVALS = (0.1:0.1:0.9..., 0.95, 0.98)
 
-Single-interval score (Bracher et al. 2021): width of the `(1-α)` predictive
-interval `[l, u]` plus over/under-coverage penalties. The special case `α=1`
-collapses to the median absolute error `|m - y|` with `l = m = u`.
-"""
-function interval_score(y::Real, l::Real, u::Real, α::Real)
-    0 < α ≤ 1 || throw(ArgumentError("α must satisfy 0 < α ≤ 1, got $α"))
-    l ≤ u || throw(ArgumentError("Interval must satisfy l ≤ u."))
-    if α == 1
-        l == u || throw(ArgumentError("For α = 1 (median), l must equal u."))
-        return abs(l - y)
-    end
-    return (u - l) + 2 / α * ((l - y) * (y ≤ l) + (y - u) * (y > u))
+# Quantile levels of the median and both ends of each central interval, ascending
+function _wis_levels(intervals)
+    c = Float64[intervals...]
+    (all(x -> 0 < x < 1, c) && allunique(c)) || throw(ArgumentError(
+        "intervals must be distinct coverages in (0, 1), got $intervals"))
+    return sort!([(1 .- c) ./ 2; 0.5; (1 .+ c) ./ 2])
 end
 
+# Pinball (quantile) loss of the level-`τ` quantile `q` at the outcome `y`
+_pinball(y, q, τ) = ((y < q) - τ) * (q - y)
+
 """
-    wis_pointwise(y, m, l, u, α, w=α->α/2) -> Real
+    wis(y::Real, q, τ) -> Real
 
-Weighted interval score at a single (variable, time) cell. `m` is the median
-forecast, `l`/`u` are vectors of lower/upper quantile bounds for the `K`
-prediction intervals corresponding to `α_k`, and `w` is the weight function.
+Weighted interval score of the quantiles `q` at the levels `τ` for the outcome `y`: twice
+the mean pinball loss, the quantile form (Eq. 4 of [1]) of the WIS with weights `α/2`
+when `τ` holds the median and both ends of each central interval.
+
+[1] - J. Bracher, E. L. Ray, T. Gneiting, N. G. Reich. "Evaluating epidemic forecasts in
+an interval format". PLoS Computational Biology 17(2): e1008618. 2021.
 """
-function wis_pointwise(
-        y::Real,
-        m::Real,
-        l::AbstractVector{<:Real},
-        u::AbstractVector{<:Real},
-        α::AbstractVector{<:Real},
-        w::Function = α -> α / 2
-)
-    length(α) == length(unique(α)) || throw(ArgumentError("Repeated α value(s)."))
-    1 ∉ α || throw(ArgumentError("Do not include median (α = 1) in α list."))
-    length(α) == length(l) == length(u) ||
-        throw(DimensionMismatch("α, l, u must have equal length."))
-
-    K = length(α)
-    αs = [α; 1]
-    ls = [l; m]
-    us = [u; m]
-
-    return inv(K + 1 / 2) * sum(w.(αs) .* interval_score.(y, ls, us, αs))
+function wis(y::Real, q::AbstractVector{<:Real}, τ::AbstractVector{<:Real})
+    length(q) == length(τ) || throw(DimensionMismatch("q and τ must have equal length"))
+    return 2 * mean(_pinball.(y, q, τ))
 end
-
-## Trajectory-aware entry points ##
-
-const DEFAULT_SIG = [0.1:0.1:0.9; 0.95; 0.98]
 
 # Normalize any _Input to a StateSpaceSet (T × Do), warning for raw AbstractMatrix
 # (treated as T × Do / row-major).
@@ -63,15 +42,16 @@ function _wis_to_sss(X::AbstractMatrix{<:Real})
 end
 
 """
-    wis(x_true, x̂; sig=…, w=…) -> StateSpaceSet
+    wis(x_true, x̂[, var]; intervals=(0.1:0.1:0.9..., 0.95, 0.98)) -> StateSpaceSet
 
-Compute WIS against ensemble forecast `x̂`. `x_true` is any `_Input` in T × Do
-orientation (preferably `StateSpaceSet{Do}` of length T). `x_true` can be shorter
-than the forecast horizon.
+WIS of the ensemble forecast `x̂` at each time and variable, from its sample median and the
+sample quantiles of the central intervals with coverages `intervals` (`()` scores the median
+alone, as the absolute error). `x_true` is any `_Input` in T × Do orientation (preferably a
+`StateSpaceSet{Do}` of length T), and can be shorter than the forecast horizon.
 
 `x̂` is one of:
   - an [`EnsembleDelaySolution`](@ref), scored on `var` (`:y`, the default, or `:z`)
-  - `Array(sol; var=:y)`  (D × n_t × n_traj array)
+  - `Array(sol; var=:y)` (D × n_t × n_traj array)
   - a transformed copy:
 
     y = Array(sol)
@@ -80,74 +60,31 @@ than the forecast horizon.
 
 Returns a `StateSpaceSet{Do}` of length T (each row: WIS scores for all variables).
 """
-function wis(
-        x_true::_Input,
-        x̂::AbstractArray{<:Real, 3};
-        sig::AbstractVector{<:Real} = DEFAULT_SIG,
-        w::Function = α -> α / 2
-)
-    x = _wis_to_sss(x_true)
-    α = sort(unique(1 .- sig))
-    T = length(x)
+function wis(x_true::_Input, x̂::AbstractArray{<:Real, 3}; intervals = DEFAULT_INTERVALS)
+    x, τ = _wis_to_sss(x_true), _wis_levels(intervals)
     Do = length(first(x))
     size(x̂, 1) == Do ||
         throw(DimensionMismatch("x̂ dim 1 (D=$(size(x̂,1))) ≠ Do=$Do from x_true"))
-    size(x̂, 2) >= T ||
-        throw(DimensionMismatch("x̂ has $(size(x̂,2)) time steps but x_true has $T"))
-    out = Matrix{Float64}(undef, T, Do)
-    @inbounds for t_idx in 1:T, v in 1:Do
-
-        s = @view x̂[v, t_idx, :]
-        m = median(s)
-        # A single vectorized quantile() call sorts s once and extracts all K=length(α)
-        # order statistics for l and u together, instead of 2K independent scalar
-        # quantile() calls each re-sorting s from scratch.
-        K = length(α)
-        qs = quantile(s, vcat(α ./ 2, 1 .- α ./ 2))
-        l = qs[1:K]
-        u = qs[(K + 1):end]
-        out[t_idx, v] = wis_pointwise(x[t_idx][v], m, l, u, α, w)
-    end
-    return StateSpaceSet(out)
+    size(x̂, 2) >= length(x) ||
+        throw(DimensionMismatch("x̂ has $(size(x̂,2)) time steps but x_true has $(length(x))"))
+    return StateSpaceSet([wis(x[t][v], quantile(view(x̂, v, t, :), τ), τ)
+                          for t in eachindex(x), v in 1:Do])
 end
 
-function wis(
-        x_true::_Input,
-        x̂::EnsembleDelaySolution;
-        var::Symbol = :y,
-        sig::AbstractVector{<:Real} = DEFAULT_SIG,
-        w::Function = α -> α / 2
-)
+function wis(x_true::_Input, x̂::EnsembleDelaySolution, var::Symbol = :y; kwargs...)
     var in (:y, :z) || throw(ArgumentError("var must be :y or :z, got :$var"))
-    wis(x_true, var === :y ? _ydata(x̂) : _zdata(x̂); sig, w)
+    wis(x_true, var === :y ? _ydata(x̂) : _zdata(x̂); kwargs...)
 end
 
 """
-    wis(x_true, x̂; sig=…, w=…) -> Vector{Float64}
+    wis(x_true, x̂; intervals=(0.1:0.1:0.9..., 0.95, 0.98)) -> Vector{Float64}
 
 Single-variable variant. `x_true` is a length-T vector. `x̂` is the (n_t, n_traj)
 slice for one variable (e.g. `Array(sol)[v, :, :]`).
 `x_true` can be shorter than n_t. Returns a length-T `Vector{Float64}`.
 """
-function wis(
-        x_true::AbstractVector{<:Real},
-        x̂::AbstractMatrix{<:Real};
-        sig::AbstractVector{<:Real} = DEFAULT_SIG,
-        w::Function = α -> α / 2
-)
-    ws = wis(
-        StateSpaceSet(reshape(collect(x_true), :, 1)),
-        reshape(x̂, 1, size(x̂, 1), size(x̂, 2));
-        sig, w
-    )
+function wis(x_true::AbstractVector{<:Real}, x̂::AbstractMatrix{<:Real}; kwargs...)
+    ws = wis(StateSpaceSet(reshape(collect(x_true), :, 1)),
+        reshape(x̂, 1, size(x̂, 1), size(x̂, 2)); kwargs...)
     return getindex.(vec(ws), 1)
-end
-
-# Direct scalar entry — bypasses the trajectory machinery.
-function wis(
-        y::Real, m::Real,
-        l::AbstractVector{<:Real}, u::AbstractVector{<:Real},
-        α::AbstractVector{<:Real}; w::Function = α -> α / 2
-)
-    wis_pointwise(y, m, l, u, α, w)
 end

@@ -4,7 +4,13 @@ const RB = DelayDynamics.RecipesBase
 # Stand-in for the plotting package, as in RecipesBase's own tests
 RB.is_key_supported(::Symbol) = true
 
-recipe(x; kw...) = RB.apply_recipe(Dict{Symbol, Any}(kw), x)
+# Follow recipes that forward to another recipe (`plot(sol)` → `(sol, :y)`), as Plots does
+function recipe(x...; kw...)
+    rd = RB.apply_recipe(Dict{Symbol, Any}(kw), x...)
+    fwd = length(rd) == 1 &&
+          first(rd[1].args) isa Union{EnsembleDelaySolution, DelaySolution}
+    return fwd ? recipe(rd[1].args...; kw...) : rd
+end
 ribbons(rd) = [r for r in rd if haskey(r.plotattributes, :ribbon)]
 
 @testset "Plot recipes" begin
@@ -32,31 +38,34 @@ ribbons(rd) = [r for r in rd if haskey(r.plotattributes, :ribbon)]
     end
 
     @testset "EnsembleDelaySolution: keywords" begin
-        @test recipe(sol; idxs = 1, sig = true)[1].plotattributes[:ribbon] ==
+        @test recipe(sol; idxs = 1, intervals = true)[1].plotattributes[:ribbon] ==
               recipe(sol; idxs = 1)[1].plotattributes[:ribbon]
-        @test isempty(recipe(sol; idxs = 1, sig = false))
-        @test length(ribbons(recipe(sol; idxs = 1, sig = 0.9))) == 1
-        @test length(ribbons(recipe(sol; idxs = 1, sig = ()))) == 0
+        @test isempty(recipe(sol; idxs = 1, intervals = false))
+        @test length(ribbons(recipe(sol; idxs = 1, intervals = 0.9))) == 1
+        @test length(ribbons(recipe(sol; idxs = 1, intervals = ()))) == 0
 
-        rd = recipe(sol; idxs = 1, sig = false, samp = 7)
+        rd = recipe(sol; idxs = 1, intervals = false, samples = 7)
         @test length(rd) == 1
         @test count(isnan, rd[1].args[2]) == 7
-        @test count(isnan, recipe(sol; idxs = 1, sig = false, samp = true)[1].args[2]) ==
+        @test count(isnan, recipe(sol; idxs = 1, intervals = false, samples = true)[1].args[2]) ==
               200
-        @test_throws ArgumentError recipe(sol; samp = 201)
+        @test_throws ArgumentError recipe(sol; samples = 201)
 
         @test recipe(sol; idxs = 1, t0 = 5)[end].args[1] == 5:25
-        @test length(recipe(sol; var = :z, idxs = (1, 2))) == 6
-        @test_throws ArgumentError recipe(sol; var = :x)
+        @test length(recipe(sol, :z; idxs = (1, 2))) == 6
+        @test_throws ArgumentError recipe(sol, :x)
         @test_throws ArgumentError recipe(sol; idxs = 2)
-        @test_throws ArgumentError recipe(sol; var = :z, idxs = 3)
+        @test_throws ArgumentError recipe(sol, :z; idxs = 3)
     end
 
     @testset "DelaySolution" begin
-        rd = recipe(sol.u[4])
+        rd = RB.apply_recipe(Dict{Symbol, Any}(), sol.u[4], :z)
         @test length(rd) == 1
         @test rd[1].args[1] isa EnsembleDelaySolution
         @test Array(rd[1].args[1]) == Y[:, :, 4:4]
+        @test rd[1].args[2] === :z
+        @test RB.apply_recipe(Dict{Symbol, Any}(), sol.u[4])[1].args[2] === :y
+        @test length(recipe(sol.u[4]; idxs = 1)) == 3    # 90% band, 50% band, median
     end
 
     @testset "Embedding" begin

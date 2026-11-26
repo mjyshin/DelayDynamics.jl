@@ -40,5 +40,7 @@ jobs:
       - uses: julia-actions/cache@v2
       - uses: julia-actions/julia-buildpkg@v1
       - uses: julia-actions/julia-runtest@v1
+        env:
+          GROUP: All   # the local default is Core
         with:
           coverage: false   # nothing uploads coverage; instrumentation only slows the run

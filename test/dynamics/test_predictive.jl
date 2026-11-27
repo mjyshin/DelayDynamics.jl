@@ -38,11 +38,16 @@ RB.is_key_supported(::Symbol) = true
     @testset "wis, transforms and plot" begin
         s = run(256, 5)
         X = zeros(4, 2)
-        w = Matrix(wis(StateSpaceSet(X), s))
+        w = Matrix(wis(s, StateSpaceSet(X)))
         @test all(isfinite, w)
-        # A decreasing transform reverses the levels
-        @test Matrix(wis(StateSpaceSet(-X), s; transform = -)) ≈ w
-        @test_throws ArgumentError wis(StateSpaceSet(X), s; transform = x -> (x - 0.12)^2)
+        # `transform` scales forecast and observation alike: an affine map scales the WIS,
+        # and a decreasing one reverses the levels
+        @test Matrix(wis(s, StateSpaceSet(X); transform = x -> 2x + 1)) ≈ 2 .* w
+        @test Matrix(wis(s, StateSpaceSet(X); transform = -)) ≈ w
+        A = Array(s; var = :y)
+        @test Matrix(wis(A, StateSpaceSet(X); transform = x -> 2x + 1)) ≈
+              2 .* Matrix(wis(A, StateSpaceSet(X)))
+        @test_throws ArgumentError wis(s, StateSpaceSet(X); transform = x -> (x - 0.12)^2)
 
         rd = RB.apply_recipe(Dict{Symbol, Any}(), s, :y)
         band90 = rd[1]

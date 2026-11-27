@@ -149,10 +149,8 @@ function _all_normals(prop, Z, Y)
     reduce(hcat, [_part_normals(p, Zp, Yp) for (p, Zp, Yp) in _parts(prop, Z, Y)])
 end
 
-# `Mixture`'s draw: one uniformly chosen usable (part, lag) with a finite offset
-function _rand_vec(rng, prop, Z::AbstractMatrix{T}, Y, ::Mixture) where {T}
-    parts = _parts(prop, Z, Y)
-    offsets = map(((p, Zp, Yp),) -> _offset(p, Zp, Yp), parts)
+# `Mixture`'s candidates: the usable (part, lag) pairs with a finite offset
+function _mixture_candidates(parts, offsets)
     candidates = Tuple{Int, Int}[]
     for (i, (p, Zp, _)) in enumerate(parts)
         for k in _valid_lag_cols(Zp)
@@ -161,6 +159,14 @@ function _rand_vec(rng, prop, Z::AbstractMatrix{T}, Y, ::Mixture) where {T}
                 push!(candidates, (i, k))
         end
     end
+    return candidates
+end
+
+# `Mixture`'s draw: one uniformly chosen candidate
+function _rand_vec(rng, prop, Z::AbstractMatrix{T}, Y, ::Mixture) where {T}
+    parts = _parts(prop, Z, Y)
+    offsets = map(((p, Zp, Yp),) -> _offset(p, Zp, Yp), parts)
+    candidates = _mixture_candidates(parts, offsets)
     isempty(candidates) && return fill(T(NaN), length(idxs_predicted(prop)))
     i, k = rand(rng, candidates)
     p, Zp, _ = parts[i]
@@ -171,6 +177,33 @@ end
 function _rand_vec(rng, prop, Z, Y, agg::AbstractGaussianAggregator)
     𝒩 = _all_normals(prop, Z, Y)
     return [rand(rng, _aggregate_normal(agg, view(𝒩, i, :))) for i in axes(𝒩, 1)]
+end
+
+# The one-step predictive that `_rand_vec` draws from, as forecast rows × components: the
+# Normals of the `Mixture` candidates (an equal-weight mixture), or one aggregate Normal
+function _predictive_normals(prop, Z::AbstractMatrix{T}, Y, ::Mixture) where {T}
+    parts = _parts(prop, Z, Y)
+    offsets = map(((p, Zp, Yp),) -> _offset(p, Zp, Yp), parts)
+    candidates = _mixture_candidates(parts, offsets)
+    isempty(candidates) && return Matrix{Normal{T}}(undef, length(idxs_predicted(prop)), 0)
+    return reduce(hcat,
+        [begin
+             p, Zp, _ = parts[i]
+             𝒩 = _normals(p.predictor, Zp, [k])
+             offsets[i] === nothing ? 𝒩 : 𝒩 .+ _offset_col(offsets[i], k)
+         end
+         for (i, k) in candidates])
+end
+function _predictive_normals(prop, Z, Y, agg::AbstractGaussianAggregator)
+    𝒩 = _all_normals(prop, Z, Y)
+    return reshape([_aggregate_normal(agg, view(𝒩, i, :)) for i in axes(𝒩, 1)], :, 1)
+end
+
+# Number of components `_predictive_normals` can return
+_n_components(prop, ::AbstractGaussianAggregator) = 1
+_n_components(prop::Propagator, ::Mixture) = length(_dt(prop))
+function _n_components(prop::JointPropagator, ::Mixture)
+    length(prop.lags_value) + length(prop.lags_delta)
 end
 
 ## Arguments ##

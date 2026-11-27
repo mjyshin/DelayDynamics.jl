@@ -32,7 +32,11 @@ using Test
             rng = Xoshiro(7), sampler = SobolSample(R = OwenScramble(base = 2, pad = 32,
                 rng = Xoshiro(3)))), 3); var = :y)
     same_qmc = qrun(EnsembleSerial()) == qrun(EnsembleThreads())
-    exit(all(same) && same_qmc ? 0 : 1)
+    # Each trajectory records its predictive into its own cache
+    prun(alg) = trajectory(DynamicalSystem(dyn, y; trajectories = 300, ensemble = alg,
+            rng = Xoshiro(7)), 3; save_predictive = true).predictive.μ
+    same_pred = isequal(prun(EnsembleSerial()), prun(EnsembleThreads()))
+    exit(all(same) && same_qmc && same_pred ? 0 : 1)
     """
     cmd = `$(Base.julia_cmd()) --threads=2 --project=$(Base.active_project()) -e $script`
     @test success(pipeline(cmd; stderr = stdout))

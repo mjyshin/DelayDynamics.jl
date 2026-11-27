@@ -127,6 +127,19 @@ function Base.rand(rng::Random.AbstractRNG, fd::_PlainFiniteDecoder{T};
 end
 Base.rand(fd::_PlainFiniteDecoder; kwargs...) = rand(Random.default_rng(), fd; kwargs...)
 
+# The predictive at the one query point, as decoded rows × 1; its input is the propagator's
+# draw, so it is a dependent request (see `_point_dist_cached`)
+function _predictive_normals(fd::_PlainFiniteDecoder{T}) where {T}
+    out = Matrix{Normal{T}}(undef, outdim(fd), 1)
+    z = view(fd.Z, :, 1)
+    _each_group(fd.decoder.predictor) do gp, pos
+        d = _point_dist_cached(gp, z; dependent = true)
+        out[pos, 1] .= d === nothing ? fill(Normal(zero(T), one(T)), length(pos)) :
+                       d isa Normal ? [d] : HeteroscedasticGPs._point_marginals(d)
+    end
+    return out
+end
+
 # One draw at a single query point as a `Vector{T}` (the rollout step's form, see the
 # propagator's `_rand_point`)
 function _rand_point(rng::Random.AbstractRNG, fd::_PlainFiniteDecoder{T};

@@ -130,8 +130,11 @@ function data_step!(du, u, p, t)
     Y_past = ColVecs(view(u.Y_buf, :, _lag_columns(size(u.Y_buf, 2), dt)))
     Z_past = ColVecs(view(u.Z_buf, :, _lag_columns(size(u.Z_buf, 2), dt)))
 
-    y_sv = _rand_point(p.rng, prop(Z_past), Y_past; aggregator = p.aggregator)
+    fp = prop(Z_past)
+    _record_predictive!(p.cache.predictive, fp, Y_past, p.aggregator)
+    y_sv = _rand_point(p.rng, fp, Y_past; aggregator = p.aggregator)
     _shift_write_y!(du, u, p, t, idxs_predicted(prop), y_sv)
+    _drop_known!(p.cache.predictive, p.Yt, t, idxs_predicted(prop))
 
     w = delay_window(enc.d, enc.τ)
     Yw = view(du.Y_buf, :, (size(du.Y_buf, 2) - w + 1):size(du.Y_buf, 2))
@@ -183,14 +186,21 @@ function phase_step!(du, u, p, t)
     end
 
     # A NaN proposal (no usable lag) is not decoded; the checks below report its NaN rows
-    y_sv = any(isnan, z_prop) ? fill(eltype(z_prop)(NaN), length(idxs_predicted(dec))) :
-           _rand_point(p.rng, dec(z_prop))
+    y_sv = if any(isnan, z_prop)
+        _record_predictive!(p.cache.predictive, nothing)
+        fill(eltype(z_prop)(NaN), length(idxs_predicted(dec)))
+    else
+        fd = dec(z_prop)
+        _record_predictive!(p.cache.predictive, fd)
+        _rand_point(p.rng, fd)
+    end
 
     if p.filter_phase
         enc = p.dynamics.rollout_encoder
         cache = p.cache
 
         _shift_write_y!(du, u, p, t, idxs_predicted(dec), y_sv)
+        _drop_known!(p.cache.predictive, p.Yt, t, idxs_predicted(dec))
 
         # Re-encode the corrected window into the phase point that gets committed.
         w = delay_window(enc.d, enc.τ)
@@ -324,3 +334,35 @@ end
 ## Consumers ##
 
 # `DiscreteProblem(dyn, y0, tspan; ...)` lives in `sciml.jl`
+
+## Predictive recording (`trajectory(…; save_predictive = true)`) ##
+
+_record_predictive!(::Nothing, args...) = nothing
+function _record_predictive!(buf::NTuple{2, Matrix}, fp, y, agg)
+    prop = fp.propagator
+    _write_predictive!(buf,
+        _predictive_normals(prop, fp.Z, _history(prop, _output(prop), y, "rand"), agg))
+end
+function _record_predictive!(buf::NTuple{2, Matrix}, fd)
+    _write_predictive!(buf, _predictive_normals(fd))
+end
+_record_predictive!(buf::NTuple{2, Matrix}, ::Nothing) = foreach(B -> fill!(B, NaN), buf)
+
+# A row that `yt` sets at step `t` reports `yt`, not a draw: its predictive is dropped
+function _drop_known!(buf, Yt, t, idxs)
+    (buf === nothing || Yt === nothing || !(1 ≤ t ≤ size(Yt, 2))) && return nothing
+    for (r, i) in enumerate(idxs)
+        isnan(Yt[i, t]) || foreach(B -> B[r, :] .= NaN, buf)
+    end
+    return nothing
+end
+
+function _write_predictive!((μ, σ)::NTuple{2, Matrix}, 𝒩::AbstractMatrix{<:Normal})
+    fill!(μ, NaN)
+    fill!(σ, NaN)
+    for j in axes(𝒩, 2), i in axes(𝒩, 1)
+
+        μ[i, j], σ[i, j] = mean(𝒩[i, j]), std(𝒩[i, j])
+    end
+    return nothing
+end

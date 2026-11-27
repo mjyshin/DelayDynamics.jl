@@ -3,7 +3,7 @@ module DelayDynamics
 ## Dependencies ##
 
 using ComponentArrays: ComponentArrays, ComponentArray
-using Distributions: Distributions, Normal
+using Distributions: Distributions, MixtureModel, Normal
 import DynamicalSystemsBase: StateSpaceSet    # extended in preproc/types.jl
 using DynamicalSystemsBase: DynamicalSystemsBase, DynamicalSystem, StateSpaceSets
 # `import` (not `using`) lets us add methods to these without shadowing.

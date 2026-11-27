@@ -26,7 +26,13 @@ using Test
         end
         run(EnsembleSerial()) == run(EnsembleThreads())
     end
-    exit(all(same) ? 0 : 1)
+    # Under a sampler the batched recording pass copies each trajectory's stream
+    using QuasiMonteCarlo: OwenScramble, SobolSample
+    qrun(alg) = Array(trajectory(DynamicalSystem(dyn, y; trajectories = 512, ensemble = alg,
+            rng = Xoshiro(7), sampler = SobolSample(R = OwenScramble(base = 2, pad = 32,
+                rng = Xoshiro(3)))), 3); var = :y)
+    same_qmc = qrun(EnsembleSerial()) == qrun(EnsembleThreads())
+    exit(all(same) && same_qmc ? 0 : 1)
     """
     cmd = `$(Base.julia_cmd()) --threads=2 --project=$(Base.active_project()) -e $script`
     @test success(pipeline(cmd; stderr = stdout))

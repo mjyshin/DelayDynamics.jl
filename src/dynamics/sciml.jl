@@ -48,6 +48,18 @@ struct DelayStepParams{
     ic::I
 end
 
+# One rng type for the i.i.d. and the `sampler` streams keeps `DelayDynamicalSystem.p`
+# concretely typed
+const _RolloutRNG = Union{Random.Xoshiro, _QMCStream}
+function DelayStepParams(dynamics::D, aggregator::F, Yt::M, filter_phase::Bool, cache::C,
+        root_seed::UInt64, rng::_RolloutRNG, clock::K,
+        ic::I) where {
+        D <: Dynamics, F, M <: Union{Nothing, AbstractMatrix}, C <: DelayCache,
+        K <: AbstractVector, I}
+    DelayStepParams{D, F, M, C, _RolloutRNG, K, I}(
+        dynamics, aggregator, Yt, filter_phase, cache, root_seed, rng, clock, ic)
+end
+
 """
     make_step_params(dyn; aggregator=Mixture(), Yt=nothing, filter_phase=true,
                       root_seed, index=1, ic=NoICSpec()) -> DelayStepParams
@@ -253,19 +265,21 @@ end
 ## DynamicalSystem(prob) ##
 
 """
-    DynamicalSystem(prob::DiscreteProblem; aggregator=Mixture(), rng=Random.default_rng()) -> DelayDynamicalSystem
+    DynamicalSystem(prob::DiscreteProblem; aggregator=Mixture(), rng=Random.default_rng(),
+                    ensemble=EnsembleSerial(), sampler=nothing) -> DelayDynamicalSystem
 
 Promote a delay-dynamics `DiscreteProblem` (one whose `p` is a
 [`DelayStepParams`](@ref)) into a [`DelayDynamicalSystem`](@ref) for the
 DynamicalSystems-style API (`step!`, `trajectory`, `reinit!`, `current_state`).
 The aggregator strategy is chosen here, at system-construction time, matching
-the DynamicalSystems.jl convention.
+the DynamicalSystems.jl convention. `sampler` is as in `DynamicalSystem(dyn, y0)`.
 """
 function DynamicalSystemsBase.DynamicalSystem(
         prob::_DelayDiscreteProblem;
         aggregator::AbstractAggregator = Mixture(),
         rng::Random.AbstractRNG = Random.default_rng(),
-        ensemble::SciMLBase.EnsembleAlgorithm = EnsembleSerial()
+        ensemble::SciMLBase.EnsembleAlgorithm = EnsembleSerial(),
+        sampler = nothing
 )
     dyn = prob.p.dynamics
     # `filter_phase`, `Yt` and the IC spec come from `prob.p`; the rng and cache are new
@@ -275,7 +289,7 @@ function DynamicalSystemsBase.DynamicalSystem(
     return DelayDynamicalSystem(
         dyn, prob.u0, [copy(prob.u0)], [copy(prob.u0)],
         [p],
-        rng, 0, prob.p.ic, _check_ensemble(ensemble)
+        rng, 0, prob.p.ic, _check_ensemble(ensemble), _check_sampler(sampler)
     )
 end
 
@@ -325,7 +339,7 @@ end
 
 """
     solve(prob::EnsembleProblem, aggregator=Mixture(), ensemble=EnsembleSerial();
-          trajectories=1, saveat=nothing, rng=Random.default_rng())
+          trajectories=1, saveat=nothing, rng=Random.default_rng(), sampler=nothing)
         -> EnsembleDelaySolution
 
 Ensemble solve returning an [`EnsembleDelaySolution`](@ref). Delegates to
@@ -338,9 +352,10 @@ with threads (`julia -t N`) for it to have an effect, and consider
 `BLAS.set_num_threads(1)` so BLAS threads do not compete with them.
 
 `saveat` (default `nothing`: every step) and `sol.t` are absolute times in
-`prob.prob.tspan`. `rng` seeds the rollout.
-A custom `prob_func`, `output_func` or `reduction` on `prob` throws, since this path does
-not call them.
+`prob.prob.tspan`. `rng` seeds the rollout. `sampler`, a randomized QuasiMonteCarlo.jl
+sampler, draws the trajectories from a randomized point set instead of i.i.d.; see
+`DynamicalSystem(dyn, y0)`. A custom `prob_func`, `output_func` or `reduction` on `prob`
+throws, since this path does not call them.
 
 `sol.u[k]` is the [`DelaySolution`](@ref) of trajectory `k`; `sol.elapsedTime` reports
 total wall-clock seconds.
@@ -350,11 +365,12 @@ function SciMLBase.solve(
         ensemble::SciMLBase.EnsembleAlgorithm = EnsembleSerial();
         trajectories::Int = 1,
         saveat = nothing,
-        rng::Random.AbstractRNG = Random.default_rng()
+        rng::Random.AbstractRNG = Random.default_rng(),
+        sampler = nothing
 )
     clock_start = time()
     _check_ensemble_defaults(prob)
-    sys = DynamicalSystem(prob.prob; aggregator, ensemble, rng)
+    sys = DynamicalSystem(prob.prob; aggregator, ensemble, rng, sampler)
     t0, horizon, rel = _solve_times(prob.prob, saveat)
     ens = trajectory(sys, horizon; trajectories, saveat = rel)
     return EnsembleDelaySolution(

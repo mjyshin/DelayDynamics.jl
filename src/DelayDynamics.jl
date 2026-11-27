@@ -99,6 +99,7 @@ include("decoding/fit.jl")
 include("dynamics/types.jl")
 
 include("dynamics/step.jl")
+include("dynamics/sampling.jl")  # the per-trajectory stream of a `sampler`
 
 include("dynamics/solution.jl")   # All solution types — must precede sciml.jl and dynsys.jl
 

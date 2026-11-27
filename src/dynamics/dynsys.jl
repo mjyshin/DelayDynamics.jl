@@ -41,6 +41,8 @@ Mutable system carrying one or more independent stochastic realizations of a
 - `ensemble`  — `EnsembleSerial()` (default) or `EnsembleThreads()`: whether `step!`
                    spreads its batched GP predictions over Julia threads. Results do not
                    depend on it, nor on the number of threads.
+- `sampler`   — `nothing` (i.i.d. draws) or a randomized QuasiMonteCarlo.jl sampler that
+                   `trajectory` draws each rollout's points from (see [`DynamicalSystem`](@ref)).
 """
 mutable struct DelayDynamicalSystem{D <: Dynamics, U, P, I}
     f::D
@@ -52,6 +54,7 @@ mutable struct DelayDynamicalSystem{D <: Dynamics, U, P, I}
     t::Int
     _ic::I
     ensemble::SciMLBase.EnsembleAlgorithm
+    sampler::Any
 end
 
 # Only shared-memory ensemble algorithms make sense for one in-process system
@@ -208,7 +211,7 @@ end
 """
     DynamicalSystem(dyn::Dynamics, y0=nothing; z0=nothing, filter_phase=true,
                     trajectories=1, aggregator=Mixture(), yt=nothing, rng=Random.default_rng(),
-                    ensemble=EnsembleSerial())
+                    ensemble=EnsembleSerial(), sampler=nothing)
 
 Build a stateful [`DelayDynamicalSystem`](@ref) from an immutable model spec
 plus IC data. Exactly one of `y0`/`z0` is required — which one depends on
@@ -218,6 +221,14 @@ full contract.
 `ensemble = EnsembleThreads()` spreads each step's batched GP predictions over Julia
 threads (opt-in; results do not depend on it). Start Julia with threads (`julia -t N`),
 and consider `BLAS.set_num_threads(1)` so BLAS threads do not compete with them.
+
+`sampler`, a randomized QuasiMonteCarlo.jl sampler such as
+`SobolSample(R = OwenScramble(base = 2, pad = 32))` (needs `using QuasiMonteCarlo`), makes
+each `trajectory` draw from a fresh randomized point set: trajectory `k` takes its draws
+from point `k`, with the steps in order, so far fewer trajectories reach a given accuracy than
+i.i.d. draws. Use a power-of-2 number of trajectories. The sampler's own `rng` controls the
+randomization, and `rng` here controls the rest (ICs, draws past the point); seed both to
+replay a rollout. `step!` without `trajectory` draws i.i.d.
 
 Both are fixed at construction time here. `filter_phase` determines the
 per-trajectory state shape; `aggregator` does not, so it can differ between
@@ -254,12 +265,13 @@ function DynamicalSystemsBase.DynamicalSystem(
         aggregator::AbstractAggregator = Mixture(),
         yt = nothing,
         rng::Random.AbstractRNG = Random.default_rng(),
-        ensemble::SciMLBase.EnsembleAlgorithm = EnsembleSerial()
+        ensemble::SciMLBase.EnsembleAlgorithm = EnsembleSerial(),
+        sampler = nothing
 )
     yt_prepared = _prepare_yt(dyn, yt, filter_phase)
     u0, ic = _dynamics_initial_state(dyn, y0, z0, filter_phase, rng)
-    return _build_system(
-        dyn, u0, ic, trajectories, aggregator, yt_prepared, rng, filter_phase, ensemble)
+    return _build_system(dyn, u0, ic, trajectories, aggregator, yt_prepared, rng,
+        filter_phase, ensemble, sampler)
 end
 
 # A flat `y0` is one observed data point, so it accepts `Missing` (coalesced to `NaN`)
@@ -278,7 +290,7 @@ function _normalize_phase_y0(y0, ::Type{F}) where {F}
 end
 
 function _build_system(dyn, u0, ic, trajectories, agg, yt, rng, filter_phase::Bool = true,
-        ensemble::SciMLBase.EnsembleAlgorithm = EnsembleSerial())
+        ensemble::SciMLBase.EnsembleAlgorithm = EnsembleSerial(), sampler = nothing)
     trajectories ≥ 1 || throw(ArgumentError("trajectories must be ≥ 1, got $trajectories"))
     # Separate seed families for IC resampling and step draws (see `_spawn_rng`)
     ic_root_seed = rand(rng, UInt64)
@@ -289,7 +301,7 @@ function _build_system(dyn, u0, ic, trajectories, agg, yt, rng, filter_phase::Bo
                  root_seed = step_root_seed, index = k)
              for k in 1:trajectories]
     return DelayDynamicalSystem(dyn, u0, u_vec, u_next_vec, p_vec, rng, 0, ic,
-        _check_ensemble(ensemble))
+        _check_ensemble(ensemble), _check_sampler(sampler))
 end
 
 # Per-trajectory ICs; only the `PhaseICSpec` method draws from `ic_root_seed`
@@ -619,6 +631,9 @@ last element is `horizon` (true for the default `saveat=0:horizon`).
 
 `ensemble` (`EnsembleSerial()` or `EnsembleThreads()`) replaces `sys.ensemble`; see
 [`DelayDynamicalSystem`](@ref). Results do not depend on it.
+
+Under `sys.sampler`, each call draws a fresh randomized point set, after a pilot rollout of
+up to 8 trajectories that counts the draws per trajectory.
 """
 function trajectory(
         sys::DelayDynamicalSystem,
@@ -632,7 +647,31 @@ function trajectory(
     _check_yt_horizon(first(sys.p), horizon)
     _check_saveat(saveat, horizon)
     reinit!(sys; trajectories = trajectories)
+    _apply_sampler!(sys, sys.sampler, horizon)
     return _rollout!(sys, horizon, saveat)
+end
+
+## sampler ##
+
+# `sampler` values: `nothing`, or a QuasiMonteCarlo.jl sampler (methods in the extension)
+_check_sampler(::Nothing) = nothing
+function _check_sampler(sampler)
+    throw(ArgumentError("sampler must be `nothing` or a QuasiMonteCarlo.jl sampler, got " *
+                        "$(typeof(sampler)); load it with `using QuasiMonteCarlo`"))
+end
+
+_apply_sampler!(sys::DelayDynamicalSystem, ::Nothing, horizon::Integer) = sys
+
+# Uniforms one trajectory draws over `horizon` steps: the most that any of `n` pilot
+# trajectories, copies of the first ones, draws
+function _sampler_dimension(sys::DelayDynamicalSystem, horizon::Integer; n::Int = 8)
+    ks = 1:min(n, length(sys))
+    p = [_with_rng(sys.p[k], _QMCStream(Float64[], copy(sys.p[k].rng))) for k in ks]
+    pilot = DelayDynamicalSystem(sys.f, sys.u0, [copy(sys.u[k]) for k in ks],
+        [copy(sys.u_next[k]) for k in ks], p, sys.rng, sys.t, sys._ic, EnsembleSerial(),
+        nothing)
+    step!(pilot, horizon)
+    return maximum(q.rng.pos for q in pilot.p)
 end
 
 function _check_saveat(saveat::AbstractVector{<:Integer}, horizon::Integer)

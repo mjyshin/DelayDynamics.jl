@@ -27,39 +27,41 @@ using Test
             (abs(y - m) / 2 + sum(α ./ 2 .* IS.(y, l, u, α); init = 0.0)) /
             (length(α) + 1 / 2)
         end
-        τ3 = [0.25, 0.5, 0.75]
-        @test wis(2.0, [-1.0, 0.0, 1.0], τ3) ≈ 5 / 3          # by hand
-        @test wis(2.0, [-1.0, 0.0, 1.0], τ3) ≈ wis_interval(2.0, 0.0, [-1.0], [1.0], [0.5])
+        p3 = [0.25, 0.5, 0.75]
+        @test wis(p3 .=> [-1.0, 0.0, 1.0], 2.0) ≈ 5 / 3          # by hand
+        @test wis(Float32.(p3) .=> Float32[-1, 0, 1], 2.0f0) ≈ 5 / 3
+        @test_throws ArgumentError wis(Pair{Float64, Float64}[], 0.0)
+        @test wis(p3 .=> [-1.0, 0.0, 1.0], 2.0) ≈
+              wis_interval(2.0, 0.0, [-1.0], [1.0], [0.5])
         rng = MersenneTwister(3)
         for _ in 1:200
             c = unique(rand(rng, [0.1:0.1:0.9; 0.95; 0.98], rand(rng, 0:5)))
-            τ = DelayDynamics._wis_levels(c)
-            q = sort(randn(rng, length(τ)))
+            p = DelayDynamics._wis_levels(c)
+            q = sort(randn(rng, length(p)))
             y = 2randn(rng)
             K = length(c)
             α = 1 .- sort(c; rev = true)                       # matches q[1:K] ascending
-            @test wis(y, q, τ) ≈
+            @test wis(p .=> q, y) ≈
                   wis_interval(y, q[K + 1], q[1:K], reverse(q[(K + 2):end]), α)
         end
-        @test_throws DimensionMismatch wis(0.0, [1.0, 2.0], [0.5])
         @test_throws ArgumentError DelayDynamics._wis_levels((0.5, 1.0))
         @test_throws ArgumentError DelayDynamics._wis_levels((0.5, 0.5))
     end
 
-    @testset "wis(x_true, sol) on a StateSpaceSet of true values" begin
+    @testset "wis(sol, x_true) on a StateSpaceSet of true values" begin
         x_true = StateSpaceSet(zeros(length(sol.t), 2))   # T × Do
-        ws = wis(x_true, sol; intervals = [0.5, 0.9])
+        ws = wis(sol, x_true; intervals = [0.5, 0.9])
         @test size(Matrix(ws)) == (length(sol.t), 2)
         @test all(>=(0), Matrix(ws))
         @test all(isfinite, Matrix(ws))
         # raw 3D array dispatch produces the same result
-        ws2 = wis(x_true, Array(sol; var = :y); intervals = [0.5, 0.9])
+        ws2 = wis(Array(sol; var = :y), x_true; intervals = [0.5, 0.9])
         @test Matrix(ws) ≈ Matrix(ws2)
     end
 
-    @testset "wis(x_true_vec, Array(sol; var = :y)[v,:,:]) for one variable" begin
+    @testset "wis(Array(sol; var = :y)[v,:,:], x_true_vec) for one variable" begin
         x_true_v = zeros(length(sol.t))
-        ws = wis(x_true_v, Array(sol; var = :y)[1, :, :]; intervals = [0.5, 0.9])
+        ws = wis(Array(sol; var = :y)[1, :, :], x_true_v; intervals = [0.5, 0.9])
         @test ws isa Vector{Float64}
         @test length(ws) == length(sol.t)
         @test all(>=(0), ws)
@@ -68,11 +70,11 @@ using Test
     @testset "median only, and var" begin
         x_true = StateSpaceSet(zeros(length(sol.t), 2))
         Y = Array(sol; var = :y)
-        @test Matrix(wis(x_true, sol; intervals = ())) ≈
+        @test Matrix(wis(sol, x_true; intervals = ())) ≈
               permutedims(abs.(median(Y; dims = 3)[:, :, 1]))
-        @test Matrix(wis(x_true, sol, :y)) == Matrix(wis(x_true, sol))
+        @test Matrix(wis(sol, x_true, :y)) == Matrix(wis(sol, x_true))
         Zt = StateSpaceSet(zeros(length(sol.t), size(Array(sol; var = :z), 1)))
-        @test Matrix(wis(Zt, sol, :z)) == Matrix(wis(Zt, Array(sol; var = :z)))
-        @test_throws ArgumentError wis(x_true, sol, :x)
+        @test Matrix(wis(sol, Zt, :z)) == Matrix(wis(Array(sol; var = :z), Zt))
+        @test_throws ArgumentError wis(sol, x_true, :x)
     end
 end

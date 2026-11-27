@@ -234,7 +234,8 @@ trajectories means and standard deviations (about 12 MB for 2048 trajectories, 2
 ```julia
 sol = trajectory(sys, h; trajectories = 256, save_predictive = true)
 quantile(sol, 0.05)
-wis(y_true, sol; transform = exp)   # score on the exp scale (the transform must be monotone)
+wis(sol, y_true)                    # WIS in data units
+wis(sol, y_true; transform = log)   # on the log scale: relative errors (must be monotone)
 ```
 
 ## Plotting
@@ -246,7 +247,7 @@ keywords pass through.
 using Plots
 plot(sol)                                  # y: median and 50%/90% quantile bands
 plot(sol, :z; idxs=(1, 2), samples=20)     # phase coordinates, with 20 trajectories
-plot(sol; intervals=0.9, transform=exp)    # one band, on a transformed scale
+plot(sol; intervals=0.9, transform=log)    # one band, on a log scale
 plot(emb; idxs=1)                          # z₁ against t, last sample at t = 0
 plot(emb; idxs=(1, 2), tgrad=:viridis)     # 2D phase path, coloured by t
 plot(emb; tgrad=true, talpha=true)         # 3D phase path, coloured and faded by t

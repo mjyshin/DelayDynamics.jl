@@ -1,5 +1,4 @@
 using DelayDynamics
-using QuasiMonteCarlo: OwenScramble, SobolSample
 using Random
 using Statistics
 using Test

@@ -1,7 +1,6 @@
 using DelayDynamics
 using DelayDynamics: _QMCStream
-using QuasiMonteCarlo: GridSample, LatinHypercubeSample, OwenScramble, RandomSample,
-                       SobolSample
+using QuasiMonteCarlo: GridSample, LatinHypercubeSample
 using Logging
 using Random
 using Statistics

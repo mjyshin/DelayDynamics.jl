@@ -14,8 +14,8 @@ import DynamicalSystemsBase: trajectory, step!, reinit!,
 import DynamicalSystemsBase.StateSpaceSets: dimension
 using MultivariateStats: MultivariateStats, PCA, transform
 import MultivariateStats: fit, predict, indim, outdim  # `import` so all submodule extensions share the same function object
-using QuasiMonteCarlo: QuasiMonteCarlo, NoRand, RandomizationMethod, RandomSample,
-                       SamplingAlgorithm, SobolSample, sample
+using QuasiMonteCarlo: QuasiMonteCarlo, NoRand, OwenScramble, RandomizationMethod,
+                       RandomSample, SamplingAlgorithm, SobolSample, sample
 using Random: Random
 using Logging: Logging
 using LoggingExtras: MinLevelLogger
@@ -131,6 +131,7 @@ export Embedding, Seasonal, PCAReducer, UMAPReducer, DiffusionMapReducer, PaCMAP
        SurrogateReducer
 export Propagator, DeltaMode, ValueMode, JointMode, DataSpace, PhaseSpace
 export Mixture, MomentMatching, Wasserstein
+export RandomSample, SobolSample, OwenScramble     # QuasiMonteCarlo.jl samplers for `sampler`
 export Decoder
 export idxs_predicted, idxs_extended
 export Dynamics

@@ -215,14 +215,14 @@ work alone or together.
 | `save_predictive = true` (in `trajectory`, `solve`) | conditional Monte Carlo | how the bands of `y` come from the trajectories |
 
 `sampler` takes a QuasiMonteCarlo.jl sampler. The default, `RandomSample()`, draws i.i.d.
-from `rng`. With a randomized quasi-Monte Carlo set, trajectory `k` takes its draws from
+from `rng`. DelayDynamics exports `RandomSample`, `SobolSample` and `OwenScramble`; load
+QuasiMonteCarlo for its other samplers. With a randomized quasi-Monte Carlo set, trajectory `k` takes its draws from
 point `k` of the set, which covers the draws more evenly, most of all at short horizons.
 Use a power-of-2 number of trajectories with `SobolSample`. Other samplers take the number of
 trajectories as it is, so it must be a size they accept (for `FaureSample`, a multiple of a
 power of its base).
 
 ```julia
-using QuasiMonteCarlo: OwenScramble, RandomSample, SobolSample
 sampler = SobolSample(R = OwenScramble(base = 2, pad = 32))
 sys = DynamicalSystem(dyn, y; sampler, rng = Xoshiro(1))
 sol = trajectory(sys, h; trajectories = 1024)

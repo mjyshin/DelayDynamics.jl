@@ -69,11 +69,12 @@ end
 """
     delay_embed!(Z, Y, d, τ)
 
-Fill `Z` (`delay_rows(d) × n′`) with the delay-embedded representation of `Y` (`I × n`).
+Fill `Z` (`delay_rows(d) × n′`) with the delay embedding of `Y` (`I × n`).
 
 Let `wmax = delay_window(d,τ)`. Input row `i` emits `d[i]` rows, row `j=1..d[i]` reading
 column `t + wmax - 1 - (d[i]-j)*τ[i]`. Row `j=d[i]` is "now" (lag 0), anchored the same
-way regardless of the variable's own window depth; row `j=1` is oldest. `n′ = n - (wmax-1)`.
+way regardless of the variable's own window depth; row `j=1` is oldest.
+`n′ = n - (wmax-1)`.
 """
 function delay_embed!(
         Z::AbstractMatrix{T},
@@ -165,7 +166,7 @@ Apply per-variable reduction to the delay-embedded matrix `Z_in`. Variable `i`'s
 otherwise passes through unchanged.
 
 Layout (`Z_in`):  `[var₁'s d[1] rows] [var₂'s d[2] rows] …`
-Layout (`Z_out`): `[var₁'s outdim₁-or-d[1] rows] [var₂'s outdim₂-or-d[2] rows] …`
+Layout (`Z_out`): `[var₁'s outdim₁ or d[1] rows] [var₂'s …] …`
 """
 function apply_delay_reducer!(
         Z_out::AbstractMatrix{T},

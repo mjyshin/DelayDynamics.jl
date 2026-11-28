@@ -286,7 +286,8 @@ Fit an [`Embedding`](@ref), then the parts `prop_space` needs, and compose them:
 
 ```julia
 Dynamics(y, d, τ = 1; prop_space = DataSpace(), reduce_delay = PCAReducer(),
-         reduce_phase = nothing, transform = nothing, bound = nothing, prop_mode = JointMode(), correlate_prop = nothing, Δt = 1,
+         reduce_phase = nothing, transform = nothing, bound = nothing,
+         prop_mode = JointMode(), correlate_prop = nothing, Δt = 1,
          noise = ImprovedMLHGP(), θ_init = NamedTuple(), kernel = Matern52Kernel(),
          δ = 1e-9, δ_max = 1e-3, optimizer = nothing, backend = nothing,
          iterations = 1_000, g_tol = nothing, show_trace = false)
@@ -295,7 +296,7 @@ Dynamics(y, d, τ = 1; prop_space = DataSpace(), reduce_delay = PCAReducer(),
 - `prop_space::`[`PropSpace`](@ref): [`DataSpace`](@ref) gives a data propagator
   ([`DataDynamics`](@ref)/[`ExtendedDataDynamics`](@ref)); [`PhaseSpace`](@ref) gives a
   phase propagator and a decoder ([`PhaseDynamics`](@ref)).
-- `d`, `τ`, `reduce_delay`, `reduce_phase`, `transform`, `bound` → `Embedding(y, d, τ; ...)`.
+- `d`, `τ`, `reduce_delay`, `reduce_phase`, `transform`, `bound` → `Embedding`.
   The other parts inherit `transform`, so `y` is raw data and the dynamics returns raw data.
 - `prop_mode`, `Δt` → the [`Propagator`](@ref).
 - `correlate_prop`: which propagator outputs to couple, as `Propagator`'s `correlate`.

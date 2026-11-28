@@ -217,11 +217,12 @@ work alone or together.
 `sampler` takes a QuasiMonteCarlo.jl sampler. The default is Owen-scrambled Sobol points,
 a randomized quasi-Monte Carlo set: trajectory `k` takes its draws from point `k` of the
 set, which covers the draws more evenly than i.i.d. draws, most of all at short horizons.
-A power-of-2 number of trajectories gives the best accuracy. The point set covers at most
-2^18 points × coordinates (about 250 MB and 0.25 s per call), so a large ensemble takes it
+A power-of-2 number of trajectories gives the best accuracy. The point set has at most 2^18
+entries, points × coordinates (about 250 MB and 0.25 s per call), or one coordinate when
+there are more points, and at most 21201 coordinates for Sobol. So a large ensemble takes it
 for its first draws only; later draws are i.i.d., which keeps the bands unbiased.
-`RandomSample()` draws i.i.d. from `rng`. DelayDynamics exports `RandomSample`, `SobolSample` and `OwenScramble`; load
-QuasiMonteCarlo for its other samplers, which take the number of trajectories as it is (for
+`RandomSample()` draws i.i.d. from `rng`. DelayDynamics exports `RandomSample`,
+`SobolSample` and `OwenScramble`; load QuasiMonteCarlo for its other samplers, which take the number of trajectories as it is (for
 `FaureSample`, it must be a multiple of a power of its base).
 
 ```julia

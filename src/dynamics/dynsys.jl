@@ -233,9 +233,11 @@ full contract.
     The default, Owen-scrambled Sobol points (randomized quasi-Monte Carlo), gives
     trajectory `k` the coordinates of point `k` in draw order, so fewer trajectories reach
     a given accuracy than with i.i.d. draws; a power-of-2 number of trajectories gives the
-    best accuracy. The point set covers at most 2^18 points × coordinates (about 250 MB,
-    0.25 s), so a large ensemble takes the point set for its first draws only. `RandomSample()` draws i.i.d. from `rng`. A randomization left at its
-    default rng is seeded from `rng`. Raw-bit draws, and draws past the point, come from
+    best accuracy. The point set has at most 2^18 entries, points × coordinates (about
+    250 MB, 0.25 s), or one coordinate when there are more points, and at most 21201
+    coordinates for Sobol, so a large ensemble takes it for its first draws only.
+    `RandomSample()` draws i.i.d. from `rng`. A randomization left at its default rng is
+    seeded from `rng`. Raw-bit draws, and draws past the point, come from
     the trajectory's own rng. `step!` without `trajectory` draws i.i.d. See also
     `save_predictive` in [`trajectory`](@ref).
   - `yt`, `z0`, `filter_phase`: see below.
@@ -714,6 +716,7 @@ function _apply_sampler!(
     n == 1 && return sys    # one point of a randomized set has the law of i.i.d. draws
     m = _n_points(sampler, n)
     d = min(_sampler_dimension(sys, horizon), _max_dimension(sampler, m))
+    d == 0 && return sys
     U = sample(m, d, _seeded(sampler, sys.rng))
     sys.p = [_with_rng(sys.p[k], _QMCStream(U[:, k], sys.p[k].rng)) for k in 1:n]
     return sys
@@ -729,10 +732,7 @@ _n_points(::SamplingAlgorithm, n::Integer) = n
 # exact and only the later draws lose the point set
 const _MAX_POINT_ENTRIES = 2^18
 _max_dimension(::SamplingAlgorithm, m::Integer) = max(1, _MAX_POINT_ENTRIES ÷ m)
-function _max_dimension(s::SobolSample, m::Integer)
-    min(21201, invoke(
-        _max_dimension, Tuple{SamplingAlgorithm, Integer}, s, m))
-end
+_max_dimension(::SobolSample, m::Integer) = min(21201, max(1, _MAX_POINT_ENTRIES ÷ m))
 
 # A randomization left at QuasiMonteCarlo's default rng (`TaskLocalRNG` from 0.4; 0.3 used
 # `GLOBAL_RNG`, hence the compat floor) takes a seed from `rng`, so `rng` alone replays a rollout

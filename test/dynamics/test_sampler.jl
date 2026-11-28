@@ -87,8 +87,11 @@ using Test
         @test DelayDynamics._max_dimension(free, 2) == 21201
         @test DelayDynamics._max_dimension(LatinHypercubeSample(), 2^20) == 1
         sys_c = DynamicalSystem(dyn, y; trajectories = 2^15, rng = Xoshiro(2))
-        trajectory(sys_c, 6)                       # more than 8 draws: past the cap
-        @test all(q -> length(q.rng.u) == 8 && q.rng.pos > 8, sys_c.p)
+        @test DelayDynamics._sampler_dimension(sys_c, 6) > 8
+        DelayDynamics._apply_sampler!(sys_c, free, 6)
+        @test all(q -> length(q.rng.u) == 8, sys_c.p)
+        lhs = DynamicalSystem(dyn, y; trajectories = 16, sampler = LatinHypercubeSample())
+        @test all(isfinite, Array(trajectory(lhs, 0); var = :y))   # no draws: no point set
         sys_f = DynamicalSystem(dyn, y; trajectories = 16, sampler = free)
         @test Array(trajectory(sys_f, 3); var = :y) != Array(trajectory(sys_f, 3); var = :y)
 

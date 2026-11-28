@@ -6,9 +6,9 @@
 One trajectory's random numbers under a `sampler`: draw `k` reads coordinate `k` of the
 trajectory's point `u` of a randomized quasi-Monte Carlo set, as a uniform (`rand`), a
 standard normal (`randn`, by the inverse CDF) or an element of a collection (`rand(s, X)`).
-Draws past `length(u)`, and raw integer draws (`randexp`, Gamma or Student-t draws by
-rejection), come from `fallback`, the trajectory's own `Xoshiro`: they stay unbiased but
-take no part in the point set.
+Draws past `length(u)`, and raw-bit draws, come from `fallback`, the trajectory's own
+`Xoshiro`. A draw by rejection (`randexp`, Gamma, Student-t) can mix both; the law stays
+exact.
 """
 mutable struct _QMCStream <: Random.AbstractRNG
     u::Vector{Float64}

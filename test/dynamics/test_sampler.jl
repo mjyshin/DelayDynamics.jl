@@ -23,7 +23,7 @@ using Test
         @test (rand(s, UInt64), rand(s, Bool)) == (rand(f, UInt64), rand(f, Bool))
         @test s.pos == 5
         @test rand(_QMCStream([0.7], Xoshiro(1)), 1:3) == 3
-        @test randexp(s) > 0                              # no longer throws
+        @test randexp(s) > 0                              # raw bits: the fallback
         @test_throws ArgumentError rand(s, 1:0)
     end
 
@@ -81,6 +81,14 @@ using Test
         @test roll() == roll()
         @test roll() != roll(; sampler = RandomSample())
         @test roll(1) == roll(1; sampler = RandomSample())     # one point: i.i.d. law
+
+        # The point set stops at 2^18 entries and at Sobol.jl's 21201 dimensions
+        @test DelayDynamics._max_dimension(free, 2^14) == 16
+        @test DelayDynamics._max_dimension(free, 2) == 21201
+        @test DelayDynamics._max_dimension(LatinHypercubeSample(), 2^20) == 1
+        sys_c = DynamicalSystem(dyn, y; trajectories = 2^15, rng = Xoshiro(2))
+        trajectory(sys_c, 6)                       # more than 8 draws: past the cap
+        @test all(q -> length(q.rng.u) == 8 && q.rng.pos > 8, sys_c.p)
         sys_f = DynamicalSystem(dyn, y; trajectories = 16, sampler = free)
         @test Array(trajectory(sys_f, 3); var = :y) != Array(trajectory(sys_f, 3); var = :y)
 

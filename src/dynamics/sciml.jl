@@ -271,7 +271,8 @@ end
 """
     DynamicalSystem(prob::DiscreteProblem; aggregator=Mixture(), rng=Random.default_rng(),
                     ensemble=EnsembleSerial(),
-                    sampler=SobolSample(R = OwenScramble(base = 2, pad = 32))) -> DelayDynamicalSystem
+                    sampler=SobolSample(R = OwenScramble(base = 2, pad = 32)))
+        -> DelayDynamicalSystem
 
 Promote a delay-dynamics `DiscreteProblem` (one whose `p` is a
 [`DelayStepParams`](@ref)) into a [`DelayDynamicalSystem`](@ref) for the

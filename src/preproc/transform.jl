@@ -3,9 +3,9 @@
 """
     _parse_rowspec(x, V, name, what, default, nested) -> (values, rows)
 
-Parse the row-spec grammar of `reduce_delay` and `transform`: `nothing`, one `v::V` for
-every row (`rows === nothing`), rows, `rows => v`, or a vector of `Int` rows and pairs
-(then `values::Vector{V}`, sorted by row). Bare rows take `default`, or throw if it is
+Parse the row-spec grammar of `reduce_delay`, `transform` and `d`/`τ`: `nothing`, one
+`v::V` for every row (`rows === nothing`), rows, `rows => v`, or a vector of `Int` rows
+and pairs (then `values::Vector{V}`, sorted by row). Bare rows take `default`, or throw if it is
 `nothing`.
 """
 function _parse_rowspec(x, ::Type{V}, name::String, what::String, default,

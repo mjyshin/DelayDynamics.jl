@@ -1,4 +1,4 @@
-using DelayDynamics, Test, Statistics
+using DelayDynamics, Test, Statistics, LinearAlgebra
 
 const RB = DelayDynamics.RecipesBase
 # Stand-in for the plotting package, as in RecipesBase's own tests
@@ -80,5 +80,63 @@ ribbons(rd) = [r for r in rd if haskey(r.plotattributes, :ribbon)]
         @test α ≈ (0.5:1:(n - 1.5)) ./ (n - 1)
         @test α[1] + α[end] ≈ 1
         @test !haskey(only(recipe(emb; idxs = (1, 2), tgrad = true)).plotattributes, :seriescolor)
+
+        nh = round(Int, 0.1 * (n - 1))
+        ks = round.(Int, (1:nh) .* (n - 1) ./ nh)
+        P = Matrix(emb.z)'
+        r = [maximum(x) - minimum(x) for x in eachrow(P)]
+        cases = (((1, 2), (30, 30)), ((1, 2, 3), (30, 30)), ((1, 2, 3), (70, 10)))
+        for (idxs, camera) in cases
+            line, heads = recipe(
+                emb; idxs, tgrad = true, talpha = true, tarrow = 0.1, camera)
+            @test line.args == Tuple(emb.z[:, i] for i in idxs)
+            @test length(line.plotattributes[:line_z]) == n
+            hz, attrs = heads.args, heads.plotattributes
+            @test attrs[:primary] == false
+            @test length(attrs[:line_z]) == length(attrs[:linealpha]) == length(hz[1])
+            @test get(attrs, :arrow, nothing) == (length(idxs) == 2 ? :closed : nothing)
+            # Each head: its points, then a NaN break
+            L = length(idxs) == 2 ? 2 : 2 * 9 - 1
+            @test length(hz[1]) == nh * (L + 1)
+            az, el = deg2rad.(camera)
+            eye = [cos(el) * sin(az), -cos(el) * cos(az), sin(el)]
+            for (h, k) in enumerate(ks)
+                rng = (h - 1) * (L + 1) .+ (1:(L + 1))
+                pts = [collect(getindex.(hz, j)) for j in rng]
+                @test all(isnan, pts[end])
+                @test all(attrs[:line_z][rng] .== k - n + 0.5)
+                d = P[[idxs...], k + 1] .- P[[idxs...], k]
+                mid = (P[[idxs...], k] .+ P[[idxs...], k + 1]) ./ 2
+                if length(idxs) == 2
+                    @test pts[1] ≈ mid
+                    @test pts[2] ≈ mid .+ 1e-6 .* d
+                else
+                    @test pts[2] ≈ mid
+                    b1, b2 = pts[1], pts[L]
+                    u = LinearAlgebra.normalize(d ./ r)
+                    back = (mid .- (b1 .+ b2) ./ 2) ./ r
+                    @test back ≈ LinearAlgebra.norm(back) .* u
+                    @test abs(LinearAlgebra.dot((b1 .- b2) ./ r, eye)) < 1e-12
+                end
+            end
+        end
+        @test only(recipe(emb; idxs = (1, 2))).args == (emb.z[:, 1], emb.z[:, 2])
+        @test_throws ArgumentError recipe(emb; idxs = 2, tarrow = true)
+        c = mod.(1:n, 7) .+ 0.5
+        for kw in ((; line_z = c), (; line_z = c, tgrad = :viridis), (; line_z = c[1:5]))
+            line, heads = recipe(emb; idxs = (1, 2), tarrow = 0.1, linewidth = 1:n, kw...)
+            lz = kw.line_z
+            @test line.plotattributes[:line_z] == lz
+            @test !haskey(line.plotattributes, :clims)
+            hk = repeat(ks; inner = 3)
+            @test heads.plotattributes[:line_z] == lz[mod1.(hk, length(lz))]
+            @test heads.plotattributes[:linewidth] == hk
+        end
+        for bad in (-0.1, 1.5, :all)
+            @test_throws ArgumentError recipe(emb; idxs = (1, 2), tarrow = bad)
+        end
+        @test length(only(recipe(emb; idxs = 2, tarrow = 0)).args[1]) == n
+        @test length(only(recipe(emb; idxs = (1, 2), tarrow = 0.001)).args[1]) == n
+        @test length(recipe(emb; idxs = (1, 2), tarrow = true)[2].args[1]) == 3 * (n - 1)
     end
 end

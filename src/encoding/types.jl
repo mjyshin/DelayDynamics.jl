@@ -16,9 +16,8 @@ const _NO = NoStage()
 """
     DelayReducer{T, R}
 
-A per-variable dimensionality reducer applied to a subset of input rows
-after delay embedding. `delay` lists every delay-embedded row (`d[i]` rows
-each). `vars` (⊆ `delay`) lists the subset actually reduced, one fitted
+A per-variable dimensionality reducer applied after delay embedding. Variable `i` is a
+`d[i]`-row block. `vars_reduced_delay` lists the variables actually reduced, one fitted
 reducer per entry; the rest pass through as raw `d[i]`-row blocks (see
 [`apply_delay_reducer!`](@ref)).
 
@@ -26,24 +25,22 @@ reducer per entry; the rest pass through as raw `d[i]`-row blocks (see
 `Union` of these when different variables use different reducer specs.
 """
 struct DelayReducer{T <: AbstractFloat, R}
-    vars_delayed::Vector{Int}
     vars_reduced_delay::Vector{Int}
     reducers::Vector{R}
     outdims::Vector{Int}    # outdim of each reducer, cached for layout math
 
-    function DelayReducer{T, R}(
-            delay::Vector{Int}, vars::Vector{Int}, reducers::Vector{R}) where {T, R}
+    function DelayReducer{T, R}(vars::Vector{Int}, reducers::Vector{R}) where {T, R}
         length(vars) == length(reducers) ||
             throw(DimensionMismatch("vars and reducers must have equal length"))
-        issubset(vars, delay) ||
-            throw(ArgumentError("vars must be a subset of delay"))
+        issorted(vars) && allunique(vars) ||
+            throw(ArgumentError("vars must be sorted and unique"))
         outdims = Int[_reducer_outdim(r) for r in reducers]
-        return new{T, R}(delay, vars, reducers, outdims)
+        return new{T, R}(vars, reducers, outdims)
     end
 end
-function DelayReducer(::Type{T}, delay::Vector{Int}, vars::Vector{Int},
+function DelayReducer(::Type{T}, vars::Vector{Int},
         reducers::Vector{R}) where {T <: AbstractFloat, R}
-    DelayReducer{T, R}(delay, vars, reducers)
+    DelayReducer{T, R}(vars, reducers)
 end
 
 ## PhaseReducer ##
@@ -118,9 +115,9 @@ absent, so `predict!` specializes to the exact pipeline at compile time.
 - `R1`: phase reducer (`PhaseReducer{T,R}` or `NoStage`)
 
 # Fields
-- `d`, `τ`: delay dimension (always `> 1`) and lag, one entry per element of `delay`
+- `d`, `τ`: delay dimension and lag, one entry per input variable; `d[i] = 1` is one row
+  (`τ[i] = 1` there)
 - `dim_data`: ambient input dimension (rows of `Y`)
-- `delay`: which rows get delay-embedded; the rest pass through as 1×n′
 - `dim_phase`: cached output dimension of `predict`
 - `transform`, `std_data`, `reducer_delay`, `std_delay`, `reducer_phase`,
   `std_phase`: the stages. `std_delay` is fit only when a `reducer_delay` ran
@@ -130,7 +127,6 @@ struct Encoder{T <: AbstractFloat, A0, R0, S1, R1}
     d::Vector{Int}
     τ::Vector{Int}
     dim_data::Int
-    vars_delayed::Vector{Int}
     dim_phase::Int
 
     transform::A0
@@ -144,7 +140,6 @@ struct Encoder{T <: AbstractFloat, A0, R0, S1, R1}
             d::Vector{Int},
             τ::Vector{Int},
             dim_data::Int,
-            delay::Vector{Int},
             dim_phase::Int,
             transform::A0,
             std_data::ZScoreTransform{T, Vector{T}},
@@ -155,19 +150,15 @@ struct Encoder{T <: AbstractFloat, A0, R0, S1, R1}
     ) where {T <: AbstractFloat, A0, R0, S1, R1}
         dim_data > 0 || throw(ArgumentError("dim_data must be positive, got $dim_data"))
         dim_phase > 0 || throw(ArgumentError("dim_phase must be positive, got $dim_phase"))
-        all(1 .≤ delay .≤ dim_data) ||
-            throw(ArgumentError("every delay index must satisfy 1 ≤ v ≤ $dim_data"))
-        issorted(delay) && allunique(delay) ||
-            throw(ArgumentError("delay must be sorted and unique"))
-        length(d) == length(delay) || throw(DimensionMismatch(
-            "d has $(length(d)) entries, expected length(delay) = $(length(delay))"))
-        length(τ) == length(delay) || throw(DimensionMismatch(
-            "τ has $(length(τ)) entries, expected length(delay) = $(length(delay))"))
+        length(d) == dim_data || throw(DimensionMismatch(
+            "d has $(length(d)) entries, expected dim_data = $dim_data"))
+        length(τ) == dim_data || throw(DimensionMismatch(
+            "τ has $(length(τ)) entries, expected dim_data = $dim_data"))
         all(>(0), d) || throw(ArgumentError("every entry of d must be positive, got $d"))
         all(>(0), τ) || throw(ArgumentError("every entry of τ must be positive, got $τ"))
 
         return new{T, A0, R0, S1, R1}(
-            d, τ, dim_data, delay, dim_phase,
+            d, τ, dim_data, dim_phase,
             transform, std_data, reducer_delay, std_delay, reducer_phase, std_phase
         )
     end
@@ -176,7 +167,7 @@ end
 # `enc` with its data transform removed: it encodes data that is already in transformed
 # units (`u`), as the rollout's buffers are. See `Dynamics`.
 function _untransformed(enc::Encoder{T}) where {T}
-    Encoder{T}(enc.d, enc.τ, enc.dim_data, enc.vars_delayed, enc.dim_phase, _NO,
+    Encoder{T}(enc.d, enc.τ, enc.dim_data, enc.dim_phase, _NO,
         enc.std_data, enc.reducer_delay, enc.std_delay, enc.reducer_phase, enc.std_phase)
 end
 
@@ -204,18 +195,11 @@ Base.size(enc::Encoder, i::Int) = size(enc)[i]
 ## Delay-embed math ##
 
 """
-    delay_rows(dim_data, delay, d) -> Int
+    delay_rows(d) -> Int
 
-Number of rows produced by delay embedding: each row in `delay` expands to
-`d` lagged copies (`d` a scalar, or a vector aligned with `delay`); other
-rows pass through as one row.
+Number of rows produced by delay embedding: variable `i` expands to `d[i]` lagged copies.
 """
-function delay_rows(dim_data::Int, delay::AbstractVector{Int}, d::Int)
-    d * length(delay) + (dim_data - length(delay))
-end
-function delay_rows(dim_data::Int, delay::AbstractVector{Int}, d::AbstractVector{Int})
-    sum(d; init = 0) + (dim_data - length(delay))
-end
+delay_rows(d::AbstractVector{Int}) = sum(d; init = 0)
 
 """
     delay_window(d, τ) -> Int
@@ -223,8 +207,8 @@ end
 Number of input time points needed to produce one delay-embedded column —
 the minimum buffer width [`predict_step!`](@ref) consumes. For per-variable
 `d`/`τ`, this is the deepest window across every delayed variable; shallower
-variables use a sub-range of it (see [`delay_embed!`](@ref)). Returns `1`
-when `d`/`τ` is empty.
+variables use a sub-range of it (see [`delay_embed!`](@ref)). Return `1`
+when every `d[i] = 1`.
 """
 delay_window(d::Int, τ::Int) = (d - 1) * τ + 1
 function delay_window(d::AbstractVector{Int}, τ::AbstractVector{Int})
@@ -232,36 +216,25 @@ function delay_window(d::AbstractVector{Int}, τ::AbstractVector{Int})
 end
 
 """
-    _var_row_spans(dim_data, delay, vars, outdims, d) -> Vector{UnitRange{Int}}
+    _var_row_spans(vars, outdims, d) -> Vector{UnitRange{Int}}
 
 Row span (into the `reducer_delay`-stage matrix) contributed by each
-original variable. Width is `1` if never delayed, `d[vi]` if delayed but not
-reduced, or `outdims[k]` if delayed and reduced. Pass
+original variable: `outdims[k]` if reduced (`i = vars[k]`), else `d[i]`. Pass
 `vars = outdims = Int[]` when there is no `reducer_delay` stage.
 """
-function _var_row_spans(
-        dim_data::Int, delay::Vector{Int}, vars::Vector{Int},
-        outdims::Vector{Int}, d::Vector{Int}
-)
-    spans = Vector{UnitRange{Int}}(undef, dim_data)
+function _var_row_spans(vars::Vector{Int}, outdims::Vector{Int}, d::Vector{Int})
+    spans = Vector{UnitRange{Int}}(undef, length(d))
     row = 1
-    vi = 1
     ri = 1
-    @inbounds for i in 1:dim_data
-        if vi ≤ length(delay) && delay[vi] == i
-            if ri ≤ length(vars) && vars[ri] == i
-                w = outdims[ri]
-                ri += 1
-            else
-                w = d[vi]
-            end
-            spans[i] = row:(row + w - 1)
-            row += w
-            vi += 1
+    @inbounds for i in eachindex(d)
+        if ri ≤ length(vars) && vars[ri] == i
+            w = outdims[ri]
+            ri += 1
         else
-            spans[i] = row:row
-            row += 1
+            w = d[i]
         end
+        spans[i] = row:(row + w - 1)
+        row += w
     end
     return spans
 end
@@ -313,8 +286,7 @@ variable that already appears raw inside `emb.z`.
 function _vars_unreduced(enc::Encoder)
     vars_reduced_delay = _vars_reduced_delay(enc.reducer_delay)
     outdims_reduced_delay = _outdims_reduced_delay(enc.reducer_delay)
-    spans = _var_row_spans(
-        enc.dim_data, enc.vars_delayed, vars_reduced_delay, outdims_reduced_delay, enc.d)
+    spans = _var_row_spans(vars_reduced_delay, outdims_reduced_delay, enc.d)
     return filter(
         v -> v ∉ vars_reduced_delay && _span_unreduced(enc.reducer_phase, spans[v]), 1:enc.dim_data)
 end

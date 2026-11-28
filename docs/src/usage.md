@@ -99,7 +99,16 @@ enc = emb.encoder
 z = emb.z
 ```
 
-`d` is the delay dimension. `τ` is the delay interval; it defaults to 1.
+`d` is the delay dimension. `τ` is the delay interval; it defaults to 1. Each takes one
+`Int` for every variable, one `Int` per variable, or `variables => k` pairs. Variables that
+the pairs do not name get 1, and a variable with `d = 1` is not delayed:
+
+```julia
+emb = Embedding(y, 3)                         # every variable, d = 3
+emb = Embedding(y, [2, 2, 1, 5])              # one d per variable
+emb = Embedding(y, [1:2 => 2, 4 => 5])        # the same as [2, 2, 1, 5]
+emb = Embedding(y, 3, [1:2 => 2])             # τ = 2 for variables 1 and 2
+```
 
 Encoding runs two stages:
 
@@ -185,6 +194,7 @@ plot(sol; sig=0.9, transform=exp)          # one band, on a transformed scale
 plot(emb; idxs=1)                          # z₁ against t, last sample at t = 0
 plot(emb; idxs=(1, 2), tgrad=:viridis)     # 2D phase path, coloured by t
 plot(emb; tgrad=true, talpha=true)         # 3D phase path, coloured and faded by t
+plot(emb; idxs=(1, 2), tarrow=0.1)         # 2D phase path, arrowheads on 10% of segments
 ```
 
 | Keyword | `plot(sol)` | `plot(emb)` |
@@ -197,6 +207,7 @@ plot(emb; tgrad=true, talpha=true)         # 3D phase path, coloured and faded b
 | `transform` | map applied to each trajectory before the quantiles | |
 | `tgrad` | | colour by time; `true` or a gradient |
 | `talpha` | | fade from transparent to opaque in time |
+| `tarrow` | | share of segments with an arrowhead in the direction of time (2D or 3D); `true` is all, or a number from 0 to 1 |
 
 A forecast starts at `t = 0`, so with the same `t0`, `plot!(sol; var=:z)` continues
 `plot(emb; idxs=1)`. Overlay observed data with `plot!`. For pair plots of the embedding,

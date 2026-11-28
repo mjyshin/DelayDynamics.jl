@@ -239,11 +239,11 @@ using Test
         y3 = randn(N3, n_vars3)
         d3 = 4
 
-        # Same fixture shape as test_encoder.jl's "vars_delayed proper subset": vars 1 and 3
+        # Same fixture shape as test_encoder.jl's "reduce_delay proper subset": vars 1 and 3
         # are PCA-reduced (1 dim each), var 2 stays as d3 raw rows (delayed, unreduced),
         # vars 4/5 are never delayed at all (1 raw row each) — unreduced = [2,4,5].
-        emb_partial = Embedding(StateSpaceSet(y3), d3, 1;
-            delay = 1:3, reduce_delay = [1, 3] =>
+        emb_partial = Embedding(StateSpaceSet(y3), [1:3 => d3], 1;
+            reduce_delay = [1, 3] =>
                 PCAReducer(n_components = 1, min_components = 1),
             reduce_phase = nothing)
 
@@ -255,9 +255,9 @@ using Test
 
         @testset "_vars_unreduced / _vars_reduced — reduce_phase pos_passthrough subset" begin
             # No reducer_delay at all; reducer_phase only pools vars 1 and 3 — var 2 (in
-            # delay but unreduced) and vars 4/5 (never delayed) fall to pos_passthrough.
-            emb_phase = Embedding(StateSpaceSet(y3), d3, 1;
-                delay = 1:3, reduce_delay = nothing, reduce_phase = [1, 3] =>
+            # d > 1 but unreduced) and vars 4/5 (never delayed) fall to pos_passthrough.
+            emb_phase = Embedding(StateSpaceSet(y3), [1:3 => d3], 1;
+                reduce_delay = nothing, reduce_phase = [1, 3] =>
                     PCAReducer(pratio = 0.5))
             enc = emb_phase.encoder
             @test DelayDynamics._vars_unreduced(enc) == [2, 4, 5]
@@ -285,8 +285,8 @@ using Test
         end
 
         @testset "fully-unreduced embedding — extend_phase=true downgrades to a plain propagator" begin
-            emb_raw = Embedding(StateSpaceSet(y3), d3, 1;
-                delay = nothing, reduce_delay = nothing, reduce_phase = nothing)
+            emb_raw = Embedding(StateSpaceSet(y3), 1, 1;
+                reduce_delay = nothing, reduce_phase = nothing)
             @test DelayDynamics._vars_reduced(emb_raw.encoder) == Int[]
 
             n_raw = length(emb_raw.z)

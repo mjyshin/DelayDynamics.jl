@@ -723,8 +723,8 @@ function _n_points(::SobolSample, n::Integer)
 end
 _n_points(::SamplingAlgorithm, n::Integer) = n
 
-# A randomization left at QuasiMonteCarlo's default `TaskLocalRNG` takes a seed from `rng`,
-# so `rng` alone replays a rollout
+# A randomization left at QuasiMonteCarlo's default rng (`TaskLocalRNG` from 0.4; 0.3 used
+# `GLOBAL_RNG`, hence the compat floor) takes a seed from `rng`, so `rng` alone replays a rollout
 function _seeded(s::Union{SamplingAlgorithm, RandomizationMethod}, rng::Random.AbstractRNG)
     hasproperty(s, :R) && return setproperties(s; R = _seeded(s.R, rng))
     hasproperty(s, :rng) && s.rng isa Random.TaskLocalRNG &&

@@ -80,6 +80,8 @@ using Test
         free = SobolSample(R = OwenScramble(base = 2, pad = 32))
         @test iid(; sampler = free) == iid(; sampler = free)
         @test iid(; sampler = free) != iid()
+        sys_f = DynamicalSystem(dyn, y; trajectories = 16, sampler = free)
+        @test Array(trajectory(sys_f, 3); var = :y) != Array(trajectory(sys_f, 3); var = :y)
 
         sys = DynamicalSystem(dyn, y; trajectories = 64, rng = Xoshiro(2))
         sys_q = DynamicalSystem(

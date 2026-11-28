@@ -217,7 +217,9 @@ work alone or together.
 `sampler` takes a QuasiMonteCarlo.jl sampler. The default, `RandomSample()`, draws i.i.d.
 from `rng`. With a randomized quasi-Monte Carlo set, trajectory `k` takes its draws from
 point `k` of the set, which covers the draws more evenly, most of all at short horizons.
-Use a power-of-2 number of trajectories with `SobolSample`.
+Use a power-of-2 number of trajectories with `SobolSample`. Other samplers take the number of
+trajectories as it is, so it must be a size they accept (for `FaureSample`, a multiple of a
+power of its base).
 
 ```julia
 using QuasiMonteCarlo: OwenScramble, RandomSample, SobolSample

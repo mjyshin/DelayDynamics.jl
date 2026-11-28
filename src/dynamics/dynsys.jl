@@ -41,8 +41,9 @@ Mutable system carrying one or more independent stochastic realizations of a
 - `ensemble`  — `EnsembleSerial()` (default) or `EnsembleThreads()`: whether `step!`
                    spreads its batched GP predictions over Julia threads. Results do not
                    depend on it, nor on the number of threads.
-- `sampler`   — `nothing` (i.i.d. draws) or a randomized QuasiMonteCarlo.jl sampler that
-                   `trajectory` draws each rollout's points from (see [`DynamicalSystem`](@ref)).
+- `sampler`   — the QuasiMonteCarlo.jl sampler that `trajectory` draws from by default:
+                   `RandomSample()` (i.i.d.) or a randomized quasi-Monte Carlo set (see
+                   [`DynamicalSystem`](@ref)).
 """
 mutable struct DelayDynamicalSystem{D <: Dynamics, U, P, I}
     f::D
@@ -54,7 +55,7 @@ mutable struct DelayDynamicalSystem{D <: Dynamics, U, P, I}
     t::Int
     _ic::I
     ensemble::SciMLBase.EnsembleAlgorithm
-    sampler::Any
+    sampler::SamplingAlgorithm
 end
 
 # Only shared-memory ensemble algorithms make sense for one in-process system
@@ -211,24 +212,30 @@ end
 """
     DynamicalSystem(dyn::Dynamics, y0=nothing; z0=nothing, filter_phase=true,
                     trajectories=1, aggregator=Mixture(), yt=nothing, rng=Random.default_rng(),
-                    ensemble=EnsembleSerial(), sampler=nothing)
+                    ensemble=EnsembleSerial(), sampler=RandomSample())
 
 Build a stateful [`DelayDynamicalSystem`](@ref) from an immutable model spec
 plus IC data. Exactly one of `y0`/`z0` is required — which one depends on
 the model and `filter_phase`; see [`_dynamics_initial_state`](@ref) for the
 full contract.
 
-`ensemble = EnsembleThreads()` spreads each step's batched GP predictions over Julia
-threads (opt-in; results do not depend on it). Start Julia with threads (`julia -t N`),
-and consider `BLAS.set_num_threads(1)` so BLAS threads do not compete with them.
+# Keyword Arguments
 
-`sampler`, a randomized QuasiMonteCarlo.jl sampler such as
-`SobolSample(R = OwenScramble(base = 2, pad = 32))` (needs `using QuasiMonteCarlo`), makes
-each `trajectory` draw from a fresh randomized point set: trajectory `k` takes its draws
-from point `k`, with the steps in order, so far fewer trajectories reach a given accuracy than
-i.i.d. draws. Use a power-of-2 number of trajectories. The sampler's own `rng` controls the
-randomization, and `rng` here controls the rest (ICs, draws past the point); seed both to
-replay a rollout. `step!` without `trajectory` draws i.i.d.
+  - `trajectories`: the number of trajectories.
+  - `aggregator`: how the propagator combines its candidate forecasts (`Mixture()`).
+  - `rng`: the seed of every draw: ICs, steps and the randomization of `sampler`. Pass
+    the same seeded `rng` to replay a rollout.
+  - `ensemble`: `EnsembleThreads()` spreads each step's batched GP predictions over Julia
+    threads; results do not depend on it. Start Julia with threads (`julia -t N`), and
+    consider `BLAS.set_num_threads(1)` so BLAS threads do not compete with them.
+  - `sampler`: how `trajectory` draws its random numbers, a QuasiMonteCarlo.jl sampler.
+    `RandomSample()` (the default) draws i.i.d. from `rng`. A randomized quasi-Monte Carlo
+    set, such as `SobolSample(R = OwenScramble(base = 2, pad = 32))`, gives trajectory `k`
+    the coordinates of point `k` in draw order, so fewer trajectories reach a given
+    accuracy; use a power-of-2 number of trajectories with `SobolSample`. A randomization
+    left at its default rng is seeded from `rng`. `step!` without `trajectory` draws
+    i.i.d. See also `save_predictive` in [`trajectory`](@ref).
+  - `yt`, `z0`, `filter_phase`: see below.
 
 Both are fixed at construction time here. `filter_phase` determines the
 per-trajectory state shape; `aggregator` does not, so it can differ between
@@ -266,7 +273,7 @@ function DynamicalSystemsBase.DynamicalSystem(
         yt = nothing,
         rng::Random.AbstractRNG = Random.default_rng(),
         ensemble::SciMLBase.EnsembleAlgorithm = EnsembleSerial(),
-        sampler = nothing
+        sampler::SamplingAlgorithm = RandomSample()
 )
     yt_prepared = _prepare_yt(dyn, yt, filter_phase)
     u0, ic = _dynamics_initial_state(dyn, y0, z0, filter_phase, rng)
@@ -290,7 +297,8 @@ function _normalize_phase_y0(y0, ::Type{F}) where {F}
 end
 
 function _build_system(dyn, u0, ic, trajectories, agg, yt, rng, filter_phase::Bool = true,
-        ensemble::SciMLBase.EnsembleAlgorithm = EnsembleSerial(), sampler = nothing)
+        ensemble::SciMLBase.EnsembleAlgorithm = EnsembleSerial(),
+        sampler::SamplingAlgorithm = RandomSample())
     trajectories ≥ 1 || throw(ArgumentError("trajectories must be ≥ 1, got $trajectories"))
     # Separate seed families for IC resampling and step draws (see `_spawn_rng`)
     ic_root_seed = rand(rng, UInt64)
@@ -615,7 +623,8 @@ end
 
 """
     trajectory(sys::DelayDynamicalSystem, horizon::Integer; trajectories=length(sys),
-               saveat=0:horizon, ensemble=sys.ensemble, save_predictive=false)
+               saveat=0:horizon, ensemble=sys.ensemble, sampler=sys.sampler,
+               save_predictive=false)
         -> EnsembleDelaySolution
 
 Roll out `horizon` discrete steps starting from the IC. If `trajectories` differs
@@ -630,21 +639,28 @@ This call **mutates** `sys`. After it returns, the system holds the state at tim
 of `saveat`. So `current_state(sys).z[k]` matches `sol.u[k].z[end]` only when `saveat`'s
 last element is `horizon` (true for the default `saveat=0:horizon`).
 
-`ensemble` (`EnsembleSerial()` or `EnsembleThreads()`) replaces `sys.ensemble`; see
-[`DelayDynamicalSystem`](@ref). Results do not depend on it.
+# Keyword Arguments
 
-Under `sys.sampler`, each call draws a fresh randomized point set, after a pilot rollout of
-up to 8 trajectories that counts the draws per trajectory.
+  - `trajectories`, `saveat`: the number of trajectories and the saved steps.
+  - `ensemble`: `EnsembleSerial()` or `EnsembleThreads()`; it replaces `sys.ensemble` (see
+    [`DelayDynamicalSystem`](@ref)). Results do not depend on it.
+  - `sampler`: how this call draws its random numbers (see [`DynamicalSystem`](@ref)). A
+    quasi-Monte Carlo sampler draws a fresh randomized point set each call, after a pilot
+    rollout of up to 8 trajectories that counts the draws per trajectory.
+  - `save_predictive`: `true` saves each trajectory's one-step predictive at each saved
+    time after `0`, so that `quantile`, `median`, `wis` and `plot` take the bands of `y`
+    from the mixture of these predictives (conditional Monte Carlo) instead of from the
+    drawn values. See below.
 
-`save_predictive = true` also saves each trajectory's one-step predictive at each saved time
-after `0`: the Normals it draws its forecast rows of `y` from (the `Mixture` candidates, one
-aggregate Normal, or the decoder's Normal in phase space). `quantile`, `median`, `wis` and
-`plot` then take a row's quantiles from the mixture of these predictives over trajectories,
-which is exact at the first step and needs fewer trajectories than the values for a given
-accuracy. `mean`, `var` and the `z` rows still use the values. A row that `yt` sets at a
-step keeps its value there. The memory is components × rows × saved times × trajectories,
-twice, and each quantile of a time and row costs time in proportion to trajectories ×
-components.
+`save_predictive = true` saves the Normals that each trajectory draws its forecast rows of
+`y` from: the `Mixture` candidates, one aggregate Normal, or the decoder's Normal in phase
+space. The mixture of these over trajectories needs fewer trajectories than the values for
+a given accuracy, and is exact at the first step when all trajectories start from one state
+(no `NaN` in `y0` and a deterministic encoder). It combines with a quasi-Monte Carlo
+`sampler`. `mean`, `var` and the `z` rows still use the values. A row that `yt` sets at a
+step keeps its value there. Costs: each step predicts every `Mixture` candidate, not only
+the one drawn; the memory is components × rows × saved times × trajectories, twice; and
+each quantile of a time and row costs time in proportion to trajectories × components.
 """
 function trajectory(
         sys::DelayDynamicalSystem,
@@ -652,6 +668,7 @@ function trajectory(
         trajectories::Int = length(sys),
         saveat = 0:horizon,
         ensemble::SciMLBase.EnsembleAlgorithm = sys.ensemble,
+        sampler::SamplingAlgorithm = sys.sampler,
         save_predictive::Bool = false
 )
     horizon ≥ 0 || throw(ArgumentError("horizon must be non-negative, got $horizon"))
@@ -659,21 +676,61 @@ function trajectory(
     _check_yt_horizon(first(sys.p), horizon)
     _check_saveat(saveat, horizon)
     reinit!(sys; trajectories = trajectories)
-    _apply_sampler!(sys, sys.sampler, horizon)
+    _apply_sampler!(sys, _check_sampler(sampler), horizon)
     save_predictive && _enable_predictive!(sys)
     return _rollout!(sys, horizon, saveat)
 end
 
 ## sampler ##
 
-# `sampler` values: `nothing`, or a QuasiMonteCarlo.jl sampler (methods in the extension)
-_check_sampler(::Nothing) = nothing
-function _check_sampler(sampler)
-    throw(ArgumentError("sampler must be `nothing` or a QuasiMonteCarlo.jl sampler, got " *
-                        "$(typeof(sampler)); load it with `using QuasiMonteCarlo`"))
+# `sampler` values: `RandomSample()` (i.i.d. draws from the system's rng) or a randomized
+# QuasiMonteCarlo.jl sampler
+function _check_sampler(sampler::SamplingAlgorithm)
+    _randomized(sampler) || throw(ArgumentError("sampler must be randomized, e.g. " *
+                        "`SobolSample(R = OwenScramble(base = 2, pad = 32))`"))
+    return sampler
+end
+function _check_sampler(sampler::RandomSample)
+    sampler.rng isa Random.TaskLocalRNG || throw(ArgumentError(
+        "RandomSample() draws from the system's `rng`; seed that `rng` instead"))
+    return sampler
 end
 
-_apply_sampler!(sys::DelayDynamicalSystem, ::Nothing, horizon::Integer) = sys
+_randomized(::QuasiMonteCarlo.RandomSamplingAlgorithm) = true
+function _randomized(s::QuasiMonteCarlo.DeterministicSamplingAlgorithm)
+    hasproperty(s, :R) && !(s.R isa NoRand)
+end
+
+_apply_sampler!(sys::DelayDynamicalSystem, ::RandomSample, horizon::Integer) = sys
+
+# Trajectory `k` draws from column `k` of a fresh randomized point set
+function _apply_sampler!(
+        sys::DelayDynamicalSystem, sampler::SamplingAlgorithm, horizon::Integer)
+    n = length(sys)
+    d = _sampler_dimension(sys, horizon)
+    d == 0 && return sys
+    U = sample(_n_points(sampler, n), d, _seeded(sampler, sys.rng))
+    sys.p = [_with_rng(sys.p[k], _QMCStream(U[:, k], sys.p[k].rng)) for k in 1:n]
+    return sys
+end
+
+# Owen scrambling of Sobol points needs a power-of-2 count; each point of the set is uniform,
+# so its first `n` stay unbiased
+function _n_points(::SobolSample, n::Integer)
+    ispow2(n) || @warn "SobolSample gives its best accuracy with a power-of-2 number of " *
+          "trajectories, got $n" maxlog=1
+    return nextpow(2, n)
+end
+_n_points(::SamplingAlgorithm, n::Integer) = n
+
+# A randomization left at QuasiMonteCarlo's default rng (`TaskLocalRNG` from 0.4; 0.3 used
+# `GLOBAL_RNG`, hence the compat floor) takes a seed from `rng`, so `rng` alone replays a rollout
+function _seeded(s::Union{SamplingAlgorithm, RandomizationMethod}, rng::Random.AbstractRNG)
+    hasproperty(s, :R) && return setproperties(s; R = _seeded(s.R, rng))
+    hasproperty(s, :rng) && s.rng isa Random.TaskLocalRNG &&
+        return setproperties(s; rng = Random.Xoshiro(rand(rng, UInt64)))
+    return s
+end
 
 # Uniforms one trajectory draws over `horizon` steps: the most that any of `n` pilot
 # trajectories, copies of the first ones, draws
@@ -682,7 +739,7 @@ function _sampler_dimension(sys::DelayDynamicalSystem, horizon::Integer; n::Int 
     p = [_with_rng(sys.p[k], _QMCStream(Float64[], copy(sys.p[k].rng))) for k in ks]
     pilot = DelayDynamicalSystem(sys.f, sys.u0, [copy(sys.u[k]) for k in ks],
         [copy(sys.u_next[k]) for k in ks], p, sys.rng, sys.t, sys._ic, EnsembleSerial(),
-        nothing)
+        RandomSample())
     step!(pilot, horizon)
     return maximum(q.rng.pos for q in pilot.p)
 end

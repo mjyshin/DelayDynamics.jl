@@ -52,6 +52,7 @@ Random.rng_native_52(::_QMCStream) = UInt64
 
 function Random.rand(::_QMCStream,
         ::Random.SamplerType{T}) where {T <: Union{Bool, Base.BitInteger}}
-    throw(ArgumentError("a sampler's stream gives uniforms, normals and collection " *
-                        "elements, not raw $T draws"))
+    throw(ArgumentError("a quasi-Monte Carlo sampler gives uniforms, normals and " *
+                        "collection elements, not raw $T draws (as a Student-t copula with " *
+                        "ν < 2 needs); use `sampler = RandomSample()`"))
 end

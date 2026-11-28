@@ -243,7 +243,9 @@ a given accuracy later. `mean`, `var` and the bands of `z` still use the traject
 values. Each step then predicts every `Mixture` candidate, not only the drawn one, and the
 solution stores components × forecast rows × saved times × trajectories means and standard
 deviations (about 12 MB for 2048 trajectories, 20 steps, 3 rows and 6 components), so use
-it with the smaller trajectory counts it allows.
+it with the smaller trajectory counts it allows. It pays most at short horizons with few
+`Mixture` candidates; at long horizons with many candidates, a `sampler` alone can be faster
+for the same accuracy.
 
 ```julia
 sol = trajectory(sys, h; trajectories = 256, save_predictive = true)

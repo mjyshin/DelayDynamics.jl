@@ -19,10 +19,11 @@ using Test
         @test rand(s) == rand(Xoshiro(1))                 # past the point: the fallback
         @test s.pos == 5
         @test rand(_QMCStream([1 - 1e-12], Xoshiro(1)), Float32) < 1.0f0
-        @test_throws ArgumentError rand(s, UInt64)
-        @test_throws ArgumentError rand(s, Bool)
+        f = copy(s.fallback)                              # raw bits: the fallback
+        @test (rand(s, UInt64), rand(s, Bool)) == (rand(f, UInt64), rand(f, Bool))
+        @test s.pos == 5
         @test rand(_QMCStream([0.7], Xoshiro(1)), 1:3) == 3
-        @test_throws ArgumentError randexp(s)
+        @test randexp(s) > 0                              # no longer throws
         @test_throws ArgumentError rand(s, 1:0)
     end
 
@@ -56,7 +57,7 @@ using Test
                 DynamicalSystem(dyn32, y32; trajectories = 32, sampler = sobol(3)), 3); var = :y)
         @test eltype(Y32) == Float32 && all(isfinite, Y32)
 
-        @test_logs (:warn, r"power-of-2") trajectory(
+        @test_logs min_level=Logging.Warn trajectory(
             DynamicalSystem(dyn, y; trajectories = 48, sampler = sobol(3)), 1)
         @test_logs min_level=Logging.Warn trajectory(
             DynamicalSystem(dyn, y; trajectories = 48, sampler = LatinHypercubeSample()), 1)
@@ -68,17 +69,18 @@ using Test
     end
 
     @testset "defaults, one rng, per-call sampler" begin
-        iid(; kw...) = Array(
+        roll(n = 16; kw...) = Array(
             trajectory(
-                DynamicalSystem(dyn, y; trajectories = 16, rng = Xoshiro(2), kw...), 3);
+                DynamicalSystem(dyn, y; trajectories = n, rng = Xoshiro(2), kw...), 3);
             var = :y)
-        @test DynamicalSystem(dyn, y).sampler == RandomSample()
-        @test iid() == iid(; sampler = RandomSample())
+        free = SobolSample(R = OwenScramble(base = 2, pad = 32))
+        @test DynamicalSystem(dyn, y).sampler == free
+        @test roll() == roll(; sampler = free)
 
         # A randomization at its default rng takes its seed from `rng`
-        free = SobolSample(R = OwenScramble(base = 2, pad = 32))
-        @test iid(; sampler = free) == iid(; sampler = free)
-        @test iid(; sampler = free) != iid()
+        @test roll() == roll()
+        @test roll() != roll(; sampler = RandomSample())
+        @test roll(1) == roll(1; sampler = RandomSample())     # one point: i.i.d. law
         sys_f = DynamicalSystem(dyn, y; trajectories = 16, sampler = free)
         @test Array(trajectory(sys_f, 3); var = :y) != Array(trajectory(sys_f, 3); var = :y)
 
@@ -87,7 +89,7 @@ using Test
             dyn, y; trajectories = 64, sampler = sobol(3), rng = Xoshiro(2))
         @test Array(trajectory(sys, 3; sampler = sobol(3)); var = :y) ==
               Array(trajectory(sys_q, 3); var = :y)
-        @test sys.sampler == RandomSample()
+        @test sys.sampler == free
     end
 
     @testset "fewer trajectories for one accuracy" begin

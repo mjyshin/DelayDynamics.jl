@@ -214,26 +214,25 @@ work alone or together.
 | `sampler` (in `DynamicalSystem`, `trajectory`, `solve`) | randomized quasi-Monte Carlo | how the trajectories draw their random numbers |
 | `save_predictive = true` (in `trajectory`, `solve`) | conditional Monte Carlo | how the bands of `y` come from the trajectories |
 
-`sampler` takes a QuasiMonteCarlo.jl sampler. The default, `RandomSample()`, draws i.i.d.
+`sampler` takes a QuasiMonteCarlo.jl sampler. The default is Owen-scrambled Sobol points,
+a randomized quasi-Monte Carlo set: trajectory `k` takes its draws from point `k` of the
+set, which covers the draws more evenly than i.i.d. draws, most of all at short horizons.
+A power-of-2 number of trajectories gives the best accuracy. `RandomSample()` draws i.i.d.
 from `rng`. DelayDynamics exports `RandomSample`, `SobolSample` and `OwenScramble`; load
-QuasiMonteCarlo for its other samplers. With a randomized quasi-Monte Carlo set, trajectory `k` takes its draws from
-point `k` of the set, which covers the draws more evenly, most of all at short horizons.
-Use a power-of-2 number of trajectories with `SobolSample`. Other samplers take the number of
-trajectories as it is, so it must be a size they accept (for `FaureSample`, a multiple of a
-power of its base).
+QuasiMonteCarlo for its other samplers, which take the number of trajectories as it is (for
+`FaureSample`, it must be a multiple of a power of its base).
 
 ```julia
-sampler = SobolSample(R = OwenScramble(base = 2, pad = 32))
-sys = DynamicalSystem(dyn, y; sampler, rng = Xoshiro(1))
+sys = DynamicalSystem(dyn, y; rng = Xoshiro(1))                            # scrambled Sobol
 sol = trajectory(sys, h; trajectories = 1024)
 sol = trajectory(sys, h; trajectories = 1024, sampler = RandomSample())   # i.i.d. this once
-sol = solve(prob_ens; trajectories = 1024, sampler, rng = Xoshiro(1))
+sol = solve(prob_ens; trajectories = 1024, rng = Xoshiro(1))
 ```
 
 `rng` seeds everything, including the scrambling when the sampler's own `rng` is left at
 its default, so the same seeded `rng` replays a rollout. `step!` without `trajectory` draws
-i.i.d. A Student-t copula with `ν < 2` needs raw integer draws, which a quasi-Monte Carlo
-sampler does not give; use `RandomSample()` with it.
+i.i.d. Draws that need raw bits (for example a Student-t copula with `ν < 2`) come from the
+trajectory's own rng: they stay unbiased but take no part in the point set.
 
 With `save_predictive = true`, each trajectory also keeps the Normals it draws each forecast
 row from at each step. `quantile`, `median`, `wis` and `plot` then take the bands of `y` from

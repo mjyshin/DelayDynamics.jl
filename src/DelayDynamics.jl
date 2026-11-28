@@ -3,6 +3,7 @@ module DelayDynamics
 ## Dependencies ##
 
 using ComponentArrays: ComponentArrays, ComponentArray
+using ConstructionBase: setproperties
 using Distributions: Distributions, MixtureModel, Normal
 import DynamicalSystemsBase: StateSpaceSet    # extended in preproc/types.jl
 using DynamicalSystemsBase: DynamicalSystemsBase, DynamicalSystem, StateSpaceSets
@@ -13,6 +14,8 @@ import DynamicalSystemsBase: trajectory, step!, reinit!,
 import DynamicalSystemsBase.StateSpaceSets: dimension
 using MultivariateStats: MultivariateStats, PCA, transform
 import MultivariateStats: fit, predict, indim, outdim  # `import` so all submodule extensions share the same function object
+using QuasiMonteCarlo: QuasiMonteCarlo, NoRand, RandomizationMethod, RandomSample,
+                       SamplingAlgorithm, SobolSample, sample
 using Random: Random
 using Logging: Logging
 using LoggingExtras: MinLevelLogger

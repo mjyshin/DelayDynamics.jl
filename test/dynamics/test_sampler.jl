@@ -1,6 +1,8 @@
 using DelayDynamics
 using DelayDynamics: _QMCStream
-using QuasiMonteCarlo: OwenScramble, SobolSample
+using QuasiMonteCarlo: GridSample, LatinHypercubeSample, OwenScramble, RandomSample,
+                       SobolSample
+using Logging
 using Random
 using Statistics
 using Test
@@ -57,8 +59,34 @@ using Test
 
         @test_logs (:warn, r"power-of-2") trajectory(
             DynamicalSystem(dyn, y; trajectories = 48, sampler = sobol(3)), 1)
+        @test_logs min_level=Logging.Warn trajectory(
+            DynamicalSystem(dyn, y; trajectories = 48, sampler = LatinHypercubeSample()), 1)
         @test_throws ArgumentError DynamicalSystem(dyn, y; sampler = SobolSample())
-        @test_throws ArgumentError DynamicalSystem(dyn, y; sampler = 3)
+        @test_throws ArgumentError DynamicalSystem(dyn, y; sampler = GridSample())
+        @test_throws ArgumentError DynamicalSystem(
+            dyn, y; sampler = RandomSample(rng = Xoshiro(1)))
+        @test_throws TypeError DynamicalSystem(dyn, y; sampler = 3)
+    end
+
+    @testset "defaults, one rng, per-call sampler" begin
+        iid(; kw...) = Array(
+            trajectory(
+                DynamicalSystem(dyn, y; trajectories = 16, rng = Xoshiro(2), kw...), 3);
+            var = :y)
+        @test DynamicalSystem(dyn, y).sampler == RandomSample()
+        @test iid() == iid(; sampler = RandomSample())
+
+        # A randomization at its default rng takes its seed from `rng`
+        free = SobolSample(R = OwenScramble(base = 2, pad = 32))
+        @test iid(; sampler = free) == iid(; sampler = free)
+        @test iid(; sampler = free) != iid()
+
+        sys = DynamicalSystem(dyn, y; trajectories = 64, rng = Xoshiro(2))
+        sys_q = DynamicalSystem(
+            dyn, y; trajectories = 64, sampler = sobol(3), rng = Xoshiro(2))
+        @test Array(trajectory(sys, 3; sampler = sobol(3)); var = :y) ==
+              Array(trajectory(sys_q, 3); var = :y)
+        @test sys.sampler == RandomSample()
     end
 
     @testset "fewer trajectories for one accuracy" begin
@@ -70,7 +98,7 @@ using Test
                     sampler, rng = Xoshiro(seed)), 1);
             var = :y)[1, 2, :])
         m_qmc = [m(sobol(r), r) for r in 1:8]
-        m_iid = [m(nothing, r) for r in 1:8]
+        m_iid = [m(RandomSample(), r) for r in 1:8]
         @test abs(mean(m_qmc) - mean(m_iid)) < 4 * sqrt((var(m_qmc) + var(m_iid)) / 8)
         @test var(m_qmc) < var(m_iid) / 10
     end

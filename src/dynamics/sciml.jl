@@ -270,7 +270,7 @@ end
 
 """
     DynamicalSystem(prob::DiscreteProblem; aggregator=Mixture(), rng=Random.default_rng(),
-                    ensemble=EnsembleSerial(), sampler=nothing) -> DelayDynamicalSystem
+                    ensemble=EnsembleSerial(), sampler=RandomSample()) -> DelayDynamicalSystem
 
 Promote a delay-dynamics `DiscreteProblem` (one whose `p` is a
 [`DelayStepParams`](@ref)) into a [`DelayDynamicalSystem`](@ref) for the
@@ -283,7 +283,7 @@ function DynamicalSystemsBase.DynamicalSystem(
         aggregator::AbstractAggregator = Mixture(),
         rng::Random.AbstractRNG = Random.default_rng(),
         ensemble::SciMLBase.EnsembleAlgorithm = EnsembleSerial(),
-        sampler = nothing
+        sampler::SamplingAlgorithm = RandomSample()
 )
     dyn = prob.p.dynamics
     # `filter_phase`, `Yt` and the IC spec come from `prob.p`; the rng and cache are new
@@ -343,7 +343,7 @@ end
 
 """
     solve(prob::EnsembleProblem, aggregator=Mixture(), ensemble=EnsembleSerial();
-          trajectories=1, saveat=nothing, rng=Random.default_rng(), sampler=nothing,
+          trajectories=1, saveat=nothing, rng=Random.default_rng(), sampler=RandomSample(),
           save_predictive=false)
         -> EnsembleDelaySolution
 
@@ -357,9 +357,9 @@ with threads (`julia -t N`) for it to have an effect, and consider
 `BLAS.set_num_threads(1)` so BLAS threads do not compete with them.
 
 `saveat` (default `nothing`: every step) and `sol.t` are absolute times in
-`prob.prob.tspan`. `rng` seeds the rollout. `sampler`, a randomized QuasiMonteCarlo.jl
-sampler, draws the trajectories from a randomized point set instead of i.i.d.; see
-`DynamicalSystem(dyn, y0)`. `save_predictive` is as in `trajectory`. A custom `prob_func`,
+`prob.prob.tspan`. `rng` seeds the rollout. `sampler` (i.i.d. `RandomSample()`, or a
+randomized quasi-Monte Carlo set) and `save_predictive` (conditional Monte Carlo bands) are
+as in [`DynamicalSystem`](@ref) and [`trajectory`](@ref). A custom `prob_func`,
 `output_func` or `reduction` on `prob`
 throws, since this path does not call them.
 
@@ -372,7 +372,7 @@ function SciMLBase.solve(
         trajectories::Int = 1,
         saveat = nothing,
         rng::Random.AbstractRNG = Random.default_rng(),
-        sampler = nothing,
+        sampler::SamplingAlgorithm = RandomSample(),
         save_predictive::Bool = false
 )
     clock_start = time()

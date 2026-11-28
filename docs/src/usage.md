@@ -220,7 +220,7 @@ point `k` of the set, which covers the draws more evenly, most of all at short h
 Use a power-of-2 number of trajectories with `SobolSample`.
 
 ```julia
-using QuasiMonteCarlo: OwenScramble, SobolSample
+using QuasiMonteCarlo: OwenScramble, RandomSample, SobolSample
 sampler = SobolSample(R = OwenScramble(base = 2, pad = 32))
 sys = DynamicalSystem(dyn, y; sampler, rng = Xoshiro(1))
 sol = trajectory(sys, h; trajectories = 1024)

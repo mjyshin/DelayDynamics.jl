@@ -52,7 +52,7 @@ Base.length(emb::Embedding) = length(emb.z)
 ## Embedding constructor ##
 
 """
-    Embedding(y, d, τ=1; delay=1:ndims, …) -> Embedding
+    Embedding(y, d, τ=1; …) -> Embedding
 
 Fit the encoding pipeline on training data `y` and return an [`Embedding`](@ref).
 
@@ -60,23 +60,17 @@ Preferred inputs: `StateSpaceSet`, `ColVecs`, `RowVecs`, or
 `AbstractVector{<:AbstractVector}`. A plain `AbstractMatrix` is accepted too
 (as `dims × samples`, with a warning).
 
-`d`/`τ` are each a scalar `Int` (uniform for every delayed variable — the
-default) or an `AbstractVector{Int}`, one entry per element of the
-normalized `delay` selection. An entry `d[i] = 1` is one row, the same as leaving
-that variable out of `delay`: the fitted [`Encoder`](@ref) stores only variables
-with `d > 1`, so `Embedding(y, [3, 1, 3])` and `Embedding(y, 3; delay=[1, 3])` are
-identical, and `reduce_delay` silently skips a `d = 1` variable. See [`_fit_embedding`](@ref) for the full
-keyword reference.
+`d` (required) and `τ` each take an `Int` for every variable, one `Int` per variable, or
+`rows => k` pairs, where the rows left out get 1: `d = [1:2 => 2, 4 => 5]` is
+`d = [2, 2, 1, 5]` for 4 variables. A variable with `d = 1` is not delayed. See
+[`_fit_embedding`](@ref) for the full keyword reference.
 """
-function Embedding(
-        y::_Input, d::Union{Int, AbstractVector{Int}},
-        τ::Union{Int, AbstractVector{Int}} = 1; kwargs...)
+function Embedding(y::_Input, d::_Delay, τ::_Delay = 1; kwargs...)
     _fit_embedding(_to_colmajor(y), d, τ; kwargs...)
 end
 
 function Embedding(
-        y::AbstractVector{<:Union{Missing, Real}}, d::Union{Int, AbstractVector{Int}},
-        τ::Union{Int, AbstractVector{Int}} = 1; kwargs...)
+        y::AbstractVector{<:Union{Missing, Real}}, d::_Delay, τ::_Delay = 1; kwargs...)
     _fit_embedding(_targets_to_colmajor(y), d, τ; kwargs...)
 end
 
@@ -376,30 +370,27 @@ function _finite_columns(block::AbstractMatrix, label::AbstractString)
 end
 
 """
-    _fit_delay_reducer(X, delay, vars, dim_data, d, specs) -> (DelayReducer or NoStage, Z)
+    _fit_delay_reducer(X, vars, d, specs) -> (DelayReducer or NoStage, Z)
 
-Fit `specs[i]` independently on the `d[vi]`-row delay block of `vars[i]`. Every
-variable in `delay` has `d > 1` (see [`_drop_unit_windows`](@ref)). Returns
+Fit `specs[i]` independently on the `d[vars[i]]`-row delay block of `vars[i]`. Returns
 `NoStage`/`X` unchanged if `vars` is empty.
 """
 function _fit_delay_reducer(
         X::AbstractMatrix{T},
-        delay::Vector{Int},
         vars::Vector{Int},
-        dim_data::Int,
         d::Vector{Int},
         specs::Vector{<:Reducer}
 ) where {T <: AbstractFloat}
     if isempty(vars)
         return _NO, copy(X)
     end
-    blocks = _extract_delay_blocks(X, delay, vars, dim_data, d)
+    blocks = _extract_delay_blocks(X, vars, d)
     reducers = [_fit_one_reducer(specs[i],
                     _finite_columns(blocks[i],
                         "variable $(vars[i]) (see `Embedding`'s docstring)"))
                 for i in eachindex(vars)]
-    dr = DelayReducer(T, delay, vars, reducers)
-    Z_out = _apply_delay_reducer_alloc(dr, X, d, dim_data)
+    dr = DelayReducer(T, vars, reducers)
+    Z_out = _apply_delay_reducer_alloc(dr, X, d)
     return dr, Z_out
 end
 
@@ -463,92 +454,41 @@ function _fit_phase_reducer(
 end
 
 function _extract_delay_blocks(
-        X::AbstractMatrix{T}, delay::Vector{Int}, vars::Vector{Int},
-        dim_data::Int, d::Vector{Int}
-) where {T}
-    blocks = Vector{Matrix{T}}(undef, length(vars))
-    row = 1
-    vi = 1
-    ri = 1
-    @inbounds for i in 1:dim_data
-        if vi ≤ length(delay) && delay[vi] == i
-            di = d[vi]
-            if ri ≤ length(vars) && vars[ri] == i
-                blocks[ri] = Matrix{T}(view(X, row:(row + di - 1), :))
-                ri += 1
-            end
-            row += di
-            vi += 1
-        else
-            row += 1
-        end
-    end
-    return blocks
+        X::AbstractMatrix{T}, vars::Vector{Int}, d::Vector{Int}) where {T}
+    starts = cumsum([1; d])
+    return [Matrix{T}(view(X, starts[i]:(starts[i + 1] - 1), :)) for i in vars]
 end
 
 function _apply_delay_reducer_alloc(
-        dr::DelayReducer{T, R}, Z_in::AbstractMatrix{T}, d::Vector{Int}, dim_data::Int
-) where {T, R}
-    n_z_delay = _n_z_delay(dr, dim_data, dr.vars_delayed, d)
-    Z_out = Matrix{T}(undef, n_z_delay, size(Z_in, 2))
-    apply_delay_reducer!(Z_out, dr, Z_in, d, dim_data)
+        dr::DelayReducer{T, R}, Z_in::AbstractMatrix{T}, d::Vector{Int}) where {T, R}
+    Z_out = Matrix{T}(undef, _n_z_delay(dr, d), size(Z_in, 2))
+    apply_delay_reducer!(Z_out, dr, Z_in, d)
     return Z_out
 end
 
-"""
-    _drop_unit_windows(delay, d, τ, vars_reduced_delay, specs)
-    -> (delay, d, τ, vars_reduced_delay, specs)
+## Delay parsing ##
 
-Remove every variable with `d == 1` from `delay`, `d`, `τ`, and `vars_reduced_delay` (with its
-paired entry of `specs`, unless `specs` is `nothing`). A one-row window is the same row as a
-variable outside `delay`, so `d=[3, 1, 3]` and `d=3, delay=[1, 3]` fit the same `Encoder`.
-"""
-function _drop_unit_windows(delay, d, τ, vars_reduced_delay, specs)
-    keep = d .> 1
-    kept_delay = delay[keep]
-    keep_reduced = in(kept_delay).(vars_reduced_delay)
-    return (kept_delay, d[keep], τ[keep], vars_reduced_delay[keep_reduced],
-        isnothing(specs) ? nothing : specs[keep_reduced])
-end
-
-function _normalise_delay(delay, dim_data::Int)
-    isnothing(delay) && return Int[]
-    delay isa Int && return [delay]
-    out = sort(unique(Int.(delay)))
-    all(1 .≤ out .≤ dim_data) ||
-        throw(ArgumentError("each delay index must satisfy 1 ≤ v ≤ $dim_data, got $out"))
-    return out
-end
-
-"""
-    _check_sorted_unique_for_pairing(raw, paramname)
-
-Require `raw` (the caller's raw `delay` input, before normalization) to already be sorted
-and duplicate-free when `d`/`τ` is a `Vector` paired with it by position:
-`_normalise_delay` sorts and dedupes, which would otherwise mis-pair `d[k]` with no error.
-"""
-_check_sorted_unique_for_pairing(::Nothing, ::AbstractString) = nothing
-_check_sorted_unique_for_pairing(::Integer, ::AbstractString) = nothing
-function _check_sorted_unique_for_pairing(raw::AbstractVector, paramname::AbstractString)
-    issorted(raw) && allunique(raw) || throw(ArgumentError(
-        "$paramname must be sorted and unique to pair positionally with a Vector " *
-        "companion (d / τ) — got $paramname=$raw"))
-    return nothing
-end
-
-"""
-    _normalise_delay_dτ(x, n, paramname) -> Vector{Int}
-
-Normalize `d`/`τ` against `n = length(delay_vec)`: a scalar broadcasts to
-`fill(x, n)`; a vector must have `n` positive entries, in the same order as
-the raw `delay` input (see [`_check_sorted_unique_for_pairing`](@ref)).
-"""
-function _normalise_delay_dτ(x, n::Int, paramname::AbstractString)
-    v = x isa Integer ? fill(Int(x), n) : collect(Int.(x))
-    length(v) == n || throw(DimensionMismatch(
-        "$paramname has $(length(v)) entries but delay specifies $n variable(s)"))
-    all(>(0), v) ||
-        throw(ArgumentError("every entry of $paramname must be positive, got $v"))
+# Parse `d`/`τ` into one positive entry per variable. Rows a pair grammar leaves out get 1.
+function _parse_delay(x, dim_data::Int, name::String)
+    v = if x isa Integer
+        fill(Int(x), dim_data)
+    elseif x isa AbstractVector{<:Integer}
+        length(x) == dim_data || throw(DimensionMismatch(
+            "$name has $(length(x)) entries, expected one per variable ($dim_data)"))
+        collect(Int, x)
+    else
+        vals, rows = _parse_rowspec(x, Int, name, "value", nothing,
+            "$name takes `rows => value` pairs, not nested rows")
+        rows === nothing && throw(ArgumentError(
+            "$name takes an Int, one Int per variable, a `rows => value` pair, or a " *
+            "vector of pairs; got $(repr(x))"))
+        all(r -> 1 ≤ r ≤ dim_data, rows) ||
+            throw(ArgumentError("$name rows must be in 1:$dim_data, got $rows"))
+        out = ones(Int, dim_data)
+        out[rows] .= vals
+        out
+    end
+    all(>(0), v) || throw(ArgumentError("every entry of $name must be positive, got $v"))
     return v
 end
 
@@ -664,10 +604,11 @@ function _split_reduce_phase(x)
                         "`groups => reducer` pair, or a vector of groups and pairs; got $(repr(x))"))
 end
 
-function _parse_reduce_delay(reduce_delay, delay_vec::Vector{Int})
+function _parse_reduce_delay(reduce_delay, d::Vector{Int})
     reducer, rows = _split_reduce_delay(reduce_delay)
     isnothing(reducer) && return (nothing, Int[])
-    vars = _parse_vars(rows, delay_vec, "reduce_delay rows", "delay")
+    vars = _parse_vars(rows, findall(>(1), d), "reduce_delay rows", "the rows with d > 1")
+    isempty(vars) && return (nothing, Int[])
     return (_normalise_delay_reducers(reducer, length(vars)), vars)
 end
 
@@ -681,7 +622,7 @@ end
 ## Core fit entry point ##
 
 """
-    _fit_embedding(Y, d, τ=1; delay=1:size(Y,1), transform=nothing, bound=nothing,
+    _fit_embedding(Y, d, τ=1; transform=nothing, bound=nothing,
                    reduce_delay=PCAReducer(), reduce_phase=nothing) -> Embedding{T}
 
 Fit the encoding pipeline on training data `Y` (`dim_data × N`) and return an
@@ -691,14 +632,19 @@ representation `z`.
 The pipeline:
 1. `transform` (optional) — the per-variable data transform, `y ↦ f(y / s)`.
 2. `std_data` — z-score each input variable.
-3. Delay-embed the selected `delay` rows into `d`-step windows.
+3. Delay-embed row `i` into a `d[i]`-step window with lag `τ[i]`.
 4. `reduce_delay` — per-variable reduction across the delay window.
 5. `std_delay` (conditional) — z-score between the two reducers, only when
    `reduce_delay` actually reduced something *and* `reduce_phase` follows.
 6. `reduce_phase` — reduction of pooled row groups to the final phase space.
 7. `std_phase` — z-score the final phase coordinates.
 
-`delay=nothing`/`delay=[]` skips delay embedding entirely (`n′ = N`).
+## Delay arguments
+
+`d` (required) and `τ` each take an `Int` for every row, one `Int` per row, `rows => k`,
+or a vector of such pairs (e.g. `d = [1:2 => 2, 4 => 5]`). Rows a pair form leaves out get
+1. A row with `d[i] = 1` is one row with no delay (its `τ` is set to 1). `d = 1` skips
+delay embedding entirely (`n′ = N`).
 
 ## Reduction keywords
 
@@ -719,15 +665,12 @@ rows, or `rows => reducer` pairs. Rows given without a reducer use `PCAReducer()
     `reduce_phase` vector is always one group: `reduce_phase = [5, 6]` is one group of
     two, and `reduce_phase = [[5], [6]]` is two groups.
 
-Rows in `reduce_delay` must be a subset of `delay`, and `reduce_delay` takes no nested
-groups. `reduce_phase` groups must be disjoint. Variables in no group pass through
+Rows in `reduce_delay` must have `d > 1`, and `reduce_delay` takes no nested groups. `reduce_phase` groups must be disjoint. Variables in no group pass through
 unchanged. A group with 0 pooled rows is dropped silently; a group with exactly 1 is
 dropped with a `@warn`.
 
 ## Keywords
 
-- `delay`: which rows to delay-embed. `nothing`/`[]` skips it entirely. A variable
-  with `d = 1` is dropped from the stored `vars_delayed`, `d`, and `τ`.
 - `transform=nothing`: per-variable data transform, with the grammar of `reduce_delay`:
   one function for every row, `rows => f`, or a vector of such pairs (e.g.
   `[[1, 3] => asinh, 2 => log]`). Row `i` becomes `f(y / sᵢ)`, `sᵢ` the standard deviation
@@ -752,9 +695,8 @@ dropped with a `@warn`.
 """
 function _fit_embedding(
         Y::AbstractMatrix{T},
-        d::Union{Int, AbstractVector{Int}},
-        τ::Union{Int, AbstractVector{Int}} = 1;
-        delay::Union{Nothing, Int, AbstractVector{Int}} = 1:size(Y, 1),
+        d::_Delay,
+        τ::_Delay = 1;
         transform = nothing,
         bound = nothing,
         reduce_delay = PCAReducer(),
@@ -764,31 +706,26 @@ function _fit_embedding(
     N = size(Y, 2)
     specs_phase, vars_reduced_phase = _parse_reduce_phase(reduce_phase, dim_data)
 
-    (d isa AbstractVector || τ isa AbstractVector) &&
-        _check_sorted_unique_for_pairing(delay, "delay")
-    delay_vec = _normalise_delay(delay, dim_data)
-    d_vec = _normalise_delay_dτ(d, length(delay_vec), "d")
-    τ_vec = _normalise_delay_dτ(τ, length(delay_vec), "τ")
+    d_vec = _parse_delay(d, dim_data, "d")
+    τ_vec = _parse_delay(τ, dim_data, "τ")
+    τ_vec[d_vec .== 1] .= 1
 
     n = N - (delay_window(d_vec, τ_vec) - 1)
     n > 0 || throw(ArgumentError("Y must have more than delay_window(d,τ)-1 = " *
                         "$(delay_window(d_vec, τ_vec) - 1) columns"))
 
-    specs_delay, vars_reduced_delay = _parse_reduce_delay(reduce_delay, delay_vec)
-    delay_vec, d_vec, τ_vec, vars_reduced_delay, specs_delay = _drop_unit_windows(
-        delay_vec, d_vec, τ_vec, vars_reduced_delay, specs_delay)
+    specs_delay, vars_reduced_delay = _parse_reduce_delay(reduce_delay, d_vec)
 
     a0 = _fit_transf(Y, transform; bound)
     s0, Y_std = _fit_std(_forward(a0, Y))
 
-    n_x = delay_rows(dim_data, delay_vec, d_vec)
-    X = Matrix{T}(undef, n_x, n)
-    delay_embed!(X, Y_std, d_vec, τ_vec, delay_vec)
+    X = Matrix{T}(undef, delay_rows(d_vec), n)
+    delay_embed!(X, Y_std, d_vec, τ_vec)
 
     r0, Z_delay = if isnothing(specs_delay)
         (_NO, copy(X))
     else
-        _fit_delay_reducer(X, delay_vec, vars_reduced_delay, dim_data, d_vec, specs_delay)
+        _fit_delay_reducer(X, vars_reduced_delay, d_vec, specs_delay)
     end
 
     # Standardize between the two reducers only when it earns its keep: a real delay
@@ -800,15 +737,14 @@ function _fit_embedding(
     r1, Z_phase = if isnothing(specs_phase)
         (_NO, copy(Z_delay))
     else
-        spans = _var_row_spans(dim_data, delay_vec, _vars_reduced_delay(r0),
-            _outdims_reduced_delay(r0), d_vec)
+        spans = _var_row_spans(_vars_reduced_delay(r0), _outdims_reduced_delay(r0), d_vec)
         _fit_phase_reducer(Z_delay, specs_phase, vars_reduced_phase, spans, dim_data)
     end
 
     s2, Z_final = _fit_std(Z_phase)
 
     dim_phase = size(Z_final, 1)
-    enc = Encoder{T}(d_vec, τ_vec, dim_data, delay_vec, dim_phase, a0, s0, r0, s1, r1, s2)
+    enc = Encoder{T}(d_vec, τ_vec, dim_data, dim_phase, a0, s0, r0, s1, r1, s2)
 
     return Embedding(enc, StateSpaceSet(Matrix{T}(transpose(Z_final))))
 end

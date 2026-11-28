@@ -35,6 +35,9 @@ const _Target = Union{_Input, AbstractVector{<:Union{Missing, Real}}}
 # `Bool` never reads as a row.
 const _Rows = Union{Int, AbstractVector{Int}}
 
+# `d`/`τ`: an `Int`, one per row, or `rows => k` pairs (parsed by `_parse_delay`)
+const _Delay = Union{Int, AbstractVector, Pair}
+
 ## Input coercion helpers ##
 
 # Shared by every `AbstractMatrix{<:Union{Missing,Real}}` method below whose row/column

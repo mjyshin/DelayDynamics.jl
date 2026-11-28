@@ -118,7 +118,7 @@ function _noise_var(
         gp::HeteroscedasticGP{T, P, ImprovedMLHGP}, X::AbstractVector) where {T, P}
     v = gp.spec.v
     s_v = eltype(gp)(correction_factor(v))
-    moment_to_noise_var(mean(gp.noise.ρ(X)), v, s_v)
+    max.(moment_to_noise_var(mean(gp.noise.ρ(X)), v, s_v), _noise_min_var(gp.noise, v, s_v))
 end
 
 _train_noise_var(gp::HeteroscedasticGP) = gp.signal.θ.ϵ .^ 2

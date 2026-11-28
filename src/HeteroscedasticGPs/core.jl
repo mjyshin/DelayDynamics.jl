@@ -50,7 +50,12 @@ _to_colmajor_y(v::AbstractVector{<:Real}) = reshape(v, 1, length(v))
 
 ## GP-building primitives ##
 
-build_prior(k::Kernel, θ::NamedTuple) = GP(θ.m, θ.σ^2 * with_lengthscale(k, θ.l))
+# BRANCH-LOCAL (investigate/linear-mean), not for merge: an optional linear term
+# σ_b² xᵀx′ (RW 2006 eq. 2.40, b = 0, B = σ_b²I) outside σ² and the lengthscales
+function build_prior(k::Kernel, θ::NamedTuple{N}) where {N}
+    :b in N || return GP(θ.m, θ.σ^2 * with_lengthscale(k, θ.l))
+    GP(θ.m, θ.σ^2 * with_lengthscale(k, θ.l) + θ.b^2 * LinearKernel())
+end
 
 function build_post(
         k::Kernel, θ::NamedTuple, X::ColVecs, y::AbstractVector{<:Real}, jitter::Real)

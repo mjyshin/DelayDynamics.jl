@@ -1,7 +1,7 @@
 module HeteroscedasticGPs
 
 using AbstractGPs: AbstractGPs, GP, posterior
-using KernelFunctions: KernelFunctions, ColVecs, Kernel, RowVecs, SEKernel, with_lengthscale
+using KernelFunctions: KernelFunctions, ColVecs, Kernel, LinearKernel, RowVecs, SEKernel, with_lengthscale
 using Copulas: Copulas, GaussianCopula, TCopula
 using DifferentiationInterface: DifferentiationInterface, AutoZygote
 using Distributions: Distributions, Continuous, Multivariate, MvNormal, Normal, Sampleable,
@@ -9,7 +9,8 @@ using Distributions: Distributions, Continuous, Multivariate, MvNormal, Normal, 
 using JLD2: JLD2
 using LinearAlgebra: LinearAlgebra, Diagonal, I, Symmetric, diag, norm
 using Optim: Optim, LBFGS, optimize
-using ParameterHandling: ParameterHandling, fixed, positive
+using ParameterHandling: ParameterHandling, deferred, fixed, positive
+using NearestNeighbors: NearestNeighbors
 using QuadGK: quadgk
 using Random: Random
 using SpecialFunctions: SpecialFunctions, gamma

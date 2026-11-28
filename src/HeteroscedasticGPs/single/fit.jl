@@ -55,6 +55,58 @@ end
 
 const θ_default = (σ = 1, l = 1, ϵ = 1.0e-1)
 
+# BRANCH-LOCAL (investigate/lengthscale-prior), not for merge: an optional Gaussian prior on
+# log lᵢ, centre 0, scale `s`, added to the optimized loss only (stored `lml` stays the data
+# term). `_LPRIOR_S[] = nothing` turns it off; `_LPRIOR_NOISE[] = false` drops it from the
+# noise-GP fits (signal-only arm).
+const _LPRIOR_S = Ref{Union{Nothing, Float64}}(nothing)
+const _LPRIOR_NOISE = Ref(true)
+# BRANCH-LOCAL (investigate/linear-mean): `_LINMEAN[] = true` adds a linear term with
+# scale `b` (start 0.5) to the signal GPs; the noise-GP fits never get it.
+const _LINMEAN = Ref(false)
+# BRANCH-LOCAL (investigate/local-optima): noise-GP lengthscale mode for ImprovedMLHGP's GP2:
+# :free (current), :tie (GP1's l, fixed), :floor (l ≥ 0.5 · median pairwise |Δx_d|).
+const _NOISE_L = Ref(:free)
+const _FIX_L = Ref{Any}(nothing)
+const _FLOOR_L = Ref{Any}(nothing)
+const _FLOOR_C = Ref(0.5)               # floor constant c; also the IG mode factor
+const _IG_B = Ref{Any}(nothing)         # IG(1, β_d) prior on noise-GP lengthscales (:ig)
+_igpen(θ, ::Nothing) = zero(eltype(θ.l))
+_igpen(θ, β) = sum(log.(θ.l) .+ β ./ θ.l)
+# BRANCH-LOCAL: ImprovedMLHGP best-of-K (Zhang & Ni 2020 multi-start): GP1 and GP2 each fit
+# from every start in `_STARTS[]` (init_params NamedTuples) and keep the largest own lml.
+const _STARTS = Ref{Any}(nothing)
+# BRANCH-LOCAL: noise-variance minimum for ImprovedMLHGP, replacing the bare max(0, ·):
+# predicted noise sd ≥ 0.01 × the noise GP's global level (s_v · mean(|r|ᵛ))^(1/v).
+const _CLIPFIX = Ref(false)
+function _noise_min_var(noise_gp, v, s_v)
+    _CLIPFIX[] || return zero(s_v)
+    lvl = max(noise_gp.θ.m * s_v, zero(s_v))^(1 / v)
+    return (oftype(s_v, 0.01) * lvl)^2
+end
+function _best_start(f, init_params)
+    _STARTS[] === nothing && return f(init_params)
+    fits = [f(s) for s in _STARTS[]]
+    return fits[argmax([g.lml for g in fits])]
+end
+# BRANCH-LOCAL: k-NN floor radius r_k · sd_d (inputs standardized for the distance only)
+const _KNN_K = Ref(15)
+function _knn_floor(X::AbstractMatrix)
+    sd = vec(Statistics.std(X; dims = 2))
+    Z = X ./ sd
+    k = min(_KNN_K[], size(X, 2) - 1)
+    _, d = NearestNeighbors.knn(NearestNeighbors.KDTree(Z), Z, k + 1, true)
+    return Statistics.median(last.(d)) .* sd
+end
+function _median_spacing(X::AbstractMatrix)
+    n = size(X, 2)
+    idx = n > 400 ? round.(Int, range(1, n; length = 400)) : (1:n)
+    return [Statistics.median(abs(X[d, i] - X[d, j]) for i in idx for j in idx if i < j)
+            for d in axes(X, 1)]
+end
+_lprior(θ, ::Nothing) = zero(eltype(θ.l))
+_lprior(θ, s::Real) = sum(abs2, log.(θ.l)) / (2 * eltype(θ.l)(s)^2)
+
 function _fit(
         ::Homoscedastic,
         X_raw::_GPInput,
@@ -84,6 +136,14 @@ function _fit(
         ϵ = positive(T(init_params.ϵ)),
         m = fixed(zero(T))
     )
+    _LINMEAN[] && (init_params = (init_params..., b = positive(T(0.5))))
+    if _FIX_L[] !== nothing
+        init_params = (init_params..., l = fixed(T.(_FIX_L[])))
+    elseif _FLOOR_L[] !== nothing
+        fl = T.(_FLOOR_L[])
+        init_params = (init_params...,
+            l = deferred(x -> fl .+ x, positive(max.(T.(l_init) .- fl, fl ./ 2))))
+    end
 
     # Standardize targets; s_eff = 1 for constant targets avoids 0/0.
     # `g_tol = nothing` (the default everywhere upstream) means `default_g_tol(n)`
@@ -97,7 +157,9 @@ function _fit(
 
     θ_opt = first(
         _fit_with_jitter(jitter, max_jitter) do δ_curr
-        J = θ -> loss(kernel, θ, X, ỹ, δ_curr)
+        s_prior = _LPRIOR_S[]
+        β_ig = _IG_B[]
+        J = θ -> loss(kernel, θ, X, ỹ, δ_curr) + _lprior(θ, s_prior) + _igpen(θ, β_ig)
         θ, result = optimize_loss(J, init_params; kwargs..., g_tol)
         # A line search that never found a finite point returns normally; escalate jitter
         isfinite(result.minimum) || throw(LinearAlgebra.PosDefException(0))
@@ -110,6 +172,7 @@ function _fit(
     )
 
     θ_opt = (θ_opt..., σ = θ_opt.σ * s_eff, ϵ = θ_opt.ϵ * s_eff, m = m_y)
+    :b in keys(θ_opt) && (θ_opt = (θ_opt..., b = θ_opt.b * s_eff))
 
     ρ_post, δ_used = _fit_with_jitter(zero(T), max_jitter) do δ_curr
         build_post(kernel, θ_opt, X, y, δ_curr)
@@ -229,8 +292,10 @@ function _fit(
     s_v = T(correction_factor(v))
 
     # Step 1: GP1 — standard homoscedastic fit on signal
-    gp_1 = _fit(Homoscedastic(), X, y; init_params = init_params,
-        kernel = kernel, jitter = jitter, max_jitter = max_jitter, kwargs...)
+    gp_1 = _best_start(init_params) do ip
+        _fit(Homoscedastic(), X, y; init_params = ip,
+            kernel = kernel, jitter = jitter, max_jitter = max_jitter, kwargs...)
+    end
 
     # Step 2: pseudo-targets zᵢ ≔ |rᵢ|ᵛ
     μ_y = mean(gp_1.ρ(X))
@@ -242,12 +307,26 @@ function _fit(
     z = abs.(r) .^ v
 
     # Step 3: GP2 — standard homoscedastic fit on pseudo-targets
-    gp_2 = _fit(Homoscedastic(), X, z; init_params = init_params,
-        kernel = kernel, jitter = jitter, max_jitter = max_jitter, kwargs...)
+    s_signal, lin_signal = _LPRIOR_S[], _LINMEAN[]
+    _LPRIOR_NOISE[] || (_LPRIOR_S[] = nothing)
+    _LINMEAN[] = false
+    _NOISE_L[] === :tie && (_FIX_L[] = gp_1.θ.l)
+    _NOISE_L[] === :floor && (_FLOOR_L[] = T(_FLOOR_C[]) .* _median_spacing(X_mat))
+    _NOISE_L[] === :knn && (_FLOOR_L[] = T.(_knn_floor(X_mat)))
+    _NOISE_L[] === :ig && (_IG_B[] = T(_FLOOR_C[]) .* _median_spacing(X_mat))
+    gp_2 = try
+        _best_start(init_params) do ip
+            _fit(Homoscedastic(), X, z; init_params = ip,
+                kernel = kernel, jitter = jitter, max_jitter = max_jitter, kwargs...)
+        end
+    finally
+        _LPRIOR_S[], _LINMEAN[] = s_signal, lin_signal
+        _FIX_L[], _FLOOR_L[], _IG_B[] = nothing, nothing, nothing
+    end
 
     # Step 4: heteroscedastic noise at training points
     μ_z = mean(gp_2.ρ(X))
-    ϵ = sqrt.(moment_to_noise_var(μ_z, v, s_v))
+    ϵ = sqrt.(max.(moment_to_noise_var(μ_z, v, s_v), _noise_min_var(gp_2, v, s_v)))
 
     # Step 5: refit signal with diagonal het noise
     θ_f = (gp_1.θ..., ϵ = ϵ)

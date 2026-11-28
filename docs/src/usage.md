@@ -222,8 +222,9 @@ entries, points × coordinates (about 250 MB and 0.25 s per call), or one coordi
 there are more points, and at most 21201 coordinates for Sobol. So a large ensemble takes it
 for its first draws only; later draws are i.i.d., which keeps the bands unbiased.
 `RandomSample()` draws i.i.d. from `rng`. DelayDynamics exports `RandomSample`,
-`SobolSample` and `OwenScramble`; load QuasiMonteCarlo for its other samplers, which take the number of trajectories as it is (for
-`FaureSample`, it must be a multiple of a power of its base).
+`SobolSample` and `OwenScramble`; load QuasiMonteCarlo for its other samplers, which take
+the number of trajectories as it is (for `FaureSample`, it must be a multiple of a power of
+its base).
 
 ```julia
 sys = DynamicalSystem(dyn, y; rng = Xoshiro(1))                            # scrambled Sobol

@@ -42,7 +42,7 @@ function make_cache(enc::Encoder{T}, N::Int = 0) where {T}
         "output columns, got N=$N"
     )
     )
-    n_x = delay_rows(dim_data, enc.vars_delayed, d)
+    n_x = delay_rows(d)
     n_z_delay = _n_z_delay(enc)
     n_gather = _phase_gather_width(enc.reducer_phase)
     w = delay_window(d, τ)
@@ -62,28 +62,13 @@ end
 make_step_cache(enc::Encoder) = make_cache(enc, 0)
 
 # Compute the number of rows after `reducer_delay` (used by cache sizing)
-function _n_z_delay(enc::Encoder)
-    _n_z_delay(enc.reducer_delay, enc.dim_data, enc.vars_delayed, enc.d)
+_n_z_delay(enc::Encoder) = _n_z_delay(enc.reducer_delay, enc.d)
+
+function _n_z_delay(dr::DelayReducer, d::Vector{Int})
+    delay_rows(d) - sum(d[dr.vars_reduced_delay]; init = 0) + sum(dr.outdims; init = 0)
 end
 
-# `delay` is ignored: `dr.vars_delayed`/`dr.vars_reduced_delay` are self-contained.
-function _n_z_delay(dr::DelayReducer, dim_data::Int, ::Vector{Int}, d::Vector{Int})
-    unreduced = 0
-    ri = 1
-    @inbounds for vi in eachindex(dr.vars_delayed)
-        if ri ≤ length(dr.vars_reduced_delay) &&
-           dr.vars_reduced_delay[ri] == dr.vars_delayed[vi]
-            ri += 1
-        else
-            unreduced += d[vi]
-        end
-    end
-    sum(dr.outdims; init = 0) + unreduced + (dim_data - length(dr.vars_delayed))
-end
-
-function _n_z_delay(::NoStage, dim_data::Int, delay::Vector{Int}, d::Vector{Int})
-    delay_rows(dim_data, delay, d)
-end
+_n_z_delay(::NoStage, d::Vector{Int}) = delay_rows(d)
 
 # Rows `reducer_phase` needs gathered into scratch before `predict`. 0 for a group
 # whose selection is a single contiguous run (fed as a direct view instead).
@@ -151,10 +136,10 @@ function predict!(
     apply!(Y_std, enc.std_data, Y_std)
 
     # (2) delay embed
-    delay_embed!(X, Y_std, enc.d, enc.τ, enc.vars_delayed)
+    delay_embed!(X, Y_std, enc.d, enc.τ)
 
     # (3) reducer_delay
-    apply_delay_reducer!(Z_delay, enc.reducer_delay, X, enc.d, enc.dim_data)
+    apply_delay_reducer!(Z_delay, enc.reducer_delay, X, enc.d)
 
     # (3b) std_delay (in-place; NoStage → no-op)
     apply!(Z_delay, enc.std_delay, Z_delay)
@@ -241,13 +226,10 @@ function predict_step!(
     apply!(cache.Y_std_window, enc.std_data, cache.Y_std_window)
 
     # (2) delay embed → single column
-    delay_embed_step!(cache.x, cache.Y_std_window, enc.d, enc.τ, enc.vars_delayed)
+    delay_embed_step!(cache.x, cache.Y_std_window, enc.d, enc.τ)
 
     # (3) reducer_delay
-    apply_delay_reducer_step!(
-        cache.z_delay, enc.reducer_delay, cache.x,
-        enc.d, enc.dim_data
-    )
+    apply_delay_reducer_step!(cache.z_delay, enc.reducer_delay, cache.x, enc.d)
 
     # (3b) std_delay (in-place; NoStage → no-op)
     apply_step!(cache.z_delay, enc.std_delay, cache.z_delay)
@@ -285,7 +267,7 @@ end
 function _ensure_batch_cache!(
         cache::EncoderCache{T}, enc::Encoder{T}, N::Int, n::Int
 ) where {T}
-    n_x = delay_rows(enc.dim_data, enc.vars_delayed, enc.d)
+    n_x = delay_rows(enc.d)
     n_z_delay = _n_z_delay(enc)
     n_gather = _phase_gather_width(enc.reducer_phase)
 

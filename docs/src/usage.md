@@ -99,7 +99,16 @@ enc = emb.encoder
 z = emb.z
 ```
 
-`d` is the delay dimension. `τ` is the delay interval; it defaults to 1.
+`d` is the delay dimension. `τ` is the delay interval; it defaults to 1. Each takes one
+`Int` for every variable, one `Int` per variable, or `variables => k` pairs. Variables that
+the pairs do not name get 1, and a variable with `d = 1` is not delayed:
+
+```julia
+emb = Embedding(y, 3)                         # every variable, d = 3
+emb = Embedding(y, [2, 2, 1, 5])              # one d per variable
+emb = Embedding(y, [1:2 => 2, 4 => 5])        # the same as [2, 2, 1, 5]
+emb = Embedding(y, 3, [1:2 => 2])             # τ = 2 for variables 1 and 2
+```
 
 Encoding runs two stages:
 

@@ -68,7 +68,7 @@ end
 
 function make_inputs(data, n_tr, d; week = :raw)
     Ytr = StateSpaceSet(enc_rows(data.u[1:n_tr], data.w[1:n_tr], week))
-    emb = Embedding(Ytr, d; delay = 1, reduce_delay = PCAReducer(pratio = 0.9))
+    emb = Embedding(Ytr, 1 => d; reduce_delay = PCAReducer(pratio = 0.9))
     enc = emb.encoder
     Z = Matrix(predict(enc, StateSpaceSet(enc_rows(data.u, data.w, week))))'   # P_z × (n − d + 1)
     n = length(data.u)

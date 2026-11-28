@@ -86,7 +86,7 @@ function run_phase0(; ext = true, ds = (2, 3, 4, 6, 8, 12), n_valid = 10)
     for d in ds, s in valid
         train = findall(<(s), data.season)
         Ytr = Float32.(hcat(data.y_obs[train], data.w[train]))
-        t_fit = @elapsed dyn = Dynamics(StateSpaceSet(Ytr), d; delay = 1,
+        t_fit = @elapsed dyn = Dynamics(StateSpaceSet(Ytr), 1 => d;
             reduce_delay = PCAReducer(pratio = 0.9), transform = 1 => log,
             prop_space = DataSpace(propagate = 1, extend_phase = ext ? nothing : false))
         origins = [i for i in eachindex(data.t)

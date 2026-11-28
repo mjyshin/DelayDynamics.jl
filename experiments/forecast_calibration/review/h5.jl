@@ -7,7 +7,7 @@ q = epidemic_threshold(data, full)
 for d in (2, 4, 12)
     train = findall(<(20), data.season)
     Ytr = Float32.(hcat(data.y_obs[train], data.w[train]))
-    dyn = Dynamics(StateSpaceSet(Ytr), d; delay = 1, reduce_delay = PCAReducer(pratio = 0.9),
+    dyn = Dynamics(StateSpaceSet(Ytr), 1 => d; reduce_delay = PCAReducer(pratio = 0.9),
         transform = 1 => log, prop_space = DataSpace(propagate = 1))
     prop = _untransformed(dyn.propagator)
     d == 2 && println(typeof(prop).name, " ", typeof(prop.value.propagator.gps_independent))

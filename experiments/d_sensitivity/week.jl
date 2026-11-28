@@ -31,7 +31,7 @@ function main()
         "cossin" => (hcat(data.u[1:n], c, sin.(2π .* data.w[1:n] ./ (365.25 / 7))), 1),
         "cosdelay" => (hcat(data.u[1:n], c), [1, 2]))
     for (name, (Y, del)) in enc
-        dyn = Dynamics(StateSpaceSet(Float32.(Y)), 2; delay = del, reduce_delay = PCAReducer(pratio = 0.9),
+        dyn = Dynamics(StateSpaceSet(Float32.(Y)), del => 2; reduce_delay = PCAReducer(pratio = 0.9),
             prop_space = DataSpace(propagate = 1, extend_phase = true))
         g = gpleaf(dyn, :value, :signal)
         P = size(g.X, 1)

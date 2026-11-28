@@ -11,7 +11,7 @@ function main()
     L = Float64[]
     for d in 2:5
         t = @elapsed begin
-            dyn = Dynamics(StateSpaceSet(Yrows(data, 1:n, :cos)), d; delay = [1, 2],
+            dyn = Dynamics(StateSpaceSet(Yrows(data, 1:n, :cos)), [1, 2] => d;
                 reduce_delay = PCAReducer(pratio = 0.9), prop_space = DataSpace(propagate = 1, extend_phase = true))
             push!(L, 1e4 * mean(season_scores(dyn, data, YEAR; N = 1000, week = :cos)[1].wis))
         end

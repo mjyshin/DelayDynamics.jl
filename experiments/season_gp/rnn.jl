@@ -1,6 +1,6 @@
 # Does a phase-space RNN beat the GP forecaster? Flu TSCV, h = 1..min(12, data left).
 #
-#   GP_pkg  the package forecaster as the user runs it: Dynamics(y, d; delay = 1,
+#   GP_pkg  the package forecaster as the user runs it: Dynamics(y, 1 => d;
 #           reduce_delay = PCAReducer(pratio = 0.9), prop_space = DataSpace(propagate = 1,
 #           extend_phase = true)) on y = [log incidence, raw week]; package defaults otherwise
 #           (JointMode, ImprovedMLHGP, Matérn 5/2, Mixture aggregator); forecasts through
@@ -169,7 +169,7 @@ function run_gp(; N = 300, ds = DS, seasons = VALID)
     for d in ds, s in seasons
         n_tr = findfirst(==(s), data.season) - 1
         Ytr = Float32.(hcat(data.u[1:n_tr], data.w[1:n_tr]))
-        t_fit = @elapsed dyn = Dynamics(StateSpaceSet(Ytr), d; delay = 1,
+        t_fit = @elapsed dyn = Dynamics(StateSpaceSet(Ytr), 1 => d;
             reduce_delay = PCAReducer(pratio = 0.9), prop_space = DataSpace(propagate = 1, extend_phase = true))
         t_fc = @elapsed for k in flu_origins(data, s; H = 4)
             Hk = min(HMAX, length(data.u) - k)

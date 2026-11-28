@@ -1,7 +1,7 @@
 # Shared code for the d-sensitivity experiments (notes/d_sensitivity_plan.md §3).
 #
 # Production config as in flu-fr_valid.ipynb cell 30 with the current package API:
-# y = [log incidence; week], delay = 1 (only incidence is delayed), PCAReducer (pratio 0.9),
+# y = [log incidence; week], `1 => d` (only incidence is delayed), PCAReducer (pratio 0.9),
 # DataSpace(propagate = 1, extend_phase = true), JointMode, ImprovedMLHGP, Matérn 5/2,
 # Mixture aggregator, Float32, h = 4, one fit per season on all earlier seasons.
 # `week = :raw` is the notebook (delay_week = false → identity); `:cos` is the old script.
@@ -45,7 +45,7 @@ Yrows(data, r, week) = Float32.(hcat(data.u[r], weekcov.(data.w[r], week)))
 
 function fit_dyn(data, year, d; week = :raw, kw...)
     n_tr = findfirst(==(season_name(year)), data.season) - 1
-    return Dynamics(StateSpaceSet(Yrows(data, 1:n_tr, week)), d; delay = 1,
+    return Dynamics(StateSpaceSet(Yrows(data, 1:n_tr, week)), 1 => d;
         reduce_delay = PCAReducer(pratio = 0.9),
         prop_space = DataSpace(propagate = 1, extend_phase = true), kw...)
 end

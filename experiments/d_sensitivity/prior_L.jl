@@ -35,7 +35,7 @@ function main()
     n = findfirst(==(season_name(YEAR)), data.season) - 1
     ref = (26.8, 32.0)
     for (i, d) in enumerate(DS)
-        dyn = Dynamics(StateSpaceSet(Y3(data, 1:n)), d; delay = 1, reduce_delay = PCAReducer(pratio = 0.9),
+        dyn = Dynamics(StateSpaceSet(Y3(data, 1:n)), 1 => d; reduce_delay = PCAReducer(pratio = 0.9),
             prop_space = DataSpace(propagate = 1, extend_phase = true))
         L0 = L3(dyn, data)
         println("d = $d default: L = $(round(L0; digits = 1)) (cluster $(ref[i]))"); flush(stdout)

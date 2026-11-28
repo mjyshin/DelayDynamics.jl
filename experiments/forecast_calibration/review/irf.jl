@@ -24,7 +24,7 @@ end
 for d in (2, 4, 12)
     train = findall(<(20), data.season)
     Ytr = Float32.(hcat(data.y_obs[train], data.w[train]))
-    dyn = Dynamics(StateSpaceSet(Ytr), d; delay = 1, reduce_delay = PCAReducer(pratio = 0.9),
+    dyn = Dynamics(StateSpaceSet(Ytr), 1 => d; reduce_delay = PCAReducer(pratio = 0.9),
         transform = 1 => log, prop_space = DataSpace(propagate = 1))
     prop = _untransformed(dyn.propagator)
     origins = [i for i in eachindex(data.t) if data.season[i] ≥ 20 && data.y_true[i] ≥ q && i + 4 ≤ length(data.t)]

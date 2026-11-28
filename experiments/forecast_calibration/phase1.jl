@@ -34,7 +34,7 @@ function run_phase1(; ds = (2, 3, 4, 6, 8, 12), first_eval = 20)
     for ext in (true, false), d in ds
         train = findall(<(first_eval), data.season)
         Ytr = Float32.(hcat(data.y_obs[train], data.w[train]))
-        dyn = Dynamics(StateSpaceSet(Ytr), d; delay = 1,
+        dyn = Dynamics(StateSpaceSet(Ytr), 1 => d;
             reduce_delay = PCAReducer(pratio = 0.9), transform = 1 => log,
             prop_space = DataSpace(propagate = 1, extend_phase = ext ? nothing : false))
         ks = [i for i in eachindex(data.t) if data.season[i] ≥ first_eval && i < length(data.t)]

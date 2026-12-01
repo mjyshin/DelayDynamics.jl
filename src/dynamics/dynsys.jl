@@ -42,8 +42,8 @@ Mutable system carrying one or more independent stochastic realizations of a
                    spreads its batched GP predictions over Julia threads. Results do not
                    depend on it, nor on the number of threads.
 - `sampler`   — the QuasiMonteCarlo.jl sampler that `trajectory` draws from by default:
-                   `RandomSample()` (i.i.d.) or a randomized quasi-Monte Carlo set (see
-                   [`DynamicalSystem`](@ref)).
+                   a randomized quasi-Monte Carlo set, or `RandomSample()` (i.i.d.); see
+                   [`DynamicalSystem`](@ref).
 """
 mutable struct DelayDynamicalSystem{D <: Dynamics, U, P, I}
     f::D
@@ -212,7 +212,8 @@ end
 """
     DynamicalSystem(dyn::Dynamics, y0=nothing; z0=nothing, filter_phase=true,
                     trajectories=1, aggregator=Mixture(), yt=nothing, rng=Random.default_rng(),
-                    ensemble=EnsembleSerial(), sampler=RandomSample())
+                    ensemble=EnsembleSerial(),
+                    sampler=SobolSample(R = OwenScramble(base = 2, pad = 32)))
 
 Build a stateful [`DelayDynamicalSystem`](@ref) from an immutable model spec
 plus IC data. Exactly one of `y0`/`z0` is required — which one depends on
@@ -229,12 +230,16 @@ full contract.
     threads; results do not depend on it. Start Julia with threads (`julia -t N`), and
     consider `BLAS.set_num_threads(1)` so BLAS threads do not compete with them.
   - `sampler`: how `trajectory` draws its random numbers, a QuasiMonteCarlo.jl sampler.
-    `RandomSample()` (the default) draws i.i.d. from `rng`. A randomized quasi-Monte Carlo
-    set, such as `SobolSample(R = OwenScramble(base = 2, pad = 32))`, gives trajectory `k`
-    the coordinates of point `k` in draw order, so fewer trajectories reach a given
-    accuracy; use a power-of-2 number of trajectories with `SobolSample`. A randomization
-    left at its default rng is seeded from `rng`. `step!` without `trajectory` draws
-    i.i.d. See also `save_predictive` in [`trajectory`](@ref).
+    The default, Owen-scrambled Sobol points (randomized quasi-Monte Carlo), gives
+    trajectory `k` the coordinates of point `k` in draw order, so fewer trajectories reach
+    a given accuracy than with i.i.d. draws; a power-of-2 number of trajectories gives the
+    best accuracy. The point set has at most 2^18 entries, points × coordinates (about
+    250 MB, 0.25 s), or one coordinate when there are more points, and at most 21201
+    coordinates for Sobol, so a large ensemble takes it for its first draws only.
+    `RandomSample()` draws i.i.d. from `rng`. A randomization left at its default rng is
+    seeded from `rng`. Raw-bit draws, and draws past the point, come from
+    the trajectory's own rng. `step!` without `trajectory` draws i.i.d. See also
+    `save_predictive` in [`trajectory`](@ref).
   - `yt`, `z0`, `filter_phase`: see below.
 
 Both are fixed at construction time here. `filter_phase` determines the
@@ -273,7 +278,7 @@ function DynamicalSystemsBase.DynamicalSystem(
         yt = nothing,
         rng::Random.AbstractRNG = Random.default_rng(),
         ensemble::SciMLBase.EnsembleAlgorithm = EnsembleSerial(),
-        sampler::SamplingAlgorithm = RandomSample()
+        sampler::SamplingAlgorithm = _default_sampler()
 )
     yt_prepared = _prepare_yt(dyn, yt, filter_phase)
     u0, ic = _dynamics_initial_state(dyn, y0, z0, filter_phase, rng)
@@ -298,7 +303,7 @@ end
 
 function _build_system(dyn, u0, ic, trajectories, agg, yt, rng, filter_phase::Bool = true,
         ensemble::SciMLBase.EnsembleAlgorithm = EnsembleSerial(),
-        sampler::SamplingAlgorithm = RandomSample())
+        sampler::SamplingAlgorithm = _default_sampler())
     trajectories ≥ 1 || throw(ArgumentError("trajectories must be ≥ 1, got $trajectories"))
     # Separate seed families for IC resampling and step draws (see `_spawn_rng`)
     ic_root_seed = rand(rng, UInt64)
@@ -683,8 +688,9 @@ end
 
 ## sampler ##
 
-# `sampler` values: `RandomSample()` (i.i.d. draws from the system's rng) or a randomized
-# QuasiMonteCarlo.jl sampler
+# `sampler` values: a randomized QuasiMonteCarlo.jl sampler, or `RandomSample()` (i.i.d.
+# draws from the system's rng)
+_default_sampler() = SobolSample(R = OwenScramble(base = 2, pad = 32))
 function _check_sampler(sampler::SamplingAlgorithm)
     _randomized(sampler) || throw(ArgumentError("sampler must be randomized, e.g. " *
                         "`SobolSample(R = OwenScramble(base = 2, pad = 32))`"))
@@ -707,21 +713,26 @@ _apply_sampler!(sys::DelayDynamicalSystem, ::RandomSample, horizon::Integer) = s
 function _apply_sampler!(
         sys::DelayDynamicalSystem, sampler::SamplingAlgorithm, horizon::Integer)
     n = length(sys)
-    d = _sampler_dimension(sys, horizon)
+    n == 1 && return sys    # one point of a randomized set has the law of i.i.d. draws
+    m = _n_points(sampler, n)
+    d = min(_sampler_dimension(sys, horizon), _max_dimension(sampler, m))
     d == 0 && return sys
-    U = sample(_n_points(sampler, n), d, _seeded(sampler, sys.rng))
+    U = sample(m, d, _seeded(sampler, sys.rng))
     sys.p = [_with_rng(sys.p[k], _QMCStream(U[:, k], sys.p[k].rng)) for k in 1:n]
     return sys
 end
 
 # Owen scrambling of Sobol points needs a power-of-2 count; each point of the set is uniform,
 # so its first `n` stay unbiased
-function _n_points(::SobolSample, n::Integer)
-    ispow2(n) || @warn "SobolSample gives its best accuracy with a power-of-2 number of " *
-          "trajectories, got $n" maxlog=1
-    return nextpow(2, n)
-end
+_n_points(::SobolSample, n::Integer) = nextpow(2, n)
 _n_points(::SamplingAlgorithm, n::Integer) = n
+
+# Owen scrambling allocates about 1 KB per point and coordinate (pad = 32), and Sobol.jl has
+# 21201 dimensions; draws past the cap come from each trajectory's own rng, so the law stays
+# exact and only the later draws lose the point set
+const _MAX_POINT_ENTRIES = 2^18
+_max_dimension(::SamplingAlgorithm, m::Integer) = max(1, _MAX_POINT_ENTRIES ÷ m)
+_max_dimension(::SobolSample, m::Integer) = min(21201, max(1, _MAX_POINT_ENTRIES ÷ m))
 
 # A randomization left at QuasiMonteCarlo's default rng (`TaskLocalRNG` from 0.4; 0.3 used
 # `GLOBAL_RNG`, hence the compat floor) takes a seed from `rng`, so `rng` alone replays a rollout

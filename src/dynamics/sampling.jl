@@ -6,8 +6,9 @@
 One trajectory's random numbers under a `sampler`: draw `k` reads coordinate `k` of the
 trajectory's point `u` of a randomized quasi-Monte Carlo set, as a uniform (`rand`), a
 standard normal (`randn`, by the inverse CDF) or an element of a collection (`rand(s, X)`).
-Draws past `length(u)` come from `fallback`, the trajectory's own `Xoshiro`. Raw integer
-draws throw, so no draw can bypass the point silently.
+Draws past `length(u)`, and raw-bit draws, come from `fallback`, the trajectory's own
+`Xoshiro`. A draw by rejection (`randexp`, Gamma, Student-t) can mix both; the law stays
+exact.
 """
 mutable struct _QMCStream <: Random.AbstractRNG
     u::Vector{Float64}
@@ -50,9 +51,7 @@ end
 # Random's other entry points (randexp, tuples) reach the raw draw below
 Random.rng_native_52(::_QMCStream) = UInt64
 
-function Random.rand(::_QMCStream,
+function Random.rand(s::_QMCStream,
         ::Random.SamplerType{T}) where {T <: Union{Bool, Base.BitInteger}}
-    throw(ArgumentError("a quasi-Monte Carlo sampler gives uniforms, normals and " *
-                        "collection elements, not raw $T draws (as a Student-t copula with " *
-                        "ν < 2 needs); use `sampler = RandomSample()`"))
+    return rand(s.fallback, T)
 end

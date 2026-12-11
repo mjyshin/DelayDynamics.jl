@@ -78,8 +78,9 @@ end
 
 Convenience wrapper around `Decoder(embedding.z, y; ...)`. It inherits `embedding`'s
 fitted `transform` (`embedding.encoder.transform`), so `y` is raw data, as for `Embedding`;
-passing a `transform` here throws `ArgumentError`. [`Seasonal`](@ref) clock rows are left out
-of the default `predict`; naming one throws.
+passing a `transform` here throws `ArgumentError`. `y` is the data that made `embedding`, or
+its last `length(embedding.z)` samples, as for [`Propagator`](@ref)`(embedding, y)`.
+[`Seasonal`](@ref) clock rows are left out of the default `predict`; naming one throws.
 
 GP training: `noise::`[`AbstractNoiseModel`](@ref), `init_params`, `kernel`, `jitter`, `max_jitter`,
 `optimizer`, `autodiff`, `iterations`, `g_tol`, `show_trace`.
@@ -106,6 +107,7 @@ function Decoder(
         init_params, kernel, jitter, max_jitter, optimizer, autodiff, iterations, g_tol, show_trace)
     enc = embedding.encoder
     predict = _rows_without_seasonal(predict, _idxs_seasonal(enc), indim(enc), "predict")
-    return Decoder(embedding.z, y; predict, correlate, noise,
+    return Decoder(
+        embedding.z, _trim_to_embedding(y, embedding); predict, correlate, noise,
         transform = embedding.encoder.transform, gp_kw...)
 end

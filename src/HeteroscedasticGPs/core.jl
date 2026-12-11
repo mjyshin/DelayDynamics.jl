@@ -263,8 +263,7 @@ Rescale each column of residual `R` (D×N or K×N) by `1/√(1-hat[i,j])`, the s
 residual. With `C = K + D`, `I - H = D C⁻¹`, so `Rᵢ = Dᵢᵢ αᵢ` and `1 - Hᵢᵢ = Dᵢᵢ[C⁻¹]ᵢᵢ`.
 Under the model, `Var(αᵢ) = [C⁻¹]ᵢᵢ`, so `Var(Rᵢ) = Dᵢᵢ(1-Hᵢᵢ)` and the studentized
 residual has variance `Dᵢᵢ` exactly. It is also Gaussian, so the absolute-moment
-constant [`correction_factor`](@ref) applies to it for any `v`. See
-`docs/src/coupled_noise.md` §4 for the limits. `hat` is clamped at `hat_max` first —
+constant [`correction_factor`](@ref) applies to it for any `v`. `hat` is clamped at `hat_max` first —
 see [`default_loo_hat_max`](@ref).
 """
 function _studentize_residual(

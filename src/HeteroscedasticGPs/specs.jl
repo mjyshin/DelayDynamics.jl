@@ -37,7 +37,7 @@ Algorithm 1. Each iteration:
 
 The loop stops after `maxiter` iterations, with a warning (once per session) if step 6 has
 not converged. At a training point `σ²_fi = Hᵢ·Dᵢ`, so `E[g²ᵢ] = Dᵢ` with the raw residual;
-step 2 removes the offset `κ(Hᵢ)` of `log g²`. See `docs/src/coupled_noise.md` §4.
+step 2 removes the offset `κ(Hᵢ)` of `log g²`.
 """
 struct MLHGP <: AbstractNoiseModel
     maxiter::Int
@@ -69,7 +69,7 @@ the raw `rᵢ` has variance `ϵ²(1−Hᵢᵢ)`, not `ϵ²`. The studentized res
 `ϵ²` exactly under `gp_1`'s model and stays Gaussian, so `s_v` applies to it unchanged.
 Zhang & Ni (2020) do not correct for this. On synthetic data with `N=100` it moves 90%
 held-out coverage from 0.888 to 0.900. Pass `loo_correct=false` for the paper's raw
-residual. See `docs/src/coupled_noise.md` §4 for the derivation and its limits.
+residual.
 """
 struct ImprovedMLHGP <: AbstractNoiseModel
     v::Int

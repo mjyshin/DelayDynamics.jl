@@ -1,6 +1,6 @@
 name = "DelayDynamics"
 uuid = "10121ae1-0351-4de0-9bb0-208675a23dfd"
-version = "1.0.0-DEV"
+version = "0.1.0"
 authors = ["Matthew J. Y. Shin <38840363+mjyshin@users.noreply.github.com>"]
 
 [deps]

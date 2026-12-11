@@ -1,44 +1,41 @@
-# DelayDynamics
+# DelayDynamics.jl
 
-[![Build Status](https://github.com/mjyshin/DelayDynamics.jl/actions/workflows/CI.yml/badge.svg?branch=main)](https://github.com/mjyshin/DelayDynamics.jl/actions/workflows/CI.yml?query=branch%3Amain)
-[![Docs](https://img.shields.io/badge/docs-dev-blue.svg)](https://mjyshin.github.io/DelayDynamics.jl/dev)
+Probabilistic forecasts from time-series data. The package embeds the data with delay
+coordinates, can reduce the result to a low-dimensional phase space, and learns a
+stochastic step map with Gaussian processes. It then generates an ensemble of forecast
+trajectories, with quantiles and the weighted interval score (WIS).
 
-This Julia package generates an ensemble of forecast trajectories from time-series data. It
-encodes a time series into phase space via delay embedding and dimensionality reduction,
-then propagates trajectories forward with a stochastic model. See the
-[documentation](https://mjyshin.github.io/DelayDynamics.jl/dev) for the background and a
-full usage guide.
+The package works with the [DynamicalSystems.jl](https://github.com/JuliaDynamics/DynamicalSystems.jl)
+(`DynamicalSystem`, `trajectory`) and [SciML](https://sciml.ai) (`DiscreteProblem`,
+`EnsembleProblem`, `solve`) interfaces.
+
+This is a beta release. The API can change.
 
 ## Installation
 
-First, install [Julia](https://julialang.org/). You can use [`juliaup`](https://github.com/JuliaLang/juliaup) to do this.
-
-Then, install this package from the Julia REPL. Use one of these two methods.
-
-**Method 1:** Use the Pkg REPL.
-
-1. Press `]` to open the Pkg REPL. You can first activate your project-specific Julia environment.
-2. Run the `dev` command. Do not use `add`, because this package is not registered.
-
-```julia
-(myenv) pkg> dev /path/to/DelayDynamics
+```julia-repl
+pkg> add DelayDynamics
 ```
 
-**Method 2:** Run this script directly from the Julia REPL.
+## Usage
 
 ```julia
-using Pkg
-Pkg.develop("/path/to/DelayDynamics")
+using DelayDynamics
+using Random
+
+Random.seed!(42)
+t = 1:300
+y = StateSpaceSet(sin.(2π * t / 25) .+ 0.1randn(300))    # one variable, 300 samples
+
+dyn = Dynamics(y, 3)                               # delay dimension 3
+sys = DynamicalSystem(dyn, y)                      # start from the end of y
+sol = trajectory(sys, 50; trajectories = 256)      # 256 trajectories, 50 steps
+
+median(sol)
+lo, hi = quantile(sol, 0.05), quantile(sol, 0.95)  # 90% interval
+plot(sol)                                          # needs Plots.jl
 ```
 
-For both methods, replace `/path/to/` with the actual path to this repository on your machine. If you place the package in `~/.julia/dev/`, you can drop the `/path/to/` prefix. You only need to do this once per project environment. After that, load the package with `using DelayDynamics`, the same as any other Julia package.
+## License
 
-## Quick start
-
-```julia
-dyn = Dynamics(y, d, τ)             # fit the encoder + propagator
-sys = DynamicalSystem(dyn, y)       # wrap as a DynamicalSystems.jl system
-sol = trajectory(sys, h; trajectories=n_traj)
-```
-
-See the [documentation](https://mjyshin.github.io/DelayDynamics.jl/dev) for what `y`, `d`, `τ`, and `h` are, and for the SciML-based alternative API.
+[MIT](LICENSE)

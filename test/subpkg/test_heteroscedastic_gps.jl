@@ -106,7 +106,7 @@ using StatsBase: mean_and_var
     end
 
     @testset "LOO residual correction (single-output MLHGP/ImprovedMLHGP)" begin
-        # docs/src/coupled_noise.md §4: both single-output algorithms build noise targets
+        # Both single-output algorithms build noise targets
         # from in-sample residuals. MLHGP applies the LOO correction
         # unconditionally; ImprovedMLHGP studentizes by default (`loo_correct`).
         σ_true = 0.5

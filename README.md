@@ -1,5 +1,9 @@
 # DelayDynamics.jl
 
+[![Docs](https://img.shields.io/badge/docs-dev-blue.svg)](https://mjyshin.github.io/DelayDynamics.jl/dev/)
+[![CI](https://github.com/mjyshin/DelayDynamics.jl/actions/workflows/CI.yml/badge.svg?branch=main)](https://github.com/mjyshin/DelayDynamics.jl/actions/workflows/CI.yml?query=branch%3Amain)
+[![Coverage](https://codecov.io/gh/mjyshin/DelayDynamics.jl/branch/main/graph/badge.svg)](https://codecov.io/gh/mjyshin/DelayDynamics.jl)
+
 Probabilistic forecasts from time-series data. The package embeds the data with delay
 coordinates, can reduce the result to a low-dimensional phase space, and learns a
 stochastic step map with Gaussian processes. It then generates an ensemble of forecast

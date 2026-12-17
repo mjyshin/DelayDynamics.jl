@@ -127,14 +127,14 @@ Base.eltype(::ConsensusPaCMAP{T}) where {T} = T
 
 Ambient input dimension of the wrapped [`PaCMAP`](@ref) fit.
 """
-indim(model::ConsensusPaCMAP) = indim(model.base)
+indim(model::ConsensusPaCMAP) = size(model.base, 1)
 
 """
     outdim(model::ConsensusPaCMAP) -> Int
 
 Number of embedding components produced by `predict`.
 """
-outdim(model::ConsensusPaCMAP) = outdim(model.base)
+outdim(model::ConsensusPaCMAP) = size(model.base, 2)
 
 Base.size(model::ConsensusPaCMAP) = (indim(model), outdim(model))
 Base.size(model::ConsensusPaCMAP, i::Int) = size(model)[i]

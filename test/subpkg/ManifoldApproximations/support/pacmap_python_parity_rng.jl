@@ -124,7 +124,7 @@ if !@isdefined(NumpyLegacyMT19937)
     end
 
     # Test seam in src/ManifoldApproximations/pairs.jl.
-    function DelayDynamics.ManifoldApproximations._randint1(r::NumpyLegacyMT19937, n::Integer)
+    function ManifoldApproximations._randint1(r::NumpyLegacyMT19937, n::Integer)
         next_bounded!(r, n) + 1
     end
 
@@ -142,21 +142,21 @@ if !@isdefined(NumpyLegacyMT19937)
         seed::Int
     end
 
-    function DelayDynamics.ManifoldApproximations._reject_sample!(
+    function ManifoldApproximations._reject_sample!(
             r::NumpyReseedMN, out::AbstractVector{Int}, n_samples::Int, n::Int,
             self_idx::Int, reject
     )
         rng = NumpyLegacyMT19937(r.seed + (self_idx - 1) * r.n_MN + length(reject))
-        return DelayDynamics.ManifoldApproximations._reject_sample!(
+        return ManifoldApproximations._reject_sample!(
             rng, out, n_samples, n, self_idx, reject)
     end
 
-    function DelayDynamics.ManifoldApproximations._reject_sample!(
+    function ManifoldApproximations._reject_sample!(
             r::NumpyReseedFP, out::AbstractVector{Int}, n_samples::Int, n::Int,
             self_idx::Int, reject
     )
         rng = NumpyLegacyMT19937(r.seed + (self_idx - 1))
-        return DelayDynamics.ManifoldApproximations._reject_sample!(
+        return ManifoldApproximations._reject_sample!(
             rng, out, n_samples, n, self_idx, reject)
     end
 end    # if !@isdefined(NumpyLegacyMT19937)

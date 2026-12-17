@@ -14,6 +14,8 @@ using Test
         @test model isa ConsensusPaCMAP
         @test indim(model) == n_vars
         @test outdim(model) == 2
+        @test indim(model.base) == n_vars    # glue methods in src/DelayDynamics.jl
+        @test outdim(model.base) == 2
         @test eltype(model) <: AbstractFloat
         @test length(model.stability) == n
     end

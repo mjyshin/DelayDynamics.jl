@@ -1,7 +1,8 @@
-using DelayDynamics
-using DelayDynamics: PaCMAPPairs, sample_pairs
-using DelayDynamics.ManifoldApproximations: sample_pairs, _preprocess, PaCMAPPairs, _sample_neighbor_pairs,
-                             _sample_mn_pairs, _sample_fp_pairs
+using DelayDynamics.ManifoldApproximations
+using DelayDynamics.ManifoldApproximations: fit, predict
+using DelayDynamics.ManifoldApproximations: sample_pairs, _preprocess, PaCMAPPairs,
+                                            _sample_neighbor_pairs,
+                                            _sample_mn_pairs, _sample_fp_pairs
 using DelimitedFiles
 using Random
 using Statistics
@@ -43,8 +44,8 @@ include(joinpath(@__DIR__, "support", "pacmap_python_parity_rng.jl"))
         # Fixtures: pacmap 0.9.1, random_state=20260525 (fixtures/README.md). The shipped
         # samplers run with the reference's per-slot reseeding (support file).
         Xp, = _preprocess(X, true, 2)
-        idx, dist, _ = DelayDynamics.ManifoldApproximations._knn_extra(Xp, 10)
-        σ = DelayDynamics.ManifoldApproximations._sigma(dist)
+        idx, dist, _ = ManifoldApproximations._knn_extra(Xp, 10)
+        σ = ManifoldApproximations._sigma(dist)
         neighbors = _sample_neighbor_pairs(idx, dist, σ, 10)    # deterministic, no RNG at all
         mn = _sample_mn_pairs(Xp, 5, NumpyReseedMN(20260525, 5))
         fp = _sample_fp_pairs(neighbors, 20, NumpyReseedFP(20260525))

@@ -1,6 +1,8 @@
-using DelayDynamics
-using DelayDynamics.ManifoldApproximations: align, procrustes, _rotation_and_scale, _ten_berge_scale,
-                                   GeometricMedian, ArithmeticMean
+using DelayDynamics.ManifoldApproximations
+using DelayDynamics.ManifoldApproximations: fit, predict
+using DelayDynamics.ManifoldApproximations: align, procrustes, _rotation_and_scale,
+                                            _ten_berge_scale,
+                                            GeometricMedian, ArithmeticMean
 using LinearAlgebra
 using Random
 using Statistics

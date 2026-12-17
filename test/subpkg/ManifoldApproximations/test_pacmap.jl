@@ -1,7 +1,9 @@
-using DelayDynamics
-using DelayDynamics: PaCMAPPairs, SerialBackend
-using DelayDynamics.ManifoldApproximations: PaCMAPPairs, GivenInit, ReferenceInit, PCAInit, RandomInit
-using DelayDynamics.ManifoldApproximations: _pacmap_grad_transform!, _pacmap_grad!, SerialBackend
+using DelayDynamics.ManifoldApproximations
+using DelayDynamics.ManifoldApproximations: fit, predict
+using DelayDynamics.ManifoldApproximations: PaCMAPPairs, GivenInit, ReferenceInit, PCAInit,
+                                            RandomInit
+using DelayDynamics.ManifoldApproximations: _pacmap_grad_transform!, _pacmap_grad!,
+                                            SerialBackend
 using DelimitedFiles
 using LinearAlgebra
 using Random
@@ -21,8 +23,8 @@ using Test
         model = fit(PaCMAP, X32, 2)
         @test model isa PaCMAP{Float32}
         @test eltype(model) === Float32
-        @test indim(model) == 3
-        @test outdim(model) == 2
+        @test size(model, 1) == 3
+        @test size(model, 2) == 2
         @test size(model) == (3, 2)
         @test size(model.Y) == (2, 200)
         @test all(isfinite, model.Y)
@@ -32,7 +34,7 @@ using Test
     @testset "basic fit — Float64" begin
         model = fit(PaCMAP, X64, 3)
         @test model isa PaCMAP{Float64}
-        @test outdim(model) == 3
+        @test size(model, 2) == 3
         @test all(isfinite, model.Y)
     end
 
@@ -183,7 +185,7 @@ using Test
         Xc = randn(Float64, 150, 300)
         Xc .-= mean(Xc, dims = 2)    # _svd_reduce expects already-centered input
         r = 20
-        Xp, proj = DelayDynamics.ManifoldApproximations._svd_reduce(Xc, r)
+        Xp, proj = ManifoldApproximations._svd_reduce(Xc, r)
         @test size(Xp) == (r, 300)
         @test size(proj) == (r, 150)
         @test proj * Xc≈Xp atol=1e-8    # same projection `predict` applies to new points

@@ -17,11 +17,6 @@ using ..ManifoldApproximations: PaCMAP, procrustes, spatial_median, AbstractCons
 # `import` (not `using`) for functions we are *extending* with new methods.
 import MultivariateStats: fit, predict, indim, outdim
 
-# ManifoldApproximations uses StatsAPI only and has no `indim`/`outdim`. These two methods
-# keep `indim(::PaCMAP)`/`outdim(::PaCMAP)` working until `PaCMAP` becomes a method spec.
-indim(model::PaCMAP) = size(model, 1)
-outdim(model::PaCMAP) = size(model, 2)
-
 include("types.jl")
 include("fit.jl")
 include("predict.jl")

@@ -1,7 +1,8 @@
-using DelayDynamics
-using DelayDynamics: PaCMAPPairs, SerialBackend
+using DelayDynamics.ManifoldApproximations
+using DelayDynamics.ManifoldApproximations: fit, predict
 using DelayDynamics.ManifoldApproximations: PaCMAPPairs, SerialBackend,
-                             _pacmap_grad!, _phase_weights, _adam_state, _adam_step!
+                                            _pacmap_grad!, _phase_weights, _adam_state,
+                                            _adam_step!
 using DelimitedFiles
 using LinearAlgebra: norm
 using Test

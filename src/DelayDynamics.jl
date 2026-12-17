@@ -53,6 +53,11 @@ using .DiffusionMaps
 include("ManifoldApproximations/ManifoldApproximations.jl")
 using .ManifoldApproximations
 
+# ManifoldApproximations uses StatsAPI only and has no `indim`/`outdim`. These two methods
+# keep `indim(::PaCMAP)`/`outdim(::PaCMAP)` working until `PaCMAP` becomes a method spec.
+indim(model::PaCMAP) = size(model, 1)
+outdim(model::PaCMAP) = size(model, 2)
+
 # Must load after ManifoldApproximations: `ConsensusPaCMAP` wraps `PaCMAP`.
 include("ConsensusMAPs/ConsensusMAPs.jl")
 using .ConsensusMAPs

@@ -473,4 +473,35 @@ using Test
         @test Matrix(μ_wb) ≈ Matrix(mean(fp, Y_past))  # mean is aggregator-invariant
         @test Matrix(σ²_wb_2) ≈ Matrix(σ²_wb)
     end
+
+    @testset "y alignment: Embedding (known offset) vs raw z (warns)" begin
+        y = StateSpaceSet(randn(N, 2))
+        emb = Embedding(y, [3, 1], 2)    # window (3 - 1)·2 + 1 = 5: z drops 4 samples
+        @test length(emb.z) == N - 4
+        gp = (; noise = Homoscedastic(), iterations = 5)
+        # Run `f`; return its value and whether it warned about the y-z alignment
+        function aligns_warn(f)
+            logs, value = Test.collect_test_logs(f)
+            return value, any(l -> occursin("samples but z has", string(l.message)), logs)
+        end
+        # The y that made `emb`: aligned by the known offset, with no alignment warning
+        p_emb, warned = aligns_warn(() -> Propagator(emb, y; gp...))
+        @test !warned
+        d_emb, warned = aligns_warn(() -> Decoder(emb, y; gp...))
+        @test !warned
+        @test p_emb isa AbstractPropagator
+        # Same fit as the raw-z method on y without its first 4 samples
+        d_raw = Decoder(emb.z, StateSpaceSet(Matrix(y)[5:end, :]); gp...)
+        Z = ColVecs(transpose(Matrix(emb.z)[1:3, :]))
+        @test Matrix(mean(d_emb(Z))) ≈ Matrix(mean(d_raw(Z)))
+        # A y already aligned with z (its last length(z) samples): the same fit
+        d_aligned, warned = aligns_warn(() -> Decoder(emb, y[5:end]; gp...))
+        @test !warned
+        @test Matrix(mean(d_aligned(Z))) ≈ Matrix(mean(d_raw(Z)))
+        # Another y: it cannot be the y that made `emb`, so it throws
+        @test_throws DimensionMismatch Propagator(emb, y[2:end]; gp...)
+        @test_throws DimensionMismatch Decoder(emb, y[1:(end - 1)]; gp...)
+        # A raw z: the alignment is a guess, so it still warns
+        @test last(aligns_warn(() -> Propagator(emb.z, y; gp...)))
+    end
 end

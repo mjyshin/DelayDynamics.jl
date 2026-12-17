@@ -116,8 +116,10 @@ GP training: `noise::`[`AbstractNoiseModel`](@ref) (default
 
 Fits on `embedding.z`, inheriting `embedding`'s fitted `transform`
 (`embedding.encoder.transform`), so `y` is raw data, as for `Embedding`; passing a `transform`
-here throws `ArgumentError`. `extend_phase` extends with the variables `embedding.encoder`
-reduced, except [`Seasonal`](@ref) clock rows:
+here throws `ArgumentError`. `y` is the data that made `embedding` (its first samples, used
+by the first delay window, are dropped), or its last `length(embedding.z)` samples. A `y` of
+another length throws `DimensionMismatch`. `extend_phase` extends with the variables
+`embedding.encoder` reduced, except [`Seasonal`](@ref) clock rows:
 
 | `extend_phase` | `DataSpace()` | `PhaseSpace()` |
 |---|---|---|
@@ -173,7 +175,7 @@ function Propagator(
                   "`embedding.z`; returning a plain (non-extended) propagator instead."
         extend = false
     end
-    return _fit_from_data(space, embedding.z, y;
+    return _fit_from_data(space, embedding.z, _trim_to_embedding(y, embedding);
         idxs_extended = extend ? idxs_reduced : nothing, predict,
         idxs_known = _clock_phase_coords(enc), transform = enc.transform, kwargs...)
 end

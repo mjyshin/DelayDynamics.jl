@@ -75,6 +75,22 @@ function Embedding(
     _fit_embedding(_targets_to_colmajor(y), d, τ; kwargs...)
 end
 
+# Align `y` with `embedding.z`. A `y` with one sample per phase point is already aligned.
+# The `y` that made the embedding has `k` more samples, used by the first delay window:
+# drop them. Any other length throws, as the alignment is then unknown.
+function _trim_to_embedding(y::_Target, embedding::Embedding)
+    Y = _targets_to_colmajor(y)
+    enc = embedding.encoder
+    k = delay_window(enc.d, enc.τ) - 1
+    n = length(embedding.z)
+    N = size(Y, 2)
+    N == n && return ColVecs(Y)
+    N == n + k || throw(DimensionMismatch(
+        "y has $N samples, but the embedding was fitted on $(n + k) and has $n phase " *
+        "points; pass the y that made the embedding, or its last $n samples"))
+    return ColVecs(Y[:, (k + 1):end])
+end
+
 ## Fitting helpers ##
 # Each returns `(stage, out)`: a fitted stage or `NoStage()`, and the data after applying
 # it. `_fit_std` itself lives in preproc/standardize.jl, shared with the propagator's

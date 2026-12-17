@@ -79,11 +79,11 @@ end
 
 A consensus PaCMAP model. It is an ensemble of PaCMAP fits, Procrustes-aligned and
 summarized into a single embedding. Wraps an underlying `PaCMAP` whose `Y` field has been
-replaced by the consensus. `predict` reuses `PaCMAPs.predict` on `base` unchanged: it only
+replaced by the consensus. `predict` reuses `ManifoldApproximations.predict` on `base` unchanged: it only
 consults `X`, `tree`, `center`/`xmin`/`xmax`/`basis`, `pairs`, and the hyperparameter fields,
 none of which are affected by swapping `Y`.
 
-Unlike [`ConsensusUMAP`](@ref), there is no `n_transforms` field. `PaCMAPs.predict` re-optimizes
+Unlike [`ConsensusUMAP`](@ref), there is no `n_transforms` field. `ManifoldApproximations.predict` re-optimizes
 via deterministic full-batch Adam against a fixed (non-random) neighbor-pair set, so repeated
 calls on the same input are bit-identical — there is no per-call noise to median away. All of
 this type's stochasticity control is at *fit* time, via `n_embeddings` (each independent fit's

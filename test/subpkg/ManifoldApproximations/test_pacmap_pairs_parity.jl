@@ -1,6 +1,6 @@
 using DelayDynamics
 using DelayDynamics: PaCMAPPairs, sample_pairs
-using DelayDynamics.PaCMAPs: sample_pairs, _preprocess, PaCMAPPairs, _sample_neighbor_pairs,
+using DelayDynamics.ManifoldApproximations: sample_pairs, _preprocess, PaCMAPPairs, _sample_neighbor_pairs,
                              _sample_mn_pairs, _sample_fp_pairs
 using DelimitedFiles
 using Random
@@ -14,7 +14,7 @@ using Test
 const _FIXDIR = joinpath(@__DIR__, "fixtures")
 include(joinpath(@__DIR__, "support", "pacmap_python_parity_rng.jl"))
 
-@testset "PaCMAPs pairs — structural checks + reference overlap" begin
+@testset "ManifoldApproximations PaCMAP pairs — structural checks + reference overlap" begin
     comma = only(",")
     X_full = readdlm(joinpath(_FIXDIR, "swissroll_x_ref.csv"), comma, Float64)
     N = 300
@@ -43,8 +43,8 @@ include(joinpath(@__DIR__, "support", "pacmap_python_parity_rng.jl"))
         # Fixtures: pacmap 0.9.1, random_state=20260525 (fixtures/README.md). The shipped
         # samplers run with the reference's per-slot reseeding (support file).
         Xp, = _preprocess(X, true, 2)
-        idx, dist, _ = DelayDynamics.PaCMAPs._knn_extra(Xp, 10)
-        σ = DelayDynamics.PaCMAPs._sigma(dist)
+        idx, dist, _ = DelayDynamics.ManifoldApproximations._knn_extra(Xp, 10)
+        σ = DelayDynamics.ManifoldApproximations._sigma(dist)
         neighbors = _sample_neighbor_pairs(idx, dist, σ, 10)    # deterministic, no RNG at all
         mn = _sample_mn_pairs(Xp, 5, NumpyReseedMN(20260525, 5))
         fp = _sample_fp_pairs(neighbors, 20, NumpyReseedFP(20260525))

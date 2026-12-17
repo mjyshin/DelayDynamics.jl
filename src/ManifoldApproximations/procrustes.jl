@@ -99,7 +99,7 @@ embeddings are not such a domain: suppressing reflection here would leave a genu
 mirrored fit stuck with a large, spurious residual instead of being unmirrored onto the
 common frame. Allowing it is also what makes this function agree with scipy's
 `orthogonal_procrustes`/`procrustes` and MATLAB's `procrustes` (whose default
-`'Reflection','best'` likewise permits it) — see `test_consensus_umap_procrustes.jl`.
+`'Reflection','best'` likewise permits it) — see `test_procrustes.jl`.
 
 The two embeddings must share the same shape.
 """
@@ -153,7 +153,7 @@ regression-through-the-origin scale, Gower 1975 eq. 12/(7.7)). This is the piece
 naïve rotation-only fit is missing: fitting *only* a rotation between two independently
 unit-normalised configurations is provably (Cauchy–Schwarz) never better, and generically
 strictly worse, than additionally allowing this scalar correction — see the derivation
-in `test_consensus_umap_procrustes.jl`'s docstring-adjacent comments.
+in `test_procrustes.jl`'s docstring-adjacent comments.
 """
 function _rotation_and_scale(X_src::AbstractMatrix{T}, X_tgt::AbstractMatrix{T}) where {T <:
                                                                                         Real}
@@ -242,7 +242,7 @@ For exactly two embeddings this constrained joint estimate coincides with the cl
 the iterative form of computation... is unnecessary"), so `length(X) == 2` is solved
 directly via [`_rotation_and_scale`](@ref) — no iteration, and bit-for-bit agreement with
 scipy's `scipy.spatial.procrustes` and MATLAB's `procrustes` (verified in
-`test_consensus_umap_procrustes.jl`). `length(X) >= 3` uses the iterative scheme above.
+`test_procrustes.jl`). `length(X) >= 3` uses the iterative scheme above.
 
 - `consensus = GeometricMedian()` (default, recommended): the running/final consensus is the
   Frobenius geometric median of the aligned embeddings. Robust to a single fit that is a
@@ -319,7 +319,7 @@ function procrustes(
         # A collapsed configuration throws `DomainError` and propagates. No joint positive scale
         # (`ArgumentError`) is transient in early iterations (it recovered within 1–2 rounds in
         # every swept PaCMAP/UMAP ensemble), so skip the rescale this round only. Direct use still
-        # throws; see test_consensus_maps_procrustes.jl "_ten_berge_scale rejects a genuinely divergent ensemble".
+        # throws; see test_procrustes.jl "_ten_berge_scale rejects a genuinely divergent ensemble".
         ρ = try
             _ten_berge_scale(A)
         catch e

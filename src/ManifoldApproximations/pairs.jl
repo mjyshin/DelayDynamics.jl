@@ -160,8 +160,9 @@ end
 
 ## Mid-near and further-point samplers ##
 
-# 1-based draw in `1:n`. Test seam: test/subpkg/support/pacmap_python_parity_rng.jl adds
-# methods to `_randint1` and `_reject_sample!`.
+# 1-based draw in `1:n`. Test seam:
+# test/subpkg/ManifoldApproximations/support/pacmap_python_parity_rng.jl adds methods to
+# `_randint1` and `_reject_sample!`.
 _randint1(r::AbstractRNG, n::Integer) = rand(r, 1:n)
 
 """

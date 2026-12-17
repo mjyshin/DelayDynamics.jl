@@ -1,6 +1,6 @@
 using DelayDynamics
 using DelayDynamics: PaCMAPPairs, SerialBackend
-using DelayDynamics.PaCMAPs: PaCMAPPairs, SerialBackend,
+using DelayDynamics.ManifoldApproximations: PaCMAPPairs, SerialBackend,
                              _pacmap_grad!, _phase_weights, _adam_state, _adam_step!
 using DelimitedFiles
 using LinearAlgebra: norm
@@ -30,7 +30,7 @@ function _load_pairs_coo(path::AbstractString, n::Int, k::Int)
     return reshape(Int32.(ref[:, 2] .+ 1), k, n)
 end
 
-@testset "PaCMAPs optimizer — gradient/weight-schedule/Adam parity with reference pacmap" begin
+@testset "ManifoldApproximations PaCMAP optimizer — gradient/weight-schedule/Adam parity with reference pacmap" begin
     N = 300
     n_neighbors, n_MN, n_FP = 10, 5, 20
 

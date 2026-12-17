@@ -11,7 +11,7 @@ predict(model::PaCMAP) = copy(model.Y)
     predict(model::PaCMAP, X_new::AbstractMatrix{<:Real}) -> Matrix{T}
     predict(model::PaCMAP, x::AbstractVector{<:Real}) -> Vector{T}
 
-Embed new points `X_new` (`indim(model) × n_new`) by optimization, as the reference's
+Embed new points `X_new` (`size(model, 1) × n_new`) by optimization, as the reference's
 `transform` does: neighbor pairs to the nearest training points only, with the training
 embedding frozen. Cost does not depend on the training set size.
 
@@ -19,8 +19,8 @@ Differences from the reference: each new point starts at the mean of its neighbo
 embeddings, not at `0.01 ×` its PCA projection, and the result is deterministic.
 """
 function predict(model::PaCMAP{T}, X_new::AbstractMatrix{<:Real}) where {T <: AbstractFloat}
-    size(X_new, 1) == indim(model) || throw(DimensionMismatch(
-        "X_new has $(size(X_new, 1)) rows, expected indim(model) = $(indim(model))"
+    size(X_new, 1) == size(model, 1) || throw(DimensionMismatch(
+        "X_new has $(size(X_new, 1)) rows, expected size(model, 1) = $(size(model, 1))"
     ))
 
     Xn = T.(X_new)
@@ -42,14 +42,14 @@ function predict(model::PaCMAP{T}, X_new::AbstractMatrix{<:Real}) where {T <: Ab
         neighbors_new[r, j] = Int32(idxs[j][r])
     end
 
-    Y_new = Matrix{T}(undef, outdim(model), n_new)
+    Y_new = Matrix{T}(undef, size(model, 2), n_new)
     @inbounds for j in 1:n_new
         Y_new[:, j] .= vec(mean(view(model.Y, :, idxs[j]); dims = 2))
     end
 
     total_iters = sum(model.num_iters)
     state = _adam_state(Y_new, model.lr)
-    grad_new = zeros(T, outdim(model), n_new)
+    grad_new = zeros(T, size(model, 2), n_new)
     loss = zeros(Float64, 1)
 
     for itr in 0:(total_iters - 1)

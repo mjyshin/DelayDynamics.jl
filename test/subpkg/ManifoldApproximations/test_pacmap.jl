@@ -1,7 +1,7 @@
 using DelayDynamics
 using DelayDynamics: PaCMAPPairs, SerialBackend
-using DelayDynamics.PaCMAPs: PaCMAPPairs, GivenInit, ReferenceInit, PCAInit, RandomInit
-using DelayDynamics.PaCMAPs: _pacmap_grad_transform!, _pacmap_grad!, SerialBackend
+using DelayDynamics.ManifoldApproximations: PaCMAPPairs, GivenInit, ReferenceInit, PCAInit, RandomInit
+using DelayDynamics.ManifoldApproximations: _pacmap_grad_transform!, _pacmap_grad!, SerialBackend
 using DelimitedFiles
 using LinearAlgebra
 using Random
@@ -183,7 +183,7 @@ using Test
         Xc = randn(Float64, 150, 300)
         Xc .-= mean(Xc, dims = 2)    # _svd_reduce expects already-centered input
         r = 20
-        Xp, proj = DelayDynamics.PaCMAPs._svd_reduce(Xc, r)
+        Xp, proj = DelayDynamics.ManifoldApproximations._svd_reduce(Xc, r)
         @test size(Xp) == (r, 300)
         @test size(proj) == (r, 150)
         @test proj * Xc≈Xp atol=1e-8    # same projection `predict` applies to new points

@@ -216,8 +216,6 @@ function PaCMAP(
     )
 end
 
-indim(model::PaCMAP) = model.n_in
-outdim(model::PaCMAP) = model.n_out
 Base.eltype(::PaCMAP{T}) where {T} = T
 Base.size(model::PaCMAP) = (model.n_in, model.n_out)
 Base.size(model::PaCMAP, i::Int) = size(model)[i]

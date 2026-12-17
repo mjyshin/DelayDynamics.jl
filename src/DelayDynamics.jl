@@ -50,10 +50,10 @@ include("preproc/standardize.jl")
 include("DiffusionMaps/DiffusionMaps.jl")
 using .DiffusionMaps
 
-include("PaCMAPs/PaCMAPs.jl")
-using .PaCMAPs
+include("ManifoldApproximations/ManifoldApproximations.jl")
+using .ManifoldApproximations
 
-# Must load after PaCMAPs — ConsensusMAPs's `ConsensusPaCMAP` wraps `PaCMAP`.
+# Must load after ManifoldApproximations: `ConsensusPaCMAP` wraps `PaCMAP`.
 include("ConsensusMAPs/ConsensusMAPs.jl")
 using .ConsensusMAPs
 

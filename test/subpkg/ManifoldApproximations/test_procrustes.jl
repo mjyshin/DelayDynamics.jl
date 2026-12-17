@@ -1,5 +1,5 @@
 using DelayDynamics
-using DelayDynamics.ConsensusMAPs: align, procrustes, _rotation_and_scale, _ten_berge_scale,
+using DelayDynamics.ManifoldApproximations: align, procrustes, _rotation_and_scale, _ten_berge_scale,
                                    GeometricMedian, ArithmeticMean
 using LinearAlgebra
 using Random
@@ -94,7 +94,7 @@ const _OCTAVE_Z_2 = permutedims([2.641520187702214 -3.307953261803222
                                  3.582739562740604 -2.646979331519395
                                  2.149227346823223 -3.52378267034601])
 
-@testset "ConsensusMAPs Procrustes: MATLAB/scipy parity" begin
+@testset "ManifoldApproximations Procrustes: MATLAB/scipy parity" begin
     @testset "proper rotation: _rotation_and_scale matches scipy and Octave `procrustes`" begin
         X1c = _X1 .- mean(_X1, dims = 2)
         X2c = _X2 .- mean(_X2, dims = 2)

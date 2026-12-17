@@ -21,13 +21,14 @@ const GROUPS = [
         "subpkg/test_diffusion_maps.jl", "subpkg/test_diffusion_maps_analytic.jl",
         "subpkg/test_diffusion_maps_vbdm_parity.jl",
         "subpkg/test_diffusion_maps_swissroll_parity.jl"],
-    "PaCMAPs" => [
-        "subpkg/test_pacmap.jl", "subpkg/test_pacmap_rng_parity.jl",
-        "subpkg/test_pacmap_optimizer_parity.jl", "subpkg/test_pacmap_pairs_parity.jl",
-        "subpkg/test_pacmap_predict.jl"],
-    "ConsensusMAPs" => [
-        "subpkg/test_consensus_umap.jl", "subpkg/test_consensus_pacmap.jl",
-        "subpkg/test_consensus_maps_procrustes.jl"],
+    "ManifoldApproximations" => [
+        "subpkg/ManifoldApproximations/test_pacmap.jl",
+        "subpkg/ManifoldApproximations/test_pacmap_rng_parity.jl",
+        "subpkg/ManifoldApproximations/test_pacmap_optimizer_parity.jl",
+        "subpkg/ManifoldApproximations/test_pacmap_pairs_parity.jl",
+        "subpkg/ManifoldApproximations/test_pacmap_predict.jl",
+        "subpkg/ManifoldApproximations/test_procrustes.jl"],
+    "ConsensusMAPs" => ["subpkg/test_consensus_umap.jl", "subpkg/test_consensus_pacmap.jl"],
     "Core" => [
         "encoding/test_encoder.jl", "decoding/test_decoder.jl",
         "propagation/test_propagator.jl", "propagation/test_propagator_correlate.jl",

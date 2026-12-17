@@ -238,22 +238,22 @@ Consensus-PaCMAP reduction (`fit(ConsensusPaCMAP, …)`).
 
 - `n_components`, `pratio`, `min_components`: as in [`PCAReducer`](@ref) — if
   `n_components` is `nothing`, it's estimated from a preliminary PCA at variance ratio
-  `pratio`, same as [`UMAPReducer`](@ref)/[`DiffusionMapReducer`](@ref) (`PaCMAPs.fit`'s own
+  `pratio`, same as [`UMAPReducer`](@ref)/[`DiffusionMapReducer`](@ref) (`ManifoldApproximations.fit`'s own
   `n_components=2` default is not used here).
-- `n_neighbors`: k-NN pair count. `nothing` (default) defers to `PaCMAPs.fit`'s own default
-  (`10`, unconditionally — *not* the size-adaptive rule `PaCMAPs.fit(...; n_neighbors=
+- `n_neighbors`: k-NN pair count. `nothing` (default) defers to `ManifoldApproximations.fit`'s own default
+  (`10`, unconditionally — *not* the size-adaptive rule `ManifoldApproximations.fit(...; n_neighbors=
   nothing)` opts into; pass `n_neighbors=nothing` inside `kwargs` to get that instead, since
-  this field's own `nothing` means "let PaCMAPs pick its ordinary default").
+  this field's own `nothing` means "let ManifoldApproximations pick its ordinary default").
 - `n_embeddings::Int=1`: number of independent PaCMAP fits combined via Procrustes consensus
   (see `fit(ConsensusPaCMAP, …)`). Each fit's diversity comes from its mid-near/further-point
   pair sampling; there is no `n_transforms`-style predict-time smoothing here (unlike
-  [`UMAPReducer`](@ref)) since `PaCMAPs.predict` is deterministic — see `ConsensusPaCMAP`'s
+  [`UMAPReducer`](@ref)) since `ManifoldApproximations.predict` is deterministic — see `ConsensusPaCMAP`'s
   docstring.
 - `kwargs`: forwarded to `fit(ConsensusPaCMAP, …)` (e.g. `MN_ratio`, `FP_ratio`, `lr`,
   `num_iters`, `apply_pca`, `consensus`).
 
 PaCMAP has no closed-form out-of-sample map — `predict` on new points re-optimizes a small
-Adam loop against the frozen training embedding (see `PaCMAPs.predict`'s docstring). This is
+Adam loop against the frozen training embedding (see `ManifoldApproximations.predict`'s docstring). This is
 markedly more expensive per call than [`PCAReducer`](@ref)'s, though its cost scales with the
 number of *new* points only, not the training set size, and it carries none of
 [`UMAPReducer`](@ref)'s spectral-init thread-safety hazard (`fit(PaCMAP, ...)`/`predict`
@@ -397,7 +397,7 @@ function _fit_one_reducer(spec::SurrogateReducer, B::AbstractMatrix{T}) where {T
     k = min(spec.n_neighbors, n - 1)
     k < spec.n_neighbors &&
         @warn "SurrogateReducer: n_neighbors=$(spec.n_neighbors) ≥ $n training windows; using $k"
-    # KDTree up to D = 50, BallTree above, as in PaCMAPs' `_build_tree`
+    # KDTree up to D = 50, BallTree above, as in ManifoldApproximations' `_build_tree`
     tree = size(X, 1) ≤ 50 ? KDTree(X) : BallTree(X)
     # `allknn` excludes self by index, robust to exact duplicates (NearestNeighbors ≥ 0.4.27)
     _, dists = allknn(tree, k)

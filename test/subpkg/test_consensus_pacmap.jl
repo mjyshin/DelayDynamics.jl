@@ -37,7 +37,7 @@ using Test
         @test size(Z) == (2, n)
         @test all(isfinite, Z)
 
-        # Unlike ConsensusUMAP's predict, PaCMAPs.predict has no per-call SGD noise to
+        # Unlike ConsensusUMAP's predict, ManifoldApproximations.predict has no per-call SGD noise to
         # median away — repeated calls on the same input must be bit-identical.
         Z2 = predict(model, X)
         @test Z == Z2

@@ -142,7 +142,7 @@ function fit(
     FP_ratio = get(kwargs, :FP_ratio, 2.0)
     apply_pca = get(kwargs, :apply_pca, true)
     distance = get(kwargs, :distance, :euclidean)
-    prep = PaCMAPs._pacmap_graph_prep(
+    prep = ManifoldApproximations._pacmap_graph_prep(
         Xm, n_components; n_neighbors, MN_ratio, FP_ratio, apply_pca, distance
     )
 
@@ -152,7 +152,8 @@ function fit(
     for (k, v) in pairs(kwargs)
     if k in (:init, :MN_ratio, :FP_ratio, :lr, :num_iters, :backend, :snapshots, :rng)
     )
-    models = [PaCMAPs._pacmap_optimize(prep; optimize_kwargs...) for _ in 1:n_embeddings]
+    models = [ManifoldApproximations._pacmap_optimize(prep; optimize_kwargs...)
+              for _ in 1:n_embeddings]
     T = eltype(models[1])
 
     embeddings = [copy(model.Y) for model in models]

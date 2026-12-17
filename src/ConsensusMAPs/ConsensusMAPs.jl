@@ -1,23 +1,27 @@
 module ConsensusMAPs
 
-using LinearAlgebra: LinearAlgebra, Symmetric, dot, eigen, norm, svd
 using Statistics: Statistics, mean, median
 using UMAP: UMAP
 
-# Sibling submodule — `..` reaches DelayDynamics's scope, where `PaCMAPs` was already
-# `include`d (see DelayDynamics.jl: PaCMAPs must load before ConsensusMAPs). `import` (not
-# just `using ..PaCMAPs: PaCMAP`) brings the module itself into scope, needed to reach
-# `PaCMAPs._pacmap_graph_prep`/`_pacmap_optimize` by qualified name — the internal seam
-# `fit(ConsensusPaCMAP, ...; n_embeddings>1)` uses to build the (deterministic, RNG-free)
-# neighbor graph once and reuse it across all `n_embeddings` fits, rather than paying for
-# full graph construction `n_embeddings` times over (see `ConsensusMAPs/fit.jl`).
-import ..PaCMAPs
-using ..PaCMAPs: PaCMAP
+# Sibling submodule. `..` reaches DelayDynamics's scope, where `ManifoldApproximations` was
+# already `include`d (see DelayDynamics.jl: it must load before ConsensusMAPs). `import` (not
+# only `using`) brings the module itself into scope, so that the internal seam
+# `ManifoldApproximations._pacmap_graph_prep`/`_pacmap_optimize` is reachable by qualified
+# name. `fit(ConsensusPaCMAP, ...; n_embeddings>1)` uses it to build the (deterministic,
+# RNG-free) neighbor graph once and reuse it across all `n_embeddings` fits (see
+# `ConsensusMAPs/fit.jl`).
+import ..ManifoldApproximations
+using ..ManifoldApproximations: PaCMAP, procrustes, spatial_median, AbstractConsensus,
+                                GeometricMedian, ArithmeticMean
 
 # `import` (not `using`) for functions we are *extending* with new methods.
 import MultivariateStats: fit, predict, indim, outdim
 
-include("procrustes.jl")
+# ManifoldApproximations uses StatsAPI only and has no `indim`/`outdim`. These two methods
+# keep `indim(::PaCMAP)`/`outdim(::PaCMAP)` working until `PaCMAP` becomes a method spec.
+indim(model::PaCMAP) = size(model, 1)
+outdim(model::PaCMAP) = size(model, 2)
+
 include("types.jl")
 include("fit.jl")
 include("predict.jl")

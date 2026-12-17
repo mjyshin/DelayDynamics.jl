@@ -77,7 +77,7 @@ end
     # Everything above only ever exercises PCAReducer. These are smoke tests confirming
     # the UMAP/DiffusionMap dispatch branches in the encoder (_fit_one_reducer, uses_umap,
     # and predict/predict_step's non-linear out-of-sample path) actually work end-to-end.
-    # Internal correctness of ConsensusUMAP/ConsensusPaCMAP/DiffusionMap themselves is
+    # Internal correctness of ConsensusUMAP/Consensus(PaCMAP)/DiffusionMap themselves is
     # covered in test/subpkg/test_consensus_umap.jl, test_consensus_pacmap.jl, and
     # test_diffusion_maps.jl.
     Random.seed!(13)

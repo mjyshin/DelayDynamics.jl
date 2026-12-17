@@ -21,7 +21,7 @@ A per-variable dimensionality reducer applied after delay embedding. Variable `i
 reducer per entry; the rest pass through as raw `d[i]`-row blocks (see
 [`apply_delay_reducer!`](@ref)).
 
-`R` is typically `PCA{T}`, `DiffusionMap{T}`, `UMAP.UMAPResult` or (for a `d = 1` clock row)
+`R` is typically `PCA{T}`, `DiffusionMap{T}`, `UMAP.UMAPResult`, `ManifoldApproximation` or (for a `d = 1` clock row)
 [`SeasonalFeatures{T}`](@ref), or a wider type when variables use different reducers.
 """
 struct DelayReducer{T <: AbstractFloat, R}
@@ -93,7 +93,7 @@ end
 _reducer_outdim(model::PCA) = size(model, 2)
 _reducer_outdim(model::DiffusionMap) = MultivariateStats.outdim(model)
 _reducer_outdim(model::UMAP.UMAPResult) = size(model.embedding, 1)
-_reducer_outdim(model::PaCMAP) = outdim(model)
+_reducer_outdim(model::ManifoldApproximation) = size(model, 2)
 
 ## NadarayaWatson ##
 
@@ -386,7 +386,6 @@ function uses_umap(enc::Encoder)
     _stage_uses_umap(enc.reducer_delay) || _stage_uses_umap(enc.reducer_phase)
 end
 
-## ConsensusUMAP / ConsensusPaCMAP reducer extension ##
+## ConsensusUMAP reducer extension ##
 # Defined here, not above, since these types live in a submodule loaded later.
 _reducer_outdim(model::ConsensusUMAP) = outdim(model)
-_reducer_outdim(model::ConsensusPaCMAP) = outdim(model)

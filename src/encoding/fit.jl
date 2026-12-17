@@ -234,31 +234,26 @@ end
     PaCMAPReducer(; n_components=nothing, pratio=0.9, n_neighbors=nothing, n_embeddings=1,
                   min_components=2, kwargs=NamedTuple())
 
-Consensus-PaCMAP reduction (`fit(ConsensusPaCMAP, …)`).
+PaCMAP reduction: `fit(Consensus(PaCMAP(; …), n_embeddings), B; rng)` (see
+[`PaCMAP`](@ref) and [`Consensus`](@ref)).
 
-- `n_components`, `pratio`, `min_components`: as in [`PCAReducer`](@ref) — if
-  `n_components` is `nothing`, it's estimated from a preliminary PCA at variance ratio
-  `pratio`, same as [`UMAPReducer`](@ref)/[`DiffusionMapReducer`](@ref) (`ManifoldApproximations.fit`'s own
-  `n_components=2` default is not used here).
-- `n_neighbors`: k-NN pair count. `nothing` (default) defers to `ManifoldApproximations.fit`'s own default
-  (`10`, unconditionally — *not* the size-adaptive rule `ManifoldApproximations.fit(...; n_neighbors=
-  nothing)` opts into; pass `n_neighbors=nothing` inside `kwargs` to get that instead, since
-  this field's own `nothing` means "let ManifoldApproximations pick its ordinary default").
-- `n_embeddings::Int=1`: number of independent PaCMAP fits combined via Procrustes consensus
-  (see `fit(ConsensusPaCMAP, …)`). Each fit's diversity comes from its mid-near/further-point
-  pair sampling; there is no `n_transforms`-style predict-time smoothing here (unlike
-  [`UMAPReducer`](@ref)) since `ManifoldApproximations.predict` is deterministic — see `ConsensusPaCMAP`'s
-  docstring.
-- `kwargs`: forwarded to `fit(ConsensusPaCMAP, …)` (e.g. `MN_ratio`, `FP_ratio`, `lr`,
-  `num_iters`, `apply_pca`, `consensus`).
+- `n_components`, `pratio`, `min_components`: as in [`PCAReducer`](@ref). If
+  `n_components` is `nothing`, it is estimated from a preliminary PCA at variance ratio
+  `pratio`, as for [`UMAPReducer`](@ref) and [`DiffusionMapReducer`](@ref).
+- `n_neighbors`: neighbor pairs per point. `nothing` (default) keeps `PaCMAP`'s default
+  (`10`). To use the reference's size-adaptive rule, pass `n_neighbors=nothing` inside
+  `kwargs`.
+- `n_embeddings::Int=1`: number of PaCMAP fits combined by Procrustes consensus. The members
+  share one neighbor graph; each draws its own mid-near and further pairs.
+- `kwargs`: `PaCMAP` keywords (e.g. `MN_ratio`, `FP_ratio`, `lr`, `num_iters`,
+  `apply_pca`), plus `statistic` (an [`AbstractConsensusStatistic`](@ref)), `threaded` and
+  `rng`.
 
-PaCMAP has no closed-form out-of-sample map — `predict` on new points re-optimizes a small
-Adam loop against the frozen training embedding (see `ManifoldApproximations.predict`'s docstring). This is
-markedly more expensive per call than [`PCAReducer`](@ref)'s, though its cost scales with the
-number of *new* points only, not the training set size, and it carries none of
-[`UMAPReducer`](@ref)'s spectral-init thread-safety hazard (`fit(PaCMAP, ...)`/`predict`
-allocate fresh state per call, so `uses_umap` does not need to, and does not, cover this
-reducer — see that function's docstring).
+PaCMAP has no closed-form out-of-sample map: `predict` on new points re-optimizes a small
+Adam loop against the frozen training embedding. This costs more per call than
+[`PCAReducer`](@ref), but the cost scales with the number of new points only, not the
+training set size. It is deterministic and allocates fresh state per call, so
+[`uses_umap`](@ref) does not cover this reducer.
 """
 struct PaCMAPReducer <: AbstractReducer
     n_components::Union{Nothing, Int}
@@ -384,8 +379,8 @@ function _fit_one_reducer(spec::DiffusionMapReducer, B)
         _nn_kw(spec)..., spec.kwargs...)
 end
 function _fit_one_reducer(spec::PaCMAPReducer, B)
-    MultivariateStats.fit(ConsensusPaCMAP, B, _reducer_nc(spec, B);
-        _nn_kw(spec)..., n_embeddings = spec.n_embeddings, spec.kwargs...)
+    fit(PaCMAP, B; n_components = _reducer_nc(spec, B), n_embeddings = spec.n_embeddings,
+        _nn_kw(spec)..., spec.kwargs...)
 end
 function _fit_one_reducer(spec::SurrogateReducer, B::AbstractMatrix{T}) where {T}
     inner = _fit_one_reducer(spec.inner, B)

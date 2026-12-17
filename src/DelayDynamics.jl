@@ -53,12 +53,11 @@ using .DiffusionMaps
 include("ManifoldApproximations/ManifoldApproximations.jl")
 using .ManifoldApproximations
 
-# ManifoldApproximations uses StatsAPI only and has no `indim`/`outdim`. These two methods
-# keep `indim(::PaCMAP)`/`outdim(::PaCMAP)` working until `PaCMAP` becomes a method spec.
-indim(model::PaCMAP) = size(model, 1)
-outdim(model::PaCMAP) = size(model, 2)
+# ManifoldApproximations uses StatsAPI only and has no `indim`/`outdim`.
+indim(model::ManifoldApproximation) = size(model, 1)
+outdim(model::ManifoldApproximation) = size(model, 2)
 
-# Must load after ManifoldApproximations: `ConsensusPaCMAP` wraps `PaCMAP`.
+# Must load after ManifoldApproximations: it uses `procrustes`.
 include("ConsensusMAPs/ConsensusMAPs.jl")
 using .ConsensusMAPs
 
@@ -155,7 +154,7 @@ export Homoscedastic, MLHGP, ImprovedMLHGP, Independent, ResidualCopula, Residua
 export GaussianCopula, TCopula
 export DiffusionMap, FixedBandwidth, VariableBandwidth
 export PaCMAP, PCAInit, RandomInit, GivenInit, ReferenceInit
-export ConsensusUMAP, ConsensusPaCMAP, GeometricMedian, ArithmeticMean
+export Consensus, ConsensusUMAP, GeometricMedian, ArithmeticMean
 
 # Evaluation and utilities
 export wis, quietly, @quietly, setinverse
@@ -163,12 +162,13 @@ export wis, quietly, @quietly, setinverse
 @public AbstractReducer, AbstractAggregator, AbstractGaussianAggregator, AbstractPropMode,
 AbstractPropSpace, AbstractPropagator, AbstractDecoder, AbstractDynamics,
 AbstractDelaySolution, AbstractPredictiveGP, AbstractNoiseModel, AbstractMultiOutput,
-AbstractBandwidth, AbstractPaCMAPInit, AbstractGradientBackend, AbstractConsensus
+AbstractBandwidth, AbstractInit, AbstractGradientBackend, AbstractConsensusStatistic
 @public Encoder, NadarayaWatson,
 JointPropagator, TransformedPropagator, FinitePropagator, TransformedDecoder,
 FiniteDecoder, FiniteMOGP, Predictor, PhaseInput, ExtendedInput, DataOutput,
 PhaseOutput, DelayDynamicalSystem, EnsembleDelaySummary
 @public predict_step, predict_step!, make_step_cache, delay_window, uses_umap, PaCMAPPairs,
-sample_pairs, SerialBackend, spatial_median, build_prior, build_post, build_het_post
+sample_pairs, SerialBackend, spatial_median, ManifoldApproximation,
+PaCMAPGraph, build_prior, build_post, build_het_post
 
 end  # module

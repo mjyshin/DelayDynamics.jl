@@ -40,15 +40,3 @@ end
 function predict(model::ConsensusUMAP, x::AbstractVector{<:Real})
     vec(predict(model, reshape(x, :, 1)))
 end
-
-"""
-    predict(model::ConsensusPaCMAP, X) -> Matrix
-    predict(model::ConsensusPaCMAP, x) -> Vector
-
-Embed `X` into the consensus space, via `ManifoldApproximations.predict` on the consensus-swapped `base`
-model. Deterministic (bit-identical across repeated calls on the same input) — see
-[`ConsensusPaCMAP`](@ref)'s docstring for why there is no `n_transforms`-style call-averaging
-here, unlike [`ConsensusUMAP`](@ref).
-"""
-predict(model::ConsensusPaCMAP, X::AbstractMatrix{<:Real}) = predict(model.base, X)
-predict(model::ConsensusPaCMAP, x::AbstractVector{<:Real}) = predict(model.base, x)

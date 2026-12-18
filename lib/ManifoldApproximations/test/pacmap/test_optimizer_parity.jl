@@ -1,6 +1,6 @@
 using ManifoldApproximations
 using ManifoldApproximations: fit, predict
-using ManifoldApproximations: PaCMAPPairs, SerialBackend,
+using ManifoldApproximations: PaCMAPPairs,
                               _pacmap_grad!, _phase_weights, _adam_state,
                               _adam_step!
 using DelimitedFiles

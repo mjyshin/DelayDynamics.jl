@@ -15,10 +15,7 @@ A method `M` implements two stages:
   (initialisation and optimisation).
 
 `M` also implements `_indim(prepared)` (the input dimension `D`, for `size`) and, for
-`predict` on new points, `_predict(m, prepared, Y, X_new, rng)`. For
-`predict(model, X_new, NadarayaWatson())`, it implements `_neighbor_tree(m, prepared)` (the
-k-NN tree over the training points) and `_neighbor_query(m, prepared, X_new)` (`X_new`
-mapped into the space of that tree).
+`predict` on new points, `_predict(m, prepared, Y, X_new, rng)`.
 """
 abstract type AbstractMethod end
 
@@ -74,7 +71,6 @@ struct ManifoldApproximation{T <: AbstractFloat, M <: AbstractMethod, P, G}
     end
 end
 
-Base.eltype(::ManifoldApproximation{T}) where {T} = T
 Base.size(model::ManifoldApproximation) = (_indim(model.prepared), size(model.Y, 1))
 Base.size(model::ManifoldApproximation, i::Int) = size(model)[i]
 
@@ -86,20 +82,15 @@ end
 ## fit ##
 
 """
-    fit(method::AbstractMethod, X::AbstractMatrix; rng=Random.default_rng(),
-        n_embeddings=1, statistic=GeometricMedian(), threaded=false, kwargs...)
+    fit(method::AbstractMethod, X::AbstractMatrix; rng=Random.default_rng(), kwargs...)
         -> ManifoldApproximation
 
 Fit `method` to `X` (`D × n`, one point per column): [`prepare`](@ref), then
-[`embed`](@ref) with `rng`. Other keywords go to `embed`.
-
-With `n_embeddings > 1`, fit a [`Consensus`](@ref) of `n_embeddings` members instead, with
-`statistic` and `threaded` as in `Consensus`. With `n_embeddings == 1`, `statistic` and
-`threaded` have no effect. These three calls are the same:
+[`embed`](@ref) with `rng`. Other keywords go to `embed`. For a consensus of repeated fits,
+fit a [`Consensus`](@ref):
 
 ```julia
-fit(PaCMAP, X; n_neighbors = 10, n_embeddings = 5, rng)
-fit(PaCMAP(; n_neighbors = 10), X; n_embeddings = 5, rng)
+fit(PaCMAP(; n_neighbors = 10), X; rng)
 fit(Consensus(PaCMAP(; n_neighbors = 10), 5), X; rng)
 ```
 
@@ -107,25 +98,21 @@ Then `predict(model)` gives the training embedding and `predict(model, X_new)` e
 points.
 """
 function fit(method::AbstractMethod, X::AbstractMatrix{<:Real};
-        rng::AbstractRNG = Random.default_rng(), n_embeddings::Integer = 1,
-        statistic = GeometricMedian(), threaded::Bool = false, kwargs...)
-    n_embeddings == 1 && return _fit_single(method, prepare(method, X), rng; kwargs...)
-    return fit(Consensus(method, n_embeddings; statistic, threaded), X; rng, kwargs...)
+        rng::AbstractRNG = Random.default_rng(), kwargs...)
+    return _fit_single(method, prepare(method, X), rng; kwargs...)
 end
 
 """
-    fit(::Type{M}, X; rng=Random.default_rng(), n_embeddings=1, statistic=GeometricMedian(),
-        threaded=false, kwargs...) where {M <: AbstractMethod}
+    fit(::Type{M}, X; rng=Random.default_rng(), kwargs...) where {M <: AbstractMethod}
 
-Convenience form of `fit(M(; kwargs...), X; rng, n_embeddings, statistic, threaded)`.
+Convenience form of `fit(M(; kwargs...), X; rng)`: the keywords are fields of `M`.
 """
 function fit(::Type{M}, X::AbstractMatrix{<:Real};
-        rng::AbstractRNG = Random.default_rng(), n_embeddings::Integer = 1,
-        statistic = GeometricMedian(), threaded::Bool = false,
-        kwargs...) where {M <: AbstractMethod}
-    return fit(M(; kwargs...), X; rng, n_embeddings, statistic, threaded)
+        rng::AbstractRNG = Random.default_rng(), kwargs...) where {M <: AbstractMethod}
+    return fit(M(; kwargs...), X; rng)
 end
 
+# One fit (no consensus) from the result of `prepare`
 function _fit_single(method::AbstractMethod, prepared, rng::AbstractRNG; kwargs...)
     Y, diagnostics = embed(method, prepared, rng; kwargs...)
     return ManifoldApproximation(
@@ -143,7 +130,8 @@ end
 Without data, return a copy of the training embedding. With data (`D × n_new`), embed the new
 points against the frozen training embedding, as the method's reference `transform` does.
 Methods with a deterministic `predict` (such as [`PaCMAP`](@ref)) do not read `rng`. For a
-fast, deterministic approximation, see [`NadarayaWatson`](@ref).
+fast, deterministic approximation, use `fit(NadarayaWatson(), X, predict(model))`
+(see [`NadarayaWatson`](@ref)).
 """
 predict(model::ManifoldApproximation) = copy(model.Y)
 

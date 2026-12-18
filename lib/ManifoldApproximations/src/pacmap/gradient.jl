@@ -5,7 +5,7 @@
 # parity depends on this order; see test_optimizer_parity.jl "_pacmap_grad! at Y0".
 
 """
-    _pacmap_grad!(grad, loss, Y, pairs, w_NB, w_MN, w_FP, backend=SerialBackend();
+    _pacmap_grad!(grad, loss, Y, pairs, w_NB, w_MN, w_FP;
                   nn_coef=nothing) -> nothing
 
 Overwrite `grad` with PaCMAP's gradient at `Y` (`n_components × n`), and `loss` with its
@@ -15,7 +15,7 @@ For a pair `(i,j)` with `Δ = Y[:,i] - Y[:,j]` and `d = 1 + ‖Δ‖²`:
 
     LossNB = w_NB · d/(10+d),    LossMN = w_MN · d/(10000+d),    LossFP = w_FP / (1+d)
 
-`SerialBackend()` visits neighbor, then mid-near, then further pairs, in the reference's
+It visits neighbor, then mid-near, then further pairs, in the reference's
 pair order.
 
 With `nn_coef = c` (LocalMAP's last phase), the neighbor-pair gradient is scaled by `c/√d`,
@@ -23,7 +23,7 @@ as the reference's `pacmap_grad_nearby_recip_sqrt`; the loss is unchanged.
 """
 function _pacmap_grad!(
         grad::Matrix{T}, loss::Vector{Float64}, Y::Matrix{T}, pairs::PaCMAPPairs,
-        w_NB::T, w_MN::T, w_FP::T, ::SerialBackend = SerialBackend();
+        w_NB::T, w_MN::T, w_FP::T;
         nn_coef::Union{Nothing, T} = nothing
 ) where {T <: AbstractFloat}
     dim, n = size(Y)

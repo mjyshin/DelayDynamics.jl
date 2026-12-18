@@ -50,12 +50,6 @@ prepare(c::Consensus, X::AbstractMatrix{<:Real}) = prepare(c.method, X)
 
 function fit(c::Consensus, X::AbstractMatrix{<:Real};
         rng::AbstractRNG = Random.default_rng(), kwargs...)
-    for k in (:n_embeddings, :statistic, :threaded)
-        haskey(kwargs, k) && throw(ArgumentError(
-            "`$k` is a field of Consensus; set it in `Consensus(method, n_embeddings; " *
-            "statistic, threaded)`, not as a keyword of `fit`"
-        ))
-    end
     prepared = prepare(c, X)
     if c.n_embeddings == 1
         Y, diagnostics = embed(c.method, prepared, rng; kwargs...)
@@ -74,9 +68,6 @@ function fit(c::Consensus, X::AbstractMatrix{<:Real};
     Y, stability = procrustes(first.(results); statistic = c.statistic)
     return ManifoldApproximation(c, prepared, Y, stability, last.(results))
 end
-
-_neighbor_tree(c::Consensus, prepared) = _neighbor_tree(c.method, prepared)
-_neighbor_query(c::Consensus, prepared, X_new) = _neighbor_query(c.method, prepared, X_new)
 
 # New points are embedded once, against the consensus layout.
 function _predict(c::Consensus, prepared, Y, X_new, rng)

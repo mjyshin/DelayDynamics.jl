@@ -10,11 +10,11 @@ depends on it. It does not depend on DelayDynamics.
 model = fit(PaCMAP, X; n_neighbors = 10, rng)               # one fit
 model = fit(UMAP, X; n_neighbors = 15, min_dist = 0.1, rng) # UMAP
 model = fit(LocalMAP, X; low_dist_thres = 10, rng)          # LocalMAP
-model = fit(PaCMAP, X; n_neighbors = 10, n_embeddings = 5, rng)  # consensus of 5 fits
-model = fit(Consensus(PaCMAP(; n_neighbors = 10), 5), X; rng)    # the same, explicitly
+model = fit(Consensus(PaCMAP(; n_neighbors = 10), 5), X; rng)    # consensus of 5 fits
 Y = predict(model)              # training embedding
 Y_new = predict(model, X_new)   # new points, by the method's own transform
-Y_new = predict(model, X_new, NadarayaWatson(; n_neighbors = 15))  # fast kernel mean
+nw = fit(NadarayaWatson(; n_neighbors = 15), X, Y)  # fast kernel mean of the embedding
+Y_new = predict(nw, X_new)
 model.stability                 # per-point spread of the consensus members
 ```
 
@@ -39,9 +39,8 @@ The code is grouped by method. Code that all methods share is at the top level.
 ManifoldApproximations.jl   module, imports, includes and exports
 interface.jl                AbstractMethod, prepare/embed, ManifoldApproximation, fit, predict
 init.jl                     start layout specs: SpectralInit, PCAInit, RandomInit, GivenInit, ReferenceInit
-backend.jl                  gradient backends
 neighbors.jl                exact k-NN (KDTree or BallTree)
-nadaraya_watson.jl          NadarayaWatson: a predict algorithm for any method
+nadaraya_watson.jl          NadarayaWatson, NadarayaWatsonModel: kernel regression for any embedding
 pacmap/                     the PaCMAP family: PaCMAP and LocalMAP
   types.jl                  AbstractPaCMAP, PaCMAP, LocalMAP, PaCMAPGraph, PaCMAPPairs
   preprocess.jl             scaling and PCA, as the reference does
@@ -90,6 +89,4 @@ DelayDynamics' reducers use this package: `UMAPReducer`, `PaCMAPReducer` and
 
 - The default `rng` of UMAP's `predict`: the reference uses a fixed seed, so its transform
   is deterministic. Ours reads `Random.default_rng()`.
-- DelayDynamics calls six internals: `_nadaraya_watson`, `_neighbor_tree`,
-  `_neighbor_query`, `_check_new_points`, `_clamp_neighbors` and `_median_knn_distance`.
-  Before this package leaves the repository, give DelayDynamics a public entry point.
+- DelayDynamics uses only public names of this package.

@@ -72,7 +72,7 @@ include(joinpath(@__DIR__, "..", "support", "embedding_quality.jl"))
     end
 
     @testset "consensus" begin
-        model = fit(UMAP, X; rng = Xoshiro(7), n_epochs = 50, n_embeddings = 3)
+        model = fit(Consensus(UMAP(; n_epochs = 50), 3), X; rng = Xoshiro(7))
         @test model.method isa Consensus{<:UMAP}
         @test length(model.diagnostics) == 3
         @test all(isfinite, model.Y)

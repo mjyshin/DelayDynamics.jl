@@ -2,8 +2,7 @@ using ManifoldApproximations
 using ManifoldApproximations: fit, predict, prepare, embed
 using ManifoldApproximations: PaCMAPPairs, GivenInit, ReferenceInit, PCAInit,
                               RandomInit
-using ManifoldApproximations: _pacmap_grad_transform!, _pacmap_grad!,
-                              SerialBackend
+using ManifoldApproximations: _pacmap_grad_transform!, _pacmap_grad!
 using DelimitedFiles
 using LinearAlgebra
 using Random
@@ -23,7 +22,7 @@ using Test
         model = fit(PaCMAP, X32; n_components = 2)
         @test model isa ManifoldApproximation{Float32}
         @test model.method isa PaCMAP
-        @test eltype(model) === Float32
+        @test eltype(model.Y) === Float32
         @test size(model, 1) == 3
         @test size(model, 2) == 2
         @test size(model) == (3, 2)
@@ -80,7 +79,6 @@ using Test
     @testset "validation errors" begin
         @test_throws ArgumentError fit(PaCMAP, X32; n_components = 0)               # n_components < 1
         @test_throws ArgumentError fit(PaCMAP, X32; n_components = 101)              # n_components > min(100,D)
-        @test_throws ArgumentError fit(PaCMAP, X32; n_components = 2, distance = :manhattan)
         @test_throws ArgumentError fit(PaCMAP, X32; n_components = 2, n_neighbors = 0)
     end
 
@@ -113,7 +111,8 @@ using Test
     end
 
     @testset "snapshots" begin
-        model = fit(PaCMAP, X32; n_components = 2, num_iters = 50, snapshots = [0, 20, 250])
+        model = fit(PaCMAP(; n_components = 2, num_iters = 50), X32; snapshots = [
+            0, 20, 250])
         @test model.diagnostics[1].snapshot_iters == [0, 20, 250]
         @test length(model.diagnostics[1].snapshots) == 3
         @test model.diagnostics[1].snapshots[1] != model.Y    # snapshot 0 is the (unoptimized) init, not the final Y
@@ -122,8 +121,11 @@ using Test
 
     @testset "pairs= bypasses graph construction and round-trips" begin
         model1 = fit(PaCMAP, X32; n_components = 2, rng = MersenneTwister(1))
-        model2 = fit(PaCMAP, X32; n_components = 2, pairs = model1.diagnostics[1].pairs,
-            init = GivenInit(zeros(Float32, 2, 200)), num_iters = (0, 0, 0))
+        model2 = fit(
+            PaCMAP(; n_components = 2, init = GivenInit(zeros(Float32, 2, 200)),
+                num_iters = (0, 0, 0)),
+            X32;
+            pairs = model1.diagnostics[1].pairs)
         @test model2.diagnostics[1].pairs === model1.diagnostics[1].pairs
     end
 
@@ -261,7 +263,7 @@ using Test
         grad_full = zeros(Float32, dim, n_train + n_new)
         loss_full = zeros(Float64, 3)
         _pacmap_grad!(
-            grad_full, loss_full, Y_full, pairs_full, w_NB, 0.0f0, 0.0f0, SerialBackend())
+            grad_full, loss_full, Y_full, pairs_full, w_NB, 0.0f0, 0.0f0)
 
         @test grad_new≈grad_full[:, (n_train + 1):end] atol=1e-6
     end

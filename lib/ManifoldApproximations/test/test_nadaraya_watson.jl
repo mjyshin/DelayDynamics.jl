@@ -1,5 +1,5 @@
 using ManifoldApproximations
-using ManifoldApproximations: NadarayaWatson, UMAP, fit, predict
+using ManifoldApproximations: NadarayaWatson, NadarayaWatsonModel, UMAP, fit, predict
 using LinearAlgebra
 using Random
 using Statistics
@@ -7,8 +7,8 @@ using Test
 
 const MA = ManifoldApproximations
 
-# Brute-force reference, independent of the k-NN tree: training points `P` and queries `Q`
-# in the method's neighbor space, all in Float64, without the nearest-distance shift.
+# Brute-force reference, independent of the k-NN tree: training inputs `P` and queries `Q`,
+# all in Float64, without the nearest-distance shift.
 function _nw_reference(P, Q, Y, k; h = nothing)
     P, Q, Y = Float64.(P), Float64.(Q), Float64.(Y)
     n = size(P, 2)
@@ -30,7 +30,7 @@ function _nw_reference(P, Q, Y, k; h = nothing)
     return out, h
 end
 
-@testset "NadarayaWatson predict" begin
+@testset "NadarayaWatson" begin
     rng = Xoshiro(3)
     X = randn(rng, 4, 150)
     X_new = randn(rng, 4, 20)
@@ -44,93 +44,77 @@ end
         @test_throws ArgumentError NadarayaWatson(; bandwidth = -1.0)
     end
 
-    @testset "PaCMAP: matches the formula in the scaled space" begin
-        model = fit(PaCMAP, X; rng = Xoshiro(1), n_neighbors = 8)
-        g = model.prepared
-        @test g.proj === nothing
-        Q = (X_new .- g.xmin) ./ g.xmax .- g.center
-        ref, h = _nw_reference(g.Xp, Q, model.Y, 10)
-        Y_new = predict(model, X_new, NadarayaWatson(; n_neighbors = 10))
-        @test size(Y_new) == (2, 20)
-        @test eltype(Y_new) == eltype(model.Y)
+    @testset "fit to an embedding: matches the formula in the input space" begin
+        model = fit(PaCMAP(; n_neighbors = 8), X; rng = Xoshiro(1))
+        Y = predict(model)
+        ref, h = _nw_reference(X, X_new, Y, 10)
+        nw = fit(NadarayaWatson(; n_neighbors = 10), X, Y)
+        @test nw isa NadarayaWatsonModel{Float64}
+        @test size(nw) == (4, 2) && size(nw, 1) == 4
+        @test nw.n_neighbors == 10 && nw.bandwidth ≈ h
+        Y_new = predict(nw, X_new)
+        @test size(Y_new) == (2, 20) && eltype(Y_new) == Float64
         @test Y_new≈ref rtol=1e-10
         # A given bandwidth equals the computed one when it has the same value.
-        @test predict(model, X_new, NadarayaWatson(; n_neighbors = 10, bandwidth = h))≈Y_new rtol=1e-12
-        # The model form computes the same bandwidth once.
-        alg = NadarayaWatson(model; n_neighbors = 10)
-        @test alg.n_neighbors == 10 && alg.bandwidth ≈ h
-        @test predict(model, X_new, alg)≈Y_new rtol=1e-12
-        # The scaled space is a uniform scale and shift of the raw space, so the result equals
-        # the raw-space surrogate of the main package.
-        ref_raw, _ = _nw_reference(X, X_new, model.Y, 10)
-        @test Y_new≈ref_raw rtol=1e-8
+        @test predict(fit(NadarayaWatson(; n_neighbors = 10, bandwidth = h), X, Y), X_new)≈Y_new rtol=1e-12
         # A different bandwidth changes the result, as the formula says.
-        ref2, _ = _nw_reference(g.Xp, Q, model.Y, 10; h = 0.1)
-        @test predict(model, X_new, NadarayaWatson(; n_neighbors = 10, bandwidth = 0.1))≈ref2 rtol=1e-10
+        ref2, _ = _nw_reference(X, X_new, Y, 10; h = 0.1)
+        @test predict(fit(NadarayaWatson(; n_neighbors = 10, bandwidth = 0.1), X, Y), X_new)≈ref2 rtol=1e-10
         # Deterministic, and the vector form agrees.
-        @test predict(model, X_new, NadarayaWatson(; n_neighbors = 10)) == Y_new
-        @test predict(model, X_new[:, 3], NadarayaWatson(; n_neighbors = 10)) == Y_new[:, 3]
+        @test predict(nw, X_new) == Y_new
+        @test predict(nw, X_new[:, 3]) == Y_new[:, 3]
+        # The model keeps its own copy of the outputs.
+        Y[1, 1] = 1e6
+        @test predict(nw, X_new) == Y_new
     end
 
-    @testset "LocalMAP and Float32" begin
+    @testset "any outputs, any method, Float32" begin
+        # Not tied to an embedding: any outputs, one column per input.
+        V = randn(Xoshiro(10), 3, 150)
+        ref, _ = _nw_reference(X, X_new, V, 12)
+        @test predict(fit(NadarayaWatson(; n_neighbors = 12), X, V), X_new)≈ref rtol=1e-10
+        um = fit(UMAP(; n_epochs = 30), X; rng = Xoshiro(7))
+        ref, _ = _nw_reference(X, X_new, um.Y, 12)
+        @test predict(fit(NadarayaWatson(; n_neighbors = 12), X, predict(um)), X_new)≈ref rtol=1e-10
         X32 = Float32.(X)
-        model = fit(LocalMAP, X32; rng = Xoshiro(2), n_neighbors = 8)
-        g = model.prepared
-        Q = (Float32.(X_new) .- g.xmin) ./ g.xmax .- g.center
-        ref, _ = _nw_reference(g.Xp, Q, model.Y, 15)
-        Y_new = predict(model, X_new, NadarayaWatson())
-        @test eltype(Y_new) == Float32
-        @test Y_new≈ref rtol=1e-4
-    end
-
-    @testset "PaCMAP D>100: the PCA space" begin
-        Xw = randn(Xoshiro(4), 120, 80)
-        Xw_new = randn(Xoshiro(5), 120, 5)
-        model = fit(PaCMAP, Xw; rng = Xoshiro(6))
-        g = model.prepared
-        @test g.proj !== nothing
-        ref, _ = _nw_reference(g.Xp, g.proj * (Xw_new .- g.center), model.Y, 7)
-        @test predict(model, Xw_new, NadarayaWatson(; n_neighbors = 7))≈ref rtol=1e-8
-    end
-
-    @testset "UMAP: the raw space" begin
-        model = fit(UMAP, X; rng = Xoshiro(7), n_epochs = 30)
-        ref, _ = _nw_reference(X, X_new, model.Y, 12)
-        @test predict(model, X_new, NadarayaWatson(; n_neighbors = 12))≈ref rtol=1e-10
-    end
-
-    @testset "Consensus: the consensus layout" begin
-        model = fit(Consensus(PaCMAP(; n_neighbors = 8), 3), X; rng = Xoshiro(8))
-        g = model.prepared
-        Q = (X_new .- g.xmin) ./ g.xmax .- g.center
-        ref, _ = _nw_reference(g.Xp, Q, model.Y, 10)
-        @test predict(model, X_new, NadarayaWatson(; n_neighbors = 10))≈ref rtol=1e-10
+        lm = fit(LocalMAP(; n_neighbors = 8), X32; rng = Xoshiro(2))
+        nw32 = fit(NadarayaWatson(), X32, predict(lm))
+        ref, _ = _nw_reference(X32, Float32.(X_new), lm.Y, 15)
+        Y32 = predict(nw32, X_new)
+        @test eltype(Y32) == Float32
+        @test Y32≈ref rtol=1e-4
+        # D > 100: the input space itself
+        Xw, Xw_new = randn(Xoshiro(4), 120, 80), randn(Xoshiro(5), 120, 5)
+        pw = fit(PaCMAP(), Xw; rng = Xoshiro(6))
+        ref, _ = _nw_reference(Xw, Xw_new, pw.Y, 7)
+        @test predict(fit(NadarayaWatson(; n_neighbors = 7), Xw, predict(pw)), Xw_new)≈ref rtol=1e-8
     end
 
     @testset "properties" begin
-        model = fit(PaCMAP, X; rng = Xoshiro(1), n_neighbors = 8)
-        # Convex combinations: inside the bounding box of the training embedding.
-        far = 100 .* randn(Xoshiro(9), 4, 10)
-        Y_far = predict(model, far, NadarayaWatson())
+        Y = predict(fit(PaCMAP(; n_neighbors = 8), X; rng = Xoshiro(1)))
+        nw = fit(NadarayaWatson(), X, Y)
+        # Convex combinations: inside the bounding box of the training outputs.
+        Y_far = predict(nw, 100 .* randn(Xoshiro(9), 4, 10))
         @test all(isfinite, Y_far)    # the shift prevents 0/0 far from the data
-        box = extrema(model.Y; dims = 2)    # one (min, max) per row
+        box = extrema(Y; dims = 2)    # one (min, max) per row
         @test all(first.(box) .- 1e-9 .≤ Y_far .≤ last.(box) .+ 1e-9)
-        # k = 1 returns the nearest training point's embedding.
-        Y1 = predict(model, X[:, 1:5], NadarayaWatson(; n_neighbors = 1, bandwidth = 1.0))
-        @test Y1 == model.Y[:, 1:5]
+        # k = 1 returns the nearest training point's output.
+        nw1 = fit(NadarayaWatson(; n_neighbors = 1, bandwidth = 1.0), X, Y)
+        @test predict(nw1, X[:, 1:5]) == Y[:, 1:5]
     end
 
     @testset "errors and clamping" begin
-        model = fit(PaCMAP, X; rng = Xoshiro(1), n_neighbors = 8)
-        @test_throws DimensionMismatch predict(model, randn(3, 2), NadarayaWatson())
-        @test_throws ArgumentError predict(model, fill(NaN, 4, 2), NadarayaWatson())
-        small = fit(PaCMAP, X[:, 1:12]; rng = Xoshiro(1), n_neighbors = 3)
-        Y = @test_logs (:warn, r"n_neighbors=50") predict(small, X_new,
-            NadarayaWatson(; n_neighbors = 50))
-        @test all(isfinite, Y)
-        alg = @test_logs (:warn, r"n_neighbors=50") NadarayaWatson(small; n_neighbors = 50)
-        @test alg.n_neighbors == 11 && alg.bandwidth > 0
-        @test_logs predict(small, X_new, alg)    # clamped once, no warning per call
+        Y = randn(Xoshiro(11), 2, 150)
+        nw = fit(NadarayaWatson(), X, Y)
+        @test_throws DimensionMismatch predict(nw, randn(3, 2))
+        @test_throws ArgumentError predict(nw, fill(NaN, 4, 2))
+        @test_throws DimensionMismatch fit(NadarayaWatson(), X, Y[:, 1:10])
+        @test_throws ArgumentError fit(NadarayaWatson(), fill(NaN, 4, 150), Y)
+        small = @test_logs (:warn, r"n_neighbors=50") fit(
+            NadarayaWatson(; n_neighbors = 50), X[:, 1:12], Y[:, 1:12])
+        @test small.n_neighbors == 11 && small.bandwidth > 0
+        @test_logs predict(small, X_new)    # clamped once at fit, no warning per call
+        @test all(isfinite, predict(small, X_new))
         @test_throws ArgumentError MA._median_knn_distance(MA._build_tree(zeros(2, 5)), 2)
         # Mostly duplicate points: a zero median falls back to the positive distances.
         P = repeat([0.0 1.0 3.0; 0.0 0.0 0.0]; inner = (1, 3))    # 3 copies of 3 points

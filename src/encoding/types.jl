@@ -93,45 +93,7 @@ end
 _reducer_outdim(model::PCA) = size(model, 2)
 _reducer_outdim(model::DiffusionMap) = MultivariateStats.outdim(model)
 _reducer_outdim(model::ManifoldApproximation) = size(model, 2)
-
-## Kernel-mean predict ##
-
-# A fitted reducer whose `predict` on new points is the `NadarayaWatson` kernel mean, set by
-# a reducer spec's `predict` keyword. `Y` holds the training outputs; the bandwidth in `alg`
-# is computed once at fit.
-struct _KernelMeanReducer{R, T <: AbstractFloat}
-    reducer::R
-    alg::NadarayaWatson
-    Y::Matrix{T}
-end
-
-_reducer_outdim(r::_KernelMeanReducer) = size(r.Y, 1)
-
-# The k-NN tree over the training points, and new points mapped into its space: a
-# `ManifoldApproximation` searches where its method built its graph, a `DiffusionMap` in
-# the raw input space.
-function _kernel_mean_tree(m::ManifoldApproximation)
-    ManifoldApproximations._neighbor_tree(m.method, m.prepared)
-end
-_kernel_mean_tree(dm::DiffusionMap) = dm.tree
-
-function _kernel_mean_query(m::ManifoldApproximation, X::AbstractMatrix)
-    ManifoldApproximations._check_new_points(m, X)
-    return ManifoldApproximations._neighbor_query(m.method, m.prepared, X)
-end
-function _kernel_mean_query(dm::DiffusionMap{T}, X::AbstractMatrix) where {T}
-    size(X, 1) == size(dm.X, 1) || throw(DimensionMismatch(
-        "X has $(size(X, 1)) rows, expected $(size(dm.X, 1))"))
-    return X isa Matrix{T} ? X : Matrix{T}(X)
-end
-
-function MultivariateStats.predict(r::_KernelMeanReducer, X::AbstractMatrix{<:Real})
-    Q = _kernel_mean_query(r.reducer, X)
-    return ManifoldApproximations._nadaraya_watson(_kernel_mean_tree(r.reducer), Q, r.Y, r.alg)
-end
-function MultivariateStats.predict(r::_KernelMeanReducer, x::AbstractVector{<:Real})
-    return vec(predict(r, reshape(x, :, 1)))
-end
+_reducer_outdim(nw::NadarayaWatsonModel) = size(nw, 2)    # a reducer with `predict = NadarayaWatson()`
 
 ## Encoder ##
 

@@ -66,7 +66,7 @@ _pairs_kn(name, n, k) = reshape(Int32.(_lref(name, Int)[:, 2] .+ 1), k, n)
         for (n3, changed) in ((10, false), (11, true))
             pairs = PaCMAPPairs(nbrs, mn, copy(fp), N)
             Y = permutedims(snaps[1:N, :])
-            _pacmap_run!(Y, pairs, 2, N, 1.0, (100, 100, n3), SerialBackend(), nothing;
+            _pacmap_run!(Y, pairs, 2, N, 1.0, (100, 100, n3), nothing;
                 threshold = 10.0, rng = NumpyLegacyMT19937(1))
             @test (pairs.fp != fp) == changed
         end
@@ -77,7 +77,7 @@ _pairs_kn(name, n, k) = reshape(Int32.(_lref(name, Int)[:, 2] .+ 1), k, n)
         @test Y == permutedims(snaps[1:N, :])
         ref = _lref("localmap_snapshots_ref.csv", Float32)
         _, iters, got = _pacmap_run!(Y, PaCMAPPairs(nbrs, mn, copy(fp), N), 2, N, 1.0,
-            (100, 100, 11), SerialBackend(), [200, 201, 210, 211];
+            (100, 100, 11), [200, 201, 210, 211];
             threshold = 10.0, rng = NumpyLegacyMT19937(1))
         @test iters == [200, 201, 210, 211]
         # Adam is checked to a tolerance, as in test_optimizer_parity.jl (1e-3; the error is
@@ -126,7 +126,7 @@ end
     fit(m, X; rng = Xoshiro(2), pairs)
     @test pairs.fp == fp0
 
-    c = fit(LocalMAP, X; rng = Xoshiro(3), num_iters = (100, 100, 30), n_embeddings = 3)
+    c = fit(Consensus(LocalMAP(; num_iters = (100, 100, 30)), 3), X; rng = Xoshiro(3))
     @test c.method isa Consensus{<:LocalMAP}
 end
 

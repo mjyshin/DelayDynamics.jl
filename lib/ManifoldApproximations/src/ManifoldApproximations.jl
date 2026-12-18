@@ -16,7 +16,6 @@ import StatsAPI: fit, predict
 # Shared by all methods
 include("interface.jl")
 include("init.jl")
-include("backend.jl")
 include("neighbors.jl")
 
 # PaCMAP
@@ -51,12 +50,12 @@ include("nadaraya_watson.jl")
 export fit, predict
 export ManifoldApproximation, Consensus
 export PaCMAP, LocalMAP, UMAP, NadarayaWatson
+@public NadarayaWatsonModel
 export PaCMAPPairs, PaCMAPGraph
 @public UMAPGraph
 export AbstractInit, PCAInit, RandomInit, GivenInit, ReferenceInit, SpectralInit
-export AbstractGradientBackend, SerialBackend
 export sample_pairs
-export procrustes, spatial_median
+export procrustes
 export AbstractConsensusStatistic, GeometricMedian, ArithmeticMean
 
 @public AbstractMethod, AbstractPaCMAP, prepare, embed

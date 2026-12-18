@@ -97,3 +97,19 @@
 - `indim` and `outdim` of a `ManifoldApproximation` are removed: use `size(model)`.
 - Files saved with JLD2 from 0.1 that hold a `Dynamics`, `Propagator` or `Decoder` do not
   load: their types changed.
+
+### ManifoldApproximations fits one spec
+
+- `fit(spec, X; rng)` fits a method, and `fit(Consensus(method, n; statistic, threaded), X;
+  rng)` fits a consensus. `fit(M, X; kwargs...)` is short for `fit(M(; kwargs...), X)`, and
+  its keywords are only fields of `M`. `fit` no longer takes `n_embeddings`, `statistic` or
+  `threaded`, and PaCMAP's `pairs` and `snapshots` go only to `fit(PaCMAP(; …), X; …)`.
+- `fit(NadarayaWatson(; n_neighbors, bandwidth), X, Y)` returns a `NadarayaWatsonModel`, and
+  `predict(model, X_new)` evaluates it. `predict(model, X_new, NadarayaWatson())` and
+  `NadarayaWatson(model)` are removed. The kernel mean works in the space of `X`: for a
+  PaCMAP reducer this is now the raw delay windows, not PaCMAP's preprocessed space, so
+  seeded results with `predict = NadarayaWatson(…)` on a PaCMAP reducer change slightly.
+- The `backend` and `distance` keywords of `PaCMAP` and `LocalMAP`, `SerialBackend`,
+  `AbstractGradientBackend` (also from DelayDynamics' public names) and
+  `eltype(::ManifoldApproximation)` are removed.
+  `spatial_median` is no longer exported.

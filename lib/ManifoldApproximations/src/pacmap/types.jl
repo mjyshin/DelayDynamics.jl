@@ -55,8 +55,7 @@ abstract type AbstractPaCMAP <: AbstractMethod end
 
 """
     PaCMAP(; n_components=2, n_neighbors=10, MN_ratio=0.5, FP_ratio=2.0, lr=1.0,
-           num_iters=(100, 100, 250), apply_pca=true, init=PCAInit(),
-           backend=SerialBackend(), distance=:euclidean)
+           num_iters=(100, 100, 250), apply_pca=true, init=PCAInit())
 
 The PaCMAP method [1], as the reference `pacmap` package (0.9.1) implements it. Fit it with
 `fit(PaCMAP(; kwargs...), X; rng)`.
@@ -71,8 +70,6 @@ The PaCMAP method [1], as the reference `pacmap` package (0.9.1) implements it. 
 - `apply_pca`: allow the `D > 100` branch (center, then SVD to 100 dims).
 - `init`: an [`AbstractInit`](@ref): [`PCAInit`](@ref) (default), [`RandomInit`](@ref),
   [`GivenInit`](@ref) or [`ReferenceInit`](@ref).
-- `backend`: an [`AbstractGradientBackend`](@ref).
-- `distance`: only `:euclidean` is implemented.
 
 `fit(m::AbstractPaCMAP, X; rng, pairs=nothing, snapshots=nothing)` also takes:
 - `pairs`: a [`PaCMAPPairs`](@ref) graph to use instead of sampling one. The pair counts
@@ -90,7 +87,7 @@ The PaCMAP method [1], as the reference `pacmap` package (0.9.1) implements it. 
 Tools Work: An Empirical Approach to Deciphering t-SNE, UMAP, TriMap, and PaCMAP for Data
 Visualization". Journal of Machine Learning Research 22, 1–73 (2021).
 """
-struct PaCMAP{I <: AbstractInit, B <: AbstractGradientBackend} <: AbstractPaCMAP
+struct PaCMAP{I <: AbstractInit} <: AbstractPaCMAP
     n_components::Int
     n_neighbors::Union{Nothing, Int}
     MN_ratio::Float64
@@ -99,8 +96,6 @@ struct PaCMAP{I <: AbstractInit, B <: AbstractGradientBackend} <: AbstractPaCMAP
     num_iters::NTuple{3, Int}
     apply_pca::Bool
     init::I
-    backend::B
-    distance::Symbol
 end
 
 function PaCMAP(;
@@ -111,9 +106,7 @@ function PaCMAP(;
         lr::Real = 1.0,
         num_iters::Union{Integer, NTuple{3, Integer}} = (100, 100, 250),
         apply_pca::Bool = true,
-        init::AbstractInit = PCAInit(),
-        backend::AbstractGradientBackend = SerialBackend(),
-        distance::Symbol = :euclidean
+        init::AbstractInit = PCAInit()
 )
     n_components ≥ 1 || throw(ArgumentError("n_components must be ≥ 1, got $n_components"))
     isnothing(n_neighbors) || n_neighbors ≥ 1 ||
@@ -123,12 +116,9 @@ function PaCMAP(;
     lr > 0 || throw(ArgumentError("lr must be positive, got $lr"))
     iters = num_iters isa Integer ? (100, 100, Int(num_iters)) : Int.(num_iters)
     all(≥(0), iters) || throw(ArgumentError("num_iters entries must be ≥ 0"))
-    distance === :euclidean ||
-        throw(ArgumentError("only distance=:euclidean is implemented, got :$distance"))
     return PaCMAP(
         Int(n_components), isnothing(n_neighbors) ? nothing : Int(n_neighbors),
-        Float64(MN_ratio), Float64(FP_ratio), Float64(lr), iters, apply_pca, init, backend,
-        distance
+        Float64(MN_ratio), Float64(FP_ratio), Float64(lr), iters, apply_pca, init
     )
 end
 
@@ -160,7 +150,7 @@ resampling. `predict` is PaCMAP's.
 [2] - Y. Wang, Y. Sun, H. Huang, C. Rudin. "Dimension Reduction with Locally Adjusted Graphs".
 Proceedings of the AAAI Conference on Artificial Intelligence 39, 21357–21365 (2025).
 """
-struct LocalMAP{I <: AbstractInit, B <: AbstractGradientBackend} <: AbstractPaCMAP
+struct LocalMAP{I <: AbstractInit} <: AbstractPaCMAP
     n_components::Int
     n_neighbors::Union{Nothing, Int}
     MN_ratio::Float64
@@ -169,8 +159,6 @@ struct LocalMAP{I <: AbstractInit, B <: AbstractGradientBackend} <: AbstractPaCM
     num_iters::NTuple{3, Int}
     apply_pca::Bool
     init::I
-    backend::B
-    distance::Symbol
     low_dist_thres::Float64
 end
 
@@ -180,7 +168,7 @@ function LocalMAP(; low_dist_thres::Real = 10, kwargs...)
     p = PaCMAP(; kwargs...)
     return LocalMAP(
         p.n_components, p.n_neighbors, p.MN_ratio, p.FP_ratio, p.lr, p.num_iters,
-        p.apply_pca, p.init, p.backend, p.distance, Float64(low_dist_thres))
+        p.apply_pca, p.init, Float64(low_dist_thres))
 end
 
 function Base.show(io::IO, m::LocalMAP)

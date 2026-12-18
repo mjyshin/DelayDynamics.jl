@@ -53,9 +53,10 @@ using DiffusionMaps: DiffusionMaps, AbstractBandwidth, DiffusionMap, FixedBandwi
                      VariableBandwidth
 
 using ManifoldApproximations: ManifoldApproximations, AbstractConsensusStatistic,
-                              AbstractGradientBackend, AbstractInit, ArithmeticMean,
+                              AbstractInit, ArithmeticMean,
                               Consensus, GeometricMedian, GivenInit, ManifoldApproximation,
-                              NadarayaWatson, PCAInit, PaCMAP, RandomInit, ReferenceInit,
+                              NadarayaWatson, NadarayaWatsonModel, PCAInit, PaCMAP,
+                              RandomInit, ReferenceInit,
                               UMAP
 
 using HeteroscedasticGPs: HeteroscedasticGPs, AbstractMultiOutput, AbstractNoiseModel,
@@ -175,7 +176,7 @@ export wis, quietly, @quietly, setinverse
 # of `fit(UMAP, …)`/`fit(PaCMAP, …)`.
 @public AbstractReducer, AbstractAggregator, AbstractGaussianAggregator, AbstractPropMode,
 AbstractPropSpace, AbstractDelaySolution, AbstractPredictiveGP, AbstractNoiseModel,
-AbstractMultiOutput, AbstractBandwidth, AbstractInit, AbstractGradientBackend,
+AbstractMultiOutput, AbstractBandwidth, AbstractInit,
 AbstractConsensusStatistic
 @public DelayDynamicalSystem, delay_window, ManifoldApproximation
 

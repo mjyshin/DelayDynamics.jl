@@ -8,9 +8,6 @@ function _replay_preprocess(g::PaCMAPGraph{T}, X_new::AbstractMatrix{<:Real}) wh
            g.proj * (Xn .- g.center)
 end
 
-_neighbor_tree(::AbstractPaCMAP, g::PaCMAPGraph) = g.tree
-_neighbor_query(::AbstractPaCMAP, g::PaCMAPGraph, X_new) = _replay_preprocess(g, X_new)
-
 # Embed new points by optimization, as the reference's `transform` does: neighbor pairs to
 # the nearest training points only, with the training embedding frozen. Cost does not depend
 # on the training set size. Differences from the reference: each new point starts at the

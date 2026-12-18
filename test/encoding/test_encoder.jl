@@ -1,5 +1,6 @@
 using DelayDynamics
-using DelayDynamics: Encoder, predict_step, predict_step!, make_step_cache, delay_window
+using DelayDynamics: Encoder, predict_step, predict_step!, make_step_cache, delay_window,
+                     NadarayaWatsonModel
 using Logging
 using Random
 using Statistics
@@ -187,9 +188,9 @@ end
             emb = fit_emb(StateSpaceSet(y), 3, 1; reduce_delay = nothing,
                 reduce_phase = spec)
             r = _reducer(emb)
-            @test r isa DelayDynamics._KernelMeanReducer
-            @test r.Y == predict(r.reducer)    # the training embedding
-            @test r.alg.n_neighbors == 10 && r.alg.bandwidth > 0    # computed once at fit
+            @test r isa NadarayaWatsonModel
+            @test size(r) == (9, 2)
+            @test r.n_neighbors == 10 && r.bandwidth > 0    # computed once at fit
             lo, hi = vec(minimum(r.Y; dims = 2)), vec(maximum(r.Y; dims = 2))
             for x in (zeros(9), 1e3 .* randn(9))    # inside and far outside
                 z = predict(r, x)
@@ -204,13 +205,13 @@ end
         end
     end
 
-    @testset "same result as NadarayaWatson on the model" begin
+    @testset "same result as fitting NadarayaWatson on the windows" begin
         emb = fit_emb(StateSpaceSet(y), 3, 1; reduce_delay = nothing,
             reduce_phase = PaCMAPReducer(n_components = 2, n_neighbors = 8, predict = nw))
         r = _reducer(emb)
         X = randn(9, 4)
-        @test predict(r, X) ==
-              predict(r.reducer, X, NadarayaWatson(r.reducer; n_neighbors = 10))
+        B = reduce(hcat, r.tree.data)[:, invperm(r.tree.indices)]    # the training windows
+        @test predict(r, X) == predict(fit(nw, B, r.Y), X)
         @test_throws DimensionMismatch predict(r, randn(8, 2))
     end
 
@@ -219,11 +220,11 @@ end
             StateSpaceSet(y), 3, 1; reduce_delay = nothing,
             reduce_phase = DiffusionMapReducer(n_components = 2, n_neighbors = 8,
                 predict = NadarayaWatson(; n_neighbors = 500)))
-        @test _reducer(emb).alg.n_neighbors == N - 3
+        @test _reducer(emb).n_neighbors == N - 3
         emb = fit_emb(StateSpaceSet(y), 3, 1; reduce_delay = nothing,
             reduce_phase = PaCMAPReducer(n_components = 2, n_neighbors = 8,
                 predict = NadarayaWatson(; bandwidth = 0.25)))
-        @test _reducer(emb).alg.bandwidth == 0.25
+        @test _reducer(emb).bandwidth == 0.25
     end
 
     @testset "Float32 stays Float32; NaN windows give NaN" begin
@@ -257,7 +258,7 @@ end
                 reduce_delay = UMAPReducer(n_components = 2, n_neighbors = 8, predict = nw)),
             propagator = (; dt = 1, noise = Homoscedastic(), iterations = 5))
         @test dyn.embedding.encoder.reducer_delay.reducers[1] isa
-              DelayDynamics._KernelMeanReducer
+              NadarayaWatsonModel
         sol = solve(EnsembleProblem(DiscreteProblem(dyn, StateSpaceSet(y), 3)),
             EnsembleThreads(); trajectories = 4)
         @test all(isfinite, Array(sol))
@@ -380,7 +381,6 @@ end
             n_neighbors = 8, kwargs = (; n_neighbors = 99))
         @test_throws ArgumentError UMAPReducer(
             n_embeddings = 3, kwargs = (; n_embeddings = 99))
-        @test UMAPReducer(kwargs = (; n_embeddings = 5)).n_embeddings == 1  # field untouched
         @test UMAPReducer(n_embeddings = 5).n_embeddings == 5
     end
 
@@ -399,7 +399,6 @@ end
             n_neighbors = 8, kwargs = (; n_neighbors = 99))
         @test_throws ArgumentError PaCMAPReducer(
             n_embeddings = 3, kwargs = (; n_embeddings = 99))
-        @test PaCMAPReducer(kwargs = (; n_embeddings = 5)).n_embeddings == 1  # field untouched
         @test PaCMAPReducer(n_embeddings = 5).n_embeddings == 5
     end
 end

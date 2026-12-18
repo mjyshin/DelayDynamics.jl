@@ -52,7 +52,7 @@ end
 ## The Adam loop ##
 
 """
-    _pacmap_run!(Y, pairs, n_components, n, lr, n_iters_t, backend, snapshots;
+    _pacmap_run!(Y, pairs, n_components, n, lr, n_iters_t, snapshots;
                  threshold=nothing, rng=nothing) -> (loss_history, snap_iters, snaps)
 
 Run the three-phase Adam loop in place on `Y` for `sum(n_iters_t)` iterations. Return the
@@ -64,7 +64,7 @@ in place on `pairs.fp`, as the reference's `localmap`.
 """
 function _pacmap_run!(
         Y::Matrix{T}, pairs::PaCMAPPairs, n_components::Int, n::Int, lr::Real,
-        n_iters_t::NTuple{3, Int}, backend::AbstractGradientBackend,
+        n_iters_t::NTuple{3, Int},
         snapshots::Union{Nothing, AbstractVector{Int}};
         threshold::Union{Nothing, Real} = nothing, rng = nothing
 ) where {T <: AbstractFloat}
@@ -92,7 +92,7 @@ function _pacmap_run!(
         # Float32 weights, as the reference; widened for T = Float64.
         w_NB, w_MN, w_FP = T.(_phase_weights(itr, n_iters_t))
         adjust = !isnothing(thres) && itr > adjust_from
-        _pacmap_grad!(grad, loss_step, Y, pairs, w_NB, w_MN, w_FP, backend;
+        _pacmap_grad!(grad, loss_step, Y, pairs, w_NB, w_MN, w_FP;
             nn_coef = adjust ? nn_coef : nothing)
         loss_history[:, itr + 1] .= loss_step
         state = _adam_step!(Y, grad, state, itr + 1)
@@ -137,7 +137,7 @@ function embed(m::AbstractPaCMAP, g::PaCMAPGraph, rng::AbstractRNG;
     end
     Y = _init_embedding(m.init, g.Xp, g.basis, m.n_components, rng)
     loss, snapshot_iters, snaps = _pacmap_run!(
-        Y, pairs, m.n_components, g.n, m.lr, m.num_iters, m.backend, snapshots;
+        Y, pairs, m.n_components, g.n, m.lr, m.num_iters, snapshots;
         threshold, rng
     )
     return Y, (; pairs, loss, snapshot_iters, snapshots = snaps)

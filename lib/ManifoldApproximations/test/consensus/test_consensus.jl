@@ -62,16 +62,10 @@ using Test
         @test all(isfinite, model.Y)
     end
 
-    @testset "consensus keywords on fit" begin
-        c = fit(Consensus(m, 3), X; rng = Xoshiro(4))
-        k = fit(m, X; n_embeddings = 3, rng = Xoshiro(4))
-        t = fit(PaCMAP, X; n_neighbors = 8, n_embeddings = 3, rng = Xoshiro(4))
-        @test c.Y == k.Y == t.Y
-        @test k.method isa Consensus
-        @test fit(m, X; n_embeddings = 1, rng = Xoshiro(4)).method isa PaCMAP
-        solo = fit(m, X; rng = Xoshiro(4))
-        @test_throws ArgumentError fit(
-            m, X; n_embeddings = 3, pairs = solo.diagnostics[1].pairs)
+    @testset "a consensus is fitted only through Consensus" begin
+        @test fit(Consensus(m, 3), X; rng = Xoshiro(4)).method isa Consensus
+        @test_throws MethodError fit(m, X; n_embeddings = 3, rng = Xoshiro(4))
+        @test_throws MethodError fit(PaCMAP, X; n_neighbors = 8, n_embeddings = 3)
     end
 
     @testset "constructor checks" begin
@@ -102,8 +96,8 @@ using Test
     end
 
     @testset "consensus fields are not fit keywords of a Consensus" begin
-        @test_throws ArgumentError fit(Consensus(m, 3), X; n_embeddings = 5)
-        @test_throws ArgumentError fit(Consensus(m, 3), X; statistic = ArithmeticMean())
+        @test_throws MethodError fit(Consensus(m, 3), X; n_embeddings = 5)
+        @test_throws MethodError fit(Consensus(m, 3), X; statistic = ArithmeticMean())
     end
 
     @testset "an unknown keyword is an error, not dropped" begin

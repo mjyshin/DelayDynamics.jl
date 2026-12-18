@@ -232,8 +232,8 @@ end
     UMAPReducer(; n_components=nothing, pratio=0.9, n_neighbors=nothing, n_embeddings=1,
                 predict=nothing, min_components=2, kwargs=NamedTuple())
 
-UMAP reduction: `fit(UMAP, B; n_components, n_neighbors, n_embeddings, kwargs...)` (see
-[`UMAP`](@ref) and [`Consensus`](@ref)).
+UMAP reduction: `fit(UMAP(; n_components, n_neighbors, kwargs...), B)`, or a
+`Consensus` of `n_embeddings` such fits (see [`UMAP`](@ref) and [`Consensus`](@ref)).
 
 - `n_components`, `pratio`, `min_components`: as in [`PCAReducer`](@ref) — if
   `n_components` is `nothing`, it's estimated from a preliminary PCA at
@@ -245,8 +245,9 @@ UMAP reduction: `fit(UMAP, B; n_components, n_neighbors, n_embeddings, kwargs...
   share one fuzzy graph.
 - `predict`: `nothing` (default) embeds new points with UMAP's own transform, a short
   stochastic optimization. A [`NadarayaWatson`](@ref) uses the kernel mean of the training
-  embedding instead: fast and deterministic. Its bandwidth is computed once at fit. A
-  given `bandwidth` is a distance between raw delay windows.
+  embedding instead (`fit(NadarayaWatson(…), B, predict(model))`): fast and deterministic.
+  Its bandwidth is computed once at fit. A given `bandwidth` is a distance between raw delay
+  windows.
 - `kwargs`: `UMAP` keywords (e.g. `min_dist`, `spread`, `n_epochs`), plus `statistic`
   (an [`AbstractConsensusStatistic`](@ref)), `threaded` and `rng`.
 """
@@ -338,9 +339,9 @@ PaCMAP reduction: `fit(Consensus(PaCMAP(; …), n_embeddings), B; rng)` (see
 - `n_embeddings::Int=1`: number of PaCMAP fits combined by Procrustes consensus. The members
   share one neighbor graph; each draws its own mid-near and further pairs.
 - `predict`: `nothing` (default) uses PaCMAP's own `predict` (below). A
-  [`NadarayaWatson`](@ref) uses the kernel mean of the training embedding instead. A given
-  `bandwidth` is a distance in PaCMAP's preprocessed space (windows scaled to `[0, 1]` and
-  centered, or their PCA projection above 100 rows), not between raw windows.
+  [`NadarayaWatson`](@ref) uses the kernel mean of the training embedding instead
+  (`fit(NadarayaWatson(…), B, predict(model))`). A given `bandwidth` is a distance between raw
+  delay windows.
 - `kwargs`: `PaCMAP` keywords (e.g. `MN_ratio`, `FP_ratio`, `lr`, `num_iters`,
   `apply_pca`), plus `statistic` (an [`AbstractConsensusStatistic`](@ref)), `threaded` and
   `rng`.
@@ -439,32 +440,35 @@ function _nn_kw(spec::AbstractReducer)
 end
 
 function _fit_one_reducer(spec::UMAPReducer, B)
-    model = fit(UMAP, B; n_components = _reducer_nc(spec, B),
-        n_embeddings = spec.n_embeddings, _nn_kw(spec)..., spec.kwargs...)
-    return _with_predict(model, spec.predict)
+    return _with_predict(_fit_method(UMAP, spec, B), spec.predict, B)
 end
 function _fit_one_reducer(spec::DiffusionMapReducer, B)
     model = MultivariateStats.fit(
         DiffusionMap, B, _reducer_nc(spec, B); bandwidth = spec.bandwidth,
         _nn_kw(spec)..., spec.kwargs...)
-    return _with_predict(model, spec.predict)
+    return _with_predict(model, spec.predict, B)
 end
 function _fit_one_reducer(spec::PaCMAPReducer, B)
-    model = fit(PaCMAP, B; n_components = _reducer_nc(spec, B),
-        n_embeddings = spec.n_embeddings, _nn_kw(spec)..., spec.kwargs...)
-    return _with_predict(model, spec.predict)
+    return _with_predict(_fit_method(PaCMAP, spec, B), spec.predict, B)
+end
+
+# Fit a ManifoldApproximations method `M`, or a `Consensus` of `spec.n_embeddings` of them.
+# `spec.kwargs` holds fields of `M`, plus `statistic` and `threaded` for the consensus and
+# `rng` for `fit`.
+function _fit_method(M, spec, B)
+    kw = spec.kwargs
+    method = M(; n_components = _reducer_nc(spec, B), _nn_kw(spec)...,
+        Base.structdiff(kw, NamedTuple{(:statistic, :threaded, :rng)})...)
+    consensus_kw = NamedTuple(k => kw[k] for k in (:statistic, :threaded) if haskey(kw, k))
+    fit_kw = NamedTuple(k => kw[k] for k in (:rng,) if haskey(kw, k))
+    n = spec.n_embeddings
+    return fit(n == 1 ? method : Consensus(method, n; consensus_kw...), B; fit_kw...)
 end
 
 # A reducer spec's `predict` keyword: `nothing` keeps the model's own out-of-sample map; a
-# `NadarayaWatson` gets its bandwidth computed once here, from the training points.
-_with_predict(model, ::Nothing) = model
-function _with_predict(model, alg::NadarayaWatson)
-    Y = predict(model)    # the training embedding
-    k = ManifoldApproximations._clamp_neighbors(alg.n_neighbors, size(Y, 2))
-    h = something(alg.bandwidth,
-        ManifoldApproximations._median_knn_distance(_kernel_mean_tree(model), k))
-    return _KernelMeanReducer(model, NadarayaWatson(; n_neighbors = k, bandwidth = h), Y)
-end
+# `NadarayaWatson` is fitted from the training block `B` to its embedding.
+_with_predict(model, ::Nothing, B) = model
+_with_predict(model, alg::NadarayaWatson, B) = fit(alg, B, predict(model))
 ## NaN-aware reducer fitting ##
 
 # Restrict `block` (dims × n) to its NaN-free columns before fitting a reducer on it, via

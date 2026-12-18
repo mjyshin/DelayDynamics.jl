@@ -1,5 +1,16 @@
 ## predict ##
 
+# Replay `_preprocess` with the STORED training artifacts, in the same step order: new points
+# land in the space of `g.tree`.
+function _replay_preprocess(g::PaCMAPGraph{T}, X_new::AbstractMatrix{<:Real}) where {T}
+    Xn = T.(X_new)
+    return isnothing(g.proj) ? (Xn .- g.xmin) ./ g.xmax .- g.center :
+           g.proj * (Xn .- g.center)
+end
+
+_neighbor_tree(::AbstractPaCMAP, g::PaCMAPGraph) = g.tree
+_neighbor_query(::AbstractPaCMAP, g::PaCMAPGraph, X_new) = _replay_preprocess(g, X_new)
+
 # Embed new points by optimization, as the reference's `transform` does: neighbor pairs to
 # the nearest training points only, with the training embedding frozen. Cost does not depend
 # on the training set size. Differences from the reference: each new point starts at the
@@ -8,13 +19,7 @@
 function _predict(
         m::AbstractPaCMAP, g::PaCMAPGraph{T}, Y::Matrix{T}, X_new::AbstractMatrix{<:Real},
         ::AbstractRNG) where {T <: AbstractFloat}
-    Xn = T.(X_new)
-    # Replay `_preprocess` with the STORED training artifacts, in the same step order.
-    Xn = if isnothing(g.proj)
-        (Xn .- g.xmin) ./ g.xmax .- g.center
-    else
-        g.proj * (Xn .- g.center)
-    end
+    Xn = _replay_preprocess(g, X_new)
 
     n_new = size(Xn, 2)
     k = g.n_neighbors

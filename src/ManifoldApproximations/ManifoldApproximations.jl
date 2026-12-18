@@ -5,7 +5,7 @@ using LinearAlgebra: LinearAlgebra, Diagonal, Symmetric, diag, dot, eigen, norm,
 using NearestNeighbors: NearestNeighbors, BallTree, KDTree, allknn, knn
 using Optimisers: Optimisers
 using Random: Random, AbstractRNG
-using Statistics: Statistics, mean, std
+using Statistics: Statistics, mean, median, std
 using SciMLPublic: @public
 using SparseArrays: SparseArrays, SparseMatrixCSC, dropzeros!, nnz, nonzeros, nzrange,
                     rowvals, sparse
@@ -46,6 +46,8 @@ include("consensus/statistics.jl")
 include("consensus/procrustes.jl")
 include("consensus/consensus.jl")
 
+include("nadaraya_watson.jl")
+
 include("deprecated.jl")
 
 export ManifoldApproximation, Consensus
@@ -62,6 +64,8 @@ export AbstractConsensusStatistic, GeometricMedian, ArithmeticMean
 
 # Not exported until the main package drops UMAP.jl (its `UMAP` module would clash).
 @public UMAP
+# Not exported until the main package drops its own `NadarayaWatson` (they would clash).
+@public NadarayaWatson
 
 # `_randint1` gets one more method in
 # test/subpkg/ManifoldApproximations/pacmap/support/pacmap_python_parity_rng.jl.

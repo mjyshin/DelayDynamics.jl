@@ -1,5 +1,9 @@
 ## predict: the reference's `transform` ##
 
+# The tree is over the raw training data.
+_neighbor_tree(::UMAP, g::UMAPGraph) = g.tree
+_neighbor_query(::UMAP, g::UMAPGraph{T}, X_new) where {T} = Matrix{T}(X_new)
+
 # New points: their k nearest training points, weights with `local_connectivity - 1` and no
 # self edge, a start at the weighted mean of the neighbors' embeddings, then SGD against the
 # frozen training embedding with step size `learning_rate / 4`.

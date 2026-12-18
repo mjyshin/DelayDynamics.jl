@@ -15,7 +15,10 @@ A method `M` implements two stages:
   (initialisation and optimisation).
 
 `M` also implements `_indim(prepared)` (the input dimension `D`, for `size`) and, for
-`predict` on new points, `_predict(m, prepared, Y, X_new, rng)`.
+`predict` on new points, `_predict(m, prepared, Y, X_new, rng)`. For
+`predict(model, X_new, NadarayaWatson())`, it implements `_neighbor_tree(m, prepared)` (the
+k-NN tree over the training points) and `_neighbor_query(m, prepared, X_new)` (`X_new`
+mapped into the space of that tree).
 """
 abstract type AbstractMethod end
 
@@ -139,16 +142,14 @@ end
 
 Without data, return a copy of the training embedding. With data (`D × n_new`), embed the new
 points against the frozen training embedding, as the method's reference `transform` does.
-Methods with a deterministic `predict` (such as [`PaCMAP`](@ref)) do not read `rng`.
+Methods with a deterministic `predict` (such as [`PaCMAP`](@ref)) do not read `rng`. For a
+fast, deterministic approximation, see [`NadarayaWatson`](@ref).
 """
 predict(model::ManifoldApproximation) = copy(model.Y)
 
 function predict(model::ManifoldApproximation, X_new::AbstractMatrix{<:Real};
         rng::AbstractRNG = Random.default_rng())
-    size(X_new, 1) == size(model, 1) || throw(DimensionMismatch(
-        "X_new has $(size(X_new, 1)) rows, expected size(model, 1) = $(size(model, 1))"
-    ))
-    all(isfinite, X_new) || throw(ArgumentError("X_new has non-finite entries"))
+    _check_new_points(model, X_new)
     return _predict(model.method, model.prepared, model.Y, X_new, rng)
 end
 
@@ -158,6 +159,14 @@ function predict(model::ManifoldApproximation, x::AbstractVector{<:Real};
 end
 
 ## Shared input checks ##
+
+function _check_new_points(model::ManifoldApproximation, X_new::AbstractMatrix{<:Real})
+    size(X_new, 1) == size(model, 1) || throw(DimensionMismatch(
+        "X_new has $(size(X_new, 1)) rows, expected size(model, 1) = $(size(model, 1))"
+    ))
+    all(isfinite, X_new) || throw(ArgumentError("X_new has non-finite entries"))
+    return nothing
+end
 
 # `T = float(eltype(X))`; a `Matrix{T}` passes through without a copy.
 function _as_float_matrix(X::AbstractMatrix{<:Real})

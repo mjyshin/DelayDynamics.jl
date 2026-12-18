@@ -75,6 +75,9 @@ function fit(c::Consensus, X::AbstractMatrix{<:Real};
     return ManifoldApproximation(c, prepared, Y, stability, last.(results))
 end
 
+_neighbor_tree(c::Consensus, prepared) = _neighbor_tree(c.method, prepared)
+_neighbor_query(c::Consensus, prepared, X_new) = _neighbor_query(c.method, prepared, X_new)
+
 # New points are embedded once, against the consensus layout.
 function _predict(c::Consensus, prepared, Y, X_new, rng)
     return _predict(c.method, prepared, Y, X_new, rng)

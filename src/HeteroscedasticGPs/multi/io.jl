@@ -21,8 +21,13 @@ end
 ## ResidualCopula ##
 
 # Copulas are stored by family tag + parameters, not as Copulas.jl objects.
-_copula_params(C::GaussianCopula) = (family = :gaussian, Σ = Matrix(params(C).Σ))
-_copula_params(C::TCopula) = (family = :t, Σ = Matrix(params(C).Σ), ν = params(C).ν)
+# `params` is read by position: Copulas 0.1.42 returns a NamedTuple and 1.x a Tuple, both
+# in the order (Σ,) and (ν, Σ).
+_copula_params(C::GaussianCopula) = (family = :gaussian, Σ = Matrix(only(params(C))))
+function _copula_params(C::TCopula)
+    ν, Σ = params(C)
+    return (family = :t, Σ = Matrix(Σ), ν = ν)
+end
 function _copula_params(C::Copulas.Copula)
     throw(ArgumentError("save_gp supports GaussianCopula and TCopula, got $(typeof(C))"))
 end

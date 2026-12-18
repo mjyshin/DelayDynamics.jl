@@ -56,7 +56,14 @@ using Test
 
         σ2 = var(fd)
         @test dimension(σ2) == n_vars
-        @test all(Matrix(σ2) .> 0)
+        # y(t) is a row of the delay window that z(t) reduces, so the decoder is almost exact
+        # at these training points: the variance is about 1e-9, and roundoff below 0 is
+        # floored to exactly 0.
+        @test all(Matrix(σ2) .>= 0)
+        @test maximum(Matrix(σ2)) < 1e-6
+        # Away from the training points the variance is strictly positive.
+        fd_far = dec(ColVecs(3 .* randn(MersenneTwister(1), indim(dec), 4)))
+        @test all(Matrix(var(fd_far)) .> 0)
 
         σ = std(fd)
         @test Matrix(σ) ≈ sqrt.(Matrix(σ2))

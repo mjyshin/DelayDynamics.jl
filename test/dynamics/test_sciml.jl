@@ -483,12 +483,12 @@ end
         @test_throws MethodError solve(ens; trajectories = 2, seed = 1)
     end
 
-    @testset "prob_func takes the SciMLBase 2 and 3 signatures" begin
-        p2 = ens.prob_func(prob, 2, 1).p
+    @testset "prob_func takes the SciMLBase 3 signature (prob, ctx)" begin
         p3 = ens.prob_func(prob, (; sim_id = 2, repeat = 1)).p
-        @test p2.root_seed == p3.root_seed == prob.p.root_seed
-        @test rand(copy(p2.rng)) == rand(copy(p3.rng))
-        @test p2.cache !== prob.p.cache
+        ref = DelayDynamics.make_step_params_like(prob.p, 2)
+        @test p3.root_seed == prob.p.root_seed
+        @test rand(copy(p3.rng)) == rand(copy(ref.rng))
+        @test p3.cache !== prob.p.cache
     end
 
     @testset "custom ensemble functions are rejected" begin

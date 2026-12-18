@@ -9,6 +9,7 @@ using Distributions: Distributions, Continuous, Multivariate, MvNormal, Normal, 
 using JLD2: JLD2
 using LinearAlgebra: LinearAlgebra, Diagonal, I, Symmetric, diag, norm
 using Optim: Optim, LBFGS, optimize
+using NLSolversBase: only_fg!
 using ParameterHandling: ParameterHandling, fixed, positive
 using QuadGK: quadgk
 using Random: Random

@@ -71,7 +71,7 @@ function _loo_z_and_hat(m)
 end
 
 # Correlation of the normal scores Φ⁻¹(U), U ~ C: exact for the Gaussian copula, Monte Carlo otherwise
-_normal_scores_cor(C::GaussianCopula) = Matrix(params(C).Σ)
+_normal_scores_cor(C::GaussianCopula) = Matrix(only(params(C)))    # (Σ,) in every version
 function _normal_scores_cor(C::Copulas.Copula)
     cor(quantile.(Normal(), rand(Random.Xoshiro(0), C, 100_000)); dims = 2)
 end

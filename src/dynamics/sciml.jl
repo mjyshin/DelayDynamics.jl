@@ -256,15 +256,14 @@ function SciMLBase.EnsembleProblem(
 end
 
 # Default `prob_func`: trajectory `i` gets its own cache and an rng derived from
-# `(p.root_seed, i)`, so concurrent calls are safe. Accepts the SciMLBase 2 signature
-# `(prob, i, repeat)` and the SciMLBase 3 signature `(prob, ctx)`.
+# `(p.root_seed, i)`, so concurrent calls are safe. SciMLBase 3 calls it as `(prob, ctx)`
+# with an `EnsembleContext`; `i = ctx.sim_id`.
 struct _RespawnParams{P <: DelayStepParams}
     p::P
 end
-function (f::_RespawnParams)(prob, i::Integer, _repeat)
-    remake(prob; p = make_step_params_like(f.p, i))
+function (f::_RespawnParams)(prob, ctx)
+    remake(prob; p = make_step_params_like(f.p, ctx.sim_id))
 end
-(f::_RespawnParams)(prob, ctx) = f(prob, ctx.sim_id, ctx.repeat)
 
 ## DynamicalSystem(prob) ##
 

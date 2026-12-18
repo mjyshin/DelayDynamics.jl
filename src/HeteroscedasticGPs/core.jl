@@ -126,7 +126,7 @@ function optimize_loss(
         end
     end
 
-    result = optimize(Optim.only_fg!(fg!), θ_flat_init, optimizer, options; inplace = false)
+    result = optimize(only_fg!(fg!), θ_flat_init, optimizer, options; inplace = false)
     return unflatten(result.minimizer), result
 end
 

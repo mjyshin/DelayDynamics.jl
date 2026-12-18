@@ -73,19 +73,21 @@ using Test
         λ_ref = vec(readdlm(joinpath(dir, "swissroll_py_lambda_ref_a$(alpha).csv"), ','))
         Ψ_ref = readdlm(joinpath(dir, "swissroll_py_psi_ref_a$(alpha).csv"), ',')
 
-        model = fit(DiffusionMap, X, r; bandwidth = FixedBandwidth(), n_neighbors = k,
-            epsilon = ϵ_fixed, alpha = alpha, t = 1)
-        @test model.epsilon == ϵ_fixed
+        model = fit(
+            DiffusionMap(; n_components = r,
+                bandwidth = FixedBandwidth(; epsilon = ϵ_fixed), n_neighbors = k, alpha, t = 1),
+            X)
+        @test model.method.bandwidth.epsilon == ϵ_fixed
 
         # Tolerance: this fixture is reproduced to 1.4e-11 relative on μ, so rtol = 1e-3
         # leaves ~10⁸× of headroom for k-d-tree tie-breaking and BLAS/eigensolver ordering
         # differences across platforms, while being ~450× tighter than the 0.45–0.58 bias
         # it must catch.
-        μ = generator_evals(model.λ, ϵ_fixed)
+        μ = generator_evals(eigvals(model), ϵ_fixed)
         μ_ref = generator_evals(λ_ref, ϵ_fixed)
         @test isapprox(μ, μ_ref; rtol = 1e-3)
 
-        # Compare the raw eigenvectors `model.Ψ`, not `predict(model)` — `predict` applies `λ^t`,
+        # Compare the raw eigenvectors `eigvecs(model)`, not `predict(model)` — `predict` applies `λ^t`,
         # which puts a floor of exactly `1-λⱼ` under any relative-error comparison and so
         # would measure the `t` convention rather than eigenvector parity.
         #
@@ -99,9 +101,9 @@ using Test
         # convention on both sides (`fix_signs!` here, ARPACK's output there) and are
         # likewise matched before differencing.
         for j in 1:r
-            c = cor(model.Ψ[:, j], Ψ_ref[:, j])
+            c = cor(eigvecs(model)[:, j], Ψ_ref[:, j])
             @test abs(c) > 0.995
-            u = model.Ψ[:, j] ./ norm(model.Ψ[:, j])
+            u = eigvecs(model)[:, j] ./ norm(eigvecs(model)[:, j])
             v = Ψ_ref[:, j] ./ norm(Ψ_ref[:, j])
             @test norm(u .- sign(c) .* v) < 1e-3    # measured ≤ 2.4e-9
         end
@@ -123,18 +125,20 @@ using Test
         d_ref = 1.7526548018523764
         k0 = 8      # VBDM.m's k2 = 8; both use k0-1 = 7 genuine pilot neighbours
 
-        model = fit(DiffusionMap, X, r;
-            bandwidth = VariableBandwidth(; k0, d = d_ref, beta = -0.5),
-            n_neighbors = k, epsilon = ϵ_ref, alpha = -d_ref / 4, t = 1)
-        @test model.epsilon == ϵ_ref
-        @test model.bandwidth.d == d_ref
+        model = fit(
+            DiffusionMap(; n_components = r,
+                bandwidth = VariableBandwidth(; k0, d = d_ref, beta = -0.5, epsilon = ϵ_ref),
+                n_neighbors = k, alpha = -d_ref / 4, t = 1),
+            X)
+        @test model.method.bandwidth.epsilon == ϵ_ref
+        @test model.method.bandwidth.d == d_ref
 
         # `swissroll_vbdm_lambda_ref.csv` already stores VBDM.m:118's `^(1/epsilon)` rescaling
         # INVERTED back to the raw `1 + ϵμ` matrix-eigenvalue convention this package
         # returns; fit.jl deliberately does not replicate that rescaling (its Step 13
         # comment), which at `1/epsilon ≈ 4.9` here would only amplify floating-point noise.
         # Measured agreement on μ: 5.6e-12 relative; the bias this must catch is 0.30.
-        μ = generator_evals(model.λ, ϵ_ref)
+        μ = generator_evals(eigvals(model), ϵ_ref)
         μ_ref = generator_evals(λ_ref, ϵ_ref)
         @test isapprox(μ, μ_ref; rtol = 1e-3)
 
@@ -142,9 +146,9 @@ using Test
         # fit.jl's `w = P/mean(P)` block), so this is a direct comparison with no
         # renormalization applied — stricter than the fixed-bandwidth case above.
         for j in 1:r
-            c = cor(model.Ψ[:, j], Ψ_ref[:, j])
+            c = cor(eigvecs(model)[:, j], Ψ_ref[:, j])
             @test abs(c) > 0.995
-            rel = norm(model.Ψ[:, j] .- sign(c) .* Ψ_ref[:, j]) / norm(Ψ_ref[:, j])
+            rel = norm(eigvecs(model)[:, j] .- sign(c) .* Ψ_ref[:, j]) / norm(Ψ_ref[:, j])
             @test rel < 1e-3    # measured ≤ 1.8e-9
         end
     end
@@ -159,11 +163,13 @@ using Test
     # tighter than that (≤ 1e-13 relative on all three), so a failure here means a real
     # divergence in the sweep, not grid jitter.
     @testset "auto-BGH against VBDM.m's own epsilon, ϵ₀ and d̂" begin
-        model_auto = fit(DiffusionMap, X, r; n_neighbors = k,
-            bandwidth = VariableBandwidth(k0 = 8, beta = -0.5))
-        @test isapprox(model_auto.epsilon, 0.20306309908905909; rtol = 0.1)     # measured 1e-15
-        @test isapprox(model_auto.state.ϵ0, 0.53588673126814723; rtol = 0.1)    # measured 2e-15
-        @test isapprox(model_auto.bandwidth.d, 1.7526548018523764; rtol = 0.05)     # measured 1e-13
-        @test isapprox(model_auto.alpha, -model_auto.bandwidth.d / 4)    # the alpha = -d/4 default, keyed off d̂
+        model_auto = fit(
+            DiffusionMap(; n_components = r, n_neighbors = k,
+                bandwidth = VariableBandwidth(k0 = 8, beta = -0.5)),
+            X)
+        @test isapprox(model_auto.method.bandwidth.epsilon, 0.20306309908905909; rtol = 0.1)     # measured 1e-15
+        @test isapprox(model_auto.pilot.ϵ0, 0.53588673126814723; rtol = 0.1)    # measured 2e-15
+        @test isapprox(model_auto.method.bandwidth.d, 1.7526548018523764; rtol = 0.05)     # measured 1e-13
+        @test isapprox(model_auto.method.alpha, -model_auto.method.bandwidth.d / 4)    # the alpha = -d/4 default, keyed off d̂
     end
 end

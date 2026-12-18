@@ -1,57 +1,63 @@
 ## predict ##
 
 """
-    predict(model::DiffusionMap) -> Matrix{T}
+    predict(model::DiffusionMapModel) -> Matrix{T}
 
-Return the diffusion embedding of the training data (`n_out × n`), with column `i`
+Return the diffusion embedding of the training data (`n_components × n`), with column `i`
 equal to `[λ₁ᵗΨ₁(xᵢ), …, λᵣᵗΨᵣ(xᵢ)]`.
 """
-function predict(model::DiffusionMap{T}) where {T}
-    return permutedims(model.Ψ .* (model.λ .^ model.t)')
+function predict(model::DiffusionMapModel)
+    return permutedims(model.Ψ .* (model.λ .^ model.method.t)')
+end
+
+function _check_rows(model, X_new)
+    n_in = size(model, 1)
+    size(X_new, 1) == n_in || throw(DimensionMismatch(
+        "X_new has $(size(X_new, 1)) rows but the model has $n_in"))
+    return nothing
 end
 
 # Floor for denominators that underflow for a query far from the data; keeps output finite.
 @inline _floor_eps(x::T) where {T} = x > zero(T) ? x : eps(T)
 
 """
-    predict(model::DiffusionMap{T, FixedBandwidth}, X_new) -> Matrix{T}
+    predict(model::DiffusionMapModel{T, FixedBandwidth}, X_new) -> Matrix{T}
 
-Embed the columns of `X_new` (`n_out × m`) by the Nyström extension
-`ψ̃ₖ(x̃) = (1/λₖ) Σⱼ p̃(x̃, xⱼ) Ψₖ(xⱼ)` of `Pψ = λψ` (Coifman & Lafon 2006, §2.3), with `p̃`
+Embed the columns of `X_new` (`n_in × m`) as an `n_components × m` matrix by the Nyström
+extension `ψ̃ₖ(x̃) = (1/λₖ) Σⱼ p̃(x̃, xⱼ) Ψₖ(xⱼ)` of `Pψ = λψ` (Coifman & Lafon 2006, §2.3),
+with `p̃`
 the `alpha`-normalized, row-normalized kernel against the `n_neighbors` nearest training
 points. Each query is treated as a new point.
 """
 function predict(
-        model::DiffusionMap{T, FixedBandwidth},
+        model::DiffusionMapModel{T, FixedBandwidth},
         X_new::AbstractMatrix{<:Real}
 ) where {T}
-    size(X_new, 1) == model.n_in || throw(
-        DimensionMismatch(
-        "X_new has $(size(X_new, 1)) rows but model has n_in=$(model.n_in)"
-    )
-    )
+    _check_rows(model, X_new)
+    (; t, n_neighbors, bandwidth) = model.method
+    ϵ, α = T(bandwidth.epsilon), T(model.method.alpha)
 
     Xq = X_new isa AbstractMatrix{T} ? X_new : Matrix{T}(X_new)
     m_pts = size(Xq, 2)
-    R = model.n_out
-    k = model.n_neighbors
+    R = size(model, 2)
+    k::Int = n_neighbors
 
     idx, dist = knn(model.tree, Xq, k, true)
     Z = zeros(T, R, m_pts)
     k_vals = Vector{T}(undef, k)
 
-    λᵗ⁻¹ = model.λ .^ (model.t - 1)
+    λᵗ⁻¹ = model.λ .^ (t - 1)
 
     @inbounds for i in 1:m_pts
         nb = idx[i]
         dij = dist[i]
 
         @simd for j in 1:k
-            k_vals[j] = exp(-T(dij[j])^2 / model.epsilon)
+            k_vals[j] = exp(-T(dij[j])^2 / ϵ)
         end
 
         q_new = sum(k_vals)
-        q_new_α = _floor_eps(q_new^model.alpha)
+        q_new_α = _floor_eps(q_new^α)
 
         ksum = zero(T)
         @simd for j in 1:k
@@ -75,35 +81,34 @@ function predict(
 end
 
 """
-    predict(model::DiffusionMap{T, <:VariableBandwidth}, X_new) -> Matrix{T}
+    predict(model::DiffusionMapModel{T, VariableBandwidth}, X_new) -> Matrix{T}
 
-Embed the columns of `X_new` (`n_out × m`) by the Nyström extension: recompute the pilot
+Embed the columns of `X_new` (`n_in × m`) by the Nyström extension: recompute the pilot
 density and `ρ(x̃)`, evaluate the main kernel, `alpha`- and row-normalize it to `p̃`, and
 return `ψ̃ₖ(x̃) = λₖᵗ Σⱼ p̃(x̃, xⱼ) Ψₖ(xⱼ) / (1 + (λₖ-1)ρ(x̃)²)`. The denominator is exact for
 `M = I - diag(ρ⁻²)(I - Q)`. Berry & Harlim (2016) define no spatial out-of-sample
 extension; this is the standard geometric-harmonics one.
 
 !!! note
-    `predict(model, model.X)` differs from `predict(model)`. `fit` symmetrizes the kernel
+    `predict(model, X)` on the training data `X` differs from `predict(model)`. `fit` symmetrizes the kernel
     as `(K+Kᵀ)/2`, which halves one-directional k-NN edges, while a query row cannot be
     symmetrized. A training point also adds its own `exp(0) = 1` to its pilot density
     (BGH Eq. A5), which a new point does not.
 """
 function predict(
-        model::DiffusionMap{T, <:VariableBandwidth},
+        model::DiffusionMapModel{T, VariableBandwidth},
         X_new::AbstractMatrix{<:Real}
 ) where {T}
-    size(X_new, 1) == model.n_in ||
-        throw(DimensionMismatch("X_new has $(size(X_new, 1)) rows but model has n_in=$(model.n_in)"))
+    _check_rows(model, X_new)
+    (; t, n_neighbors, bandwidth) = model.method
+    ϵ, α = T(bandwidth.epsilon), T(model.method.alpha)
+    k0, d, beta = bandwidth.k0, T(bandwidth.d), T(bandwidth.beta)
+    (; ρ0, ρ, ρ_mean, ϵ0) = model.pilot
 
     Xq = X_new isa AbstractMatrix{T} ? X_new : Matrix{T}(X_new)
     m_pts = size(Xq, 2)
-    R = model.n_out
-    k = model.n_neighbors
-    k0 = model.bandwidth.k0
-    d = model.bandwidth.d
-    beta = T(model.bandwidth.beta)
-    (; ρ0, ρ, ρ_mean, ϵ0) = model.state
+    R = size(model, 2)
+    k::Int = n_neighbors
 
     k_query = max(k0, k)
     idx_all, dist_all = knn(model.tree, Xq, k_query, true)
@@ -113,8 +118,8 @@ function predict(
     d2_buf = Vector{T}(undef, k_query)
 
     ρ0_floor = minimum(ρ0)
-    n_train = size(model.X, 2)
-    λᵗ = model.λ .^ model.t
+    n_train = length(ρ0)
+    λᵗ = model.λ .^ t
 
     @inbounds for i in 1:m_pts
         nb_all = idx_all[i]
@@ -145,10 +150,10 @@ function predict(
 
         for j in 1:k
             nb_j = nb_all[j]
-            k_vals[j] = exp(-d2_buf[j] / (4 * model.epsilon * ρ_new * ρ[nb_j]))
+            k_vals[j] = exp(-d2_buf[j] / (4 * ϵ * ρ_new * ρ[nb_j]))
         end
 
-        q_main_new_α = _floor_eps((sum(k_vals) / (ρ_new^d))^model.alpha)
+        q_main_new_α = _floor_eps((sum(k_vals) / (ρ_new^d))^α)
 
         ksum = zero(T)
         @simd for j in 1:k
@@ -175,10 +180,10 @@ function predict(
 end
 
 """
-    predict(model::DiffusionMap, x::AbstractVector) -> Vector{T}
+    predict(model::DiffusionMapModel, x::AbstractVector) -> Vector{T}
 
 Embed the single point `x`.
 """
-function predict(model::DiffusionMap, x::AbstractVector{<:Real})
+function predict(model::DiffusionMapModel, x::AbstractVector{<:Real})
     vec(predict(model, reshape(x, :, 1)))
 end

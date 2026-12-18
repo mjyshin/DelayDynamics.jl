@@ -285,7 +285,7 @@ end
 Diffusion-map reduction.
 
 - `n_components`, `pratio`, `min_components`: as in [`PCAReducer`](@ref).
-- `bandwidth`: the kernel spec ([`AbstractBandwidth`](@ref)).
+- `bandwidth`: the kernel spec ([`AbstractBandwidth`](@ref)), which also holds `epsilon`.
 - `n_neighbors`: k-NN graph size. `nothing` (default) defers to
   `DiffusionMaps.fit`'s own `ceil(√n)` default.
 - `predict`: how new points are embedded. A [`NadarayaWatson`](@ref) (default) fits a
@@ -295,7 +295,8 @@ Diffusion-map reduction.
   bandwidth is computed once at fit; a given `bandwidth` is a distance in `B`. The training
   `z` is also this kernel mean, so it is a smoothed form of the method's own embedding.
   `nothing` uses the Nyström extension, which is unreliable far from the training data.
-- `kwargs`: forwarded to `fit(DiffusionMap, …)`.
+- `kwargs`: other fields of [`DiffusionMap`](@ref) (`alpha`, `t`, `maxiter`, `tol`,
+  `sigma`).
 
 `n_components`/`pratio` is not the same thing as [`VariableBandwidth`](@ref)'s
 `d`. `d` is a *local* intrinsic-dimension estimate
@@ -452,9 +453,9 @@ function _fit_one_reducer(spec::UMAPReducer, B)
     return _with_predict(_fit_method(UMAP, spec, B), spec.predict, B)
 end
 function _fit_one_reducer(spec::DiffusionMapReducer, B)
-    model = MultivariateStats.fit(
-        DiffusionMap, B, _reducer_nc(spec, B); bandwidth = spec.bandwidth,
+    dm = DiffusionMap(; n_components = _reducer_nc(spec, B), bandwidth = spec.bandwidth,
         _nn_kw(spec)..., spec.kwargs...)
+    model = fit(dm, B)
     return _with_predict(model, spec.predict, B)
 end
 function _fit_one_reducer(spec::PaCMAPReducer, B)

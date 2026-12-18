@@ -98,6 +98,24 @@
 - Files saved with JLD2 from 0.1 that hold a `Dynamics`, `Propagator` or `Decoder` do not
   load: their types changed.
 
+### DiffusionMaps fits one spec
+
+- `fit(DiffusionMap(; n_components, bandwidth, alpha, t, n_neighbors, maxiter, tol, sigma),
+  X)` returns a `DiffusionMapModel`. `DiffusionMap` is now the spec, not the fitted model;
+  `fit(DiffusionMap, X; kwargs...)` is short for `fit(DiffusionMap(; kwargs...), X)`. The
+  positional `n_components` and the `fit` keywords are removed.
+- The kernel specs hold their bandwidth: `FixedBandwidth(; epsilon)` and
+  `VariableBandwidth(; k0, beta, d, epsilon)`. They and `DiffusionMap` check their values
+  when they are built.
+- A `DiffusionMapModel` has `predict`, `size`, `eigvals` and `eigvecs`. `model.method` is
+  the spec with every default resolved (`epsilon`, `alpha`, `d`, `n_neighbors`). `indim`,
+  `outdim` and `eltype` are removed, and so are the fields `X`, `epsilon`, `alpha`,
+  `bandwidth` and `state`: the options are in `model.method`, and `state` is now `pilot`
+  (without `q0`). Use `eigvals`/`eigvecs` for `λ`/`Ψ`. DiffusionMaps no longer depends on
+  MultivariateStats.
+- `DiffusionMapReducer`'s `kwargs` are fields of `DiffusionMap`; `epsilon` goes in its
+  `bandwidth`. Results are unchanged.
+
 ### ManifoldApproximations fits one spec
 
 - `fit(spec, X; rng)` fits a method, and `fit(Consensus(method, n; statistic, threaded), X;

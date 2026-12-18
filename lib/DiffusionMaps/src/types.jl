@@ -3,40 +3,49 @@
 """
     AbstractBandwidth
 
-Supertype of the kernel-bandwidth specs passed as `bandwidth=…` to
-`fit(DiffusionMap, …)`:
+Supertype of the kernel specs passed as `bandwidth` to [`DiffusionMap`](@ref):
 [`VariableBandwidth`](@ref) (default) or [`FixedBandwidth`](@ref).
 """
 abstract type AbstractBandwidth end
 
 """
-    FixedBandwidth()
+    FixedBandwidth(; epsilon=nothing)
 
-Select the fixed-bandwidth Gaussian kernel `exp(-‖xᵢ-xⱼ‖²/epsilon)` of Coifman & Lafon [1].
-`epsilon = nothing` uses the median heuristic of [`_bw_median_fixed`](@ref), and
-`alpha = nothing` uses `0.5`; this package restricts `alpha` to `[0, 1]`.
+The fixed-bandwidth Gaussian kernel `exp(-‖xᵢ-xⱼ‖²/epsilon)` of Coifman & Lafon [1].
+`epsilon = nothing` uses the median squared k-NN distance (see [`_bw_median_fixed`](@ref)).
+The default `alpha` of a [`DiffusionMap`](@ref) with this kernel is `0.5`, and `alpha` must
+be in `[0, 1]`.
 
 [1] - R. R. Coifman and S. Lafon. "Diffusion maps". Applied and Computational Harmonic
 Analysis 21 (2006), 5–30.
 """
-struct FixedBandwidth <: AbstractBandwidth end
+struct FixedBandwidth <: AbstractBandwidth
+    epsilon::Union{Nothing, Float64}
+    function FixedBandwidth(epsilon::Union{Nothing, Real})
+        _check_positive(:epsilon, epsilon)
+        new(_float(epsilon))
+    end
+end
+FixedBandwidth(; epsilon::Union{Nothing, Real} = nothing) = FixedBandwidth(epsilon)
 
 """
-    VariableBandwidth(; k0=8, beta=-0.5, d=nothing)
+    VariableBandwidth(; k0=8, beta=-0.5, d=nothing, epsilon=nothing)
 
-Select the variable-bandwidth kernel of Berry & Harlim [1], following the author's
-reference code `VBDM.m` (github.com/tyrusberry/Diffusion-Forecast). Bandwidths `epsilon`
-and `ϵ₀` come from the BGH sweep [2] of [`select_bandwidth_bgh`](@ref) unless given.
+The variable-bandwidth kernel of Berry & Harlim [1], following the author's reference code
+`VBDM.m` (github.com/tyrusberry/Diffusion-Forecast). The bandwidths `epsilon` and `ϵ₀` come
+from the BGH sweep [2] of [`select_bandwidth_bgh`](@ref) unless given.
 
 - `k0::Int`: k-NN count for the pilot bandwidth `ρ₀`; [1] and [2] use 8 throughout.
 - `beta::Float64`: bandwidth exponent, `ρ ∝ q₀^beta`; [1] fixes `-1/2` in every example.
 - `d`: intrinsic dimension. `nothing` uses the BGH estimate, which is biased low (see
-  [`select_bandwidth_bgh`](@ref)). A fitted model stores the resolved value.
+  [`select_bandwidth_bgh`](@ref)).
+- `epsilon`: main-kernel bandwidth. `nothing` selects it from the data.
 
-`alpha = nothing` uses `-d/4`, the gradient-flow operator of [1] §2 (`c₁ = 1`);
-`alpha = 1/2 - d/4` gives Laplace-Beltrami. The operator depends on `alpha`, `beta` and
-`d` through `c₁ = 2 - 2alpha + (d+2)beta` ([1] Eq. 8). `t` counts steps of the generator
-matrix `1 + εL`, so one step is diffusion time `epsilon`; use `λ^(τ/epsilon)` for time `τ`.
+The default `alpha` of a [`DiffusionMap`](@ref) with this kernel is `-d/4`, the
+gradient-flow operator of [1] §2 (`c₁ = 1`); `alpha = 1/2 - d/4` gives Laplace-Beltrami. The
+operator depends on `alpha`, `beta` and `d` through `c₁ = 2 - 2alpha + (d+2)beta` ([1]
+Eq. 8). `t` counts steps of the generator matrix `1 + εL`, so one step is diffusion time
+`epsilon`; use `λ^(τ/epsilon)` for time `τ`.
 
 !!! warning
     `fit` warns but proceeds when [1] Corollary 1's conditions (`beta < 0`, `c₂ < 0`,
@@ -50,111 +59,149 @@ Computational Harmonic Analysis 40 (2016), 68–96.
 [2] - T. Berry, D. Giannakis and J. Harlim. "Nonparametric forecasting of low-dimensional
 dynamical systems". Physical Review E 91 (2015), 032915.
 """
-struct VariableBandwidth{D <: Union{Nothing, Real}} <: AbstractBandwidth
+struct VariableBandwidth <: AbstractBandwidth
     k0::Int
     beta::Float64
-    d::D
+    d::Union{Nothing, Float64}
+    epsilon::Union{Nothing, Float64}
+    function VariableBandwidth(k0::Integer, beta::Real, d::Union{Nothing, Real},
+            epsilon::Union{Nothing, Real})
+        k0 > 1 || throw(ArgumentError("k0 must be > 1, got $k0"))
+        isfinite(beta) || throw(ArgumentError("beta must be finite, got $beta"))
+        _check_positive(:d, d)
+        _check_positive(:epsilon, epsilon)
+        new(Int(k0), Float64(beta), _float(d), _float(epsilon))
+    end
 end
-function VariableBandwidth(;
-        k0::Integer = 8, beta::Real = -0.5, d::Union{Nothing, Real} = nothing)
-    VariableBandwidth(Int(k0), Float64(beta), d)
+function VariableBandwidth(; k0::Integer = 8, beta::Real = -0.5,
+        d::Union{Nothing, Real} = nothing, epsilon::Union{Nothing, Real} = nothing)
+    VariableBandwidth(k0, beta, d, epsilon)
+end
+
+_float(::Nothing) = nothing
+_float(x::Real) = Float64(x)
+_check_positive(_, ::Nothing) = nothing
+function _check_positive(name, x::Real)
+    x > 0 || throw(ArgumentError("$name must be positive, got $x"))
+    return nothing
+end
+
+## Spec ##
+
+"""
+    DiffusionMap(; n_components=2, bandwidth=VariableBandwidth(), alpha=nothing, t=1,
+                 n_neighbors=nothing, maxiter=1000, tol=1e-10, sigma=nothing)
+
+A diffusion map: the spec that `fit(DiffusionMap(; …), X)` fits to the `n_in × n` data
+matrix `X`, returning a [`DiffusionMapModel`](@ref).
+
+- `n_components::Int`: number of non-trivial eigenvectors to keep.
+- `bandwidth::AbstractBandwidth`: the kernel, [`VariableBandwidth`](@ref) or
+  [`FixedBandwidth`](@ref).
+- `alpha`: density-normalization exponent. `nothing` uses the kernel's default (`0.5` for
+  `FixedBandwidth`, `-d/4` for `VariableBandwidth`).
+- `t::Int`: diffusion steps; the embedding is `λᵗ Ψ`.
+- `n_neighbors`: k-NN size, excluding self (`VBDM.m`'s `k` includes it). `nothing` uses
+  `ceil(Int, √n)`.
+- `maxiter`, `tol`, `sigma`: ARPACK settings; see [`spectral_decomp`](@ref).
+"""
+struct DiffusionMap{B <: AbstractBandwidth}
+    n_components::Int
+    bandwidth::B
+    alpha::Union{Nothing, Float64}
+    t::Int
+    n_neighbors::Union{Nothing, Int}
+    maxiter::Int
+    tol::Float64
+    sigma::Union{Nothing, Float64}
+    function DiffusionMap(n_components::Integer, bandwidth::B, alpha::Union{Nothing, Real},
+            t::Integer, n_neighbors::Union{Nothing, Integer}, maxiter::Integer, tol::Real,
+            sigma::Union{Nothing, Real}) where {B <: AbstractBandwidth}
+        n_components > 0 ||
+            throw(ArgumentError("n_components must be positive, got $n_components"))
+        _check_alpha(bandwidth, alpha)
+        t ≥ 0 || throw(ArgumentError("t must be nonneg, got $t"))
+        _check_positive(:n_neighbors, n_neighbors)
+        _check_positive(:maxiter, maxiter)
+        _check_positive(:tol, tol)
+        isnothing(sigma) || isfinite(sigma) ||
+            throw(ArgumentError("sigma must be finite, got $sigma"))
+        new{B}(Int(n_components), bandwidth, _float(alpha), Int(t),
+            isnothing(n_neighbors) ? nothing : Int(n_neighbors), Int(maxiter),
+            Float64(tol), _float(sigma))
+    end
+end
+function DiffusionMap(; n_components::Integer = 2,
+        bandwidth::AbstractBandwidth = VariableBandwidth(),
+        alpha::Union{Nothing, Real} = nothing, t::Integer = 1,
+        n_neighbors::Union{Nothing, Integer} = nothing, maxiter::Integer = 1000,
+        tol::Real = 1e-10, sigma::Union{Nothing, Real} = nothing)
+    DiffusionMap(n_components, bandwidth, alpha, t, n_neighbors, maxiter, tol, sigma)
+end
+
+_check_alpha(::AbstractBandwidth, ::Nothing) = nothing
+function _check_alpha(::FixedBandwidth, alpha::Real)
+    0 ≤ alpha ≤ 1 ||
+        throw(ArgumentError("this package restricts alpha to 0 ≤ alpha ≤ 1, got $alpha"))
+    return nothing
+end
+function _check_alpha(::VariableBandwidth, alpha::Real)
+    isfinite(alpha) || throw(ArgumentError("alpha must be finite, got $alpha"))
+    return nothing
+end
+
+# The resolved spec: every `nothing` replaced by the value `fit` used.
+function _resolve(dm::DiffusionMap, bandwidth, alpha, n_neighbors)
+    DiffusionMap(dm.n_components, bandwidth, alpha, dm.t, n_neighbors, dm.maxiter, dm.tol,
+        dm.sigma)
 end
 
 ## Fitted model ##
 
 """
-    DiffusionMap{T<:AbstractFloat, B<:AbstractBandwidth, S, K}
+    DiffusionMapModel{T<:AbstractFloat, B<:AbstractBandwidth}
 
-Fitted diffusion map, returned by `fit(DiffusionMap, X, n_components; bandwidth)`.
+A fitted diffusion map, returned by `fit(DiffusionMap(; …), X)`. Use [`predict`](@ref),
+`size`, `eigvals` and `eigvecs`.
 
-# Fields
-- `X`: training data (`n_in × n`), kept for the Nyström extension.
-- `λ`: top-`n_out` non-trivial eigenvalues, descending; the trivial eigenvalue 1 is dropped.
-  Markov eigenvalues for `FixedBandwidth`, eigenvalues `1 + εμ` of `L̂` for `VariableBandwidth`.
-- `Ψ`: eigenvectors at the training points (`n × n_out`), normalized to
-  `(1/n)Σᵢ Ψⱼ(xᵢ)²wᵢ = 1` with `w` the unit-mean invariant-measure weight (`d(xᵢ)` of
-  Coifman & Lafon Appendix A, `P(xᵢ) ∝ q^(c₁-1)` of `VBDM.m:134`).
-- `q_α`: `q(xᵢ)^alpha`, the kernel density raised to `alpha`, for the Nyström extension.
-- `n_in`, `n_out`, `n_neighbors`: ambient and embedding dimensions, k-NN size.
-- `epsilon`, `alpha`, `t`: main-kernel bandwidth, density exponent, diffusion steps.
-- `bandwidth`: the spec, with `d` resolved for `VariableBandwidth`.
-- `state`: `nothing` for `FixedBandwidth`; for `VariableBandwidth` a `NamedTuple` of the
-  pilot bandwidths `ρ0`, normalized bandwidths `ρ`, pilot density `q0` (with its
-  `(2πϵ₀)^{-d/2}` prefactor, diagnostic only), `ρ_mean = mean(q₀^beta)` before
-  normalization (no prefactor), and the pilot bandwidth `ϵ0`.
-- `tree`: `KDTree(X)` for the Nyström extension.
+- `predict(model)`: the training embedding, `n_components × n`.
+- `predict(model, X_new)`: the Nyström extension to new points.
+- `size(model)`: `(n_in, n_components)`.
+- `eigvals(model)`: the eigenvalues `λ`, descending; the trivial eigenvalue 1 is dropped.
+  Markov eigenvalues for `FixedBandwidth`, eigenvalues `1 + εμ` of `L̂` for
+  `VariableBandwidth`.
+- `eigvecs(model)`: the eigenvectors `Ψ` at the training points (`n × n_components`),
+  normalized to `(1/n)Σᵢ Ψⱼ(xᵢ)²wᵢ = 1` with `w` the unit-mean invariant-measure weight
+  (`d(xᵢ)` of Coifman & Lafon Appendix A, `P(xᵢ) ∝ q^(c₁-1)` of `VBDM.m:134`).
+- `model.method`: the [`DiffusionMap`](@ref) spec with every default resolved (`alpha`,
+  `n_neighbors`, and the kernel's `epsilon` and `d`). `fit(model.method, X)` fits the same
+  kernel again.
 """
-struct DiffusionMap{T <: AbstractFloat, B <: AbstractBandwidth, S, K}
-    X::Matrix{T}
+struct DiffusionMapModel{T <: AbstractFloat, B <: AbstractBandwidth, P, K}
+    method::DiffusionMap{B}
     λ::Vector{T}
     Ψ::Matrix{T}
-    q_α::Vector{T}
-    n_in::Int
-    n_out::Int
-    n_neighbors::Int
-    epsilon::T
-    alpha::T
-    t::Int
-    bandwidth::B
-    state::S
-    tree::K
-
-    function DiffusionMap(
-            X::Matrix{T}, λ::Vector{T}, Ψ::Matrix{T}, q_α::Vector{T},
-            n_neighbors::Int, epsilon::T, alpha::T, t::Int,
-            bandwidth::AbstractBandwidth, state, tree = KDTree(X)
-    ) where {T <: AbstractFloat}
-        n_in, n = size(X)
-        n_out = length(λ)
-        size(Ψ, 1) == n ||
-            throw(DimensionMismatch("Ψ has $(size(Ψ, 1)) rows but X has $n columns"))
-        size(Ψ, 2) == n_out ||
-            throw(DimensionMismatch("Ψ has $(size(Ψ, 2)) columns but λ has length $n_out"))
-        length(q_α) == n ||
-            throw(DimensionMismatch("q_α has length $(length(q_α)) but X has $n columns"))
-        n_neighbors > 0 ||
-            throw(ArgumentError("n_neighbors must be positive, got $n_neighbors"))
-        epsilon > zero(T) || throw(ArgumentError("epsilon must be positive, got $epsilon"))
-        t ≥ 0 || throw(ArgumentError("t must be nonneg, got $t"))
-        _check_state(bandwidth, state, n, alpha)
-        return new{T, typeof(bandwidth), typeof(state), typeof(tree)}(
-            X, λ, Ψ, q_α, n_in, n_out, n_neighbors, epsilon, alpha, t, bandwidth, state, tree)
-    end
-end
-
-# Bounds duplicated in `_fit`; the constructor is public and validates on its own.
-function _check_state(::FixedBandwidth, state, _, alpha)
-    state === nothing || throw(ArgumentError("FixedBandwidth carries no state"))
-    zero(alpha) ≤ alpha ≤ one(alpha) ||
-        throw(ArgumentError("this package restricts alpha to 0 ≤ alpha ≤ 1, got $alpha"))
-end
-
-function _check_state(bw::VariableBandwidth, state, n, _)
-    for name in (:ρ0, :ρ, :q0)
-        len = length(getfield(state, name))
-        len == n ||
-            throw(DimensionMismatch("$name has length $len but X has $n columns"))
-    end
-    bw.d isa Real && bw.d > 0 || throw(ArgumentError("d must be positive, got $(bw.d)"))
-    bw.k0 > 1 || throw(ArgumentError("k0 must be > 1, got $(bw.k0)"))
-    state.ϵ0 > 0 || throw(ArgumentError("ϵ0 must be positive, got $(state.ϵ0)"))
+    q_α::Vector{T}        # q(xᵢ)^alpha, the kernel density raised to alpha
+    pilot::P              # nothing (fixed); (; ρ0, ρ, ρ_mean, ϵ0) (variable)
+    tree::K               # KDTree over the training data
 end
 
 ## Query interface ##
 
-indim(model::DiffusionMap) = model.n_in
-outdim(model::DiffusionMap) = model.n_out
-Base.eltype(::DiffusionMap{T}) where {T} = T
-Base.size(model::DiffusionMap) = (model.n_in, model.n_out)
-Base.size(model::DiffusionMap, i::Int) = size(model)[i]
+LinearAlgebra.eigvals(model::DiffusionMapModel) = model.λ
+LinearAlgebra.eigvecs(model::DiffusionMapModel) = model.Ψ
+Base.size(model::DiffusionMapModel) = (length(first(model.tree.data)), length(model.λ))
+Base.size(model::DiffusionMapModel, i::Int) = size(model)[i]
 
 _show_bandwidth(::FixedBandwidth) = "FixedBandwidth"
 function _show_bandwidth(bw::VariableBandwidth)
     "VariableBandwidth, beta=$(bw.beta), d=$(round(bw.d; sigdigits = 3))"
 end
 
-function Base.show(io::IO, model::DiffusionMap{T}) where {T}
-    print(io, "DiffusionMap{$T} $(model.n_in) → $(model.n_out)  ",
-        "(n=$(size(model.X, 2)), $(_show_bandwidth(model.bandwidth)), ",
-        "epsilon=$(round(model.epsilon; sigdigits = 3)), alpha=$(model.alpha), t=$(model.t))")
+function Base.show(io::IO, model::DiffusionMapModel{T}) where {T}
+    m = model.method
+    n_in, n_out = size(model)
+    print(io, "DiffusionMapModel{$T} $n_in → $n_out  ",
+        "(n=$(length(model.q_α)), $(_show_bandwidth(m.bandwidth)), ",
+        "epsilon=$(round(m.bandwidth.epsilon; sigdigits = 3)), alpha=$(m.alpha), t=$(m.t))")
 end

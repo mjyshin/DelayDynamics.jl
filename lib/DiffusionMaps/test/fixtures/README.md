@@ -32,7 +32,7 @@ Non-uniformly sampled unit circle (Berry & Harlim 2016, ACHA, Fig. 6 setup):
 `u_i = (i - 0.5)/N`, `i = 1..300`; embedded as `x = [cos θ, sin θ] ∈ ℝ²`.
 
 `circle_x_ref.csv` is `N × 2` (points as rows, matching `VBDM.m`'s convention — transpose
-before passing to `fit(DiffusionMap, X, ...)`, which expects `n_in × n`).
+before passing to `fit(DiffusionMap(; …), X)`, which expects `n_in × n`).
 `circle_psi_ref.csv` is `N × r`, `circle_lambda_ref.csv` is `r × 1`. Both have the trivial
 (eigenvalue ≈ 1, constant eigenvector) leading pair already dropped, matching
 `spectral_decomp`'s convention in `src/fit.jl`.

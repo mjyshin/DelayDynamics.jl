@@ -55,7 +55,7 @@ using DiffusionMaps: DiffusionMaps, AbstractBandwidth, DiffusionMap, FixedBandwi
 using ManifoldApproximations: ManifoldApproximations, AbstractConsensusStatistic,
                               AbstractInit, ArithmeticMean,
                               Consensus, GeometricMedian, GivenInit, ManifoldApproximation,
-                              NadarayaWatson, NadarayaWatsonModel, PCAInit, PaCMAP,
+                              NadarayaWatson, PCAInit, PaCMAP,
                               RandomInit, ReferenceInit,
                               UMAP
 

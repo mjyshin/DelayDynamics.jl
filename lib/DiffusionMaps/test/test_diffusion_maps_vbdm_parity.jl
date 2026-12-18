@@ -45,10 +45,12 @@ using Test
 
     X = permutedims(X_ref)    # 2×N, this package's n_in × n convention
 
-    model = fit(DiffusionMap, X, r; n_neighbors = k,
-        bandwidth = VariableBandwidth(; k0, d = d_ref, beta = -0.5), epsilon = ϵ_ref)
+    model = fit(
+        DiffusionMap(; n_components = r, n_neighbors = k,
+            bandwidth = VariableBandwidth(; k0, d = d_ref, beta = -0.5, epsilon = ϵ_ref)),
+        X)
 
-    @test model.epsilon == ϵ_ref
+    @test model.method.bandwidth.epsilon == ϵ_ref
 
     # Compare the GENERATOR eigenvalues μ = (λ-1)/ε, not λ itself. With ε ≈ 1.6e-3 every
     # λ ≈ 0.998, so a 17 % error in μ shows up as only 2.7e-4 in λ — inside any rtol a raw
@@ -59,21 +61,21 @@ using Test
     # Tolerance: a faithful port of VBDM.m reproduces this fixture to 1.2e-12 relative on μ,
     # so rtol = 1e-3 leaves ~10⁹× of headroom for k-d-tree tie-breaking and BLAS ordering
     # differences, while being 170× tighter than the ~0.17 bias it must catch.
-    μ = (model.λ .- 1) ./ ϵ_ref
+    μ = (eigvals(model) .- 1) ./ ϵ_ref
     μ_ref = (λ_ref .- 1) ./ ϵ_ref
     @test isapprox(μ, μ_ref; rtol = 1e-3)
 
-    # Compare the raw eigenvectors `model.Ψ`, not `predict(model)`. The fixture holds
+    # Compare the raw eigenvectors `eigvecs(model)`, not `predict(model)`. The fixture holds
     # VBDM.m's eigenvector matrix `q(:,2:end)` with no eigenvalue weighting, whereas
     # `predict` applies `λ^t` — which at t=1 rescales mode j by λⱼ and so puts a floor of
     # exactly `1-λⱼ` (here 1.6e-3 … 6.4e-3) under any relative-error comparison. Comparing
     # `predict(model)` against the fixture therefore measures the `t` convention, not
     # eigenvector parity, and cannot be tightened below ~1e-2 however correct the port is.
-    # Measured against `model.Ψ`: 2.7e-12 (the same floor as μ above).
+    # Measured against `eigvecs(model)`: 2.7e-12 (the same floor as μ above).
     for j in 1:r
-        c = cor(model.Ψ[:, j], Ψ_ref[:, j])
+        c = cor(eigvecs(model)[:, j], Ψ_ref[:, j])
         @test abs(c) > 0.995    # matches up to an overall sign (fix_signs! convention)
-        rel = norm(model.Ψ[:, j] .- sign(c) .* Ψ_ref[:, j]) / norm(Ψ_ref[:, j])
+        rel = norm(eigvecs(model)[:, j] .- sign(c) .* Ψ_ref[:, j]) / norm(Ψ_ref[:, j])
         @test rel < 1e-3        # measured 2.7e-12 for a faithful port
     end
 
@@ -81,8 +83,10 @@ using Test
     # should land on the same bandwidth VBDM.m selected, and should recover the circle's
     # true intrinsic dimension. This is the only place the auto-BGH path (both stages, plus
     # the alpha = -d/4 default keyed off d̂) is checked against the reference at all.
-    model_auto = fit(DiffusionMap, X, r; n_neighbors = k,
-        bandwidth = VariableBandwidth(; k0, beta = -0.5))
-    @test isapprox(model_auto.epsilon, ϵ_ref; rtol = 0.2)
-    @test isapprox(model_auto.bandwidth.d, 1.0; atol = 0.05)    # measured d̂ = 1.0010, stable
+    model_auto = fit(
+        DiffusionMap(; n_components = r, n_neighbors = k,
+            bandwidth = VariableBandwidth(; k0, beta = -0.5)),
+        X)
+    @test isapprox(model_auto.method.bandwidth.epsilon, ϵ_ref; rtol = 0.2)
+    @test isapprox(model_auto.method.bandwidth.d, 1.0; atol = 0.05)    # measured d̂ = 1.0010, stable
 end

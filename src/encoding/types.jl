@@ -21,7 +21,7 @@ A per-variable dimensionality reducer applied after delay embedding. Variable `i
 reducer per entry; the rest pass through as raw `d[i]`-row blocks (see
 [`apply_delay_reducer!`](@ref)).
 
-`R` is typically `PCA{T}`, `NadarayaWatsonModel`, `DiffusionMap{T}`, `ManifoldApproximation` or
+`R` is typically `PCA{T}`, `NadarayaWatsonModel`, `DiffusionMapModel{T}`, `ManifoldApproximation` or
 (for a `d = 1` clock row)
 [`SeasonalFeatures{T}`](@ref), or a wider type when variables use different reducers.
 """
@@ -91,10 +91,7 @@ end
 ## AbstractReducer outdim ##
 
 # Shared by DelayReducer and PhaseReducer layout math.
-_reducer_outdim(model::PCA) = size(model, 2)
-_reducer_outdim(model::DiffusionMap) = MultivariateStats.outdim(model)
-_reducer_outdim(model::ManifoldApproximation) = size(model, 2)
-_reducer_outdim(nw::NadarayaWatsonModel) = size(nw, 2)    # a reducer with `predict = NadarayaWatson()`
+_reducer_outdim(model) = size(model, 2)    # PCA, DiffusionMapModel, ManifoldApproximation, NadarayaWatsonModel
 
 ## Encoder ##
 

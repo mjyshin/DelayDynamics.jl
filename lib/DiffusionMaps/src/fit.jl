@@ -255,75 +255,36 @@ end
 ## fit ##
 
 """
-    fit(DiffusionMap, X, n_components=2; kwargs...) -> DiffusionMap
+    fit(dm::DiffusionMap, X) -> DiffusionMapModel
+    fit(DiffusionMap, X; kwargs...) = fit(DiffusionMap(; kwargs...), X)
 
-```julia
-fit(DiffusionMap, X, n_components = 2; bandwidth = VariableBandwidth(),
-    n_neighbors = ceil(Int, sqrt(size(X, 2))), epsilon = nothing, alpha = nothing, t = 1,
-    maxiter = 1000, tol = 1e-10, sigma = nothing)
-```
-
-Fit a diffusion map to the `n_in × n` data matrix `X`. The kernel and the defaults of
-`epsilon` and `alpha` come from `bandwidth`; see [`FixedBandwidth`](@ref) and
-[`VariableBandwidth`](@ref).
-
-- `bandwidth::AbstractBandwidth`: kernel spec.
-- `n_neighbors::Int`: k-NN size, excluding self (`VBDM.m`'s `k` includes it).
-- `epsilon`: main-kernel bandwidth; `nothing` selects it from the data.
-- `alpha`: density-normalization exponent; `nothing` uses the bandwidth's default.
-- `t::Int`: diffusion steps; the embedding is `λᵗ Ψ`.
-- `maxiter`, `tol`, `sigma`: ARPACK settings; see [`spectral_decomp`](@ref).
-
-A `Float32` fit still solves the eigenproblem in `Float64`.
+Fit the diffusion map `dm` to the `n_in × n` data matrix `X`. A `Float32` fit still solves
+the eigenproblem in `Float64`.
 """
-function fit(
-        ::Type{DiffusionMap},
-        X::AbstractMatrix{<:AbstractFloat},
-        n_components::Int = 2;
-        bandwidth::AbstractBandwidth = VariableBandwidth(),
-        n_neighbors::Int = ceil(Int, sqrt(size(X, 2))),
-        epsilon::Union{Nothing, Real} = nothing,
-        alpha::Union{Nothing, Real} = nothing,
-        t::Int = 1,
-        maxiter::Int = 1000,
-        tol::Real = 1e-10,
-        sigma::Union{Nothing, Real} = nothing
-)
-    _fit(bandwidth, X, n_components;
-        n_neighbors, epsilon, alpha, t, maxiter, tol, sigma)
-end
-
-function _check_fit_args(n_components, n_neighbors, n, t)
-    n_components > 0 ||
-        throw(ArgumentError("n_components must be positive, got $n_components"))
+function fit(dm::DiffusionMap, X::AbstractMatrix{<:AbstractFloat})
+    n = size(X, 2)
+    n_neighbors = something(dm.n_neighbors, ceil(Int, sqrt(n)))
     # ARPACK's symmetric path caps nev = n_components + 1 at n - 1.
-    n_components + 2 ≤ n ||
-        throw(ArgumentError("n_components ($n_components) must satisfy n_components + 2 ≤ n, got n = $n"))
-    n_neighbors > 0 ||
-        throw(ArgumentError("n_neighbors must be positive, got $n_neighbors"))
+    dm.n_components + 2 ≤ n || throw(ArgumentError(
+        "n_components ($(dm.n_components)) must satisfy n_components + 2 ≤ n, got n = $n"))
     n_neighbors < n || throw(ArgumentError("n_neighbors ($n_neighbors) must be < n = $n"))
-    t ≥ 0 || throw(ArgumentError("t must be nonneg, got $t"))
+    T = eltype(X)
+    return _fit(dm.bandwidth, dm, X isa Matrix{T} ? X : Matrix{T}(X), n_neighbors)
 end
+fit(::Type{DiffusionMap}, X::AbstractMatrix; kwargs...) = fit(DiffusionMap(; kwargs...), X)
 
 # Coifman & Lafon (2006) §3.1 and Appendix A.
-function _fit(::FixedBandwidth, X::AbstractMatrix{<:AbstractFloat}, n_components::Int;
-        n_neighbors, epsilon, alpha, t, maxiter, tol, sigma)
-    T = eltype(X)
-    n = size(X, 2)
-    alpha = something(alpha, 0.5)
-
-    _check_fit_args(n_components, n_neighbors, n, t)
-    zero(T) ≤ T(alpha) ≤ one(T) ||
-        throw(ArgumentError("this package restricts alpha to 0 ≤ alpha ≤ 1, got $alpha"))
-
-    X_mat = X isa Matrix{T} ? X : Matrix{T}(X)
-    α_T = T(alpha)
+function _fit(bw::FixedBandwidth, dm::DiffusionMap, X_mat::Matrix{T},
+        n_neighbors::Int) where {T <: AbstractFloat}
+    n = size(X_mat, 2)
+    (; n_components, maxiter, tol, sigma) = dm
+    α_T = T(something(dm.alpha, 0.5))
 
     # `allknn` excludes self by index, robust to exact duplicates (NearestNeighbors ≥ 0.4.27).
     tree = KDTree(X_mat)
     idx, dist = allknn(tree, n_neighbors, true)
 
-    ϵ_T = isnothing(epsilon) ? _bw_median_fixed(idx, dist) : T(epsilon)
+    ϵ_T = isnothing(bw.epsilon) ? _bw_median_fixed(idx, dist) : T(bw.epsilon)
     ϵ_T > zero(T) || throw(ArgumentError("epsilon must be positive, got $ϵ_T"))
 
     K = _knn_kernel(idx, dist, n, n_neighbors, T, (i, j, d2) -> exp(-d2 / ϵ_T))
@@ -350,22 +311,17 @@ function _fit(::FixedBandwidth, X::AbstractMatrix{<:AbstractFloat}, n_components
     Ψ ./= sqrt.(sum(abs2.(Ψ) .* w; dims = 1) ./ n)
     fix_signs!(Ψ)
 
-    return DiffusionMap(
-        X_mat, λ, Ψ, q_α, n_neighbors, ϵ_T, α_T, t, FixedBandwidth(), nothing, tree)
+    method = _resolve(dm, FixedBandwidth(ϵ_T), α_T, n_neighbors)
+    return DiffusionMapModel(method, λ, Ψ, q_α, nothing, tree)
 end
 
 # Berry & Harlim (2016) §3, line by line against `VBDM.m`.
-function _fit(bw::VariableBandwidth, X::AbstractMatrix{<:AbstractFloat}, n_components::Int;
-        n_neighbors, epsilon, alpha, t, maxiter, tol, sigma)
-    T = eltype(X)
-    n = size(X, 2)
+function _fit(bw::VariableBandwidth, dm::DiffusionMap, X_mat::Matrix{T},
+        n_neighbors::Int) where {T <: AbstractFloat}
+    n = size(X_mat, 2)
+    (; n_components, alpha, maxiter, tol, sigma) = dm
     k0, beta, d = bw.k0, bw.beta, bw.d
-
-    _check_fit_args(n_components, n_neighbors, n, t)
-    k0 > 1 || throw(ArgumentError("k0 must be > 1, got $k0"))
     k0 < n || throw(ArgumentError("k0 ($k0) must be < n = $n"))
-
-    X_mat = X isa Matrix{T} ? X : Matrix{T}(X)
     β_T = T(beta)
 
     tree = KDTree(X_mat)
@@ -455,13 +411,11 @@ function _fit(bw::VariableBandwidth, X::AbstractMatrix{<:AbstractFloat}, n_compo
     )
     )
 
-    q0 = T.((2π * ϵ0_F64)^(-Float64(d_T) / 2) .* Float64.(q0_raw))
-
     normd2_main = _knn_normd2(
         idx, dist, n, n_neighbors, (i, j) -> Float64(ρ[i]) * Float64(ρ[j]))
 
-    ϵ_T = if !isnothing(epsilon)
-        T(epsilon)
+    ϵ_T = if !isnothing(bw.epsilon)
+        T(bw.epsilon)
     else
         ϵ_F64, _ = select_bandwidth_bgh(normd2_main, 4)
         @debug "VBDM BGH main kernel" epsilon=ϵ_F64
@@ -506,7 +460,7 @@ function _fit(bw::VariableBandwidth, X::AbstractMatrix{<:AbstractFloat}, n_compo
     Ψ ./= sqrt.(sum(abs2.(Ψ) .* w; dims = 1) ./ n)
     fix_signs!(Ψ)
 
-    state = (; ρ0, ρ, q0, ρ_mean = T(ρ_mean), ϵ0 = ϵ0_T)
-    return DiffusionMap(X_mat, λ, Ψ, q_α, n_neighbors, ϵ_T, α_T, t,
-        VariableBandwidth(k0, Float64(beta), d_T), state, tree)
+    pilot = (; ρ0, ρ, ρ_mean = T(ρ_mean), ϵ0 = ϵ0_T)
+    method = _resolve(dm, VariableBandwidth(k0, beta, d_T, ϵ_T), α_T, n_neighbors)
+    return DiffusionMapModel(method, λ, Ψ, q_α, pilot, tree)
 end

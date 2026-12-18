@@ -1,6 +1,6 @@
 using DelayDynamics
-using DelayDynamics: Encoder, predict_step, predict_step!, make_step_cache, delay_window,
-                     NadarayaWatsonModel
+using DelayDynamics: Encoder, predict_step, predict_step!, make_step_cache, delay_window
+using DelayDynamics.ManifoldApproximations: NadarayaWatsonModel
 using Logging
 using Random
 using Statistics

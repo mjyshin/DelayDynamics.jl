@@ -6,13 +6,16 @@ DelayDynamics repository, which depends on it. It does not depend on DelayDynami
 
 ```julia
 using DiffusionMaps
-model = fit(DiffusionMap, X, 3)   # X: variables × samples; 3 coordinates
-Z = predict(model, Xnew)
+model = fit(DiffusionMap(; n_components = 3), X)   # X: variables × samples
+Z = predict(model)            # the training embedding, 3 × samples
+Z_new = predict(model, Xnew)  # the Nyström extension to new points
+eigvals(model), eigvecs(model)
+model.method                  # the spec, with epsilon, alpha, d and n_neighbors resolved
 ```
 
 ## Dependencies
 
-Arpack, LinearAlgebra, MultivariateStats, NearestNeighbors, SparseArrays and Statistics.
+Arpack, LinearAlgebra, NearestNeighbors, SciMLPublic, SparseArrays, Statistics and StatsAPI.
 
 ## Tests
 

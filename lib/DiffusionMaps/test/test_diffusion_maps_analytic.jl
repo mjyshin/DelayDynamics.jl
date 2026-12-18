@@ -47,7 +47,7 @@ end
         target = [cos.(θ) sin.(θ)]              # N×2
 
         for bw in (FixedBandwidth(), VariableBandwidth())
-            model = fit(DiffusionMap, X, 2; bandwidth = bw, n_neighbors = 30)
+            model = fit(DiffusionMap(; n_components = 2, bandwidth = bw, n_neighbors = 30), X)
             Ψ = permutedims(predict(model))
             @test _subspace_r2(target, Ψ) > 0.95
         end
@@ -65,9 +65,11 @@ end
         # Measured 1.011 and 3.976; the tolerances below are ~4× the observed finite-N
         # discretization error, so this is a regression guard on the operator, not a
         # convergence test.
-        model_fx = fit(DiffusionMap, X, 4; bandwidth = FixedBandwidth(), n_neighbors = 30,
-            alpha = 1.0)
-        gaps = 1 .- model_fx.λ
+        model_fx = fit(
+            DiffusionMap(; n_components = 4, bandwidth = FixedBandwidth(),
+                n_neighbors = 30, alpha = 1.0),
+            X)
+        gaps = 1 .- eigvals(model_fx)
         @test isapprox(gaps[2] / gaps[1], 1.0; atol = 0.08)    # degenerate pair (cos θ, sin θ)
         @test isapprox(gaps[3] / gaps[1], 4.0; atol = 0.4)     # k=2 mode: (1-λ) scales as k²
     end
@@ -83,7 +85,7 @@ end
         target = permutedims(X)                    # N×3
 
         for bw in (FixedBandwidth(), VariableBandwidth())
-            model = fit(DiffusionMap, X, 3; bandwidth = bw, n_neighbors = 40)
+            model = fit(DiffusionMap(; n_components = 3, bandwidth = bw, n_neighbors = 40), X)
             Ψ = permutedims(predict(model))
             @test _subspace_r2(target, Ψ) > 0.95
         end
@@ -111,7 +113,7 @@ end
         best_corr = Dict{Any, Float64}()
         models = Dict{Any, Any}()
         for bw in (FixedBandwidth(), VariableBandwidth())
-            model = fit(DiffusionMap, X, 3; bandwidth = bw, n_neighbors = 50)
+            model = fit(DiffusionMap(; n_components = 3, bandwidth = bw, n_neighbors = 50), X)
             models[bw] = model
             Ψ = permutedims(predict(model))
             cors = [cor(Ψ[:, j], H3) for j in 1:3]
@@ -134,7 +136,7 @@ end
         # geometric coordinates. This is exactly the non-compact failure mode variable
         # bandwidths exist to remove (Berry & Harlim 2016, Figs. 1-4) and exactly the
         # degeneracy `spectral_decomp` warns about.
-        Ψ1 = models[FixedBandwidth()].Ψ[:, 1]
+        Ψ1 = eigvecs(models[FixedBandwidth()])[:, 1]
         w = Ψ1 ./ norm(Ψ1)
         participation = 1 / sum(w .^ 4)    # ≈ number of effectively occupied samples
         @test participation < 10           # measured 2.0; a delocalized mode would be O(N)

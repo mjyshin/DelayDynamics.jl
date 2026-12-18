@@ -117,7 +117,7 @@ using StatsBase: mean_and_var
 
         @testset "MLHGP: recovered noise level is close to truth" begin
             # Averaged over many draws (a single draw is too noisy). The threshold is generous
-            # next to the ~3% bias measured in coupled_noise.md §4, but fails if the κ(H)
+            # next to the ~3% bias measured for the studentized estimate, but fails if the κ(H)
             # log-target offset (about -18% without it) or the θ.ϵ/g̃² units fix (-50%+)
             # regresses.
             N = 25
@@ -301,4 +301,8 @@ end
     save_gp(path, fit(ImprovedMLHGP(; l_min = 0.3, iterations = 5), ColVecs(X), y))
     @test load_gp(path).spec.l_min == 0.3
     rm(path)
+    # Files saved before `l_min` existed were fit without the bound
+    ext = Base.get_extension(HeteroscedasticGPs, :HeteroscedasticGPsJLD2Ext)
+    @test ext._spec_from_params((kind = :improved_mlhgp, v = 1, loo_correct = true)).l_min ==
+          0
 end

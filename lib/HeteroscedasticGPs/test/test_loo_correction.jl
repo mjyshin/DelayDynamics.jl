@@ -21,7 +21,7 @@ end
 
 @testset "LOO residual correction" begin
     @testset "studentized residual matches the noise variance" begin
-        # Variances ϵ²(1-H) raw, ϵ² + σ²_{f,-i} LOO, ϵ² studentized (coupled_noise.md §4)
+        # Variances ϵ²(1-H) raw, ϵ² + σ²_{f,-i} LOO, ϵ² studentized
         σ²_true = 0.25
         N = 25
         n_draws = 200

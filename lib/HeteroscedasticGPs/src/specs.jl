@@ -45,8 +45,8 @@ GP fitting options (the same for every GP this spec fits):
 
 - `kernel`: the KernelFunctions.jl base kernel, scaled by `σ²` and lengthscale `l`
   (default `SEKernel()`).
-- `init_params`: starting `σ`, `l`, `ϵ` (defaults `1`, `1`, `0.1`); `l` is a scalar or a
-  length-`P` vector.
+- `init_params`: starting `σ`, `l`, `ϵ` (defaults `1`, each input's std, `0.1`); `l` is a
+  scalar or a length-`P` vector.
 - `jitter`: initial diagonal jitter (default `1e-9`); it rises 10× per Cholesky failure up
   to `max_jitter` (default `1e-3`).
 - `optimizer`: the Optim.jl optimizer (default LBFGS with a backtracking line search).

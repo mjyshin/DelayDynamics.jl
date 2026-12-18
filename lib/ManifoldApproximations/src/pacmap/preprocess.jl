@@ -1,11 +1,36 @@
 ## Preprocessing ##
 
-"""
-    _preprocess(X, apply_pca) -> (Xp, center, xmin, xmax, basis, proj)
+# The reference's `preprocess_X` has two branches; each keeps what `predict` replays and what
+# the PCA start reads.
 
-Preprocess `X` (`D × n`) as the reference's `preprocess_X`. If `D > 100 && apply_pca`: center,
-then reduce to `r = min(100, D, n)` dims (`proj` is `r × D`; `basis`, `xmin`, `xmax` unused).
-Else: subtract the global min, divide by the global max, center (`basis` is the init PCA).
+# `D ≤ 100` (or no PCA): subtract the global min, divide by the global max, center. `basis`
+# (`n_components × D`) gives the PCA start.
+struct _MinMaxScaling{T}
+    xmin::T
+    xmax::T
+    center::Vector{T}
+    basis::Matrix{T}
+end
+
+# `D > 100` with PCA: center, then project to `r = min(100, D, n)` dims (`proj` is `r × D`).
+struct _PCAProjection{T}
+    center::Vector{T}
+    proj::Matrix{T}
+end
+
+# New points into the preprocessed space, with the same steps in the same order
+_replay(p::_MinMaxScaling, Xn) = (Xn .- p.xmin) ./ p.xmax .- p.center
+_replay(p::_PCAProjection, Xn) = p.proj * (Xn .- p.center)
+
+# The first `k` principal scores of the preprocessed training data `Xp`
+_pca_scores(p::_MinMaxScaling, Xp, k) = p.basis * Xp
+_pca_scores(::_PCAProjection, Xp, k) = Xp[1:k, :]    # Xp is already the SVD scores
+
+"""
+    _preprocess(X, apply_pca, n_components) -> (Xp, preprocess)
+
+Preprocess `X` (`D × n`) as the reference's `preprocess_X`: a `_PCAProjection` if
+`D > 100 && apply_pca`, else a `_MinMaxScaling`.
 """
 function _preprocess(
         X::AbstractMatrix{T}, apply_pca::Bool, n_components::Int
@@ -15,7 +40,7 @@ function _preprocess(
         center = vec(mean(X; dims = 2))
         Xc = X .- center
         Xp, proj = _svd_reduce(Xc, min(100, D, size(Xc, 2)))
-        return Xp, center, zero(T), zero(T), nothing, proj
+        return Xp, _PCAProjection(center, proj)
     else
         xmin = minimum(X)
         X1 = X .- xmin
@@ -28,7 +53,7 @@ function _preprocess(
         center = vec(mean(X2; dims = 2))
         Xp = X2 .- center
         basis = _svd_reduce_basis(Xp, n_components)
-        return Xp, center, xmin, xmax, basis, nothing
+        return Xp, _MinMaxScaling(xmin, xmax, center, basis)
     end
 end
 

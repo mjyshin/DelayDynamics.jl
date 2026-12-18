@@ -1,22 +1,20 @@
 ## Embedding initialization ##
 
 """
-    _init_embedding(init, Xp, basis, n_components, rng) -> Matrix{T}
+    _init_embedding(init, Xp, preprocess, n_components, rng) -> Matrix{T}
 
 Build the initial `n_components × n` embedding per `init` (see [`AbstractInit`](@ref)). Only
 [`RandomInit`](@ref) reads `rng`.
 """
 function _init_embedding(
-        ::PCAInit, Xp::Matrix{T}, basis::Union{Nothing, Matrix{T}},
-        n_components::Int, ::AbstractRNG
+        ::PCAInit, Xp::Matrix{T}, preprocess, n_components::Int,
+        ::AbstractRNG
 ) where {T <: AbstractFloat}
-    # D>100 branch: Xp is already the SVD scores.
-    scores = isnothing(basis) ? Xp[1:n_components, :] : basis * Xp
-    return T(0.01) .* scores
+    return T(0.01) .* _pca_scores(preprocess, Xp, n_components)
 end
 
 function _init_embedding(
-        ::RandomInit, Xp::Matrix{T}, ::Union{Nothing, Matrix{T}},
+        ::RandomInit, Xp::Matrix{T}, _,
         n_components::Int, rng::AbstractRNG
 ) where {T <: AbstractFloat}
     n = size(Xp, 2)
@@ -24,7 +22,7 @@ function _init_embedding(
 end
 
 function _init_embedding(
-        init::GivenInit{T}, ::Matrix{T}, ::Union{Nothing, Matrix{T}},
+        init::GivenInit{T}, ::Matrix{T}, _,
         n_components::Int, ::AbstractRNG
 ) where {T <: AbstractFloat}
     size(init.Y0, 1) == n_components ||
@@ -33,7 +31,7 @@ function _init_embedding(
 end
 
 function _init_embedding(
-        init::ReferenceInit{T}, ::Matrix{T}, ::Union{Nothing, Matrix{T}},
+        init::ReferenceInit{T}, ::Matrix{T}, _,
         n_components::Int, ::AbstractRNG
 ) where {T <: AbstractFloat}
     size(init.Y0, 1) == n_components ||
@@ -52,25 +50,17 @@ end
 ## The Adam loop ##
 
 """
-    _pacmap_run!(Y, pairs, n_components, n, lr, n_iters_t, snapshots;
-                 threshold=nothing, rng=nothing) -> (loss_history, snap_iters, snaps)
+    _pacmap_run!(m, Y, pairs, snapshots, rng) -> (loss_history, snap_iters, snaps)
 
-Run the three-phase Adam loop in place on `Y` for `sum(n_iters_t)` iterations. Return the
-`3 × iters` loss history and the requested snapshots.
-
-With a LocalMAP `threshold`, each iteration after `n_iters_t[1] + n_iters_t[2]` uses the
-scaled neighbor gradient, and every 10th one then samples the further pairs again from `rng`,
-in place on `pairs.fp`, as the reference's `localmap`.
+Run the three-phase Adam loop of `m` in place on `Y` for `sum(m.num_iters)` iterations.
+Return the `3 × iters` loss history and the requested snapshots. A [`LocalMAP`](@ref) differs
+in its last phase only, through `_nn_coef` and `_resample!`.
 """
-function _pacmap_run!(
-        Y::Matrix{T}, pairs::PaCMAPPairs, n_components::Int, n::Int, lr::Real,
-        n_iters_t::NTuple{3, Int},
-        snapshots::Union{Nothing, AbstractVector{Int}};
-        threshold::Union{Nothing, Real} = nothing, rng = nothing
-) where {T <: AbstractFloat}
-    total_iters = sum(n_iters_t)
-    state = _adam_state(Y, T(lr))
-    grad = zeros(T, n_components, n)
+function _pacmap_run!(m::AbstractPaCMAP, Y::Matrix{T}, pairs::PaCMAPPairs,
+        snapshots::Union{Nothing, AbstractVector{Int}}, rng) where {T <: AbstractFloat}
+    total_iters = sum(m.num_iters)
+    state = _adam_state(Y, T(m.lr))
+    grad = zeros(T, size(Y))
     loss_step = zeros(Float64, 3)
     loss_history = zeros(Float64, 3, total_iters)
 
@@ -82,23 +72,14 @@ function _pacmap_run!(
         snap_pos += 1
     end
 
-    # LocalMAP: the reference passes `low_dist_thres` and `low_dist_thres / 2` as Float32;
-    # widened for T = Float64, as the phase weights.
-    adjust_from = n_iters_t[1] + n_iters_t[2]
-    thres = isnothing(threshold) ? nothing : T(Float32(threshold))
-    nn_coef = isnothing(threshold) ? nothing : T(Float32(threshold / 2))
-
     for itr in 0:(total_iters - 1)
         # Float32 weights, as the reference; widened for T = Float64.
-        w_NB, w_MN, w_FP = T.(_phase_weights(itr, n_iters_t))
-        adjust = !isnothing(thres) && itr > adjust_from
+        w_NB, w_MN, w_FP = T.(_phase_weights(itr, m.num_iters))
         _pacmap_grad!(grad, loss_step, Y, pairs, w_NB, w_MN, w_FP;
-            nn_coef = adjust ? nn_coef : nothing)
+            nn_coef = _nn_coef(m, T, itr))
         loss_history[:, itr + 1] .= loss_step
         state = _adam_step!(Y, grad, state, itr + 1)
-        if adjust && itr % 10 == 0
-            _resample_fp_nearby!(pairs.fp, pairs.neighbors, Y, thres, rng)
-        end
+        _resample!(m, pairs, Y, itr, rng)
         if snap_pos ≤ length(snap_iters_r) && snap_iters_r[snap_pos] == itr + 1
             push!(snaps, copy(Y))
             snap_pos += 1
@@ -107,6 +88,29 @@ function _pacmap_run!(
 
     return loss_history, (snap_pos > 1 ? snap_iters_r[1:(snap_pos - 1)] : Int[]), snaps
 end
+
+# LocalMAP's last phase starts after the first two phases. The reference passes
+# `low_dist_thres` and `low_dist_thres / 2` as Float32; they are widened for T = Float64, as
+# the phase weights.
+_in_last_phase(m::LocalMAP, itr) = itr > m.num_iters[1] + m.num_iters[2]
+
+# The neighbor-gradient scale of `_pacmap_grad!`
+_nn_coef(::PaCMAP, ::Type, itr) = nothing
+function _nn_coef(m::LocalMAP, ::Type{T}, itr) where {T}
+    _in_last_phase(m, itr) ? T(Float32(m.low_dist_thres / 2)) : nothing
+end
+
+# LocalMAP samples the further pairs again near each point every 10th iteration, in place
+_resample!(::PaCMAP, pairs, Y, itr, rng) = nothing
+function _resample!(m::LocalMAP, pairs, Y::Matrix{T}, itr, rng) where {T}
+    (_in_last_phase(m, itr) && itr % 10 == 0) || return nothing
+    _resample_fp_nearby!(pairs.fp, pairs.neighbors, Y, T(Float32(m.low_dist_thres)), rng)
+    return nothing
+end
+
+# LocalMAP changes `pairs.fp`, so it works on a copy of a fixed graph's further pairs
+_own_pairs(::PaCMAP, pairs) = pairs
+_own_pairs(::LocalMAP, p) = PaCMAPPairs(p.neighbors, p.mn, copy(p.fp), p.n)
 
 ## embed: the random stages ##
 
@@ -131,14 +135,8 @@ function embed(m::AbstractPaCMAP, g::PaCMAPGraph, rng::AbstractRNG;
     else
         g.pairs
     end
-    threshold = _local_threshold(m)
-    if !isnothing(threshold) && pairs === g.pairs
-        pairs = PaCMAPPairs(pairs.neighbors, pairs.mn, copy(pairs.fp), pairs.n)
-    end
-    Y = _init_embedding(m.init, g.Xp, g.basis, m.n_components, rng)
-    loss, snapshot_iters, snaps = _pacmap_run!(
-        Y, pairs, m.n_components, g.n, m.lr, m.num_iters, snapshots;
-        threshold, rng
-    )
+    pairs === g.pairs && (pairs = _own_pairs(m, pairs))
+    Y = _init_embedding(m.init, g.Xp, g.preprocess, m.n_components, rng)
+    loss, snapshot_iters, snaps = _pacmap_run!(m, Y, pairs, snapshots, rng)
     return Y, (; pairs, loss, snapshot_iters, snapshots = snaps)
 end

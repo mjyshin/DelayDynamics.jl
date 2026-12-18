@@ -52,17 +52,14 @@ function prepare(m::AbstractPaCMAP, X::AbstractMatrix{<:Real};
     ))
     _check_sizes(n, n_MN)
 
-    Xp, center, xmin, xmax, basis, proj = _preprocess(Xm, m.apply_pca, m.n_components)
+    Xp, pre = _preprocess(Xm, m.apply_pca, m.n_components)
 
     idx, dist, tree = _knn(Xp, n_neighbors_r + 50)
     σ = _sigma(dist)
     neighbors = _sample_neighbor_pairs(idx, dist, σ, n_neighbors_r)
 
-    T = eltype(Xm)
     return PaCMAPGraph(
-        D, n, n_neighbors_r, n_MN, n_FP, Xp, center, T(xmin), T(xmax), basis, proj, tree, σ,
-        neighbors, nothing
-    )
+        D, n, n_neighbors_r, n_MN, n_FP, Xp, pre, tree, σ, neighbors, nothing)
 end
 
 # The `pairs=` path: σ and the tree (for `predict`) only; no pair selection.
@@ -74,13 +71,13 @@ function _prepare_given_pairs(m::AbstractPaCMAP, Xm::Matrix{T}, pairs::PaCMAPPai
     _check_sizes(n, 0)
     pairs.n == n || throw(DimensionMismatch("pairs.n=$(pairs.n) but X has n=$n points"))
 
-    Xp, center, xmin, xmax, basis, proj = _preprocess(Xm, m.apply_pca, m.n_components)
+    Xp, pre = _preprocess(Xm, m.apply_pca, m.n_components)
     _, dist, tree = _knn(Xp, 6)
     σ = _sigma(dist)
 
     # Counts come from `pairs`, so the model matches what was optimized.
     return PaCMAPGraph(
-        D, n, size(pairs.neighbors, 1), size(pairs.mn, 1), size(pairs.fp, 1), Xp, center,
-        T(xmin), T(xmax), basis, proj, tree, σ, pairs.neighbors, pairs
+        D, n, size(pairs.neighbors, 1), size(pairs.mn, 1), size(pairs.fp, 1), Xp, pre,
+        tree, σ, pairs.neighbors, pairs
     )
 end

@@ -22,7 +22,7 @@ include(joinpath(@__DIR__, "support", "pacmap_python_parity_rng.jl"))
     X = permutedims(Float32.(X_full[1:N, :]))    # 3×300
 
     @testset "sample_pairs — shapes and basic invariants" begin
-        Xp, = _preprocess(X, true, 2)
+        Xp, _ = _preprocess(X, true, 2)
         Random.seed!(20260525)
         pairs = sample_pairs(Xp, 10, 5, 20)
 
@@ -43,7 +43,7 @@ include(joinpath(@__DIR__, "support", "pacmap_python_parity_rng.jl"))
     @testset "shipped samplers bit-exact against the Python fixtures" begin
         # Fixtures: pacmap 0.9.1, random_state=20260525 (fixtures/README.md). The shipped
         # samplers run with the reference's per-slot reseeding (support file).
-        Xp, = _preprocess(X, true, 2)
+        Xp, _ = _preprocess(X, true, 2)
         idx, dist, _ = ManifoldApproximations._knn(Xp, 10 + 50)
         σ = ManifoldApproximations._sigma(dist)
         neighbors = _sample_neighbor_pairs(idx, dist, σ, 10)    # deterministic, no RNG at all
@@ -77,7 +77,7 @@ include(joinpath(@__DIR__, "support", "pacmap_python_parity_rng.jl"))
     end
 
     @testset "neighbor-pair overlap vs. reference (one-sided: Julia is exact, reference is approximate)" begin
-        Xp, = _preprocess(X, true, 2)
+        Xp, _ = _preprocess(X, true, 2)
         Random.seed!(1)
         pairs = sample_pairs(Xp, 10, 5, 20)
 

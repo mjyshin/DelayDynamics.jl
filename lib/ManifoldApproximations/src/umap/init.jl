@@ -70,23 +70,28 @@ function _pca_layout(X::Matrix, dim::Int)
     return Diagonal(F.S[1:dim]) * F.Vt[1:dim, :]
 end
 
-# The random part of the start: noise on a deterministic layout, or a random layout; then
-# each dimension is scaled to [0, 10], as the reference does for every start.
+# The random part of the start: noise on a deterministic layout, a given layout, or a random
+# one; then each dimension is scaled to [0, 10], as the reference does for every start.
 function _umap_start(m::UMAP, g::UMAPGraph{T}, rng::AbstractRNG) where {T}
-    d, n = m.n_components, size(g.X, 2)
-    Y = if !isnothing(g.layout)
-        expansion = 10 / maximum(abs, g.layout)
-        T.(g.layout .* expansion) .+ T.(1.0e-4 .* randn(rng, d, n))
-    elseif m.init isa GivenInit
-        size(m.init.Y0) == (d, n) || throw(DimensionMismatch(
-            "GivenInit's Y0 has size $(size(m.init.Y0)), expected $((d, n))"))
-        T.(m.init.Y0)
-    else    # RandomInit, or the fallback for a disconnected graph
-        T.(20 .* rand(rng, d, n) .- 10)
-    end
-    for r in 1:d
+    Y = _start_layout(m.init, g, m.n_components, rng)
+    for r in axes(Y, 1)
         lo, hi = extrema(view(Y, r, :))
         hi > lo && (Y[r, :] .= T(10) .* (view(Y, r, :) .- lo) ./ (hi - lo))
     end
     return Y
+end
+
+function _start_layout(init::GivenInit, g::UMAPGraph{T}, d::Int, ::AbstractRNG) where {T}
+    n = size(g.X, 2)
+    size(init.Y0) == (d, n) || throw(DimensionMismatch(
+        "GivenInit's Y0 has size $(size(init.Y0)), expected $((d, n))"))
+    return T.(init.Y0)
+end
+# Spectral or PCA: noise on the layout of `prepare`. Random, or a disconnected graph's
+# fallback (no layout): uniform in [-10, 10].
+function _start_layout(::AbstractInit, g::UMAPGraph{T}, d::Int, rng::AbstractRNG) where {T}
+    n = size(g.X, 2)
+    isnothing(g.layout) && return T.(20 .* rand(rng, d, n) .- 10)
+    expansion = 10 / maximum(abs, g.layout)
+    return T.(g.layout .* expansion) .+ T.(1.0e-4 .* randn(rng, d, n))
 end

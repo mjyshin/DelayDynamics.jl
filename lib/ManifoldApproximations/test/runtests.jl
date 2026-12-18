@@ -9,7 +9,7 @@ const FILES = [
     "pacmap/test_optimizer_parity.jl", "pacmap/test_pairs_parity.jl",
     "pacmap/test_localmap.jl",
     "umap/test_graph_parity.jl", "umap/test_sgd_parity.jl", "umap/test_fit.jl",
-    "test_nadaraya_watson.jl",
+    "test_nadaraya_watson.jl", "test_inference.jl",
     "consensus/test_procrustes.jl", "consensus/test_geometric_median.jl",
     "consensus/test_consensus.jl",
     "test_quality.jl"]

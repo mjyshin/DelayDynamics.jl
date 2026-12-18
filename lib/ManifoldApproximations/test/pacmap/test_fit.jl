@@ -206,7 +206,7 @@ using Test
         Xwide = randn(Float32, 150, 60)
         model = fit(
             PaCMAP, Xwide; n_components = 2, apply_pca = false, num_iters = (0, 0, 0))
-        @test model.prepared.basis !== nothing    # Branch B fired despite D=150>100
+        @test model.prepared.preprocess isa ManifoldApproximations._MinMaxScaling    # Branch B, D=150
         @test size(model.prepared.Xp, 1) == 150    # data kept at full ambient dimensionality
         @test all(isfinite, model.Y)
     end

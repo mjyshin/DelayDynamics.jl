@@ -66,8 +66,9 @@ _pairs_kn(name, n, k) = reshape(Int32.(_lref(name, Int)[:, 2] .+ 1), k, n)
         for (n3, changed) in ((10, false), (11, true))
             pairs = PaCMAPPairs(nbrs, mn, copy(fp), N)
             Y = permutedims(snaps[1:N, :])
-            _pacmap_run!(Y, pairs, 2, N, 1.0, (100, 100, n3), nothing;
-                threshold = 10.0, rng = NumpyLegacyMT19937(1))
+            m = LocalMAP(; n_components = 2, lr = 1.0, num_iters = (100, 100, n3),
+                low_dist_thres = 10.0)
+            _pacmap_run!(m, Y, pairs, nothing, NumpyLegacyMT19937(1))
             @test (pairs.fp != fp) == changed
         end
     end
@@ -76,9 +77,10 @@ _pairs_kn(name, n, k) = reshape(Int32.(_lref(name, Int)[:, 2] .+ 1), k, n)
         Y = permutedims(_lref("localmap_start_ref.csv", Float32))
         @test Y == permutedims(snaps[1:N, :])
         ref = _lref("localmap_snapshots_ref.csv", Float32)
-        _, iters, got = _pacmap_run!(Y, PaCMAPPairs(nbrs, mn, copy(fp), N), 2, N, 1.0,
-            (100, 100, 11), [200, 201, 210, 211];
-            threshold = 10.0, rng = NumpyLegacyMT19937(1))
+        m = LocalMAP(; n_components = 2, lr = 1.0, num_iters = (100, 100, 11),
+            low_dist_thres = 10.0)
+        _, iters, got = _pacmap_run!(m, Y, PaCMAPPairs(nbrs, mn, copy(fp), N),
+            [200, 201, 210, 211], NumpyLegacyMT19937(1))
         @test iters == [200, 201, 210, 211]
         # Adam is checked to a tolerance, as in test_optimizer_parity.jl (1e-3; the error is
         # 3e-4 here). The scaled neighbor gradient then amplifies differences: a 1e-6 change

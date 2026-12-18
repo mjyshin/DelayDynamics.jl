@@ -3,9 +3,7 @@
 # Replay `_preprocess` with the STORED training artifacts, in the same step order: new points
 # land in the space of `g.tree`.
 function _replay_preprocess(g::PaCMAPGraph{T}, X_new::AbstractMatrix{<:Real}) where {T}
-    Xn = T.(X_new)
-    return isnothing(g.proj) ? (Xn .- g.xmin) ./ g.xmax .- g.center :
-           g.proj * (Xn .- g.center)
+    return _replay(g.preprocess, T.(X_new))
 end
 
 # Embed new points by optimization, as the reference's `transform` does: neighbor pairs to

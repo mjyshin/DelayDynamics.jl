@@ -177,13 +177,11 @@ function Base.show(io::IO, m::LocalMAP)
 end
 
 # The last-phase adjustment: `nothing` for PaCMAP, the distance threshold for LocalMAP.
-_local_threshold(::PaCMAP) = nothing
-_local_threshold(m::LocalMAP) = m.low_dist_thres
 
 ## The prepared graph ##
 
 """
-    PaCMAPGraph{T, K}
+    PaCMAPGraph{T, P, K}
 
 The result of [`prepare`](@ref)`(::AbstractPaCMAP, X)`: everything a PaCMAP fit computes
 before it reads random numbers. All members of a [`Consensus`](@ref) share it.
@@ -192,28 +190,22 @@ before it reads random numbers. All members of a [`Consensus`](@ref) share it.
 - `D`, `n`: raw input dimension and number of points.
 - `n_neighbors`, `n_MN`, `n_FP`: the resolved pair counts.
 - `Xp`: the preprocessed training data (`min(100, D) × n` on the `D > 100` branch).
-- `center`, `xmin`, `xmax`: preprocessing values for new points (`xmin`/`xmax` unused if
-  `D > 100`).
-- `basis`: the PCA init basis (`n_components × D`), or `nothing` on the `D > 100` branch.
-- `proj`: the SVD projection (`size(Xp, 1) × D`) on the `D > 100` branch, or `nothing`.
+- `preprocess`: what `predict` replays on new points and the PCA start reads: min–max
+  scaling with the PCA basis, or (`D > 100`) centering with the SVD projection.
 - `tree`: the k-NN tree over `Xp`, for `predict`.
 - `σ`: per-point distance scale, the mean distance to the 4th–6th nearest neighbors.
 - `neighbors`: the `n_neighbors × n` neighbor pairs.
 - `pairs`: a fixed [`PaCMAPPairs`](@ref) graph (the `pairs=` path), or `nothing`, in which
   case [`embed`](@ref) samples the mid-near and further pairs.
 """
-struct PaCMAPGraph{T <: AbstractFloat, K}
+struct PaCMAPGraph{T <: AbstractFloat, P, K}
     D::Int
     n::Int
     n_neighbors::Int
     n_MN::Int
     n_FP::Int
     Xp::Matrix{T}
-    center::Vector{T}
-    xmin::T
-    xmax::T
-    basis::Union{Nothing, Matrix{T}}
-    proj::Union{Nothing, Matrix{T}}
+    preprocess::P
     tree::K
     σ::Vector{T}
     neighbors::Matrix{Int32}

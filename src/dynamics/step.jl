@@ -26,7 +26,7 @@ before "now": the `k`-th per-lag GP was trained on pairs
 from `s = now - (dt[k]-1)`.
 
 Shared by every step function that reads lagged history
-(`data_step!`/`phase_step!`).
+(`window_step!`/`phase_step!`).
 """
 _lag_columns(n::Int, dt::AbstractVector{Int}) = n .- dt .+ 1
 
@@ -115,33 +115,74 @@ end
 ## Step functions ##
 
 """
-    data_step!(du, u, p, t)
+    window_step!(du, u, p, t)
 
-In-place discrete-time step for a data-space [`Dynamics`](@ref). Shifts the rolling
-`Y_buf`/`Z_buf` left and writes the new `y′` / `z′` to the last column of each. The new
-input column is the encoded phase point, below the standardized extended rows of an
+In-place step of a rollout that carries a data window `Y_buf`: a data-space
+[`Dynamics`](@ref), or a phase-space one with `filter_phase = true`. It samples the next
+data point ([`_sample_data`](@ref)), shifts it into `Y_buf`, encodes the newest window,
+and shifts that phase point into `Z_buf`, below the standardized extended rows of an
 [`ExtendedInput`](@ref).
 """
-function data_step!(du, u, p, t)
-    prop = p.dynamics.propagator.core   # samples in u, as the buffers hold
+function window_step!(du, u, p, t)
+    idxs, y_sv = _sample_data(p.dynamics, u, p, t)
+    _shift_write_y!(du, u, p, t, idxs, y_sv)
+    _drop_known!(p.cache.predictive, p.Yt, t, idxs)
     enc = p.dynamics.embedding.encoder
-    dt = _dt(prop)
+    w = delay_window(enc.d, enc.τ)
+    Yw = view(du.Y_buf, :, (size(du.Y_buf, 2) - w + 1):size(du.Y_buf, 2))
+    _encode_step!(p.cache, enc, _input(p.dynamics.propagator.core), Yw)
+    _shift_write_z!(du, u, p.cache.z_step)
+    return du
+end
 
+"""
+    _sample_data(dyn, u, p, t) -> (idxs, y_sv)
+
+The next data point of a [`window_step!`](@ref): the rows `idxs` it samples and their
+draw `y_sv`, in `u`. A data propagator samples them from the data window; a phase
+propagator proposes the next phase point, and the decoder samples them there.
+"""
+function _sample_data(dyn::_DataDynamics, u, p, t)
+    prop = dyn.propagator.core   # samples in u, as the buffers hold
+    dt = _dt(prop)
     # Past Y/Z at the propagator's lags; ColVecs wraps the views without copying
     Y_past = ColVecs(view(u.Y_buf, :, _lag_columns(size(u.Y_buf, 2), dt)))
     Z_past = ColVecs(view(u.Z_buf, :, _lag_columns(size(u.Z_buf, 2), dt)))
+    fp = _pin(prop, Z_past, _aggregator(p))
+    _record_predictive!(p.cache.predictive, fp, Y_past)
+    return idxs_predicted(prop), _rand_point(p.rng, fp, Y_past)
+end
+function _sample_data(dyn::_PhaseDynamics, u, p, t)
+    return idxs_predicted(dyn.decoder),
+    _decode_sample(dyn.decoder, _propose_phase(dyn, u, p, t), p)
+end
 
-    fp = prop(Z_past)
-    _record_predictive!(p.cache.predictive, fp, Y_past, _aggregator(p))
-    y_sv = _rand_point(p.rng, fp, Y_past; aggregator = _aggregator(p))
-    _shift_write_y!(du, u, p, t, idxs_predicted(prop), y_sv)
-    _drop_known!(p.cache.predictive, p.Yt, t, idxs_predicted(prop))
+# The next phase point from the phase propagator; Seasonal clock coordinates are computed,
+# not proposed
+function _propose_phase(dyn, u, p, t)
+    prop = dyn.propagator.core
+    Z_past = ColVecs(view(u.Z_buf, :, _lag_columns(size(u.Z_buf, 2), _dt(prop))))
+    z_prop = _rand_point(p.rng, _pin(prop, Z_past, _aggregator(p)))
+    isempty(p.clock) || (z_prop = _with_clock(z_prop, u, p, t))
+    return z_prop
+end
 
-    w = delay_window(enc.d, enc.τ)
-    Yw = view(du.Y_buf, :, (size(du.Y_buf, 2) - w + 1):size(du.Y_buf, 2))
-    _encode_step!(p.cache, enc, _input(prop), Yw)
-    _shift_write_z!(du, u, p.cache.z_step)
-    return du
+# A draw of the decoded rows at `z_prop`. A NaN proposal (no usable lag) is not decoded:
+# its rows come out NaN, and the step's checks report them.
+function _decode_sample(dec, z_prop, p)
+    if any(isnan, z_prop)
+        _record_predictive!(p.cache.predictive, nothing)
+        return fill(eltype(z_prop)(NaN), length(idxs_predicted(dec)))
+    end
+    fd = dec(z_prop)
+    _record_predictive!(p.cache.predictive, fd)
+    return _rand_point(p.rng, fd)
+end
+
+# The step function of a rollout: `phase_step!` only for an unfiltered phase-space rollout.
+# The one selector of `DiscreteProblem` and `DynamicalSystem` steps.
+function _step_function(dyn::Dynamics, filter_phase::Bool)
+    return dyn.decoder === nothing || filter_phase ? window_step! : phase_step!
 end
 
 # Encode the newest window `Yw` into `cache.z_step`, the propagator's next input column
@@ -159,72 +200,28 @@ end
 """
     phase_step!(du, u, p, t)
 
-In-place step for a phase-space [`Dynamics`](@ref). Proposes the next phase point via the
-phase propagator, and decodes it into (a subset of) the ambient data.
-
-If `p.filter_phase` is `false`, the proposal is committed directly, and
-decoding is a decoupled side-computation done only to report `y` (`u`/`du`
-carry `Z_buf`+`y_last`). If `true` (the default), the decoded value is
-written into `Y_buf` and the re-encoded window is committed instead — the
-proposal itself is discarded (`u`/`du` carry `Z_buf`+`Y_buf`, re-encoding
-via the shared `_shift_write_y!`/`_shift_write_z!` helpers, as in
-[`data_step!`](@ref)). The state shape is fixed, together with
-`filter_phase`, at `DynamicalSystem`/`DiscreteProblem` construction time.
+In-place step of an unfiltered (`filter_phase = false`) phase-space [`Dynamics`](@ref).
+The phase propagator's proposal is committed to `Z_buf` as is; the decoder's draw at it
+only reports `y` (`u` carries `Z_buf` and `y_last`, not a data window). The filtered step,
+which decodes and then re-encodes, is [`window_step!`](@ref).
 """
 function phase_step!(du, u, p, t)
-    prop = p.dynamics.propagator.core   # the fitted core, as data_step! uses
     dec = p.dynamics.decoder
-    dt = _dt(prop)
-
-    n_z = size(u.Z_buf, 2)
-    j_z = _lag_columns(n_z, dt)
-    Z_past = ColVecs(view(u.Z_buf, :, j_z))
-
-    # Propose the next phase point; Seasonal clock coordinates are computed, not proposed.
-    z_prop = _rand_point(p.rng, prop(Z_past); aggregator = _aggregator(p))
-    if !isempty(p.clock)
-        z_prop = _with_clock(z_prop, u, p, t)
+    z_prop = _propose_phase(p.dynamics, u, p, t)
+    y_sv = _decode_sample(dec, z_prop, p)
+    # `yt` here only resets Seasonal clocks, so nothing rescues a NaN z_prop
+    _check_informative(z_prop, t, _dt(p.dynamics.propagator))
+    @views du.Z_buf[:, 1:(end - 1)] .= u.Z_buf[:, 2:end]
+    du.Z_buf[(end - length(z_prop) + 1):end, end] .= z_prop
+    idxs = _idxs_reported(p.dynamics)
+    for (j, v) in enumerate(idxs_predicted(dec))
+        du.y_last[searchsortedfirst(idxs, v)] = y_sv[j]
     end
-
-    # A NaN proposal (no usable lag) is not decoded; the checks below report its NaN rows
-    y_sv = if any(isnan, z_prop)
-        _record_predictive!(p.cache.predictive, nothing)
-        fill(eltype(z_prop)(NaN), length(idxs_predicted(dec)))
-    else
-        fd = dec(z_prop)
-        _record_predictive!(p.cache.predictive, fd)
-        _rand_point(p.rng, fd)
+    for (i, inc) in p.clock
+        du.y_last[searchsortedfirst(idxs, i)] = _next_clock(u, p, t, i, inc)
     end
-
-    if p.filter_phase
-        enc = p.dynamics.embedding.encoder
-        cache = p.cache
-
-        _shift_write_y!(du, u, p, t, idxs_predicted(dec), y_sv)
-        _drop_known!(p.cache.predictive, p.Yt, t, idxs_predicted(dec))
-
-        # Re-encode the corrected window into the phase point that gets committed.
-        w = delay_window(enc.d, enc.τ)
-        Yw = view(du.Y_buf, :, (size(du.Y_buf, 2) - w + 1):size(du.Y_buf, 2))
-        _encode_step!(cache, enc, _input(prop), Yw)
-
-        _shift_write_z!(du, u, cache.z_step)
-    else
-        # `yt` here only resets Seasonal clocks, so nothing rescues a NaN z_prop
-        _check_informative(z_prop, t, dt)
-        @views du.Z_buf[:, 1:(end - 1)] .= u.Z_buf[:, 2:end]
-        du.Z_buf[(end - length(z_prop) + 1):end, end] .= z_prop
-        idxs = _idxs_reported(p.dynamics)
-        for (j, v) in enumerate(idxs_predicted(dec))
-            du.y_last[searchsortedfirst(idxs, v)] = y_sv[j]
-        end
-        for (i, inc) in p.clock
-            du.y_last[searchsortedfirst(idxs, i)] = _next_clock(u, p, t, i, inc)
-        end
-        _bound!(du.y_last, _transform(p.dynamics), idxs)
-        _extend_last!(du, p.dynamics, _input(prop))
-    end
-
+    _bound!(du.y_last, _transform(p.dynamics), idxs)
+    _extend_last!(du, p.dynamics, _input(p.dynamics.propagator))
     return du
 end
 
@@ -339,10 +336,11 @@ end
 ## Predictive recording (`trajectory(…; save_predictive = true)`) ##
 
 _record_predictive!(::Nothing, args...) = nothing
-function _record_predictive!(buf::NTuple{2, Matrix}, fp, y, agg)
+function _record_predictive!(buf::NTuple{2, Matrix}, fp::FinitePropagator, y)
     prop = fp.propagator
     _write_predictive!(buf,
-        _predictive_normals(prop, fp.Z, _history(prop, _output(prop), y, "rand"), agg))
+        _predictive_normals(prop, fp.Z, _history(prop, _output(prop), y, "rand"),
+            fp.aggregator))
 end
 function _record_predictive!(buf::NTuple{2, Matrix}, fd)
     _write_predictive!(buf, _predictive_normals(fd))

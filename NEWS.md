@@ -20,6 +20,9 @@
 - Set it with `Propagator(; aggregator = MomentMatching())`. On a trained propagator,
   `ConstructionBase.setproperties(prop; aggregator)` (or `Accessors.@set`) changes it
   without a refit.
+- Only a trained `Propagator` is callable: `prop(z)` pins it at `z` with its aggregator.
+  The internal cores (`JointPropagator` and the lag blocks) are no longer callable, and
+  `FinitePropagator(core, z, aggregator)` needs the aggregator.
 - `solve(prob, aggregator)`, `solve(ensemble_prob, aggregator, ensemble)` and the
   `aggregator` keyword of `DynamicalSystem` are deprecated.
 

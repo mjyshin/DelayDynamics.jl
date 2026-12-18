@@ -70,8 +70,8 @@ const DD = DelayDynamics
     @testset "paths that skip the constructor check still throw" begin
         p = DD.make_step_params(dyn; root_seed = UInt64(1))   # no yt
         u = DD.build_initial_state(dyn, Matrix(DD._to_colmajor(y)))
-        @test_throws "at step 1, ambient row(s) [2]" DD.data_step!(copy(u), u, p, 1)
-        @test_throws "at step 0, ambient row(s) [2]" DD.data_step!(copy(u), u, p, 0)
+        @test_throws "at step 1, ambient row(s) [2]" DD.window_step!(copy(u), u, p, 1)
+        @test_throws "at step 0, ambient row(s) [2]" DD.window_step!(copy(u), u, p, 0)
     end
 
     @testset "solve(prob) with a prepared yt does not warn" begin

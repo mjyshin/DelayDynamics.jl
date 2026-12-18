@@ -444,9 +444,9 @@ end
     FinitePropagator{T, P, A}
 
 A propagator pinned at the input history `Z` (`indim × K`, one column per lag), the
-analogue of AbstractGPs' `FiniteGP`. Created by calling a propagator: `prop(Z)`.
-`aggregator` is the default of the `aggregator` keyword of `rand`/`mean`/`var`: the
-propagator's own.
+analogue of AbstractGPs' `FiniteGP`. Created by calling a trained [`Propagator`](@ref):
+`prop(Z)`. `aggregator` is the propagator's, and the default of the `aggregator` keyword
+of `rand`/`mean`/`var`.
 
 !!! warning
     A NaN lag in `Z` (from missing data) is dropped from `mean`/`var`/`rand`'s
@@ -462,7 +462,7 @@ struct FinitePropagator{T, P <: AbstractPropagator{T}, A <: AbstractAggregator}
     aggregator::A
 
     function FinitePropagator(prop::P, Z::AbstractMatrix{<:Real},
-            aggregator::A = Mixture()) where {
+            aggregator::A) where {
             T, P <: AbstractPropagator{T}, A <: AbstractAggregator}
         size(Z) == (indim(prop), length(_dt(prop))) || throw(DimensionMismatch(
             "Z has size $(size(Z)) but the propagator expects " *
@@ -479,28 +479,25 @@ MultivariateStats.outdim(fp::FinitePropagator) = outdim(fp.propagator)
 
 ## Callable: propagator → finite type ##
 
-function (prop::AbstractPropagator)(z::_Input)
+# Pin the fitted core `core` at the input history `z`, with the aggregator `agg`
+function _pin(core::AbstractPropagator, z::_Input, agg::AbstractAggregator)
     Z = _to_colmajor(z)
-    size(Z, 1) == indim(prop) || throw(DimensionMismatch(
-        "z is $(size(Z, 1))-dimensional but the propagator expects $(indim(prop))"))
-    size(Z, 2) == length(_dt(prop)) || throw(DimensionMismatch(
-        "z has $(size(Z, 2)) columns but the propagator has $(length(_dt(prop))) lags"))
-    return FinitePropagator(prop, Z)
+    size(Z, 1) == indim(core) || throw(DimensionMismatch(
+        "z is $(size(Z, 1))-dimensional but the propagator expects $(indim(core))"))
+    size(Z, 2) == length(_dt(core)) || throw(DimensionMismatch(
+        "z has $(size(Z, 2)) columns but the propagator has $(length(_dt(core))) lags"))
+    return FinitePropagator(core, Z, agg)
 end
 
 # `z` is an already-encoded point: a missing-data gap already arrives as `NaN`
-function (prop::AbstractPropagator{T})(z::AbstractVector{<:Real}) where {T}
-    length(z) == indim(prop) || throw(DimensionMismatch(
-        "z has length $(length(z)) but the propagator expects $(indim(prop))"))
-    return FinitePropagator(prop, repeat(convert(Vector{T}, z), 1, length(_dt(prop))))
+function _pin(core::AbstractPropagator{T}, z::AbstractVector{<:Real},
+        agg::AbstractAggregator) where {T}
+    length(z) == indim(core) || throw(DimensionMismatch(
+        "z has length $(length(z)) but the propagator expects $(indim(core))"))
+    return FinitePropagator(core, repeat(convert(Vector{T}, z), 1, length(_dt(core))), agg)
 end
 
-# A trained `Propagator` pins its core, with its aggregator as the default
-function (prop::Propagator)(z::_Input)
-    fp = _trained_core(prop, "calling a Propagator")(z)
-    return FinitePropagator(fp.propagator, fp.Z, prop.aggregator)
-end
-function (prop::Propagator)(z::AbstractVector{<:Real})
-    fp = _trained_core(prop, "calling a Propagator")(z)
-    return FinitePropagator(fp.propagator, fp.Z, prop.aggregator)
+# A trained `Propagator` pins its core, with its own aggregator
+function (prop::Propagator)(z::Union{_Input, AbstractVector{<:Real}})
+    return _pin(_trained_core(prop, "calling a Propagator"), z, prop.aggregator)
 end

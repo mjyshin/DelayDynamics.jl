@@ -62,7 +62,7 @@ using Test
         @test size(prop.core.delta) == (2, 3, 1)
 
         y0 = StateSpaceSet(y_raw[:, end]')
-        for fp in (prop(z_raw[:, end]), prop.core.delta(z_raw[:, end]))
+        for fp in (prop(z_raw[:, end]), DelayDynamics._pin(prop.core.delta, z_raw[:, end], Mixture()))
             y_next = rand(fp, y0)
             @test all(isfinite, y_next[1])
             @test all(isfinite, mean(fp, y0)[1])
@@ -151,14 +151,15 @@ using Test
         @test isempty(prop.core.value.predictor.idxs_independent)
         @test isempty(prop.core.delta.predictor.idxs_independent)
 
-        for fp in (prop(z_raw[:, end]), prop.core.value(z_raw[:, end]),
-            prop.core.delta(z_raw[:, end]))
+        for fp in (prop(z_raw[:, end]),
+            DelayDynamics._pin(prop.core.value, z_raw[:, end], Mixture()),
+            DelayDynamics._pin(prop.core.delta, z_raw[:, end], Mixture()))
             @test size(fp) == (2, 2, 1)
             z_next = rand(fp)
             @test dimension(z_next) == 2
             @test all(isfinite, z_next[1])
         end
-        fv = prop.core.value(z_raw[:, end])
+        fv = DelayDynamics._pin(prop.core.value, z_raw[:, end], Mixture())
         @test all(isfinite, mean(fv)[1])
         @test all(var(fv)[1] .> 0)
     end

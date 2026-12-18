@@ -218,8 +218,7 @@ function SciMLBase.DiscreteProblem(
     root_seed = rand(rng, UInt64)
     p = make_step_params(
         dyn; Yt = yt_prepared, filter_phase = filter_phase, root_seed = root_seed, ic = ic)
-    step_fn = dyn.decoder === nothing ? data_step! : phase_step!
-    return DiscreteProblem(step_fn, u0, tspan, p)
+    return DiscreteProblem(_step_function(dyn, filter_phase), u0, tspan, p)
 end
 
 # Single Int tspan: treated as horizon `0:tspan`

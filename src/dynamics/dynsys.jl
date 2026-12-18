@@ -407,8 +407,9 @@ end
 
 Advance every currently-active sample by one discrete tick.
 """
-_apply_step!(du, u, p, t, ::_DataDynamics) = data_step!(du, u, p, t)
-_apply_step!(du, u, p, t, ::_PhaseDynamics) = phase_step!(du, u, p, t)
+function _apply_step!(du, u, p, t, dyn::Dynamics)
+    return _step_function(dyn, p.filter_phase)(du, u, p, t)
+end
 
 # Batched over trajectories: a recording pass (on rng copies) collects every `(gp, z)`,
 # `_fill_point_table!` predicts them in one call per GP, and the real pass draws from the
@@ -866,14 +867,14 @@ end
 ## Predictive recording ##
 
 # The data rows a step records a predictive for, and the most components it records
-function _predictive_layout(dyn::_DataDynamics, aggregator)
+function _predictive_layout(dyn::_DataDynamics)
     prop = dyn.propagator.core
-    return idxs_predicted(prop), _n_components(prop, aggregator)
+    return idxs_predicted(prop), _n_components(prop, _aggregator(dyn))
 end
-_predictive_layout(dyn::_PhaseDynamics, aggregator) = (idxs_predicted(dyn.decoder), 1)
+_predictive_layout(dyn::_PhaseDynamics) = (idxs_predicted(dyn.decoder), 1)
 
 function _enable_predictive!(sys::DelayDynamicalSystem)
-    rows, C = _predictive_layout(sys.f, _aggregator(sys.f))
+    rows, C = _predictive_layout(sys.f)
     F = eltype_of(sys.f)
     for p in sys.p
         p.cache.predictive = (fill(F(NaN), length(rows), C), fill(F(NaN), length(rows), C))
@@ -900,7 +901,7 @@ end
 # `y_rows`: the data rows of the solution's `y`
 _predictive(::Nothing, ::DelayDynamicalSystem, ::Vector{Int}) = nothing
 function _predictive(arrays, sys::DelayDynamicalSystem, y_rows::Vector{Int})
-    rows = first(_predictive_layout(sys.f, _aggregator(sys.f)))
+    rows = first(_predictive_layout(sys.f))
     _Predictive(arrays..., [findfirst(==(r), y_rows) for r in rows], collect(rows),
         _transform(sys.f))
 end

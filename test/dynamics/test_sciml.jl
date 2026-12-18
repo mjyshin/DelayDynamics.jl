@@ -82,6 +82,8 @@ end
         prop_mm = DelayDynamics.setproperties(prop; aggregator = MomentMatching())
         @test prop_mm.core === prop.core
         @test prop_mm(dyn.embedding.z[end]).aggregator == MomentMatching()
+        z_mat = ColVecs(reshape(Vector(dyn.embedding.z[end]), :, 1))
+        @test prop_mm(z_mat).aggregator == MomentMatching()
         dyn_mm = Dynamics(emb, prop_mm)
         prob_mm = DiscreteProblem(dyn_mm, y, 4)
         sol_mm = solve(prob_mm; rng = Xoshiro(2))
@@ -116,7 +118,7 @@ end
         sys = DynamicalSystem(dyn_mm, y)
         p, u = sys.p[1], sys.u[1]
         @test @inferred(DelayDynamics._aggregator(p)) == MomentMatching()
-        @inferred DelayDynamics.data_step!(deepcopy(u), u, p, 0)
+        @inferred DelayDynamics.window_step!(deepcopy(u), u, p, 0)
     end
 end
 
@@ -299,7 +301,8 @@ end
             sys = filter_phase ? DynamicalSystem(dyn, y) :
                   DynamicalSystem(dyn; z0 = dyn.embedding.z[end:end], filter_phase)
             p, u = sys.p[1], sys.u[1]
-            @inferred DelayDynamics.phase_step!(deepcopy(u), u, p, 0)
+            @inferred DelayDynamics._step_function(dyn, filter_phase)(deepcopy(u), u, p, 0)
+            @inferred DelayDynamics._apply_step!(deepcopy(u), u, p, 0, dyn)
         end
     end
 

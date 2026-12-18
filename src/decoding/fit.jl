@@ -101,7 +101,9 @@ function Decoder(
         g_tol::Union{Nothing, Real} = nothing,
         show_trace::Bool = false
 )
+    _check_trained(embedding, "Decoder")
     _check_inherited_transform(transform, "Decoder")
+    _check_y_length(embedding, y)
     gp_kw = _gp_kw(;
         init_params, kernel, jitter, max_jitter, optimizer, autodiff, iterations, g_tol, show_trace)
     enc = embedding.encoder

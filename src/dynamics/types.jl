@@ -56,6 +56,10 @@ end
 function Dynamics(embedding::Embedding, propagator::AbstractPropagator)
     Dynamics(embedding, propagator, nothing)
 end
+function Dynamics(embedding::Embedding{Nothing}, propagator::AbstractPropagator,
+        decoder::Union{Nothing, AbstractDecoder})
+    _check_trained(embedding, "Dynamics")
+end
 
 const _DataDynamics{F} = Dynamics{F, <:Any, <:Any, Nothing}
 const _PhaseDynamics{F} = Dynamics{F, <:Any, <:Any, <:AbstractDecoder}
@@ -77,6 +81,7 @@ end
 Base.size(dyn::Dynamics, i::Int) = size(dyn)[i]
 
 function _check_parts(embedding::Embedding, propagator, ::Nothing)
+    _check_trained(embedding, "Dynamics")
     _output(propagator) isa DataOutput || throw(ArgumentError(
         "a phase propagator needs a decoder: use Dynamics(embedding, propagator, decoder)"))
     all(idxs_predicted(propagator) .≤ indim(embedding.encoder)) || throw(ArgumentError(
@@ -89,6 +94,7 @@ function _check_parts(embedding::Embedding, propagator, ::Nothing)
 end
 
 function _check_parts(embedding::Embedding, propagator, decoder::AbstractDecoder)
+    _check_trained(embedding, "Dynamics")
     enc = embedding.encoder
     _output(propagator) isa PhaseOutput || throw(ArgumentError(
         "a data propagator takes no decoder: use Dynamics(embedding, propagator)"))
@@ -225,7 +231,7 @@ function Dynamics(
     space isa DataSpace && !isempty(decoder) &&
         throw(ArgumentError(
             "`decoder` applies to `space = PhaseSpace()`; a DataSpace() Dynamics has no decoder"))
-    emb = Embedding(y, d, τ; transform, bound, embedding...)
+    emb = train(Embedding(d; τ, transform, bound, embedding...), y)
     _check_part_values(space, emb, predict, propagator, decoder)
     return _fit_dynamics(space, emb, y, predict, propagator, decoder)
 end

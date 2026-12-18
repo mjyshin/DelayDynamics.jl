@@ -1,23 +1,34 @@
 ## Embedding ##
 
 """
-    Embedding{T<:AbstractFloat, Di, P, E, Z}
+    Embedding(d; τ=1, transform=nothing, bound=nothing, reduce_delay=PCAReducer(),
+              reduce_phase=nothing) -> Embedding
+    train(emb::Embedding, y) -> Embedding
 
-A fitted encoder paired with its phase-space representation
-`z = predict(encoder, y)`.
+An embedding description: the delay `d` and lag `τ`, and the stages of the encoding
+pipeline. It holds no data. [`train`](@ref) fits it to data `y` and returns a trained
+`Embedding` with the same settings, a fitted encoder and its phase-space representation
+`z = predict(encoder, y)`. `train` never changes `emb`.
 
-`z` is a `StateSpaceSet`: index `embedding.z[t]` for an `SVector{P, T}`, or
-`embedding.z[:, j]` for the `j`-th phase coordinate's time series.
+`d` (required) and `τ` each take an `Int` for every variable, one `Int` per variable, or
+`rows => k` pairs, where the rows left out get 1: `d = [1:2 => 2, 4 => 5]` is
+`d = [2, 2, 1, 5]` for 4 variables. A variable with `d = 1` is not delayed. A vector of
+`Int`s as the only argument is always `d`, never data. See [`_fit_embedding`](@ref) for the
+other keywords.
 
-# Type parameters
-- `T`: floating-point element type.
-- `Di`: input (ambient) dimension — `indim(encoder)`.
-- `P`: phase-space dimension — `outdim(encoder)`.
-- `E`, `Z`: the concrete [`Encoder`](@ref) and `StateSpaceSet` types.
+Preferred data inputs for `train`: `StateSpaceSet`, `ColVecs`, `RowVecs`, or
+`AbstractVector{<:AbstractVector}`. A plain `AbstractMatrix` is accepted too (as
+`dims × samples`, with a warning).
 
 # Fields
-- `encoder::Encoder{T}` — the fitted encoder pipeline
-- `z::StateSpaceSet{P, T}` — phase-space embedding (`n′` time samples in `P` dims)
+- `d`, `τ`, `transform`, `bound`, `reduce_delay`, `reduce_phase`: the settings.
+- `encoder`: the fitted [`Encoder`](@ref), or `nothing` before `train`.
+- `z::StateSpaceSet{P, T}`: the phase-space embedding (`n′` time samples in `P` dims),
+  or `nothing` before `train`. Index `emb.z[t]` for an `SVector{P, T}`, or `emb.z[:, j]`
+  for the `j`-th phase coordinate's time series.
+
+The first type parameter is the element type `T` of a trained embedding, and `Nothing`
+for a description.
 
 `plot(emb; idxs, t0, tgrad, talpha)` draws `z` against time or as a 2D/3D phase-space path
 (needs Plots.jl; see `?RecipesBase.apply_recipe`).
@@ -27,52 +38,140 @@ A fitted encoder paired with its phase-space representation
     `reduce_delay`/`reduce_phase` fitting, and comes out as a `NaN` phase coordinate in
     `z` — no out-of-sample extension is attempted on incomplete input.
 """
-struct Embedding{T <: AbstractFloat, Di, P, E <: Encoder{T}, Z <: StateSpaceSet{P, T}}
+struct Embedding{T, E <: Union{Nothing, Encoder}, Z <: Union{Nothing, StateSpaceSet},
+    D, Tau, Tr, B, RD, RP}
+    d::D
+    τ::Tau
+    transform::Tr
+    bound::B
+    reduce_delay::RD
+    reduce_phase::RP
     encoder::E
     z::Z
 
-    function Embedding(
-            encoder::Encoder{T},
-            z::StateSpaceSet{P, T}
-    ) where {T <: AbstractFloat, P}
-        Di = indim(encoder)
-        outdim(encoder) == P || throw(
-            DimensionMismatch(
-            "z has dim $P but outdim(encoder) = $(outdim(encoder))"
-        )
-        )
-        return new{T, Di, P, typeof(encoder), typeof(z)}(encoder, z)
+    # A description: settings only
+    function Embedding(d::D, τ::Tau, transform::Tr, bound::B, reduce_delay::RD,
+            reduce_phase::RP) where {D, Tau, Tr, B, RD, RP}
+        _check_delay_spec(d, "d")
+        _check_delay_spec(τ, "τ")
+        d, τ = _own(d), _own(τ)    # a later change to the caller's vector leaves this as is
+        return new{Nothing, Nothing, Nothing, D, Tau, Tr, B, RD, RP}(
+            d, τ, transform, bound, reduce_delay, reduce_phase, nothing, nothing)
+    end
+
+    # A trained embedding: the settings of `spec`, a fitted encoder and its `z`
+    function Embedding(spec::Embedding{Nothing}, encoder::Encoder{T},
+            z::StateSpaceSet{P, T}) where {T <: AbstractFloat, P}
+        outdim(encoder) == P || throw(DimensionMismatch(
+            "z has dim $P but outdim(encoder) = $(outdim(encoder))"))
+        return new{T, typeof(encoder), typeof(z), typeof(spec.d), typeof(spec.τ),
+            typeof(spec.transform), typeof(spec.bound), typeof(spec.reduce_delay),
+            typeof(spec.reduce_phase)}(spec.d, spec.τ, spec.transform, spec.bound,
+            spec.reduce_delay, spec.reduce_phase, encoder, z)
     end
 end
 
-Base.eltype(::Embedding{T}) where {T} = T
-Base.size(emb::Embedding) = size(emb.encoder)
-Base.size(emb::Embedding, i::Int) = size(emb)[i]
-Base.length(emb::Embedding) = length(emb.z)
+function Embedding(d; τ = 1, transform = nothing, bound = nothing,
+        reduce_delay = PCAReducer(), reduce_phase = nothing)
+    return Embedding(d, τ, transform, bound, reduce_delay, reduce_phase)
+end
 
-## Embedding constructor ##
+# A data input in place of `d` is the old `Embedding(y, d, τ)` without its `d`
+function Embedding(
+        y::Union{AbstractMatrix, StateSpaceSet, ColVecs, RowVecs,
+            AbstractVector{<:AbstractVector}, AbstractVector{<:Union{
+                Missing, AbstractFloat}}};
+        kwargs...)
+    throw(ArgumentError("Embedding(d; …) takes the delay, not data: build " *
+                        "Embedding(d; τ, …), then train(emb, y)"))
+end
+
+_own(x::AbstractVector) = copy(x)
+_own(x) = x
+
+# `d` and `τ`: the checks of `_parse_delay` that need no data, with its messages. The
+# variable count is chosen to fit `x`; `train` checks it against the data.
+function _check_delay_spec(x, name::String)
+    n = if x isa Integer
+        1
+    elseif x isa AbstractVector && !isempty(x) && all(e -> e isa Int, x)
+        length(x)
+    else
+        _, rows = _parse_rowspec(x, Int, name, "value", nothing,
+            "$name takes `rows => value` pairs, not nested rows")
+        rows === nothing ? 1 : max(1, maximum(vcat(rows)))
+    end
+    _parse_delay(x, n, name)
+    return nothing
+end
+
+"""
+    train(emb::Embedding, y) -> Embedding
+
+Fit the embedding description `emb` to data `y` and return a trained [`Embedding`](@ref).
+`emb` is not changed. A trained `emb` is fitted again from its settings.
+"""
+function train(emb::Embedding, y::_Input)
+    return _train_embedding(emb, _to_colmajor(y))
+end
+function train(emb::Embedding, y::AbstractVector{<:Union{Missing, Real}})
+    return _train_embedding(emb, _targets_to_colmajor(y))
+end
+
+function _train_embedding(emb::Embedding, Y::AbstractMatrix)
+    spec = Embedding(emb.d, emb.τ, emb.transform, emb.bound, emb.reduce_delay,
+        emb.reduce_phase)
+    encoder, z = _fit_embedding(Y, emb.d, emb.τ; emb.transform, emb.bound,
+        emb.reduce_delay, emb.reduce_phase)
+    return Embedding(spec, encoder, z)
+end
+
+_istrained(::Embedding{Nothing}) = false
+_istrained(::Embedding) = true
+
+# Every use of an embedding's fitted parts goes through this check
+function _check_trained(emb::Embedding, what::String)
+    _istrained(emb) || throw(ArgumentError(
+        "$what needs a trained Embedding: use train(emb, y) first"))
+    return emb
+end
+
+# `y` for a part fitted on `emb`: the training data (`n + w - 1` samples for a window of `w`)
+# or its last `n`, aligned with `z`. Any other length is a different data set.
+function _check_y_length(emb::Embedding, y)
+    n = length(emb.z)
+    N = y isa AbstractMatrix ? size(y, 2) : length(y)    # a Matrix is dims × samples
+    w = delay_window(emb.encoder.d, emb.encoder.τ)
+    N == n || N == n + w - 1 ||
+        throw(DimensionMismatch(
+            "y has $N samples; the Embedding was trained on $(n + w - 1) (its z has $n). " *
+            "Pass the training data, or its last $n samples"))
+    return nothing
+end
+
+Base.eltype(::Embedding{T}) where {T} = T
+Base.size(emb::Embedding) = size(_check_trained(emb, "size").encoder)
+Base.size(emb::Embedding, i::Int) = size(emb)[i]
+Base.length(emb::Embedding) = length(_check_trained(emb, "length").z)
+
+## Deprecated data constructor ##
 
 """
     Embedding(y, d, τ=1; …) -> Embedding
 
-Fit the encoding pipeline on training data `y` and return an [`Embedding`](@ref).
-
-Preferred inputs: `StateSpaceSet`, `ColVecs`, `RowVecs`, or
-`AbstractVector{<:AbstractVector}`. A plain `AbstractMatrix` is accepted too
-(as `dims × samples`, with a warning).
-
-`d` (required) and `τ` each take an `Int` for every variable, one `Int` per variable, or
-`rows => k` pairs, where the rows left out get 1: `d = [1:2 => 2, 4 => 5]` is
-`d = [2, 2, 1, 5]` for 4 variables. A variable with `d = 1` is not delayed. See
-[`_fit_embedding`](@ref) for the full keyword reference.
+Deprecated: use `train(Embedding(d; τ, …), y)`.
 """
 function Embedding(y::_Input, d::_Delay, τ::_Delay = 1; kwargs...)
-    _fit_embedding(_to_colmajor(y), d, τ; kwargs...)
+    Base.depwarn("Embedding(y, d, τ; …) is deprecated; use train(Embedding(d; τ, …), y)",
+        :Embedding)
+    return train(Embedding(d; τ, kwargs...), y)
 end
 
 function Embedding(
         y::AbstractVector{<:Union{Missing, Real}}, d::_Delay, τ::_Delay = 1; kwargs...)
-    _fit_embedding(_targets_to_colmajor(y), d, τ; kwargs...)
+    Base.depwarn("Embedding(y, d, τ; …) is deprecated; use train(Embedding(d; τ, …), y)",
+        :Embedding)
+    return train(Embedding(d; τ, kwargs...), y)
 end
 
 ## Fitting helpers ##
@@ -655,11 +754,11 @@ end
 
 """
     _fit_embedding(Y, d, τ=1; transform=nothing, bound=nothing,
-                   reduce_delay=PCAReducer(), reduce_phase=nothing) -> Embedding{T}
+                   reduce_delay=PCAReducer(), reduce_phase=nothing) -> (encoder, z)
 
-Fit the encoding pipeline on training data `Y` (`dim_data × N`) and return an
-[`Embedding`](@ref) holding the fitted [`Encoder`](@ref) and its phase-space
-representation `z`.
+Fit the encoding pipeline on training data `Y` (`dim_data × N`) and return the fitted
+[`Encoder`](@ref) and its phase-space representation `z`. [`train`](@ref) calls it for an
+[`Embedding`](@ref).
 
 The pipeline:
 1. `transform` (optional) — the per-variable data transform, `y ↦ f(y / s)`.
@@ -809,10 +908,10 @@ function _fit_embedding(
     dim_phase = size(Z_final, 1)
     enc = Encoder{T}(d_vec, τ_vec, dim_data, dim_phase, a0, s0, r0, s1, r1, s2)
 
-    return Embedding(enc, StateSpaceSet(Matrix{T}(transpose(Z_final))))
+    return enc, StateSpaceSet(Matrix{T}(transpose(Z_final)))
 end
 
-predict(emb::Embedding, y::_Input) = predict(emb.encoder, y)
+predict(emb::Embedding, y::_Input) = predict(_check_trained(emb, "predict").encoder, y)
 function predict(emb::Embedding, y::AbstractVector{<:Union{Missing, Real}})
-    predict(emb.encoder, y)
+    predict(_check_trained(emb, "predict").encoder, y)
 end

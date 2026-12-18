@@ -158,7 +158,9 @@ function Propagator(
         transform = nothing,
         kwargs...
 )
+    _check_trained(embedding, "Propagator")
     _check_inherited_transform(transform, "Propagator")
+    _check_y_length(embedding, y)
     enc = embedding.encoder
     idxs_seasonal = _idxs_seasonal(enc)
     if space isa DataSpace
@@ -179,6 +181,7 @@ function Propagator(
 end
 
 function Propagator(embedding::Embedding; mode::AbstractPropMode = JointMode(), kwargs...)
+    _check_trained(embedding, "Propagator")
     _fit_from_data(PhaseSpace(), embedding.z, nothing; mode, idxs_extended = nothing,
         idxs_known = _clock_phase_coords(embedding.encoder), kwargs...)
 end

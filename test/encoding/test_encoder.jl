@@ -594,17 +594,18 @@ end
 
     @testset "degenerate width-1 reducer guards" begin
         # d=1 is one row: nothing to delay or reduce, and no warning.
-        emb = @test_logs min_level = Logging.Warn Embedding(StateSpaceSet(y2), 1, 1;
-            reduce_delay = PCAReducer(), reduce_phase = nothing)
+        emb = @test_logs min_level = Logging.Warn train(
+            Embedding(1; reduce_delay = PCAReducer(), reduce_phase = nothing),
+            StateSpaceSet(y2))
         @test emb.encoder.reducer_delay isa DelayDynamics.NoStage
         @test emb.encoder.d == ones(Int, n_vars2)
 
         # `reduce_phase` isolating a single undelayed variable pools only 1 row — nothing to
         # reduce.
-        emb2 = @test_logs (:warn, r"reduce_phase") Embedding(
-            StateSpaceSet(y2), [1:2 => d2], 1;
-            reduce_delay = nothing, reduce_phase = [3] =>
-                PCAReducer(pratio = 0.5))
+        emb2 = @test_logs (:warn, r"reduce_phase") train(
+            Embedding([1:2 => d2]; reduce_delay = nothing,
+                reduce_phase = [3] => PCAReducer(pratio = 0.5)),
+            StateSpaceSet(y2))
         @test emb2.encoder.reducer_phase isa DelayDynamics.NoStage
     end
 
@@ -625,40 +626,42 @@ end
                     (!isdefined(a, i) || deepeq(getfield(a, i), getfield(b, i)))
             end
         end
+        # An Embedding keeps `d` and `τ` as given, so compare the fitted encoders
         function same(a, b)
-            @test deepeq(a, b)
+            @test deepeq(a.encoder, b.encoder)
             @test Matrix(predict(a, ys[1:40])) ≈ Matrix(predict(b, ys[1:40]))
         end
         pca = PCAReducer(pratio = 0.9)
 
-        a = quiet(() -> Embedding(ys, [1 => 3, 3 => 3], 1))
-        b = quiet(() -> Embedding(ys, [3, 1, 3], 1))
+        a = quiet(() -> train(Embedding([1 => 3, 3 => 3]), ys))
+        b = quiet(() -> train(Embedding([3, 1, 3]), ys))
         @test a.encoder.d == [3, 1, 3]
         same(a, b)
 
-        same(quiet(() -> Embedding(ys, 2:3 => 3, 1)), quiet(() -> Embedding(ys, [1, 3, 3], 1)))
-        @test quiet(() -> Embedding(ys, 2 => 3, 1)).encoder.d == [1, 3, 1]
-        @test quiet(() -> Embedding(ys, Any[3, 1, 3], 1)).encoder.d == [3, 1, 3]
-        @test_throws ArgumentError Embedding(ys, [true, true, true], 1)
+        same(quiet(() -> train(Embedding(2:3 => 3), ys)),
+            quiet(() -> train(Embedding([1, 3, 3]), ys)))
+        @test quiet(() -> train(Embedding(2 => 3), ys)).encoder.d == [1, 3, 1]
+        @test quiet(() -> train(Embedding(Any[3, 1, 3]), ys)).encoder.d == [3, 1, 3]
+        @test_throws ArgumentError Embedding([true, true, true])
         # τ is 1 wherever d is 1
-        c = quiet(() -> Embedding(ys, [1 => 3, 3 => 4], [1 => 2]))
+        c = quiet(() -> train(Embedding([1 => 3, 3 => 4]; τ = [1 => 2]), ys))
         @test c.encoder.τ == [2, 1, 1]
-        same(c, quiet(() -> Embedding(ys, [3, 1, 4], [2, 7, 1])))
-        same(quiet(() -> Embedding(ys, [1 => 3, 3 => 3], 1; reduce_phase = pca)),
-            quiet(() -> Embedding(ys, [3, 1, 3], 1; reduce_phase = pca)))
-        same(quiet(() -> Embedding(ys, [1 => 3, 3 => 3], 1; reduce_delay = 3)),
-            quiet(() -> Embedding(ys, [3, 1, 3], 1; reduce_delay = [3])))
-        @test_throws "d > 1" Embedding(ys, [3, 1, 3], 1; reduce_delay = 2)
+        same(c, quiet(() -> train(Embedding([3, 1, 4]; τ = [2, 7, 1]), ys)))
+        same(quiet(() -> train(Embedding([1 => 3, 3 => 3]; reduce_phase = pca), ys)),
+            quiet(() -> train(Embedding([3, 1, 3]; reduce_phase = pca), ys)))
+        same(quiet(() -> train(Embedding([1 => 3, 3 => 3]; reduce_delay = 3), ys)),
+            quiet(() -> train(Embedding([3, 1, 3]; reduce_delay = [3]), ys)))
+        @test_throws "d > 1" train(Embedding([3, 1, 3]; reduce_delay = 2), ys)
 
-        @test_throws ArgumentError Embedding(ys, Int[], 1)
-        @test_throws ArgumentError Embedding(ys, [], 1)
-        @test_throws "rows => value" Embedding(ys, [1:2 => 2, 3], 1)
-        @test_throws "1:3" Embedding(ys, [4 => 2], 1)
-        @test_throws "positive" Embedding(ys, 3, [1 => 0])
+        @test_throws ArgumentError Embedding(Int[])
+        @test_throws ArgumentError Embedding([])
+        @test_throws "rows => value" Embedding([1:2 => 2, 3])
+        @test_throws "1:3" train(Embedding([4 => 2]), ys)
+        @test_throws "positive" Embedding(3; τ = [1 => 0])
 
         # All d=1 is no delay stage.
-        c = quiet(() -> Embedding(ys, [1, 1, 1], 1))
-        same(c, Embedding(ys, 1, 1))
+        c = quiet(() -> train(Embedding([1, 1, 1]), ys))
+        same(c, train(Embedding(1), ys))
         @test length(c.z) == length(ys) && c.encoder.reducer_delay isa DelayDynamics.NoStage
         prop = Propagator(c, ys; noise = Homoscedastic(), iterations = 2)
         @test Dynamics(c, prop) isa Dynamics
@@ -668,9 +671,10 @@ end
         # Unlike the 1-row degenerate case just above, an explicitly empty selection is
         # a deliberate "reduce nothing" request — matches the existing `d=1`/
         # `reduce_delay=[]` precedent of a quiet skip, not a `@warn`.
-        emb = @test_logs min_level = Logging.Warn Embedding(StateSpaceSet(y2), d2, 1;
-            reduce_delay = nothing, reduce_phase = Int[] =>
-                PCAReducer(pratio = 0.5))
+        emb = @test_logs min_level = Logging.Warn train(
+            Embedding(d2; reduce_delay = nothing,
+                reduce_phase = Int[] => PCAReducer(pratio = 0.5)),
+            StateSpaceSet(y2))
         @test emb.encoder.reducer_phase isa DelayDynamics.NoStage
     end
 

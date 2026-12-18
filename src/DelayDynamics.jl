@@ -63,6 +63,15 @@ using .HeteroscedasticGPs: _SingleOutputGP, _MultiOutputGP
 # utils.jl needs the AbstractMultiOutput specs above in scope (for `_parse_correlate`)
 include("utils.jl")
 
+"""
+    train(description, data...) -> trained
+
+Fit a description (such as an [`Embedding`](@ref)) to data and return the trained object.
+`train` never changes its arguments. ReservoirComputing.jl also has a `train`; write
+`DelayDynamics.train` when you load both.
+"""
+function train end
+
 include("logging.jl")
 
 ## Stage 1: encoding ##
@@ -125,6 +134,7 @@ export SEKernel, MaternKernel, Matern12Kernel, Matern32Kernel, Matern52Kernel,
 export with_lengthscale
 
 # Embedding, propagation, decoding, dynamics
+export train
 export Embedding, Seasonal, PCAReducer, UMAPReducer, DiffusionMapReducer, PaCMAPReducer,
        NadarayaWatson
 export Propagator, DeltaMode, ValueMode, JointMode, DataSpace, PhaseSpace

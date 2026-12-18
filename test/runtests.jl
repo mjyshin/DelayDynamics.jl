@@ -36,7 +36,7 @@ const GROUPS = [
         "subpkg/ManifoldApproximations/consensus/test_spatial_median.jl",
         "subpkg/ManifoldApproximations/consensus/test_consensus.jl"],
     "Core" => [
-        "encoding/test_encoder.jl", "decoding/test_decoder.jl",
+        "encoding/test_encoder.jl", "encoding/test_train.jl", "decoding/test_decoder.jl",
         "propagation/test_propagator.jl", "propagation/test_propagator_correlate.jl",
         "propagation/test_point_cache.jl", "dynamics/test_dynsys.jl",
         "dynamics/test_sciml.jl", "dynamics/test_exogenous_yt.jl",

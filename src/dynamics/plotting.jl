@@ -100,9 +100,10 @@ Plot recipe for the phase-space embedding `emb.z`.
 - `talpha`: fade the line from transparent to opaque as ``t`` increases.
 - `tarrow`: share of the segments of a 2D or 3D path, evenly spaced, that get an arrowhead in the direction of ``t``; `true` is all, or pass a number from 0 to 1. Each head takes its segment's colour, alpha and width. In 3D they face the `camera`.
 """
-@recipe function f(emb::Embedding; idxs = 1:min(dimension(emb.z), 3), t0 = 0,
+@recipe function f(emb::Embedding; idxs = nothing, t0 = 0,
         tgrad = false, talpha = false, tarrow = false)
-    idxs = [idxs...]
+    _check_trained(emb, "plot")
+    idxs = [something(idxs, 1:min(dimension(emb.z), 3))...]
     1 ≤ length(idxs) ≤ 3 ||
         throw(ArgumentError("idxs must name 1, 2 or 3 phase coordinates, got $idxs"))
     tarrow isa Real && 0 ≤ tarrow ≤ 1 ||

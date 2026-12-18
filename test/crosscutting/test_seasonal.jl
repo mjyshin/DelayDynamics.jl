@@ -2,6 +2,7 @@ using DelayDynamics
 using Random
 using Statistics
 using Test
+include("../helpers.jl")
 
 const DD = DelayDynamics
 
@@ -140,14 +141,14 @@ const DD = DelayDynamics
         emb = Embedding(y, 3; transform = 2 => sea)
         dyn = DelayMap(emb, Propagator(emb, y; mode = ValueMode(), gp_kw...))
         y0 = y[(end - 9):end]
-        sol = trajectory(DynamicalSystem(dyn, y0; rng = MersenneTwister(1)), 5)
+        sol = rollout(dyn, y0, 5; rng = MersenneTwister(1))
         @test Array(sol; var = :y)[2, :, 1] == 160.0:165.0
         @test all(isfinite, Array(sol; var = :y)[1, :, 1])
 
         # A yt reset, then the increment continues from it
         yt = fill(NaN, 2, 5)
         yt[2, 2] = 10.0
-        sol = trajectory(DynamicalSystem(dyn, y0; yt = ColVecs(yt), rng = MersenneTwister(1)), 5)
+        sol = rollout(dyn, y0, 5; yt = ColVecs(yt), rng = MersenneTwister(1))
         @test Array(sol; var = :y)[2, :, 1] == [160.0, 161.0, 10.0, 11.0, 12.0, 13.0]
 
         # Increment other than 1
@@ -155,7 +156,7 @@ const DD = DelayDynamics
         y7 = StateSpaceSet(hcat(x, t7))
         e7 = Embedding(y7, 3; transform = 2 => Seasonal(182, increment = 7))
         d7 = DelayMap(e7, Propagator(e7, y7; mode = ValueMode(), gp_kw...))
-        sol = trajectory(DynamicalSystem(d7, y7[(end - 9):end]; rng = MersenneTwister(1)), 3)
+        sol = rollout(d7, y7[(end - 9):end], 3; rng = MersenneTwister(1))
         @test Array(sol; var = :y)[2, :, 1] == 7.0 .* (160:163)
 
         # No anchor for the clock
@@ -165,10 +166,8 @@ const DD = DelayDynamics
             dyn, StateSpaceSet(y0n); rng = MersenneTwister(1))
 
         # Several trajectories share the clock and its reset
-        sol = trajectory(
-            DynamicalSystem(dyn, y0; yt = ColVecs(yt), trajectories = 3,
-                rng = MersenneTwister(1)),
-            4)
+        sol = rollout(
+            dyn, y0, 4; yt = ColVecs(yt), trajectories = 3, rng = MersenneTwister(1))
         @test all(==([160.0, 161.0, 10.0, 11.0, 12.0]), eachcol(Array(sol; var = :y)[2, :, :]))
 
         # SciML path
@@ -204,10 +203,8 @@ const DD = DelayDynamics
             for filter_phase in (true, false)
                 y0f = filter_phase ? y0 : [x[end], t[end]]
                 kw = filter_phase ? (;) : (; z0 = emb.z[end:end])
-                sol = trajectory(
-                    DynamicalSystem(dyn, y0f; yt = ColVecs(yt), filter_phase,
-                        rng = MersenneTwister(1), kw...),
-                    4)
+                sol = rollout(dyn, y0f, 4; yt = ColVecs(yt), filter_phase,
+                    rng = MersenneTwister(1), kw...)
                 @test Array(sol; var = :y)[2, :, 1] == ts
                 @test Array(sol; var = :z)[rows, :, 1] ≈ clock_z(emb, ts)
             end
@@ -226,20 +223,16 @@ const DD = DelayDynamics
             dyn, nothing; z0, filter_phase = false)
         @test_throws "only resets" DynamicalSystem(dyn, [x[end], t[end]]; z0,
             filter_phase = false, yt = ColVecs(ones(2, 3)))
-        sol = trajectory(
-            DynamicalSystem(dyn, [NaN, t[end]]; z0, filter_phase = false,
-                rng = MersenneTwister(1)),
-            2)
+        sol = rollout(
+            dyn, [NaN, t[end]], 2; z0, filter_phase = false, rng = MersenneTwister(1))
         @test Array(sol; var = :y)[2, :, 1] == 160.0:162.0
         @test all(isfinite, Array(sol; var = :y)[1, :, 1])
         @test_throws "expected the reported rows" DynamicalSystem(
             dyn, [1.0, 2.0, 3.0]; z0, filter_phase = false)
 
         # z0's clock coordinates follow y0's clock
-        sol = trajectory(
-            DynamicalSystem(dyn, [x[end], 5.0]; z0, filter_phase = false,
-                rng = MersenneTwister(1)),
-            2)
+        sol = rollout(
+            dyn, [x[end], 5.0], 2; z0, filter_phase = false, rng = MersenneTwister(1))
         @test Array(sol; var = :z)[rows, :, 1] ≈ clock_z(emb, [5.0, 6.0, 7.0])
 
         pj = Propagator(emb; mode = JointMode(), gp_kw...)
@@ -254,7 +247,7 @@ const DD = DelayDynamics
         @test eltype(emb) == Float32
         @test predict(emb, y32) == emb.z
         dyn = DelayMap(emb, Propagator(emb, y32; mode = ValueMode(), gp_kw...))
-        sol = trajectory(DynamicalSystem(dyn, y32[(end - 9):end]; rng = MersenneTwister(1)), 3)
+        sol = rollout(dyn, y32[(end - 9):end], 3; rng = MersenneTwister(1))
         @test Array(sol; var = :y)[2, :, 1] == Float32.(160:163)
     end
 end

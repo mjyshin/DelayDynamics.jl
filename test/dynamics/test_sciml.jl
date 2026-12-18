@@ -11,9 +11,10 @@ include("../helpers.jl")
 function _test_dynamicalsystem_bridge(prob_disc)
     sys = DynamicalSystem(prob_disc)
     @test sys isa DelayDynamicalSystem
-    sol = trajectory(sys, 3; trajectories = 2)
-    @test sol isa EnsembleDelaySolution
-    @test all(isfinite, Array(sol; var = :y))
+    t0 = prob_disc.tspan[1]
+    @test initial_time(sys) == t0
+    Z, ts = trajectory(sys, 3)
+    @test ts == t0:(t0 + 3) && length(Z) == 4 && all(isfinite, Matrix(Z))
 end
 
 # Shared fixture: noisy sin/cos data, its PCA embedding, and a Delta propagator on it
@@ -101,7 +102,7 @@ end
 
         # The step reads the aggregator from a concrete type parameter
         sys = DynamicalSystem(dyn_mm, y)
-        p, u = sys.p[1], sys.u[1]
+        p, u = sys.engine.p[1], sys.engine.u[1]
         @test @inferred(DelayDynamics._aggregator(p)) == MomentMatching()
         @inferred DelayDynamics.window_step!(deepcopy(u), u, p, 0)
     end
@@ -285,7 +286,7 @@ end
         for filter_phase in (true, false)
             sys = filter_phase ? DynamicalSystem(dyn, y) :
                   DynamicalSystem(dyn; z0 = dyn.embedding.z[end:end], filter_phase)
-            p, u = sys.p[1], sys.u[1]
+            p, u = sys.engine.p[1], sys.engine.u[1]
             @inferred DelayDynamics._step_function(dyn, filter_phase)(deepcopy(u), u, p, 0)
             @inferred DelayDynamics._apply_step!(deepcopy(u), u, p, 0, dyn)
         end
@@ -335,13 +336,21 @@ end
         @test DynamicalSystem(dyn_data, y; filter_phase = true) isa DelayDynamicalSystem
     end
 
-    @testset "z0 no longer broadcasts a single point across multiple lags" begin
+    @testset "z0 does not broadcast a single point across multiple lags" begin
         prop_lags = Propagator(emb; mode = DeltaMode(), dt = [1, 2],
             noise = Homoscedastic(), iterations = 5)
         dyn_lags = DelayMap(emb, prop_lags, dec)
         @test maximum(prop_lags.dt) == 2
-        @test_throws DimensionMismatch DiscreteProblem(
-            dyn_lags, y, (0, 5); z0 = zeros(size(dyn_lags, 2)), filter_phase = true)
+        @test_throws "need at least dt_max = 2" DiscreteProblem(
+            dyn_lags, nothing, (0, 5); z0 = zeros(size(dyn_lags, 2)), filter_phase = false)
+        # One lag: a Vector is the phase start
+        @test DiscreteProblem(dyn, nothing, (0, 5); z0 = Vector(emb.z[end]),
+            filter_phase = false) isa DiscreteProblem
+        # trajectory(ds, T, z0) restarts an unfiltered system there, and keeps that start
+        ds = DynamicalSystem(dyn, nothing; z0 = Vector(emb.z[end]), filter_phase = false)
+        z1 = Vector(emb.z[end - 3])
+        Z, _ = trajectory(ds, 2, z1)
+        @test Vector(Z[1]) ≈ z1 && initial_state(ds) ≈ z1
     end
 
     @testset "EnsembleProblem + solve" begin
@@ -418,9 +427,8 @@ end
     dyn = DelayMap(emb, prop)
 
     @testset "trajectories must be ≥ 1" begin
-        @test_throws ArgumentError DynamicalSystem(dyn, y; trajectories = 0)
-        sys = DynamicalSystem(dyn, y)
-        @test_throws ArgumentError reinit!(sys; trajectories = 0)
+        @test_throws ArgumentError solve(
+            EnsembleProblem(DiscreteProblem(dyn, y, 3)); trajectories = 0)
     end
 
     @testset "horizon must be non-negative" begin
@@ -428,8 +436,8 @@ end
         @test_throws ArgumentError trajectory(sys, -1)
     end
 
-    @testset "z0 row-count mismatch raises DimensionMismatch" begin
-        @test_throws DimensionMismatch DiscreteProblem(
+    @testset "z0 starts only an unfiltered phase-space rollout" begin
+        @test_throws "z0 starts only" DiscreteProblem(
             dyn, y, 3; z0 = zeros(size(dyn, 2) + 1))
     end
 
@@ -458,10 +466,9 @@ end
     end
 
     @testset "saveat is checked" begin
-        sys = DynamicalSystem(prob)
-        @test_throws "must lie in" trajectory(sys, 4; saveat = 0:5)
-        @test_throws "strictly increasing" trajectory(sys, 4; saveat = [2, 1])
-        @test_throws "strictly increasing" trajectory(sys, 4; saveat = [1, 1])
+        @test_throws "must lie in" solve(prob; saveat = 9:14)
+        @test_throws "strictly increasing" solve(prob; saveat = [12, 11])
+        @test_throws "strictly increasing" solve(prob; saveat = [11, 11])
         @test_throws "must lie in" solve(prob; saveat = 0:2)
     end
 
@@ -522,9 +529,8 @@ end
     dyn = DelayMap(emb, prop, dec)
     for filter_phase in (true, false)
         kw = filter_phase ? (;) : (; z0 = emb.z[end:end])
-        sys = DynamicalSystem(dyn, filter_phase ? y : nothing; filter_phase,
+        sol = rollout(dyn, filter_phase ? y : nothing, 5; filter_phase, trajectories = 3,
             rng = MersenneTwister(2), kw...)
-        sol = trajectory(sys, 5; trajectories = 3)
         @test all(isfinite, Array(sol))
         @test size(Array(sol; var = :z), 1) == outdim(emb.encoder)
     end
@@ -533,9 +539,9 @@ end
     # no data history) and uses lag 1
     prop_dt = Propagator(emb, y; space = PhaseSpace(), extend_phase = true,
         mode = DeltaMode(), dt = [1, 2], gp...)
-    sys_dt = DynamicalSystem(DelayMap(emb, prop_dt, dec), nothing; filter_phase = false,
-        z0 = emb.z[(end - 1):end], rng = MersenneTwister(2))
-    @test all(isfinite, Array(trajectory(sys_dt, 5; trajectories = 2)))
+    sol_dt = rollout(DelayMap(emb, prop_dt, dec), nothing, 5; filter_phase = false,
+        z0 = emb.z[(end - 1):end], rng = MersenneTwister(2), trajectories = 2)
+    @test all(isfinite, Array(sol_dt))
 
     # unfiltered: the extended rows must be predicted rows
     dyn_part = fit_map(y, 3; space = PhaseSpace(),

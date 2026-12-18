@@ -246,12 +246,9 @@ end
             propagator = (; dt = 1, noise = Homoscedastic(), iterations = 5))
         @test dyn.embedding.encoder.reducer_delay.reducers[1] isa
               DelayDynamics.ManifoldApproximation
-        sys = DynamicalSystem(dyn, StateSpaceSet(y); trajectories = 4,
-            ensemble = EnsembleThreads())
-        step!(sys, 3)
-        allfinite(x::Number) = isfinite(x)
-        allfinite(x) = all(allfinite, x)
-        @test allfinite(current_state(sys))
+        sol = solve(EnsembleProblem(DiscreteProblem(dyn, StateSpaceSet(y), 3)),
+            EnsembleThreads(); trajectories = 4)
+        @test all(isfinite, Array(sol))
     end
 
     @testset "reduce_delay; data-space rollout under EnsembleThreads" begin
@@ -261,12 +258,9 @@ end
             propagator = (; dt = 1, noise = Homoscedastic(), iterations = 5))
         @test dyn.embedding.encoder.reducer_delay.reducers[1] isa
               DelayDynamics._KernelMeanReducer
-        sys = DynamicalSystem(dyn, StateSpaceSet(y); trajectories = 4,
-            ensemble = EnsembleThreads())
-        step!(sys, 3)
-        allfinite(x::Number) = isfinite(x)
-        allfinite(x) = all(allfinite, x)
-        @test allfinite(current_state(sys))
+        sol = solve(EnsembleProblem(DiscreteProblem(dyn, StateSpaceSet(y), 3)),
+            EnsembleThreads(); trajectories = 4)
+        @test all(isfinite, Array(sol))
     end
 end
 

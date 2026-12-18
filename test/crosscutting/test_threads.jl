@@ -19,24 +19,21 @@ include("../helpers.jl")
         space = PhaseSpace(), propagator = (; dt = 1, gp...),
         decoder = (; gp...))
     same = map((dyn, dyn_p)) do d
-        sys = DynamicalSystem(d, y; trajectories = 300)
+        sys = engine(d, y, 300)
         function run(alg)
             sys.ensemble = alg
-            reinit!(sys; rng = Xoshiro(7))
-            step!(sys, 3)
-            return deepcopy(current_state(sys))
+            DelayDynamics._reinit!(sys; rng = Xoshiro(7))
+            DelayDynamics._step!(sys, 3)
+            return deepcopy(sys.u)
         end
         run(EnsembleSerial()) == run(EnsembleThreads())
     end
     # Under a sampler the batched recording pass copies each trajectory's stream
     using QuasiMonteCarlo: OwenScramble, SobolSample
-    qrun(alg) = Array(trajectory(DynamicalSystem(dyn, y; trajectories = 512, ensemble = alg,
-            rng = Xoshiro(7), sampler = SobolSample(R = OwenScramble(base = 2, pad = 32,
-                rng = Xoshiro(3)))), 3); var = :y)
+    qrun(alg) = Array(rollout(dyn, y, 3; trajectories = 512, ensemble = alg, rng = Xoshiro(7), sampler = SobolSample(R = OwenScramble(base = 2, pad = 32, rng = Xoshiro(3)))); var = :y)
     same_qmc = qrun(EnsembleSerial()) == qrun(EnsembleThreads())
     # Each trajectory records its predictive into its own cache
-    prun(alg) = trajectory(DynamicalSystem(dyn, y; trajectories = 300, ensemble = alg,
-            rng = Xoshiro(7)), 3; save_predictive = true).predictive.μ
+    prun(alg) = rollout(dyn, y, 3; trajectories = 300, ensemble = alg, rng = Xoshiro(7), save_predictive = true).predictive.μ
     same_pred = isequal(prun(EnsembleSerial()), prun(EnsembleThreads()))
     exit(all(same) && same_qmc && same_pred ? 0 : 1)
     """

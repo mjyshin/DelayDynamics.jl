@@ -10,7 +10,10 @@ using DynamicalSystemsBase: DynamicalSystemsBase, DynamicalSystem, StateSpaceSet
 # `import` (not `using`) lets us add methods to these without shadowing.
 import DynamicalSystemsBase: trajectory, step!, reinit!,
                              current_state, current_time, initial_state, initial_time,
-                             isdiscretetime
+                             isdiscretetime, isdeterministic, dynamic_rule,
+                             current_parameters, initial_parameters, set_state!,
+                             ParallelDynamicalSystem
+using DynamicalSystemsBase: DiscreteTimeDynamicalSystem
 import DynamicalSystemsBase.StateSpaceSets: dimension
 using MultivariateStats: MultivariateStats, PCA, transform
 import MultivariateStats: fit, predict, indim, outdim  # `import` so all submodule extensions share the same function object

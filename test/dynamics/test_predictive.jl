@@ -15,9 +15,8 @@ RB.is_key_supported(::Symbol) = true
         propagator = (; dt = 1, gp...))
     with_agg(d, agg) = DelayMap(d.embedding,
         DelayDynamics.setproperties(d.propagator; aggregator = agg), d.decoder)
-    run(n, seed; dyn = dyn, kw...) = trajectory(
-        DynamicalSystem(dyn, y; trajectories = n, rng = Xoshiro(seed), kw...), 3;
-        save_predictive = true)
+    run(n, seed; dyn = dyn, kw...) = rollout(dyn, y, 3; trajectories = n,
+        rng = Xoshiro(seed), save_predictive = true, kw...)
     q(sol, p) = Matrix(quantile(sol, p).y)              # times × rows
 
     @testset "exact at the first step; agrees with many values later" begin
@@ -25,11 +24,10 @@ RB.is_key_supported(::Symbol) = true
         @test q(a, 0.05)[2, :] ≈ q(b, 0.05)[2, :]       # one shared state at step 0
         @test size(a.predictive.μ) == (2, 2, 4, 16)     # value and delta candidates
         @test all(isnan, a.predictive.μ[:, :, 1, :])    # nothing recorded at time 0
-        @test trajectory(DynamicalSystem(dyn, y; trajectories = 4), 3).predictive ===
-              nothing
+        @test rollout(dyn, y, 3; trajectories = 4).predictive === nothing
 
         s = run(1024, 3)
-        big = trajectory(DynamicalSystem(dyn, y; trajectories = 50_000, rng = Xoshiro(4)), 3)
+        big = rollout(dyn, y, 3; trajectories = 50_000, rng = Xoshiro(4))
         sd = Matrix(std(big).y)
         for p in (0.05, 0.5, 0.95)
             @test all(abs.(q(s, p) .- q(big, p))[2:end, :] .< 0.2 .* sd[2:end, :])
@@ -71,7 +69,7 @@ RB.is_key_supported(::Symbol) = true
 
         dyn_p = fit_map(y, 3, 1; embedding = (; reduce_phase = PCAReducer(pratio = 0.99)),
             space = PhaseSpace(), propagator = (; dt = 1, gp...), decoder = gp)
-        sp = trajectory(DynamicalSystem(dyn_p, y; trajectories = 16), 3; save_predictive = true)
+        sp = rollout(dyn_p, y, 3; trajectories = 16, save_predictive = true)
         @test size(sp.predictive.μ) == (1, 2, 4, 16)
         @test all(isfinite, Matrix(median(sp).y))
 
@@ -86,9 +84,7 @@ RB.is_key_supported(::Symbol) = true
 
     @testset "values unchanged; transforms; yt; weights" begin
         vals(save) = Array(
-            trajectory(
-                DynamicalSystem(dyn, y; trajectories = 8,
-                    rng = Xoshiro(9)), 3; save_predictive = save);
+            rollout(dyn, y, 3; trajectories = 8, rng = Xoshiro(9), save_predictive = save);
             var = :y)
         @test vals(true) == vals(false)
 
@@ -97,11 +93,9 @@ RB.is_key_supported(::Symbol) = true
             dyn_f = fit_map(yp, 3, 1; transform = f,
                 embedding = (; reduce_phase = PCAReducer(pratio = 0.99)),
                 propagator = (; dt = 1, gp...))
-            s = trajectory(
-                DynamicalSystem(dyn_f, yp; trajectories = 1024, rng = Xoshiro(1)),
-                3; save_predictive = true)
-            big = trajectory(
-                DynamicalSystem(dyn_f, yp; trajectories = 50_000, rng = Xoshiro(2)), 3)
+            s = rollout(dyn_f, yp, 3; trajectories = 1024, rng = Xoshiro(1),
+                save_predictive = true)
+            big = rollout(dyn_f, yp, 3; trajectories = 50_000, rng = Xoshiro(2))
             sd = Matrix(std(big).y)
             for p in (0.05, 0.95)
                 @test all(abs.(q(s, p) .- q(big, p))[2:end, :] .< 0.2 .* sd[2:end, :])
@@ -110,8 +104,7 @@ RB.is_key_supported(::Symbol) = true
 
         Yt = fill(NaN, 2, 3)
         Yt[1, 2] = 0.3
-        s = trajectory(DynamicalSystem(dyn, y; trajectories = 8, yt = Yt), 3;
-            save_predictive = true)
+        s = rollout(dyn, y, 3; trajectories = 8, yt = Yt, save_predictive = true)
         @test all(isnan, s.predictive.μ[:, 1, 3, :])
         @test q(s, 0.05)[3, 1] ≈ 0.3
 

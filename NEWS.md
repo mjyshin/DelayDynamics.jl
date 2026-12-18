@@ -23,6 +23,24 @@
 - The fitting constructor `Dynamics(y, d, τ; transform, bound, space, predict, embedding,
   propagator, decoder)` and its keyword boxes are removed. `AbstractDynamics` is removed.
 
+### DynamicalSystems and SciML each follow their parent API
+
+- `DynamicalSystem(rule, y0; z0, filter_phase, yt, t0, rng)` returns a
+  `DelayDynamicalSystem <: DiscreteTimeDynamicalSystem` of one trajectory. Its state is the
+  phase point: `current_state(ds)` is `z`, and `trajectory(ds, T[, u0]; Δt, Ttr, save_idxs,
+  t0)` returns `(Z::StateSpaceSet, t)` of `z`, from the initial condition.
+  `reinit!(ds[, y0]; t0, rng)` restarts it. `set_state!` and `ParallelDynamicalSystem`
+  throw. Its docstring lists which analyses of `z` are valid.
+- Forecasts of `y`, and ensembles, come only from SciML: `solve(DiscreteProblem(…))` and
+  `solve(EnsembleProblem(…); trajectories, sampler, save_predictive, …)`. The
+  `trajectories`, `ensemble` and `sampler` keywords of `DynamicalSystem`, and
+  `current_state(ds).y`, are removed.
+- Time is absolute: a rollout from `t0` steps at times `t0 + 1, t0 + 2, …`, and column `t`
+  of `yt` is time `t`. Errors name the time, not the step.
+- A data history is a `Matrix` or `StateSpaceSet`; a `Vector` is a phase point `z`. The
+  flat-vector `y0` is removed. `z0` starts only a `filter_phase = false` system (the
+  `NaN`-pattern `z0` override is removed); there, a `Vector` `z0` now works.
+
 ### The aggregator is a Propagator setting
 
 - Set it with `Propagator(; aggregator = MomentMatching())`. On a trained propagator,

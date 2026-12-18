@@ -241,7 +241,7 @@ function _with_clock(z_prop, u, p, t)
     return _clock_phase!(z, enc, clock)
 end
 
-# Clock row `i` at step `t`: the finite `yt` reset if given, else its last value + `inc`
+# Clock row `i` at time `t`: the finite `yt` reset if given, else its last value + `inc`
 function _next_clock(u, p, t, i, inc)
     reset = p.Yt === nothing || t > size(p.Yt, 2) ? NaN : p.Yt[i, t]
     isnan(reset) || return reset
@@ -272,7 +272,7 @@ function _check_informative(x, t, dt, labels = eachindex(x))
     bad = findall(isnan, x)
     isempty(bad) && return nothing
     throw(ArgumentError(
-        "no usable lag remains at step $t (dt=$dt) for output row(s) $(collect(labels)[bad]) " *
+        "no usable lag remains at time $t (dt=$dt) for output row(s) $(collect(labels)[bad]) " *
         "— history is missing there, and no `yt` override supplied real data for this " *
         "step either"
     ))
@@ -281,7 +281,7 @@ end
 # Throw if a row the step does not sample is still NaN after the `yt` overlay
 function _check_exogenous(y::AbstractVector, t)
     any(isnan, y) || return nothing
-    throw(ArgumentError("at step $t, " * _exogenous_msg(findall(isnan, y))))
+    throw(ArgumentError("at time $t, " * _exogenous_msg(findall(isnan, y))))
 end
 
 function _exogenous_msg(rows)
@@ -333,7 +333,7 @@ end
 
 # `DiscreteProblem(dyn, y0, tspan; ...)` lives in `sciml.jl`
 
-## Predictive recording (`trajectory(…; save_predictive = true)`) ##
+## Predictive recording (ensemble `solve(…; save_predictive = true)`) ##
 
 _record_predictive!(::Nothing, args...) = nothing
 function _record_predictive!(buf::NTuple{2, Matrix}, fp::FinitePropagator, y)
@@ -347,7 +347,7 @@ function _record_predictive!(buf::NTuple{2, Matrix}, fd)
 end
 _record_predictive!(buf::NTuple{2, Matrix}, ::Nothing) = foreach(B -> fill!(B, NaN), buf)
 
-# A row that `yt` sets at step `t` reports `yt`, not a draw: its predictive is dropped
+# A row that `yt` sets at time `t` reports `yt`, not a draw: its predictive is dropped
 function _drop_known!(buf, Yt, t, idxs)
     (buf === nothing || Yt === nothing || !(1 ≤ t ≤ size(Yt, 2))) && return nothing
     for (r, i) in enumerate(idxs)

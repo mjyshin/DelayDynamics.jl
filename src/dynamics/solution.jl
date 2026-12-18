@@ -93,8 +93,8 @@ end
 """
     EnsembleDelaySolution{T, D, P, R, Ay, Az} <: AbstractDelaySolution
 
-Independent realizations of a [`DelayDynamicalSystem`](@ref), returned by
-`trajectory(sys, h; …)` and `solve(EnsembleProblem(…); …)`. The field names follow
+Independent realizations of a [`DelayMap`](@ref), returned by
+`solve(EnsembleProblem(…); …)`. The field names follow
 SciMLBase's `EnsembleSolution`.
 
 ```julia
@@ -111,8 +111,8 @@ plot(sol, :y)       # median, quantile ribbons, samples (needs Plots.jl)
 
 `sol.u[k]` copies trajectory `k` out of the dims × time × trajectory arrays the rollout
 writes, so a rollout pays for no per-trajectory containers. With
-`trajectory(…; save_predictive = true)`, the bands of `y` (`median`, `quantile`, `wis`,
-`plot`) come from the saved predictives and need fewer trajectories; see [`trajectory`](@ref).
+`solve(…; save_predictive = true)`, the bands of `y` (`median`, `quantile`, `wis`,
+`plot`) come from the saved predictives and need fewer trajectories; see the ensemble `solve`.
 
 These statistics are the model's forecast moments and quantiles in raw `y` units, at every
 horizon; a one-step forecast is the solve of `DiscreteProblem(rule, y0, 1)`. Under the
@@ -134,7 +134,7 @@ end
     _Predictive
 
 Each trajectory's one-step predictive at each saved time, recorded by
-`trajectory(…; save_predictive = true)`, for the rows `pos` of `y` (data rows `idxs`):
+`solve(…; save_predictive = true)`, for the rows `pos` of `y` (data rows `idxs`):
 Normal components with means `μ` and sds `σ`, in transformed units `u`
 (components × rows × saved times × trajectories; `NaN` past a trajectory's components and
 at times with none). `transform` maps quantiles to raw units.
@@ -384,7 +384,7 @@ end
 
 Summarize the ensemble at the saved times `t` (a range of saved times, or `sol.t`). `med`,
 `qlow` and `qhigh` of `y` come from the saved predictives where `sol` has them
-(`save_predictive = true` in [`trajectory`](@ref)).
+(`save_predictive = true` in the ensemble `solve`).
 """
 function SciMLBase.EnsembleSummary(
         sol::EnsembleDelaySolution, t = sol.t; quantiles::AbstractVector = [0.05, 0.95])

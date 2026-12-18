@@ -32,8 +32,8 @@ t = 1:300
 y = StateSpaceSet(sin.(2π * t / 25) .+ 0.1randn(300))    # one variable, 300 samples
 
 rule = train(DelayMap(Embedding(3), Propagator()), y)   # delay dimension 3
-sys = DynamicalSystem(rule, y)                     # start from the end of y
-sol = trajectory(sys, 50; trajectories = 256)      # 256 trajectories, 50 steps
+prob = DiscreteProblem(rule, y, 50)                # 50 steps from the end of y
+sol = solve(EnsembleProblem(prob); trajectories = 256)
 
 median(sol)
 lo, hi = quantile(sol, 0.05), quantile(sol, 0.95)  # 90% interval

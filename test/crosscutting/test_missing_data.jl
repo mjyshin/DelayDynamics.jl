@@ -342,14 +342,16 @@ include("../helpers.jl")
 
         z0_window = dyn.embedding.z[(end - 2):end]
         y0_clean = y[end, :]
-        sys_clean = DynamicalSystem(dyn, y0_clean; z0 = z0_window, filter_phase = false)
-        @test all(isfinite, only(current_state(sys_clean).y))
+        # The reported y at the start, time 0
+        y_ic(y0) = Vector(solve(DiscreteProblem(
+            dyn, y0, 0; z0 = z0_window, filter_phase = false)).y[1])
+        @test all(isfinite, y_ic(y0_clean))
 
         y0_gap = Vector{Union{Missing, Float64}}(y[end, :])
         y0_gap[1] = missing
         sys_gap = DynamicalSystem(dyn, y0_gap; z0 = z0_window, filter_phase = false)
         @test sys_gap isa DelayDynamics.DelayDynamicalSystem
-        y_gap = only(current_state(sys_gap).y)
+        y_gap = y_ic(y0_gap)
         @test all(isfinite, y_gap)   # NaN entry resampled from the decoder
         @test y_gap[2] == y0_clean[2]   # non-NaN entry passed through untouched
 
@@ -359,7 +361,7 @@ include("../helpers.jl")
         z0_gap = Matrix{Union{Missing, Float64}}(Matrix(z0_window))
         z0_gap[end, 1] = missing
         sys_z0_gap = DynamicalSystem(dyn, nothing; z0 = RowVecs(z0_gap), filter_phase = false)
-        @test_throws "no usable lag remains at step 1" step!(sys_z0_gap)
+        @test_throws "no usable lag remains at time 1" step!(sys_z0_gap)
     end
 
     @testset "y0 gap: IC warns, rollout throws once exhausted" begin
@@ -393,7 +395,7 @@ include("../helpers.jl")
             # future input via the encoder), so this must throw rather than silently
             # propagate NaN indefinitely.
             sys_gap = DynamicalSystem(dyn, RowVecs(y0_gap))
-            @test_throws "no usable lag remains at step 1" step!(sys_gap)
+            @test_throws "no usable lag remains at time 1" step!(sys_gap)
 
             # A yt override supplying real data at the affected step rescues it — the
             # check runs after the overlay, not before, so a supervised rollout over the
@@ -404,7 +406,8 @@ include("../helpers.jl")
             @test current_time(sys_rescued) == 0
             step!(sys_rescued)
             @test current_time(sys_rescued) == 1
-            @test all(isfinite, only(current_state(sys_rescued).y))
+            # the new data point is finite; z still sees the gap in the window
+            @test all(isfinite, only(sys_rescued.engine.u).Y_buf[:, end])
 
             # A partial yt rescue (only some output rows supplied) still throws for the
             # rows left unrescued, naming them — a per-row, not whole-vector, check.
@@ -420,7 +423,7 @@ include("../helpers.jl")
                 prop_agg = DelayDynamics.setproperties(dyn.propagator; aggregator = agg)
                 dyn_agg = DelayMap(dyn.embedding, prop_agg, dyn.decoder)
                 sys_agg = DynamicalSystem(dyn_agg, RowVecs(y0_gap))
-                @test_throws "no usable lag remains at step 1" step!(sys_agg)
+                @test_throws "no usable lag remains at time 1" step!(sys_agg)
             end
         end
 
@@ -439,7 +442,7 @@ include("../helpers.jl")
             @test current_time(sys_multi) == 1
             step!(sys_multi)
             @test current_time(sys_multi) == 2
-            @test_throws "no usable lag remains at step 3" step!(sys_multi)
+            @test_throws "no usable lag remains at time 3" step!(sys_multi)
         end
     end
 end

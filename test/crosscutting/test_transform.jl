@@ -179,11 +179,8 @@ const DD = DelayDynamics
         # the user's case: the stored embedding keeps its transform and maps raw data
         @test dyn.embedding.encoder.transform isa DD.RowTransform
         @test Matrix(predict(dyn.embedding, y)) ≈ Matrix(dyn.embedding.z) atol = 1.0e-10
-        A = Array(trajectory(
-            DynamicalSystem(dyn, y; trajectories = 4,
-                rng = MersenneTwister(1)), 6))
-        sys_u = DynamicalSystem(dyn_u, yu; trajectories = 4, rng = MersenneTwister(1))
-        Au = Array(trajectory(sys_u, 6))
+        A = Array(rollout(dyn, y, 6; trajectories = 4, rng = MersenneTwister(1)))
+        Au = Array(rollout(dyn_u, yu, 6; trajectories = 4, rng = MersenneTwister(1)))
         @test A ≈ back(Au) rtol = 1.0e-6
         @test all(>(0), A)
         # the IC column is the raw data
@@ -192,14 +189,10 @@ const DD = DelayDynamics
         Y0 = copy(Y)
         Y0[end, 1] = 0.0
         @test_throws "not finite at y = 0.0" DynamicalSystem(dyn, StateSpaceSet(Y0))
-        # current_state reports raw units too
-        sys = DynamicalSystem(dyn, y; trajectories = 2, rng = MersenneTwister(2))
-        sol = trajectory(sys, 3)
-        @test current_state(sys).y[2] ≈ Array(sol; var = :y)[:, end, 2]
-        @test current_state(sys, 1).y ≈ Array(sol; var = :y)[:, end, 1]
-        # reinit! starts again from the same raw history
-        reinit!(sys)
-        @test current_state(sys).y[1] ≈ Y[end, :]
+        # a system started from raw data encodes it as the embedding does
+        ds = DynamicalSystem(dyn, y; rng = MersenneTwister(2))
+        @test initial_state(ds) ≈ Vector(dyn.embedding.z[end])
+        sol = rollout(dyn, y, 3; trajectories = 2, rng = MersenneTwister(2))
         # ensemble statistics of the raw solution are those of the inverted samples
         @test Matrix(quantile(sol, 0.5).y) ≈
               permutedims(median(Array(sol; var = :y); dims = 3)[:, :, 1])
@@ -227,19 +220,18 @@ const DD = DelayDynamics
             y, 3; space = PhaseSpace(), transform = log, embedding = emb_kw, phase_kw...)
         @test DelayDynamics._transform(dyn) ==
               Embedding(y, 3; transform = log, emb_kw...).encoder.transform
-        A = Array(trajectory(DynamicalSystem(dyn, y; trajectories = 3), 5))
+        A = Array(rollout(dyn, y, 5; trajectories = 3))
         @test size(A, 1) == 2 && all(>(0), A)
         dyn = fit_map(y, 3; space = PhaseSpace(), transform = log, embedding = emb_kw,
             data_kw..., predict = [2], decoder = gp_kw)
         # unfiltered: z0 drives, the reported rows are `predict = [2]`, raw
         z0 = ColVecs(Matrix(Embedding(y, 3; transform = log, emb_kw...).z)[end:end, :]')
-        sys = DynamicalSystem(dyn; z0, filter_phase = false, trajectories = 3)
-        sol = trajectory(sys, 5)
+        sol = rollout(dyn, nothing, 5; z0, filter_phase = false, trajectories = 3)
         @test sol.save_idxs == [2]
         @test all(x -> 1 < x < 6, Array(sol; var = :y))      # row 2 lives near 3 ± 1
         # a raw y0 override is reported as given
-        sys = DynamicalSystem(dyn, [3.5]; z0, filter_phase = false)
-        @test current_state(sys).y[1] ≈ [3.5]
+        sol1 = solve(DiscreteProblem(dyn, [3.5], 1; z0, filter_phase = false))
+        @test Matrix(sol1.y)[1, :] ≈ [3.5]
     end
 
     @testset "exogenous row with yt in raw units" begin
@@ -249,7 +241,7 @@ const DD = DelayDynamics
         h = 4
         yt = fill(NaN, 2, h)
         yt[2, :] = range(2.5, 3.5, length = h)
-        sol = trajectory(DynamicalSystem(dyn, y; yt = ColVecs(yt), trajectories = 2), h)
+        sol = rollout(dyn, y, h; yt = ColVecs(yt), trajectories = 2)
         @test Array(sol; var = :y)[2, 2:end, 1] ≈ yt[2, :]
     end
 
@@ -282,14 +274,10 @@ const DD = DelayDynamics
         Z0 = StateSpaceSet(hcat(max.(0, sin.(t)) .+ 0.02 .* rand(N), Y[:, 2]))
         kw = (; embedding = emb_kw,
             propagator = (; extend_phase = false, mode = DeltaMode(), gp_kw...))
-        A0 = Array(trajectory(
-            DynamicalSystem(fit_map(Z0, 3; kw...), Z0;
-                trajectories = 50, rng = MersenneTwister(1)),
-            30))
-        A1 = Array(trajectory(
-            DynamicalSystem(fit_map(Z0, 3; bound = 1 => 0, kw...),
-                Z0; trajectories = 50, rng = MersenneTwister(1)),
-            30))
+        A0 = Array(rollout(fit_map(Z0, 3; kw...), Z0, 30;
+            trajectories = 50, rng = MersenneTwister(1)))
+        A1 = Array(rollout(fit_map(Z0, 3; bound = 1 => 0, kw...), Z0, 30;
+            trajectories = 50, rng = MersenneTwister(1)))
         @test minimum(A0[1, :, :]) < 0
         @test minimum(A1[1, :, :]) == 0
         # observed data outside a bound throw

@@ -54,14 +54,13 @@ const DD = DelayDynamics
         yt = fill(NaN, 3, 3)                 # rescues output 1 at step 1, then every output
         yt[1, 1] = 0.0                       # once the gap leaves no usable lag
         yt[:, 2:3] .= 0.1
-        sys_kw = (; trajectories = 4, rng = MersenneTwister(9))
+        sys_kw = (; rng = MersenneTwister(9))
         systems = with_logger(NullLogger()) do                     # the gap IC warns
-            [DynamicalSystem(dyn_data, y0; sys_kw...),
-                DynamicalSystem(DD._with_aggregator(dyn_data, MomentMatching()), y0; sys_kw...),
-                DynamicalSystem(dyn_data, RowVecs(y0_gap); yt = ColVecs(yt), sys_kw...),
-                DynamicalSystem(dyn_phase, y0; sys_kw...),
-                DynamicalSystem(
-                    dyn_phase, nothing; z0 = dyn_phase.embedding.z[(end - 4):end],
+            [engine(dyn_data, y0, 4; sys_kw...),
+                engine(DD._with_aggregator(dyn_data, MomentMatching()), y0, 4; sys_kw...),
+                engine(dyn_data, RowVecs(y0_gap), 4; yt = ColVecs(yt), sys_kw...),
+                engine(dyn_phase, y0, 4; sys_kw...),
+                engine(dyn_phase, nothing, 4; z0 = dyn_phase.embedding.z[(end - 4):end],
                     filter_phase = false, sys_kw...)]
         end
         for sys in systems
@@ -69,7 +68,8 @@ const DD = DelayDynamics
             for _ in 1:3
                 @test DD._step_batched!(sys) == 0         # every prediction was batched
                 for k in eachindex(ref.u)                 # the same step, one at a time
-                    DD._apply_step!(ref.u_next[k], ref.u[k], ref.p[k], ref.t + 1, ref.f)
+                    DD._apply_step!(
+                        ref.u_next[k], ref.u[k], ref.p[k], ref.t0 + ref.t + 1, ref.f)
                 end
                 ref.u, ref.u_next = ref.u_next, ref.u
                 ref.t += 1

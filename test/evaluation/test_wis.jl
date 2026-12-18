@@ -17,8 +17,7 @@ using Test
         noise = Homoscedastic(), iterations = 5
     )
     dyn = DelayMap(emb, prop)
-    sys = DynamicalSystem(dyn, y_sss)
-    sol = trajectory(sys, 4; trajectories = 12)
+    sol = solve(EnsembleProblem(DiscreteProblem(dyn, y_sss, 4)); trajectories = 12)
 
     @testset "quantile form equals the interval form" begin
         # Eq. 1 of Bracher et al. (2021), with wₖ = αₖ/2 and w₀ = 1/2

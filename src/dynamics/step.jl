@@ -131,8 +131,8 @@ function data_step!(du, u, p, t)
     Z_past = ColVecs(view(u.Z_buf, :, _lag_columns(size(u.Z_buf, 2), dt)))
 
     fp = prop(Z_past)
-    _record_predictive!(p.cache.predictive, fp, Y_past, p.aggregator)
-    y_sv = _rand_point(p.rng, fp, Y_past; aggregator = p.aggregator)
+    _record_predictive!(p.cache.predictive, fp, Y_past, _aggregator(p))
+    y_sv = _rand_point(p.rng, fp, Y_past; aggregator = _aggregator(p))
     _shift_write_y!(du, u, p, t, idxs_predicted(prop), y_sv)
     _drop_known!(p.cache.predictive, p.Yt, t, idxs_predicted(prop))
 
@@ -171,7 +171,7 @@ via the shared `_shift_write_y!`/`_shift_write_z!` helpers, as in
 `filter_phase`, at `DynamicalSystem`/`DiscreteProblem` construction time.
 """
 function phase_step!(du, u, p, t)
-    prop = p.dynamics.propagator
+    prop = _untransformed(p.dynamics.propagator)   # the fitted core, as data_step! uses
     dec = _untransformed(p.dynamics.decoder)
     dt = _dt(prop)
 
@@ -180,7 +180,7 @@ function phase_step!(du, u, p, t)
     Z_past = ColVecs(view(u.Z_buf, :, j_z))
 
     # Propose the next phase point; Seasonal clock coordinates are computed, not proposed.
-    z_prop = _rand_point(p.rng, prop(Z_past); aggregator = p.aggregator)
+    z_prop = _rand_point(p.rng, prop(Z_past); aggregator = _aggregator(p))
     if !isempty(p.clock)
         z_prop = _with_clock(z_prop, u, p, t)
     end

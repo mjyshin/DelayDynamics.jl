@@ -415,7 +415,9 @@ using AbstractGPs: ColVecs, RowVecs
             # without crashing (see "DeltaMode/JointMode..." above), and still throws on
             # the same gap.
             for agg in (MomentMatching(), Wasserstein())
-                sys_agg = DynamicalSystem(dyn, RowVecs(y0_gap); aggregator = agg)
+                prop_agg = DelayDynamics.setproperties(dyn.propagator; aggregator = agg)
+                dyn_agg = Dynamics(dyn.embedding, prop_agg, dyn.decoder)
+                sys_agg = DynamicalSystem(dyn_agg, RowVecs(y0_gap))
                 @test_throws "no usable lag remains at step 1" step!(sys_agg)
             end
         end

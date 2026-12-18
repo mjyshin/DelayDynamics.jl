@@ -32,7 +32,7 @@ Mutable system carrying one or more independent stochastic realizations of a
                    per active sample. `step!` reuses these buffers: it swaps `u` and
                    `u_next` by reference each tick. This avoids an `O(trajectories)`
                    heap allocation on every discrete step.
-- `p::Vector`    — per-sample step parameters (caches, aggregator, yt overlay)
+- `p::Vector`    — per-sample step parameters (caches, yt overlay)
 - `rng`          — RNG used for stochastic draws
 - `t::Int`       — step counter (resets to 0 on `reinit!`)
 - `_ic`          — IC resampling spec (`NoICSpec`, `DataICSpec`, or `PhaseICSpec`).
@@ -211,7 +211,7 @@ end
 
 """
     DynamicalSystem(dyn::Dynamics, y0=nothing; z0=nothing, filter_phase=true,
-                    trajectories=1, aggregator=Mixture(), yt=nothing, rng=Random.default_rng(),
+                    trajectories=1, yt=nothing, rng=Random.default_rng(),
                     ensemble=EnsembleSerial(),
                     sampler=SobolSample(R = OwenScramble(base = 2, pad = 32)))
 
@@ -223,7 +223,6 @@ full contract.
 # Keyword Arguments
 
   - `trajectories`: the number of trajectories.
-  - `aggregator`: how the propagator combines its candidate forecasts (`Mixture()`).
   - `rng`: the seed of every draw: ICs, steps and the randomization of `sampler`. Pass
     the same seeded `rng` to replay a rollout.
   - `ensemble`: `EnsembleThreads()` spreads each step's batched GP predictions over Julia
@@ -243,8 +242,8 @@ full contract.
   - `yt`, `z0`, `filter_phase`: see below.
 
 Both are fixed at construction time here. `filter_phase` determines the
-per-trajectory state shape; `aggregator` does not, so it can differ between
-two systems built from one `Dynamics`.
+per-trajectory state shape. The propagator's `aggregator` setting combines its per-lag
+forecasts.
 
 `yt` (`dims × steps`, column `t` = step `t`) gives known future ambient data. Its non-`NaN`
 entries replace the sampled values at that step, and `NaN` marks an unobserved value. A row
@@ -274,15 +273,16 @@ function DynamicalSystemsBase.DynamicalSystem(
         z0 = nothing,
         filter_phase::Bool = true,
         trajectories::Int = 1,
-        aggregator::AbstractAggregator = Mixture(),
+        aggregator::Union{Nothing, AbstractAggregator} = nothing,
         yt = nothing,
         rng::Random.AbstractRNG = Random.default_rng(),
         ensemble::SciMLBase.EnsembleAlgorithm = EnsembleSerial(),
         sampler::SamplingAlgorithm = _default_sampler()
 )
+    dyn = _deprecated_aggregator(dyn, aggregator, "DynamicalSystem(dyn, y0; aggregator)")
     yt_prepared = _prepare_yt(dyn, yt, filter_phase)
     u0, ic = _dynamics_initial_state(dyn, y0, z0, filter_phase, rng)
-    return _build_system(dyn, u0, ic, trajectories, aggregator, yt_prepared, rng,
+    return _build_system(dyn, u0, ic, trajectories, yt_prepared, rng,
         filter_phase, ensemble, sampler)
 end
 
@@ -301,7 +301,7 @@ function _normalize_phase_y0(y0, ::Type{F}) where {F}
     return vec(Matrix{F}(_to_colmajor(y0))[:, end])
 end
 
-function _build_system(dyn, u0, ic, trajectories, agg, yt, rng, filter_phase::Bool = true,
+function _build_system(dyn, u0, ic, trajectories, yt, rng, filter_phase::Bool = true,
         ensemble::SciMLBase.EnsembleAlgorithm = EnsembleSerial(),
         sampler::SamplingAlgorithm = _default_sampler())
     trajectories ≥ 1 || throw(ArgumentError("trajectories must be ≥ 1, got $trajectories"))
@@ -310,7 +310,7 @@ function _build_system(dyn, u0, ic, trajectories, agg, yt, rng, filter_phase::Bo
     step_root_seed = rand(rng, UInt64)
     u_vec = _build_u_vec(ic, u0, dyn, trajectories, ic_root_seed)
     u_next_vec = [copy(u) for u in u_vec]
-    p_vec = [make_step_params(dyn; aggregator = agg, Yt = yt, filter_phase = filter_phase,
+    p_vec = [make_step_params(dyn; Yt = yt, filter_phase = filter_phase,
                  root_seed = step_root_seed, index = k)
              for k in 1:trajectories]
     return DelayDynamicalSystem(dyn, u0, u_vec, u_next_vec, p_vec, rng, 0, ic,
@@ -487,7 +487,7 @@ end
 
 function _with_rng(p::DelayStepParams, rng)
     DelayStepParams(
-        p.dynamics, p.aggregator, p.Yt, p.filter_phase, p.cache, p.root_seed, rng, p.clock,
+        p.dynamics, p.Yt, p.filter_phase, p.cache, p.root_seed, rng, p.clock,
         p.ic)
 end
 
@@ -873,7 +873,7 @@ end
 _predictive_layout(dyn::_PhaseDynamics, aggregator) = (idxs_predicted(dyn.decoder), 1)
 
 function _enable_predictive!(sys::DelayDynamicalSystem)
-    rows, C = _predictive_layout(sys.f, sys.p[1].aggregator)
+    rows, C = _predictive_layout(sys.f, _aggregator(sys.f))
     F = eltype_of(sys.f)
     for p in sys.p
         p.cache.predictive = (fill(F(NaN), length(rows), C), fill(F(NaN), length(rows), C))
@@ -900,7 +900,7 @@ end
 # `y_rows`: the data rows of the solution's `y`
 _predictive(::Nothing, ::DelayDynamicalSystem, ::Vector{Int}) = nothing
 function _predictive(arrays, sys::DelayDynamicalSystem, y_rows::Vector{Int})
-    rows = first(_predictive_layout(sys.f, sys.p[1].aggregator))
+    rows = first(_predictive_layout(sys.f, _aggregator(sys.f)))
     _Predictive(arrays..., [findfirst(==(r), y_rows) for r in rows], collect(rows),
         _transform(sys.f))
 end

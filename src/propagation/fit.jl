@@ -76,8 +76,9 @@ end
 ## Description and train ##
 
 """
-    Propagator(; space=DataSpace(), mode=JointMode(), dt=1, extend_phase=nothing,
-               predict=nothing, correlate=nothing, noise=ImprovedMLHGP(), …) -> Propagator
+    Propagator(; space=DataSpace(), mode=JointMode(), aggregator=Mixture(), dt=1,
+               extend_phase=nothing, predict=nothing, correlate=nothing,
+               noise=ImprovedMLHGP(), …) -> Propagator
     train(prop::Propagator, emb::Embedding, y) -> Propagator
     train(prop::Propagator, emb::Embedding) -> Propagator
 
@@ -91,6 +92,11 @@ propagator that reads no data. `train` never changes `prop`.
   [`PhaseSpace`](@ref)`()` forecasts the phase coordinates.
 - `mode::`[`AbstractPropMode`](@ref): the rollout rule: [`DeltaMode`](@ref),
   [`ValueMode`](@ref), or [`JointMode`](@ref) (both, the default).
+- `aggregator::`[`AbstractAggregator`](@ref): how a forecast combines the per-lag
+  predictions: [`Mixture`](@ref) (the default), [`MomentMatching`](@ref) or
+  [`Wasserstein`](@ref). It is not used by `train`, so
+  `ConstructionBase.setproperties(prop; aggregator = …)` changes it on a trained
+  propagator without a refit.
 - `dt`: the forecast lags (`Int` or vector of `Int`s): one set of GPs per lag.
 - `extend_phase`: train the GP(s) on `vcat(U_std, z)` instead of just `z`, where `U_std`
   is the transformed data rows that `emb`'s encoder reduced (not the [`Seasonal`](@ref)
@@ -124,6 +130,7 @@ GP for the Seasonal clock coordinates: they are known.
 function Propagator(;
         space::AbstractPropSpace = DataSpace(),
         mode::AbstractPropMode = JointMode(),
+        aggregator::AbstractAggregator = Mixture(),
         dt::Union{Int, AbstractVector{Int}} = 1,
         extend_phase::Union{Nothing, Bool} = nothing,
         predict::Union{Nothing, _Rows} = nothing,
@@ -140,7 +147,7 @@ function Propagator(;
         show_trace::Bool = false
 )
     return Propagator(
-        space, mode, dt, extend_phase, predict, correlate, noise, init_params,
+        space, mode, aggregator, dt, extend_phase, predict, correlate, noise, init_params,
         kernel, jitter, max_jitter, optimizer, autodiff, iterations, g_tol, show_trace,
         nothing)
 end

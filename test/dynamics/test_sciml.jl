@@ -75,27 +75,48 @@ end
         _test_dynamicalsystem_bridge(DiscreteProblem(dyn, y, 3))
     end
 
-    @testset "aggregator is a solve-time choice, not a DiscreteProblem kwarg" begin
-        prob_disc = DiscreteProblem(dyn, y, 4)
+    @testset "aggregator is a Propagator setting" begin
+        @test prop.aggregator == Mixture()
         @test_throws MethodError DiscreteProblem(dyn, y, 4; aggregator = MomentMatching())
+        # Changing it on a trained propagator shares the fitted core: no refit
+        prop_mm = DelayDynamics.setproperties(prop; aggregator = MomentMatching())
+        @test prop_mm.core === prop.core
+        @test prop_mm(dyn.embedding.z[end]).aggregator == MomentMatching()
+        dyn_mm = Dynamics(emb, prop_mm)
+        prob_mm = DiscreteProblem(dyn_mm, y, 4)
+        sol_mm = solve(prob_mm; rng = Xoshiro(2))
+        @test sol_mm isa DelaySolution
+        @test solve(DiscreteProblem(
+            Dynamics(emb,
+                DelayDynamics.setproperties(prop; aggregator = Wasserstein())),
+            y, 4)) isa
+              DelaySolution
 
-        sol_default = solve(prob_disc)
-        sol_mm = solve(prob_disc, MomentMatching())
-        @test sol_mm isa DelaySolution && sol_mm isa DelaySolution
-        @test length(sol_mm.t) == length(sol_default.t)
+        # The deprecated positional and keyword forms give the same rollout
+        prob_disc = DiscreteProblem(dyn, y, 4)
+        sol_old = @test_deprecated solve(prob_disc, MomentMatching(); rng = Xoshiro(2))
+        @test Matrix(sol_old.y) == Matrix(sol_mm.y)
+        ens = solve(EnsembleProblem(prob_mm); trajectories = 3, rng = Xoshiro(3))
+        ens_old = @test_deprecated solve(EnsembleProblem(prob_disc), MomentMatching();
+            trajectories = 3, rng = Xoshiro(3))
+        @test length(ens_old.u) == 3
+        @test all(Matrix(ens_old.u[k].y) == Matrix(ens.u[k].y) for k in 1:3)
+        traj(sys) = Matrix(trajectory(sys, 4; trajectories = 2).u[2].y)
+        sys_old = @test_deprecated DynamicalSystem(
+            prob_disc; aggregator = MomentMatching(),
+            rng = Xoshiro(4))
+        @test DelayDynamics._aggregator(sys_old.f) == MomentMatching()
+        @test traj(sys_old) == traj(DynamicalSystem(prob_mm; rng = Xoshiro(4)))
+        sys_old2 = @test_deprecated DynamicalSystem(dyn, y; aggregator = MomentMatching(),
+            rng = Xoshiro(5))
+        @test DelayDynamics._aggregator(sys_old2.f) == MomentMatching()
+        @test traj(sys_old2) == traj(DynamicalSystem(dyn_mm, y; rng = Xoshiro(5)))
 
-        sol_wb = solve(prob_disc, Wasserstein())
-        @test sol_wb isa DelaySolution && sol_wb isa DelaySolution
-
-        prob_ens = EnsembleProblem(DiscreteProblem(dyn, y, 4))
-        sol_ens_mm = solve(prob_ens, MomentMatching(); trajectories = 3)
-        @test sol_ens_mm isa EnsembleDelaySolution
-        @test length(sol_ens_mm.u) == 3
-
-        sys_mm = DynamicalSystem(DiscreteProblem(dyn, y, 3); aggregator = MomentMatching())
-        @test sys_mm isa DelayDynamicalSystem
-        sol_sys_mm = trajectory(sys_mm, 3; trajectories = 2)
-        @test sol_sys_mm isa EnsembleDelaySolution
+        # The step reads the aggregator from a concrete type parameter
+        sys = DynamicalSystem(dyn_mm, y)
+        p, u = sys.p[1], sys.u[1]
+        @test @inferred(DelayDynamics._aggregator(p)) == MomentMatching()
+        @inferred DelayDynamics.data_step!(deepcopy(u), u, p, 0)
     end
 end
 
@@ -272,6 +293,15 @@ end
     # The exact capability gap that motivated this redesign: every Dynamics type can now
     # encode fresh ambient data into a phase point, phase space included.
     @test predict(dyn.embedding.encoder, y) isa StateSpaceSet
+
+    @testset "the phase steps are type-stable" begin
+        for filter_phase in (true, false)
+            sys = filter_phase ? DynamicalSystem(dyn, y) :
+                  DynamicalSystem(dyn; z0 = dyn.embedding.z[end:end], filter_phase)
+            p, u = sys.p[1], sys.u[1]
+            @inferred DelayDynamics.phase_step!(deepcopy(u), u, p, 0)
+        end
+    end
 
     z0_window = dyn.embedding.z[(end - 4):end]
 

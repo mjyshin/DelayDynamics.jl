@@ -56,7 +56,7 @@ const DD = DelayDynamics
         sys_kw = (; trajectories = 4, rng = MersenneTwister(9))
         systems = with_logger(NullLogger()) do                     # the gap IC warns
             [DynamicalSystem(dyn_data, y0; sys_kw...),
-                DynamicalSystem(dyn_data, y0; aggregator = MomentMatching(), sys_kw...),
+                DynamicalSystem(DD._with_aggregator(dyn_data, MomentMatching()), y0; sys_kw...),
                 DynamicalSystem(dyn_data, RowVecs(y0_gap); yt = ColVecs(yt), sys_kw...),
                 DynamicalSystem(dyn_phase, y0; sys_kw...),
                 DynamicalSystem(

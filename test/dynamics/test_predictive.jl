@@ -12,7 +12,9 @@ RB.is_key_supported(::Symbol) = true
     gp = (; noise = Homoscedastic(), iterations = 5)
     dyn = Dynamics(y, 3, 1; embedding = (; reduce_phase = PCAReducer(pratio = 0.99)),
         propagator = (; dt = 1, gp...))
-    run(n, seed; kw...) = trajectory(
+    with_agg(d, agg) = Dynamics(d.embedding,
+        DelayDynamics.setproperties(d.propagator; aggregator = agg), d.decoder)
+    run(n, seed; dyn = dyn, kw...) = trajectory(
         DynamicalSystem(dyn, y; trajectories = n, rng = Xoshiro(seed), kw...), 3;
         save_predictive = true)
     q(sol, p) = Matrix(quantile(sol, p).y)              # times × rows
@@ -62,7 +64,7 @@ RB.is_key_supported(::Symbol) = true
     end
 
     @testset "aggregators, phase space, solve, sampler" begin
-        s = run(16, 6; aggregator = MomentMatching())
+        s = run(16, 6; dyn = with_agg(dyn, MomentMatching()))
         @test size(s.predictive.μ, 1) == 1
         @test all(isfinite, s.predictive.μ[:, :, 2:end, :])
 

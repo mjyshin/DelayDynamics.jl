@@ -33,7 +33,7 @@ and decoder: raw data enter at `DynamicalSystem`/`DiscreteProblem` (`y0`, `yt`) 
 at solutions and `current_state`.
 """
 struct Dynamics{
-    F, E <: Embedding{F}, P <: AbstractPropagator{F},
+    F, E <: Embedding{F}, P <: Propagator{F},
     D <: Union{Nothing, AbstractDecoder{F}}, R <: Encoder{F}
 } <: AbstractDynamics{F}
     embedding::E
@@ -44,7 +44,7 @@ struct Dynamics{
     function Dynamics(embedding::E,
             propagator::P,
             decoder::D) where {
-            F, E <: Embedding{F}, P <: AbstractPropagator{F},
+            F, E <: Embedding{F}, P <: Propagator{F},
             D <: Union{Nothing, AbstractDecoder{F}}}
         _check_parts(embedding, propagator, decoder)
         rollout_encoder = _untransformed(embedding.encoder)
@@ -60,6 +60,8 @@ end
 function Dynamics(embedding::Embedding, propagator::AbstractPropagator,
         decoder::Union{Nothing, AbstractDecoder})
     _check_trained(embedding, "Dynamics")
+    propagator isa Propagator || throw(ArgumentError(
+        "Dynamics takes a trained `Propagator`, got $(nameof(typeof(propagator)))"))
     _check_trained(propagator, "Dynamics")
     isnothing(decoder) || _check_trained(decoder, "Dynamics")
     throw(ArgumentError("the embedding, propagator and decoder must share one element " *
@@ -69,6 +71,14 @@ end
 
 const _DataDynamics{F} = Dynamics{F, <:Any, <:Any, Nothing}
 const _PhaseDynamics{F} = Dynamics{F, <:Any, <:Any, <:AbstractDecoder}
+
+# The aggregator of the rollout: the propagator's
+_aggregator(dyn::Dynamics) = dyn.propagator.aggregator
+
+# `dyn` with the propagator aggregator `agg`; the fitted parts are shared, not refit
+function _with_aggregator(dyn::Dynamics, agg::AbstractAggregator)
+    Dynamics(dyn.embedding, setproperties(dyn.propagator; aggregator = agg), dyn.decoder)
+end
 
 # The one fitted transform, owned by the embedding
 _transform(dyn::Dynamics) = dyn.embedding.encoder.transform
@@ -157,7 +167,7 @@ const _GP_KEYS = (
     :noise, :init_params, :kernel, :jitter, :max_jitter, :optimizer, :autodiff,
     :iterations, :g_tol, :show_trace)
 const _EMBEDDING_KEYS = (:reduce_delay, :reduce_phase)
-const _PROPAGATOR_KEYS = (:mode, :correlate, :extend_phase, :dt, _GP_KEYS...)
+const _PROPAGATOR_KEYS = (:mode, :aggregator, :correlate, :extend_phase, :dt, _GP_KEYS...)
 const _DECODER_KEYS = (:correlate, _GP_KEYS...)
 
 function _check_part_keys(kw::NamedTuple, allowed, box::Symbol, part::String)
@@ -207,7 +217,7 @@ The data propagator or the decoder predicts them; `yt` gives the other rows. Eac
 `NamedTuple` holds the other keywords of one part's constructor:
 
 - `embedding`: [`Embedding`](@ref)`(d; τ, …)` — `reduce_delay`, `reduce_phase`.
-- `propagator`: [`Propagator`](@ref)`(; …)` — `mode`, `dt`, `extend_phase`, `correlate`
+- `propagator`: [`Propagator`](@ref)`(; …)` — `mode`, `aggregator`, `dt`, `extend_phase`, `correlate`
   and the GP settings.
 - `decoder`: [`Decoder`](@ref)`(; …)` — `correlate` and the GP settings;
   `PhaseSpace` only.

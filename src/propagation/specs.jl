@@ -8,8 +8,8 @@
 """
     AbstractAggregator
 
-Supertype of the rules that combine a propagator's per-lag forecasts into one, passed as
-`solve(prob, aggregator)` or `aggregator=…`: [`Mixture`](@ref), [`MomentMatching`](@ref),
+Supertype of the rules that combine a propagator's per-lag forecasts into one, set as
+`Propagator(; aggregator = …)`: [`Mixture`](@ref), [`MomentMatching`](@ref),
 [`Wasserstein`](@ref).
 """
 abstract type AbstractAggregator end

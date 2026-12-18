@@ -311,21 +311,24 @@ reads no data. `train` never changes `prop`.
 
 The first type parameter is the element type `T` of a trained propagator, and `Nothing`
 for a description. `S` is the space ([`DataSpace`](@ref) or [`PhaseSpace`](@ref)), `M` the
-mode, and `C` the type of `core` (`Nothing` for a description).
+mode, `A` the aggregator, and `C` the type of `core` (`Nothing` for a description).
 
 # Fields
-- `space`, `mode`, `dt`, `extend_phase`, `predict`, `correlate`, `noise`, `init_params`,
+- `space`, `mode`, `aggregator`, `dt`, `extend_phase`, `predict`, `correlate`, `noise`, `init_params`,
   `kernel`, `jitter`, `max_jitter`, `optimizer`, `autodiff`, `iterations`, `g_tol`,
   `show_trace`: the settings (see `Propagator(; …)`).
 - `core`: the fitted GPs, or `nothing` before `train`. Internal.
 
 The settings of a trained propagator are the recipe `train` used. Changing them (for
 example with `ConstructionBase.setproperties`) does not refit `core`; call `train` again.
+The one exception is `aggregator`: it only combines the fitted per-lag forecasts, so
+`setproperties(prop; aggregator = MomentMatching())` gives a valid trained propagator.
 """
-struct Propagator{T, S <: AbstractPropSpace, M <: AbstractPropMode, C} <:
-       AbstractPropagator{T}
+struct Propagator{T, S <: AbstractPropSpace, M <: AbstractPropMode,
+    A <: AbstractAggregator, C} <: AbstractPropagator{T}
     space::S
     mode::M
+    aggregator::A
     dt::Vector{Int}
     extend_phase::Union{Nothing, Bool}
     predict::Union{Nothing, Int, Vector{Int}}
@@ -342,13 +345,14 @@ struct Propagator{T, S <: AbstractPropSpace, M <: AbstractPropMode, C} <:
     show_trace::Bool
     core::C
 
-    function Propagator(space::S, mode::M, dt::Union{Int, AbstractVector{Int}},
+    function Propagator(space::S, mode::M, aggregator::A,
+            dt::Union{Int, AbstractVector{Int}},
             extend_phase::Union{Nothing, Bool}, predict::Union{Nothing, _Rows}, correlate,
             noise::AbstractNoiseModel, init_params::NamedTuple, kernel::Kernel, jitter::Real,
             max_jitter::Real, optimizer, autodiff, iterations::Int,
             g_tol::Union{Nothing, Real}, show_trace::Bool,
             core::C
-    ) where {S <: AbstractPropSpace, M <: AbstractPropMode, C}
+    ) where {S <: AbstractPropSpace, M <: AbstractPropMode, A <: AbstractAggregator, C}
         dt = _dt_vector(dt)
         _check_dt(dt)
         space isa PhaseSpace && !isnothing(predict) &&
@@ -357,7 +361,8 @@ struct Propagator{T, S <: AbstractPropSpace, M <: AbstractPropMode, C} <:
                 "propagator forecasts every phase coordinate, and its `Decoder` predicts the rows of `y`"))
         isnothing(core) || _check_core(space, mode, dt, core)
         T = core === nothing ? Nothing : eltype(core)
-        return new{T, S, M, C}(space, mode, dt, extend_phase, _rows_vector(predict),
+        return new{T, S, M, A, C}(
+            space, mode, aggregator, dt, extend_phase, _rows_vector(predict),
             _own(correlate), noise,
             init_params, kernel, jitter, max_jitter, optimizer, autodiff, iterations, g_tol,
             show_trace, core)
@@ -375,7 +380,8 @@ _dt_vector(dt::AbstractVector{Int}) = sort(unique(dt))
 
 # The settings of `prop` with the fitted `core` (`nothing` gives the description)
 function _with_core(prop::Propagator, core)
-    return Propagator(prop.space, prop.mode, prop.dt, prop.extend_phase, prop.predict,
+    return Propagator(
+        prop.space, prop.mode, prop.aggregator, prop.dt, prop.extend_phase, prop.predict,
         prop.correlate, prop.noise, prop.init_params, prop.kernel, prop.jitter,
         prop.max_jitter, prop.optimizer, prop.autodiff, prop.iterations, prop.g_tol,
         prop.show_trace, core)
@@ -469,10 +475,12 @@ end
 ## Finite propagators ##
 
 """
-    FinitePropagator{T, P}
+    FinitePropagator{T, P, A}
 
 A propagator pinned at the input history `Z` (`indim × K`, one column per lag), the
 analogue of AbstractGPs' `FiniteGP`. Created by calling a propagator: `prop(Z)`.
+`aggregator` is the default of the `aggregator` keyword of `rand`/`mean`/`var`: the
+propagator's own.
 
 !!! warning
     A NaN lag in `Z` (from missing data) is dropped from `mean`/`var`/`rand`'s
@@ -482,16 +490,18 @@ analogue of AbstractGPs' `FiniteGP`. Created by calling a propagator: `prop(Z)`.
     the gap is in `y` rather than `Z`; use [`mean_and_var`](@ref) for a mutually
     consistent pair.
 """
-struct FinitePropagator{T, P <: AbstractPropagator{T}}
+struct FinitePropagator{T, P <: AbstractPropagator{T}, A <: AbstractAggregator}
     propagator::P
     Z::Matrix{T}
+    aggregator::A
 
-    function FinitePropagator(prop::P, Z::AbstractMatrix{<:Real}) where {
-            T, P <: AbstractPropagator{T}}
+    function FinitePropagator(prop::P, Z::AbstractMatrix{<:Real},
+            aggregator::A = Mixture()) where {
+            T, P <: AbstractPropagator{T}, A <: AbstractAggregator}
         size(Z) == (indim(prop), length(_dt(prop))) || throw(DimensionMismatch(
             "Z has size $(size(Z)) but the propagator expects " *
             "($(indim(prop)), $(length(_dt(prop))))"))
-        return new{T, P}(prop, Matrix{T}(Z))
+        return new{T, P, A}(prop, Matrix{T}(Z), aggregator)
     end
 end
 
@@ -519,8 +529,12 @@ function (prop::AbstractPropagator{T})(z::AbstractVector{<:Real}) where {T}
     return FinitePropagator(prop, repeat(convert(Vector{T}, z), 1, length(_dt(prop))))
 end
 
-# A trained `Propagator` pins its core
-(prop::Propagator)(z::_Input) = _trained_core(prop, "calling a Propagator")(z)
+# A trained `Propagator` pins its core, with its aggregator as the default
+function (prop::Propagator)(z::_Input)
+    fp = _trained_core(prop, "calling a Propagator")(z)
+    return FinitePropagator(fp.propagator, fp.Z, prop.aggregator)
+end
 function (prop::Propagator)(z::AbstractVector{<:Real})
-    _trained_core(prop, "calling a Propagator")(z)
+    fp = _trained_core(prop, "calling a Propagator")(z)
+    return FinitePropagator(fp.propagator, fp.Z, prop.aggregator)
 end

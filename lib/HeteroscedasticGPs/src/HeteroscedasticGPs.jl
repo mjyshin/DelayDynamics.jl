@@ -1,6 +1,6 @@
 module HeteroscedasticGPs
 
-using AbstractGPs: AbstractGPs, GP, posterior
+using AbstractGPs: AbstractGPs, GP, marginals, posterior
 using KernelFunctions: KernelFunctions, ColVecs, Kernel, RowVecs, SEKernel, with_lengthscale
 using Copulas: Copulas, GaussianCopula, TCopula
 using DifferentiationInterface: DifferentiationInterface, AutoZygote
@@ -15,7 +15,7 @@ using QuadGK: quadgk
 using Random: Random
 using SpecialFunctions: SpecialFunctions, gamma
 using Statistics: Statistics
-using StatsBase: StatsBase, cor, mean, mean_and_cov, mean_and_std, mean_and_var, quantile,
+using StatsBase: StatsBase, cor, mean, mean_and_var, quantile,
                  std, var
 using Zygote: Zygote
 
@@ -28,7 +28,6 @@ include("specs.jl")             # AbstractNoiseModel / AbstractMultiOutput algor
 
 include("single/types.jl")      # HomoscedasticGP, HeteroscedasticGP, latent
 include("single/fit.jl")        # fit(noise_spec, X, y), _fit per noise spec
-include("single/predict.jl")    # single-output callable interface
 include("single/io.jl")         # per-model save/load helpers; _GP_FORMAT_VERSION
 
 include("multi/types.jl")       # FiniteMOGP, IndependentMOGP, ResidualCopulaGP, ResidualPCAGP
@@ -44,7 +43,7 @@ export fit
 export AbstractPredictiveGP
 export HomoscedasticGP, HeteroscedasticGP
 export IndependentMOGP, ResidualCopulaGP, ResidualPCAGP, FiniteMOGP
-export latent
+export latent, marginals
 
 ## Algorithm specs (noise + output coupling) ##
 export AbstractNoiseModel, Homoscedastic, MLHGP, ImprovedMLHGP

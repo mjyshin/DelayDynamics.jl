@@ -53,15 +53,17 @@ function HomoscedasticGP(
 end
 
 """
-    (gp::HomoscedasticGP)(X::AbstractVector{<:AbstractVector}, jitter::Real = false) -> FiniteGP
+    (gp::HomoscedasticGP)(X::AbstractVector, jitter::Real = false) -> FiniteGP
 
-Evaluate the predictive distribution at the query inputs `X` (e.g. `ColVecs(M)` or
-`RowVecs(M)`), as an `AbstractGPs.FiniteGP` with noise `θ.ϵ² + jitter`.
+Evaluate the predictive distribution at the query points `X`, as an `AbstractGPs.FiniteGP`
+with noise `θ.ϵ² + jitter`. `X` is a vector of points, as in AbstractGPs (`ColVecs(M)`,
+`RowVecs(M)`, a vector of vectors, or a vector of reals for `P = 1`); one point `z` is
+`gp([z])`.
 
 `jitter` defaults to `false`, not `0.0`, so it does not promote a `Float32` GP to `Float64`.
 `_indep_rand` raises it to retry sampling on `PosDefException`.
 """
-function (gp::HomoscedasticGP)(X::AbstractVector{<:AbstractVector}, jitter::Real = false)
+function (gp::HomoscedasticGP)(X::AbstractVector, jitter::Real = false)
     gp.ρ(X, gp.θ.ϵ^2 + eltype(gp)(jitter))
 end
 
@@ -101,13 +103,13 @@ struct HeteroscedasticGP{T <: AbstractFloat, P, N <: Union{MLHGP, ImprovedMLHGP}
 end
 
 """
-    (gp::HeteroscedasticGP)(X::AbstractVector{<:AbstractVector}, jitter::Real = false) -> FiniteGP
+    (gp::HeteroscedasticGP)(X::AbstractVector, jitter::Real = false) -> FiniteGP
 
 Evaluate the predictive distribution at `X`, as an `AbstractGPs.FiniteGP` of the signal
 posterior with diagonal noise `ϵ²(x) + jitter` predicted by the noise GP. `jitter` is as
 for [`HomoscedasticGP`](@ref).
 """
-function (gp::HeteroscedasticGP)(X::AbstractVector{<:AbstractVector}, jitter::Real = false)
+function (gp::HeteroscedasticGP)(X::AbstractVector, jitter::Real = false)
     gp.signal.ρ(X, Diagonal(_noise_var(gp, X) .+ eltype(gp)(jitter)))
 end
 

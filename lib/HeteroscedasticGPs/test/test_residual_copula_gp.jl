@@ -8,7 +8,6 @@ using HeteroscedasticGPs
 using KernelFunctions
 using Statistics: mean, var, std, cov
 using HeteroscedasticGPs: AbstractPredictiveGP
-using HeteroscedasticGPs: _point_dist   # private; imported for testing
 using Test
 using LinearAlgebra
 using Random
@@ -54,29 +53,31 @@ using Statistics
         fb = gp.base(xt)
         @test mean(f) == mean(fb)
         @test var(f) == var(fb)
-        Σ = cov(f)
-        @test stack(diag(Σ[:, :, n]) for n in axes(Σ, 3)) ≈ var(f) rtol = 1e-8
-        @test all(isposdef(Symmetric(Σ[:, :, n])) for n in axes(Σ, 3))
+        ds = marginals(f)
+        @test stack(mean.(ds)) ≈ mean(f) && stack(std.(ds)) ≈ std(f)
+        Σs = cov.(ds)
+        @test stack(diag.(Σs)) ≈ var(f) rtol = 1e-8
+        @test all(Σ -> isposdef(Symmetric(Σ)), Σs)
     end
 
     @testset "noise sd and correlation match the truth" begin
-        Σ = cov(gp(xt))
-        for (n, x) in enumerate(xt)
-            @test sqrt.(diag(Σ[:, :, n])) ≈ ϵ_true(x) rtol = 0.2
-            @test Σ[1, 2, n] / sqrt(Σ[1, 1, n] * Σ[2, 2, n]) ≈ ρ_true atol = 0.1
+        for (x, d) in zip(xt, marginals(gp(xt)))
+            Σ = cov(d)
+            @test sqrt.(diag(Σ)) ≈ ϵ_true(x) rtol = 0.2
+            @test Σ[1, 2] / sqrt(Σ[1, 1] * Σ[2, 2]) ≈ ρ_true atol = 0.1
         end
     end
 
-    @testset "rand and _point_dist match mean_and_cov" begin
+    @testset "rand and the point law match its mean and cov" begin
         S = 4_000
         for g in (gp, gpt)
-            μ, Σ = mean(g([0.3])), cov(g([0.3]))
+            d = only(marginals(g([0.3])))
+            μ, Σ = mean(d), cov(d)
             A = reduce(hcat, [vec(rand(rng, g([0.3]))) for _ in 1:S])
-            d = _point_dist(g, [0.3])
             B = reduce(hcat, [rand(rng, d) for _ in 1:S])
             for M in (A, B)
-                @test vec(mean(M; dims = 2)) ≈ vec(μ) atol = 0.01
-                @test cov(M; dims = 2) ≈ Σ[:, :, 1] rtol = 0.1
+                @test vec(mean(M; dims = 2)) ≈ μ atol = 0.01
+                @test cov(M; dims = 2) ≈ Σ rtol = 0.1
             end
         end
         @test size(rand(rng, gp(xt))) == (2, length(xt))
@@ -84,7 +85,8 @@ using Statistics
 
     @testset "t copula reproduces joint extremes a Gaussian copula cannot" begin
         joint_q99(g) = begin
-            Z = reduce(hcat, [rand(rng_t, _point_dist(g, [0.5])) for _ in 1:40_000])
+            d = only(marginals(g([0.5])))
+            Z = reduce(hcat, [rand(rng_t, d) for _ in 1:40_000])
             c = [quantile(Z[d, :], 0.99) for d in 1:2]
             mean((Z[1, :] .> c[1]) .& (Z[2, :] .> c[2]))
         end
@@ -98,12 +100,12 @@ using Statistics
         @test_throws TypeError ResidualCopula(family = :gauss)
     end
 
-    @testset "_point_dist matches rand for the independent base" begin
+    @testset "the point law matches rand for the independent base" begin
         # The ResidualPCAGP cases are in test_residual_pca_gp.jl
         S = 3_000
         g = gp.base
         A = reduce(hcat, [vec(rand(rng, g([0.3]))) for _ in 1:S])
-        d = _point_dist(g, [0.3])
+        d = only(marginals(g([0.3])))
         B = reduce(hcat, [rand(rng, d) for _ in 1:S])
         @test vec(mean(A; dims = 2)) ≈ vec(mean(B; dims = 2)) atol = 0.02
         @test cov(A; dims = 2) ≈ cov(B; dims = 2) rtol = 0.15
@@ -118,7 +120,7 @@ using Statistics
             @test typeof(g2.copula) == typeof(g.copula)
             @test g2.R_ns == g.R_ns
             @test mean(g2(xt)) ≈ mean(g(xt))
-            @test cov(g2(xt)) ≈ cov(g(xt))
+            @test cov.(marginals(g2(xt))) ≈ cov.(marginals(g(xt)))
         end
     end
 end

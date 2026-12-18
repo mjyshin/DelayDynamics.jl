@@ -13,42 +13,16 @@ abstract type AbstractPredictiveGP{T <: AbstractFloat} end
 Base.eltype(::AbstractPredictiveGP{T}) where {T} = T
 Base.size(gp::AbstractPredictiveGP, i::Integer) = size(gp)[i]
 
-## Input type alias ##
+## Inputs ##
+# One input form, AbstractGPs' own: a vector of points (`ColVecs`, `RowVecs`, a vector of
+# vectors, or a vector of reals for one-dimensional points). The targets of a multi-output
+# fit take the same forms, one point per training input.
 
-"""
-    _GPInput
-
-Accepted input forms for X and Y in GP fit functions. Covers raw matrices (with
-ambiguity warning), ColVecs/RowVecs wrappers, plain vectors (treated as P=1 or D=1),
-and Vector{Vector}.
-"""
-const _GPInput = Union{AbstractMatrix{<:Real}, AbstractVector}
-
-## Input normalization helper ##
-# Return the P×n column-major matrix of X; a raw matrix is taken as column-major, with a warning
-function _to_colmajor(X::AbstractMatrix{<:Real})
-    @warn "Passing a raw `AbstractMatrix` for X is ambiguous. " *
-          "Use `ColVecs(X)` for column-major or `RowVecs(X)` for row-major inputs " *
-          "to suppress this warning."
-    return X
-end
-_to_colmajor(v::ColVecs) = v.X                      # P×n — already column-major
-_to_colmajor(v::RowVecs) = permutedims(v.X)         # n×P → P×n
+# The P×n column-major matrix of the points `x`
+_to_colmajor(v::ColVecs) = v.X
+_to_colmajor(v::RowVecs) = permutedims(v.X)
 _to_colmajor(v::AbstractVector{<:AbstractVector}) = reduce(hcat, v)
-_to_colmajor(v::AbstractVector{<:Real}) = reshape(v, 1, length(v))   # P=1 scalar input
-
-## Y-target normalisation (same convention as _to_colmajor but with Y label in warning) ##
-
-function _to_colmajor_y(Y::AbstractMatrix{<:Real})
-    @warn "Passing a raw `AbstractMatrix` for Y is ambiguous. " *
-          "Use `ColVecs(Y)` for column-major or `RowVecs(Y)` for row-major targets " *
-          "to suppress this warning."
-    return Y
-end
-_to_colmajor_y(v::ColVecs) = v.X
-_to_colmajor_y(v::RowVecs) = permutedims(v.X)
-_to_colmajor_y(v::AbstractVector{<:AbstractVector}) = reduce(hcat, v)
-_to_colmajor_y(v::AbstractVector{<:Real}) = reshape(v, 1, length(v))
+_to_colmajor(v::AbstractVector{<:Real}) = reshape(v, 1, length(v))
 
 ## GP-building primitives ##
 

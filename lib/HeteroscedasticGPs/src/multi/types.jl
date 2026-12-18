@@ -3,16 +3,34 @@
 """
     FiniteMOGP{T, G}
 
-A multi-output GP `gp` evaluated at a fixed `P×N` matrix of query points `X`, created by
-`gp(X)`. Its statistics are `D×N` matrices:
+A multi-output GP `gp` at `N` query points `x`, created by `gp(x)`. `x` is a vector of
+points, as in AbstractGPs (`ColVecs(M)`, `RowVecs(M)`, a vector of vectors, or a vector of
+reals for `P = 1`); one point `z` is `gp([z])`. Its statistics are `D×N` matrices, one
+column per point:
 
-    mean(fgp), var(fgp), std(fgp), rand([rng,] fgp)
+    mean(fgp), var(fgp), std(fgp), mean_and_var(fgp), mean_and_std(fgp), rand([rng,] fgp)
+
+`marginals(fgp)` gives the `D`-variate law at each point; see [`marginals`](@ref
+AbstractGPs.marginals(::FiniteMOGP)).
+
+The outputs at one point are one element of `x`, so its law is `D`-variate. This differs
+from KernelFunctions' `MOInput`, where each (point, output) pair is its own element.
+
+As in AbstractGPs' `FiniteGP`, `x` is not copied when its matrix is already a `Matrix{T}`:
+changing that matrix later changes the statistics of `fgp`.
 """
-struct FiniteMOGP{T <: AbstractFloat, G <: AbstractPredictiveGP{T}}
+struct FiniteMOGP{T <: AbstractFloat, G <: AbstractPredictiveGP{T}, X <: ColVecs{T}}
     gp::G
-    X::Matrix{T}    # P×N
+    x::X    # N points of length P
 
-    FiniteMOGP{T, G}(gp::G, X::Matrix{T}) where {T, G} = new{T, G}(gp, X)
+    function FiniteMOGP(gp::G, x::AbstractVector) where {T, G <: AbstractPredictiveGP{T}}
+        X = _to_colmajor(x)
+        size(X, 1) == size(gp, 1) || throw(DimensionMismatch(
+            "the GP takes points of length $(size(gp, 1)), got $(size(X, 1)); one point " *
+            "`z` is `gp([z])`"))
+        xc = ColVecs(X isa Matrix{T} ? X : Matrix{T}(X))
+        return new{T, G, typeof(xc)}(gp, xc)
+    end
 end
 
 Base.eltype(::FiniteMOGP{T}) where {T} = T
@@ -64,7 +82,7 @@ leave-one-out standardized residuals of `base` [3].
 - `base`   : the `IndependentMOGP` giving each output's marginal
 - `copula` : fitted Copulas.jl copula over the `D` noise shocks
 - `R_ns`   : `D×D` correlation of the normal scores `Φ⁻¹(U)` (equals the copula matrix for
-  `GaussianCopula`), used by `cov`
+  `GaussianCopula`), used by `cov` of the point laws from `marginals`
 - `mean_a` : mean of `1 - H_ii` over the training points (hat-matrix diagonal); near 0 means
   the signal GPs interpolate and the noise dependence is weakly identified
 
@@ -178,18 +196,5 @@ Base.size(gp::Union{ResidualCopulaGP, ResidualPCAGP}) = size(gp.base)
 ## Shared multi-output interface ##
 
 const _MultiOutputGP = Union{IndependentMOGP, ResidualCopulaGP, ResidualPCAGP}
-const _MultiOutputGP1{T} = Union{
-    IndependentMOGP{T, 1}, ResidualCopulaGP{T, 1}, ResidualPCAGP{T, 1}}
 
-function FiniteMOGP(gp::_MultiOutputGP, X::AbstractMatrix)
-    FiniteMOGP{eltype(gp), typeof(gp)}(gp, Matrix{eltype(gp)}(X))
-end
-
-(gp::_MultiOutputGP)(X::AbstractMatrix{<:Real}) = FiniteMOGP(gp, X)
-# Single-point vector → reshape to P×1 so a single point samples like a batch of one.
-(gp::_MultiOutputGP)(x::AbstractVector{<:Real}) = FiniteMOGP(gp, reshape(x, :, 1))
-
-# P=1 convenience: scalar → N=1 FiniteMOGP. Plain Vector → N-point FiniteMOGP.
-# These shadow the generic AbstractVector method above for P=1 types.
-(gp::_MultiOutputGP1)(x::Real) = FiniteMOGP(gp, reshape([float(x)], 1, 1))
-(gp::_MultiOutputGP1)(X::AbstractVector{<:Real}) = FiniteMOGP(gp, reshape(float.(X), 1, :))
+(gp::_MultiOutputGP)(x::AbstractVector) = FiniteMOGP(gp, x)

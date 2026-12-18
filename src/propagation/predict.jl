@@ -56,14 +56,14 @@ function _gp_marginals(gp, z::AbstractVector)
     d = _point_dist_cached(gp, z)
     T = eltype(gp)
     d === nothing && return fill(Normal(zero(T), one(T)), size(gp, 2))
-    return HeteroscedasticGPs._point_marginals(d)
+    return Normal.(mean(d), std(d))
 end
 
 # One draw from the single-point distribution (from the point table, if one is active)
 function _gp_sample(rng, gp, z)
     d = _point_dist_cached(gp, z)
     d === nothing && return zeros(eltype(gp), size(gp, 2))
-    return d isa Normal ? [rand(rng, d)] : rand(rng, d)
+    return rand(rng, d)
 end
 
 function _fill_normals!(out::Matrix, j::Int, gp, z, pos::Vector{Int})

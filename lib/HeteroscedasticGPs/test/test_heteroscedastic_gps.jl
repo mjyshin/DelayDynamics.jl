@@ -17,7 +17,7 @@ using StatsBase: mean_and_var
     noise_sd(x) = 0.1 + 0.4 * abs(x[1])
     y = [f(X[:, i]) + noise_sd(X[:, i]) * randn() for i in 1:n]
 
-    # Shared fits, reused by the type, callable, raw-matrix and save/load testsets
+    # Shared fits, reused by the type, callable and save/load testsets
     gp_h = fit(Homoscedastic(), ColVecs(X), y)
     gp_i2 = fit(ImprovedMLHGP(v = 2), ColVecs(X), y)
     gp_m3 = fit(MLHGP(maxiter = 3), ColVecs(X), y)
@@ -53,13 +53,14 @@ using StatsBase: mean_and_var
         fx_row = gp(RowVecs(Xq'))        # Xq' is n×P → RowVecs gives ColVecs semantics
         @test mean(fx_row) ≈ μ
 
-        xq = Xq[:, 1]
-        d = gp(xq)
-        @test d isa Normal
-        @test mean(d) isa Real
-        @test mean(d) ≈ μ[1]
-        @test var(d) ≈ σ²[1]
-        @test rand(MersenneTwister(2), d) isa Real
+        # One point is a vector of one point; the old point and matrix forms are gone
+        d = only(marginals(gp([Xq[:, 1]])))
+        @test d isa Normal && mean(d) ≈ μ[1] && var(d) ≈ σ²[1]
+        @test_throws MethodError gp(Xq)
+        @test_throws MethodError Normal(gp, Xq[:, 1])
+        # A vector of reals is a vector of one-dimensional points
+        gp1 = fit(Homoscedastic(; iterations = 5), X[1, :], y)
+        @test size(gp1) == (1, 1) && length(mean(gp1([0.1, 0.2, 0.3]))) == 3
     end
 
     @testset "ImprovedMLHGP (Zhang & Ni 2020)" begin
@@ -207,11 +208,8 @@ using StatsBase: mean_and_var
         @test var(latent(gp_h)(Xq, 1e-12)) .+ gp_h.θ.ϵ^2 ≈ var(gp_h(Xq))
     end
 
-    @testset "Raw-matrix warning" begin
-        gp = @test_warn "AbstractMatrix" fit(Homoscedastic(), X, y)
-        @test gp isa HomoscedasticGP
-
-        @test_warn "AbstractMatrix" gp_h(randn(P, 5))
+    @testset "a raw matrix is not an input" begin
+        @test_throws MethodError fit(Homoscedastic(), X, y)
     end
 
     @testset "save_gp / load_gp round-trip" begin
@@ -259,7 +257,7 @@ using StatsBase: mean_and_var
         @test all(m -> m isa HeteroscedasticGP && m.spec == ImprovedMLHGP(), gp.base.models)
         Xq = readdlm(joinpath(fixtures, "gp_v1_residual_pca_xq.csv"), ',')
         ref = readdlm(joinpath(fixtures, "gp_v1_residual_pca_ref.csv"), ',')
-        μ, σ² = mean_and_var(gp(Xq))
+        μ, σ² = mean_and_var(gp(ColVecs(Xq)))
         @test maximum(abs, vec(μ) .- ref[1, :]) ≤ 1e-12
         @test maximum(abs, vec(σ²) .- ref[2, :]) ≤ 1e-12
     end

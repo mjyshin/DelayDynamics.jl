@@ -60,12 +60,11 @@ using ManifoldApproximations: ManifoldApproximations, AbstractConsensusStatistic
                               UMAP
 
 using HeteroscedasticGPs: HeteroscedasticGPs, AbstractMultiOutput, AbstractNoiseModel,
-                          AbstractPredictiveGP, FiniteMOGP, GaussianCopula,
+                          AbstractPredictiveGP, GaussianCopula,
                           HeteroscedasticGP, Homoscedastic, HomoscedasticGP, ImprovedMLHGP,
                           Independent, IndependentMOGP, MLHGP, ResidualCopula,
                           ResidualCopulaGP, ResidualPCA, ResidualPCAGP, TCopula, latent,
-                          load_gp, save_gp
-using HeteroscedasticGPs: _SingleOutputGP, _MultiOutputGP
+                          load_gp, marginals, save_gp
 # Algorithm specs (noise + output coupling)
 
 # utils.jl needs the AbstractMultiOutput specs above in scope (for `_parse_correlate`)

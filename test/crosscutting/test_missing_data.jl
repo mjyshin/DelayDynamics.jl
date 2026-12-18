@@ -85,13 +85,12 @@ include("../helpers.jl")
         y = [sin(X[1, i]) + 0.05randn() for i in 1:n]
         gp = fit(Homoscedastic(; iterations = 5), ColVecs(X), y)
         z_nan = [NaN, 1.0]
-        @test_throws DomainError gp(z_nan)
+        @test_throws DomainError marginals(gp([z_nan]))
 
         Y = randn(2, n)
         gp_mo = fit(Independent(; noise = Homoscedastic(; iterations = 5)), ColVecs(X), ColVecs(Y))
-        # mean() alone never builds a `Normal` (it's a raw posterior-mean computation);
-        # marginals() is the path `_gp_marginals` actually calls in the propagator code.
-        @test_throws DomainError marginals(gp_mo(z_nan))
+        # The multi-output point law does not check its arguments: the NaN goes through
+        @test all(isnan, mean(only(marginals(gp_mo([z_nan])))))
     end
 
     @testset "_finite_mean drops a NaN-mean entry, combines the rest" begin

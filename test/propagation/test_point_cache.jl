@@ -11,8 +11,8 @@ const DD = DelayDynamics
 @testset "point-distribution cache" begin
     @testset "point table: scope and memoization" begin
         rng = MersenneTwister(1)
-        gp = fit(Homoscedastic(; iterations = 5), ColVecs(rand(rng, 1, 30)),
-            randn(rng, 30))
+        gp = fit(Independent(; noise = Homoscedastic(; iterations = 5)),
+            ColVecs(rand(rng, 1, 30)), randn(rng, 30))
         @test !DD._in_point_cache()
         DD._with_point_cache() do
             @test DD._in_point_cache()
@@ -31,7 +31,7 @@ const DD = DelayDynamics
             @test length(t.pending[gp]) == 1          # NaN input is never sent to the GP
             DD._fill_point_table!(t)
             t.recording = false
-            d = DD.HeteroscedasticGPs._point_dist(gp, [0.5])
+            d = DD._point_dist(gp, [0.5])
             @test mean(DD._point_dist_cached(gp, [0.5])) ≈ mean(d)
             @test std(DD._point_dist_cached(gp, [0.5])) ≈ std(d)
         end

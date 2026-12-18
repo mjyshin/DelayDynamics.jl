@@ -178,10 +178,10 @@ end
     @test all(m -> m isa HomoscedasticGP, p.core.predictor.gps_independent[1].models)
     # A coupled spec over one row falls back to an independent GP with the spec's noise
     p1 = fit_prop(z, y1; kw..., correlate = ResidualCopula(; noise = hom(iterations = 5)))
-    @test p1.core.predictor.gps_independent[1] isa HomoscedasticGP
+    @test only(p1.core.predictor.gps_independent[1].models) isa HomoscedasticGP
     # With no noise of its own, the spec uses the part's
     p2 = fit_prop(z, y1; kw..., correlate = ResidualCopula())
-    @test p2.core.predictor.gps_independent[1] isa HeteroscedasticGP
+    @test only(p2.core.predictor.gps_independent[1].models) isa HeteroscedasticGP
     @test_throws "cannot give some rows their own noise spec" fit_prop(
         z, y; kw..., correlate = [1, 2] => Independent(; noise = hom()))
 end

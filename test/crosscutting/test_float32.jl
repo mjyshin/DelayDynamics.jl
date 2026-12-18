@@ -2,7 +2,7 @@ using DelayDynamics
 using HeteroscedasticGPs: HeteroscedasticGPs
 using Random
 using Test
-using AbstractGPs: ColVecs
+using AbstractGPs: ColVecs, marginals
 
 include("../helpers.jl")
 
@@ -85,11 +85,12 @@ include("../helpers.jl")
             kernel = kernels[mod1(i + j, 3)]
             gp = fit(multi(; noise = noise(; kernel, iterations = 5)), X, Y)
             @test eltype(gp) == Float32
-            f = gp(Xq)
-            @test all(isfinite, cov(f))
+            f = gp(ColVecs(Xq))
+            Σs = cov.(marginals(f))
+            @test all(Σ -> all(isfinite, Σ), Σs)
             @test eltype(mean(f)) == Float32
             @test eltype(var(f)) == Float32
-            @test eltype(cov(f)) == Float32
+            @test eltype(first(Σs)) == Float32
             @test eltype(rand(rng, f)) == Float32
         end
     end

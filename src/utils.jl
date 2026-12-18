@@ -69,12 +69,10 @@ end
 # The default noise spec of a `Propagator` and a `Decoder`
 const _DEFAULT_NOISE = ImprovedMLHGP(; kernel = Matern52Kernel())
 
-# Fit the GP(s) from the columns of `Z` to the rows of `Y`: a single-output GP for one row,
-# else the coupling `multi`. The GPs use `noise` unless `multi` has its own.
-function _fit_gp(noise, multi, Z, Y)
-    size(Y, 1) == 1 ? fit(something(multi.noise, noise), ColVecs(Z), vec(Y)) :
-    fit(_with_noise(multi, noise), ColVecs(Z), ColVecs(Y))
-end
+# Fit a multi-output GP from the columns of `Z` to the rows of `Y` (one row gives a
+# one-model `IndependentMOGP`), coupled as `multi` says. The GPs use `noise` unless `multi`
+# has its own.
+_fit_gp(noise, multi, Z, Y) = fit(_with_noise(multi, noise), ColVecs(Z), ColVecs(Y))
 
 _with_noise(m::Independent, n) = Independent(; noise = something(m.noise, n))
 function _with_noise(m::ResidualCopula, n)
@@ -98,6 +96,10 @@ const _POINT_CACHE_KEY = :DelayDynamics_point_dist_cache
 # Columns per batched prediction. Fixed, so the batches (and their rounding) do not depend
 # on the thread count; it also bounds the K×N cross-kernel block in memory.
 const _POINT_BATCH = 256
+
+# The point distributions (`marginals`) of `gp` at the columns of `Z`, and at the point `z`
+_point_dists(gp, Z::AbstractMatrix) = marginals(gp(ColVecs(Z)))
+_point_dist(gp, z::AbstractVector) = only(_point_dists(gp, reshape(z, :, 1)))
 
 mutable struct _PointTable
     dists::IdDict{Any, Dict{Vector{Float64}, Any}}       # gp => z => point distribution
@@ -142,7 +144,7 @@ _in_point_cache() = _point_table() !== nothing
 """
     _point_dist_cached(gp, z; dependent=false) -> Union{Nothing, Sampleable}
 
-`_point_dist(gp, z)`, memoized in the current point table. Outside a table, computes it
+[`_point_dist`](@ref)`(gp, z)`, memoized in the current point table. Outside a table, computes it
 every time. In a recording pass, a miss records `z` for [`_fill_point_table!`](@ref) and
 returns `nothing`; the caller then returns a placeholder. A `dependent` request (one whose
 input comes from an earlier draw in the same step, such as the decoder's) is not recorded
@@ -150,7 +152,7 @@ after a non-dependent miss, since its input may then be a placeholder.
 """
 function _point_dist_cached(gp, z::AbstractVector; dependent::Bool = false)
     t = _point_table()
-    t === nothing && return HeteroscedasticGPs._point_dist(gp, z)
+    t === nothing && return _point_dist(gp, z)
     key = Vector{Float64}(z)
     per_gp = get(t.dists, gp, nothing)                   # lookup only: `dists` may be shared
     d = per_gp === nothing ? nothing : get(per_gp, key, nothing)
@@ -165,7 +167,7 @@ function _point_dist_cached(gp, z::AbstractVector; dependent::Bool = false)
         return nothing
     end
     all(isfinite, key) && (t.late_misses += 1)
-    d = HeteroscedasticGPs._point_dist(gp, z)
+    d = _point_dist(gp, z)
     t.frozen || (get!(() -> Dict{Vector{Float64}, Any}(), t.dists, gp)[key] = d)
     return d
 end
@@ -173,7 +175,7 @@ end
 """
     _fill_point_table!(t::_PointTable; threaded=false)
 
-Predict every pending `(gp, z)` with one `HeteroscedasticGPs._point_dists` call per GP and chunk of
+Predict every pending `(gp, z)` with one `_point_dists` call per GP and chunk of
 `_POINT_BATCH` inputs, and store the results. `threaded` spreads the chunks over Julia
 threads; each chunk is a pure function of its inputs, so the results are the same.
 """
@@ -182,7 +184,7 @@ function _fill_point_table!(t::_PointTable; threaded::Bool = false)
             for chunk in Iterators.partition(unique(zs), _POINT_BATCH)]
     results = Vector{Vector}(undef, length(jobs))
     predict(i) = (gp = jobs[i][1]; T = eltype(gp);
-        HeteroscedasticGPs._point_dists(gp, reduce(hcat, [T.(z) for z in jobs[i][2]])))
+        _point_dists(gp, reduce(hcat, [T.(z) for z in jobs[i][2]])))
     if threaded
         errs = Vector{Any}(nothing, length(jobs))
         Threads.@threads :dynamic for i in eachindex(jobs)

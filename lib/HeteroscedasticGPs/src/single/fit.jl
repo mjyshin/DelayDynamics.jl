@@ -8,20 +8,22 @@ Fit a single-output GP on inputs `X` and targets `y` (`n`) with the noise spec `
 [`ImprovedMLHGP`](@ref) a [`HeteroscedasticGP`](@ref). The spec holds every fitting option.
 Each GP maximizes its log marginal likelihood with the spec's optimizer.
 
-`X` is `ColVecs(M)` (P×n), `RowVecs(M)` (n×P), a vector of points, or a plain matrix
-(column-major assumed, with an ambiguity warning).
+`X` is a vector of points, as in AbstractGPs: `ColVecs(M)` (P×n), `RowVecs(M)` (n×P), a
+vector of vectors, or a vector of reals for `P = 1`.
 
 !!! warning
     If LBFGS stops before convergence (for example at the `iterations` limit), the fit
     returns the last iterate and logs one warning per session.
 """
-fit(noise::AbstractNoiseModel, X::_GPInput, y::AbstractVector{<:Real}) = _fit(noise, X, y)
+function fit(noise::AbstractNoiseModel, X::AbstractVector, y::AbstractVector{<:Real})
+    _fit(noise, X, y)
+end
 
 ## Homoscedastic GP training ##
 
 const θ_default = (σ = 1, l = 1, ϵ = 1.0e-1)
 
-function _fit(spec::Homoscedastic, X_raw::_GPInput, y::AbstractVector{<:Real})
+function _fit(spec::Homoscedastic, X_raw::AbstractVector, y::AbstractVector{<:Real})
     (; kernel, init_params, jitter, max_jitter, optimizer,
         autodiff, iterations, show_trace) = spec.options
     X_mat = _to_colmajor(X_raw)
@@ -84,7 +86,7 @@ end
 
 ## MLHGP training ##
 
-function _fit(spec::MLHGP, X_raw::_GPInput, y::AbstractVector{<:Real})
+function _fit(spec::MLHGP, X_raw::AbstractVector, y::AbstractVector{<:Real})
     (; maxiter, tol, refit) = spec
     (; kernel, max_jitter) = spec.options
     inner = _homoscedastic(spec)
@@ -156,7 +158,7 @@ end
 
 ## ImprovedMLHGP training ##
 
-function _fit(spec::ImprovedMLHGP, X_raw::_GPInput, y::AbstractVector{<:Real})
+function _fit(spec::ImprovedMLHGP, X_raw::AbstractVector, y::AbstractVector{<:Real})
     (; v, loo_correct) = spec
     (; kernel, max_jitter) = spec.options
     inner = _homoscedastic(spec)

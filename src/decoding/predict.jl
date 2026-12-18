@@ -1,7 +1,8 @@
 ## Decoder sampling ##
 const _PlainFiniteDecoder{T, P, D} = FiniteDecoder{T, P, D, <:Decoder}
 
-# `_dec_finite_gp` pins one GP at the P×N points `Z`; `_dec_fgp_*` read D_gp×N statistics
+# Every decoder GP is multi-output: `gp(ColVecs(Z))` pins it at the P×N points `Z`, and its
+# statistics are D_gp×N
 
 # Positions of the requested rows `idxs` among the decoded rows
 function _dec_pos(fd::FiniteDecoder, idxs::Union{Int, AbstractVector{<:Int}})
@@ -17,51 +18,23 @@ function _dec_sss(M::AbstractMatrix{T}, idx) where {T}
     StateSpaceSet(Matrix{T}(M[idx, :]'); warn = false)    # N×D_sel
 end
 
-_dec_finite_gp(gp::_MultiOutputGP, Z::AbstractMatrix) = gp(Z)
-_dec_finite_gp(gp::_SingleOutputGP, Z::AbstractMatrix) = gp(ColVecs(Z))
-
-_dec_fgp_mean(fgp::FiniteMOGP) = mean(fgp)
-_dec_fgp_mean(fgp) = reshape(mean(fgp), 1, :)
-_dec_fgp_var(fgp::FiniteMOGP) = var(fgp)
-# SO `var(fgp)` can dip below zero from roundoff; floor it before `sqrt`
-function _dec_fgp_var(fgp)
-    v = var(fgp)
-    return reshape(max.(zero(eltype(v)), v), 1, :)
-end
-_dec_fgp_std(fgp::FiniteMOGP) = std(fgp)
-_dec_fgp_std(fgp) = sqrt.(_dec_fgp_var(fgp))    # reuse the now-floored var; same 1×N shape
-_dec_fgp_rand(rng, fgp::FiniteMOGP) = rand(rng, fgp)
-_dec_fgp_rand(rng, fgp) = reshape(rand(rng, fgp), 1, :)
-
-_dec_gp_mean(gp, Z) = _dec_fgp_mean(_dec_finite_gp(gp, Z))
-_dec_gp_var(gp, Z) = _dec_fgp_var(_dec_finite_gp(gp, Z))
-_dec_gp_std(gp, Z) = _dec_fgp_std(_dec_finite_gp(gp, Z))
+_dec_gp_mean(gp, Z) = mean(gp(ColVecs(Z)))
+_dec_gp_var(gp, Z) = var(gp(ColVecs(Z)))
+_dec_gp_std(gp, Z) = std(gp(ColVecs(Z)))
 # One draw per column from its single-point distribution, `dependent` (`_point_dist_cached`)
 function _dec_point_rand(rng, gp, Z)
     D = size(gp, 2)
     return stack(eachcol(Z)) do z
         d = _point_dist_cached(gp, z; dependent = true)
-        d === nothing ? zeros(eltype(gp), D) :
-        (d isa Normal ? [rand(rng, d)] : rand(rng, d))
+        d === nothing ? zeros(eltype(gp), D) : rand(rng, d)
     end
 end
 
 _dec_pointwise(Z) = size(Z, 2) == 1 || _in_point_cache()
 
-function _dec_gp_rand(rng, gp::_MultiOutputGP, Z)
+function _dec_gp_rand(rng, gp, Z)
     _dec_pointwise(Z) && return _dec_point_rand(rng, gp, Z)
-    return _dec_fgp_rand(rng, _dec_finite_gp(gp, Z))
-end
-# SO jitter goes in before `FiniteGP` construction, as in `_indep_rand` (multi/predict.jl)
-function _dec_gp_rand(rng, gp::_SingleOutputGP, Z)
-    _dec_pointwise(Z) && return _dec_point_rand(rng, gp, Z)
-    T = eltype(gp)
-    max_jitter = T(HeteroscedasticGPs._sample_δmax)
-    samp, δ_used = HeteroscedasticGPs._fit_with_jitter(zero(T), max_jitter) do δ_curr
-        rand(rng, gp(ColVecs(Z), δ_curr))
-    end
-    δ_used > 0 && @debug "GP sample required jitter to avoid PosDefException" δ_used
-    return reshape(samp, 1, :)
+    return rand(rng, gp(ColVecs(Z)))
 end
 
 # Call `f(gp, pos)` for each GP group of the decoder's one-lag predictor
@@ -90,14 +63,14 @@ function _dec_assemble_rand(rng, fd)
 end
 function _dec_assemble_mv(fd)
     _dec_assemble(fd, 2) do gp, Z
-        fgp = _dec_finite_gp(gp, Z)
-        (_dec_fgp_mean(fgp), _dec_fgp_var(fgp))
+        fgp = gp(ColVecs(Z))
+        (mean(fgp), var(fgp))
     end
 end
 function _dec_assemble_ms(fd)
     _dec_assemble(fd, 2) do gp, Z
-        fgp = _dec_finite_gp(gp, Z)
-        (_dec_fgp_mean(fgp), _dec_fgp_std(fgp))
+        fgp = gp(ColVecs(Z))
+        (mean(fgp), std(fgp))
     end
 end
 
@@ -132,7 +105,7 @@ function _predictive_normals(fd::_PlainFiniteDecoder{T}) where {T}
     _each_group(fd.decoder.predictor) do gp, pos
         d = _point_dist_cached(gp, z; dependent = true)
         out[pos, 1] .= d === nothing ? fill(Normal(zero(T), one(T)), length(pos)) :
-                       d isa Normal ? [d] : HeteroscedasticGPs._point_marginals(d)
+                       Normal.(mean(d), std(d))
     end
     return out
 end

@@ -72,7 +72,7 @@ end
         gpH = fit(ResidualPCA(; noise = Homoscedastic()), X, ColVecs(Y))
         @test all(isfinite, gpH.W)
         @test all(isfinite, gpH.λ_pc)
-        Σ = cov(gpH(reshape(xt, 1, :)))
-        @test all(isposdef(Symmetric(Σ[:, :, n] + 1e-12I)) for n in axes(Σ, 3))
+        Σs = cov.(marginals(gpH(xt)))
+        @test all(isposdef(Symmetric(Σ + 1e-12I)) for Σ in Σs)
     end
 end

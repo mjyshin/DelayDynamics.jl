@@ -14,7 +14,6 @@ using LinearAlgebra
 using Random
 using Statistics
 const HG = HeteroscedasticGPs
-using HeteroscedasticGPs: _point_dist   # private; imported for testing
 
 @testset "ResidualPCAGP" begin
     fmean(x) = [sin(2π * x), cos(2π * x)]
@@ -31,8 +30,8 @@ using HeteroscedasticGPs: _point_dist   # private; imported for testing
                           for x in xs])
         return ColVecs(reshape(xs, 1, :)), ColVecs(Y)
     end
-    mean_kl(gp, Σt) = (
-        Σ = cov(gp(xg)); mean(kl(Σt(x), Symmetric(Σ[:, :, n])) for (n, x) in enumerate(xg)))
+    mean_kl(gp, Σt) = mean(kl(Σt(x), Symmetric(cov(d)))
+    for (x, d) in zip(xg, marginals(gp(xg))))
 
     X, Y = simulate(Σ_E1, 101)
     # The structural tests need no large N; only ImprovedMLHGP (the KL test) uses all 400.
@@ -50,7 +49,7 @@ using HeteroscedasticGPs: _point_dist   # private; imported for testing
         @test gp.W' * gp.W ≈ I
         for g in values(fits)
             @test g isa ResidualPCAGP
-            @test all(isfinite, cov(g(xg)))
+            @test all(d -> all(isfinite, cov(d)), marginals(g(xg)))
         end
         g = fit(ResidualPCA(pratio = 0.5, noise = Homoscedastic()), Xsub, Ysub)
         @test size(g.W, 2) == 1
@@ -69,14 +68,14 @@ using HeteroscedasticGPs: _point_dist   # private; imported for testing
         @test any(gpF.varying)
         rng = MersenneTwister(7)
         A = reduce(hcat, [vec(rand(rng, gpF([0.5]))) for _ in 1:2_000])
-        @test cov(A; dims = 2) ≈ cov(gpF([0.5]))[:, :, 1] rtol = 0.15
+        @test cov(A; dims = 2) ≈ cov(only(marginals(gpF([0.5])))) rtol = 0.15
     end
 
     @testset "marginals equal base; diag(cov) == var" begin
         f = gp(xg)
-        Σ = cov(f)
-        @test stack(diag(Σ[:, :, n]) for n in axes(Σ, 3)) ≈ var(f)
-        @test all(isposdef(Symmetric(Σ[:, :, n])) for n in axes(Σ, 3))
+        ds = marginals(f)
+        @test stack(mean.(ds)) ≈ mean(f) && stack(var.(ds)) ≈ var(f)
+        @test all(d -> isposdef(Symmetric(cov(d))), ds)
         @test mean(f) == mean(gp.base(xg))
         @test var(f) == var(gp.base(xg))
         @test size(rand(MersenneTwister(7), f)) == (2, length(xg))
@@ -87,20 +86,19 @@ using HeteroscedasticGPs: _point_dist   # private; imported for testing
         @test !any(g.varying)
         Z, keep, _ = HG._loo_scores(g.base)
         _, σ²_f, ϵ² = HG._base_parts(g(xg))
-        Σ = cov(g(xg))
-        for n in axes(Σ, 3)
+        for (n, d) in enumerate(marginals(g(xg)))
             ϵ = sqrt.(ϵ²[:, n])
-            @test (Σ[:, :, n] - Diagonal(σ²_f[:, n])) ./ (ϵ * ϵ') ≈
+            @test (cov(d) - Diagonal(σ²_f[:, n])) ./ (ϵ * ϵ') ≈
                   cor(Z[:, keep]; dims = 2)
         end
     end
 
-    @testset "_point_dist matches rand" begin
+    @testset "the point law matches rand" begin
         S = 3_000
         rng = MersenneTwister(5)
         for g in (gp, fits[Homoscedastic()])
             A = reduce(hcat, [vec(rand(rng, g([0.3]))) for _ in 1:S])
-            d = _point_dist(g, [0.3])
+            d = only(marginals(g([0.3])))
             B = reduce(hcat, [rand(rng, d) for _ in 1:S])
             @test vec(mean(A; dims = 2)) ≈ vec(mean(B; dims = 2)) atol = 0.02
             @test cov(A; dims = 2) ≈ cov(B; dims = 2) rtol = 0.15
@@ -126,7 +124,7 @@ using HeteroscedasticGPs: _point_dist   # private; imported for testing
             @test g2 isa typeof(g)
             @test g2.varying == g.varying
             @test mean(g2(xg)) ≈ mean(g(xg))
-            @test cov(g2(xg)) ≈ cov(g(xg))
+            @test cov.(marginals(g2(xg))) ≈ cov.(marginals(g(xg)))
         end
     end
 end

@@ -123,6 +123,24 @@
 - The noise and coupling specs are parametric types, and `Homoscedastic` is no longer a
   singleton: write `HeteroscedasticGP{T,P,<:MLHGP}`, not `HeteroscedasticGP{T,P,MLHGP}`.
   `MLHGP` checks `tol ≥ 0` and `ResidualPCA` checks `0 < pratio ≤ 1`.
+- One input form, AbstractGPs' own: a vector of points (`ColVecs`, `RowVecs`, a vector of
+  vectors, or a vector of reals for one-dimensional points), for `fit` and for `gp(x)`.
+  One point `z` is `gp([z])`. Raw matrices, the point forms `gp(z)` and `gp(0.5)`, and
+  `Normal(gp, z)` are removed. `FiniteMOGP` holds its points as `fgp.x::ColVecs`, not
+  `fgp.X`.
+- `marginals(gp(x))` of a multi-output GP gives the law of the `D` outputs at each point:
+  a diagonal `MvNormal` (`IndependentMOGP`), an `MvNormal` (`ResidualPCAGP`), or a
+  copula `Sampleable` (`ResidualCopulaGP`). Each has `mean`, `var`, `std`, `cov` and
+  `rand`. Before, `marginals` gave the outputs at the first point only. `cov` and
+  `mean_and_cov` on a `FiniteMOGP` are removed: use `cov.(marginals(fgp))`.
+  HeteroscedasticGPs exports `marginals`. `FiniteMOGP` has a third type parameter, the
+  type of its points.
+- `Propagator` and `Decoder` fit a multi-output GP for every part; a part with one row is a
+  one-model `IndependentMOGP`. Draws of parts with two or more rows are unchanged. Draws
+  of one-row parts change at the last bit: a `Normal` draw used a fused multiply-add, and
+  a one-row decoder fit summed its targets in another order. The second change is in the
+  fit, so in rare cases the optimizer could reach another optimum; the checks found none. Models saved by an earlier
+  version can hold single-output GPs: train them again.
 
 ### DiffusionMaps fits one spec
 

@@ -16,20 +16,22 @@ end
 """
     fit(multi::AbstractMultiOutput, X, Y) -> IndependentMOGP | ResidualCopulaGP | ResidualPCAGP
 
-Fit one GP per row of `Y` (`ColVecs`, `RowVecs` or a column-major matrix) with the noise
-spec of `multi`, and couple their noise as `multi` says: [`Independent`](@ref) gives an
-[`IndependentMOGP`](@ref), [`ResidualCopula`](@ref) a [`ResidualCopulaGP`](@ref) and
-[`ResidualPCA`](@ref) a [`ResidualPCAGP`](@ref). A coupled spec needs at least two rows.
+Fit one GP per output with the noise spec of `multi`, and couple their noise as `multi`
+says: [`Independent`](@ref) gives an [`IndependentMOGP`](@ref), [`ResidualCopula`](@ref)
+a [`ResidualCopulaGP`](@ref) and [`ResidualPCA`](@ref) a [`ResidualPCAGP`](@ref). `X` and
+`Y` are vectors of points, as in AbstractGPs (`ColVecs`, `RowVecs`, or a vector of
+vectors): `Y[i]` holds the `D` outputs at `X[i]`; a vector of reals is one output
+(`D = 1`). A coupled spec needs `D ≥ 2`.
 """
-function fit(multi::AbstractMultiOutput, X::_GPInput, Y::_GPInput)
+function fit(multi::AbstractMultiOutput, X::AbstractVector, Y::AbstractVector)
     _fit_coupled(multi, _noise(multi), ColVecs(_to_colmajor(X)), _check_y(multi, Y))
 end
 
-_check_y(::Independent, Y) = _to_colmajor_y(Y)
+_check_y(::Independent, Y) = _to_colmajor(Y)
 _check_y(::AbstractMultiOutput, Y) = _check_coupled_y(Y)
 
 function _check_coupled_y(Y)
-    Y_mat = _to_colmajor_y(Y)
+    Y_mat = _to_colmajor(Y)
     size(Y_mat, 1) ≥ 2 || throw(ArgumentError(
         "a coupled multi-output GP needs at least 2 outputs, got $(size(Y_mat, 1))"))
     return Y_mat
@@ -37,7 +39,7 @@ end
 
 ## MO fitting — Independent ##
 
-function _fit_independent(noise::AbstractNoiseModel, X::_GPInput, Y::AbstractMatrix{<:Real})
+function _fit_independent(noise::AbstractNoiseModel, X::AbstractVector, Y::AbstractMatrix{<:Real})
     IndependentMOGP([_fit(noise, X, Y[d, :]) for d in axes(Y, 1)])
 end
 

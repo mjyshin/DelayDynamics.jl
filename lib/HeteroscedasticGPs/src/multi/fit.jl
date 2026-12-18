@@ -89,7 +89,8 @@ end
 # Per-PC variance models σ_k²(x) for the PC scores `S` (K×N), one per noise family
 _fit_pc_var(::Homoscedastic, X, S) = HomoscedasticGP{eltype(S), length(X[1])}[]
 function _fit_pc_var(n::ImprovedMLHGP, X, S)
-    [_fit(_homoscedastic(n), X, abs.(S[k, :]) .^ n.v) for k in axes(S, 1)]
+    l_floor = _noise_l_floor(n, X.X)
+    [_fit(_homoscedastic(n), X, abs.(S[k, :]) .^ n.v; l_floor) for k in axes(S, 1)]
 end
 _fit_pc_var(n::MLHGP, X, S) = [_fit(n, X, S[k, :]) for k in axes(S, 1)]
 
@@ -98,7 +99,8 @@ _loo_mean(gp::HomoscedasticGP) = gp.y .- gp.ρ.data.α ./ _inv_diag(gp.ρ)
 
 # LOO prediction of a PC variance model's σ_k² at its training inputs
 function _loo_pc_var(n::ImprovedMLHGP, m)
-    moment_to_noise_var(_loo_mean(m), n.v, correction_factor(n.v))
+    s_v = eltype(m.y)(correction_factor(n.v))
+    max.(moment_to_noise_var(_loo_mean(m), n.v, s_v), _noise_var_min(m, n.v, s_v))
 end
 _loo_pc_var(::MLHGP, m) = exp.(_loo_mean(m.noise))
 

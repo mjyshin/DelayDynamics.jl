@@ -128,4 +128,14 @@ const HG = HeteroscedasticGPs
             @test cov.(marginals(g2(xg))) ≈ cov.(marginals(g(xg)))
         end
     end
+
+    @testset "PC noise GPs respect the ImprovedMLHGP lengthscale bound" begin
+        rng = Xoshiro(11)
+        Xp = randn(rng, 3, 80)
+        Yp = vcat(sin.(Xp[1:1, :]), Xp[2:2, :] .^ 2) .+ 0.1 .* randn(rng, 2, 80)
+        gp = fit(ResidualPCA(), ColVecs(Xp), ColVecs(Yp))
+        for m in gp.pcs
+            @test all(m.θ.l .≥ 0.5 .* HeteroscedasticGPs._median_spacing(m.X) .- 1e-10)
+        end
+    end
 end

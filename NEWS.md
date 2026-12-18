@@ -100,6 +100,12 @@
 
 ### HeteroscedasticGPs
 
+- `ImprovedMLHGP(; l_min = 0.5)` bounds each noise-GP lengthscale below by `l_min` times
+  the median pairwise input spacing (also for `ResidualPCA`'s PC noise GPs), and its noise
+  std is at least 1 % of the noise GP's global level. Without a user `l`, each lengthscale
+  starts at its input's std. Numbers change: held-out log scores were not worse in any
+  test case, and the dependence on the optimizer start mostly went away. Saved files keep
+  `l_min`; files without it load with `l_min = 0`.
 - `size(gp)` is `(P, D)`, the input and output dimensions, and replaces `indim`/`outdim`
   (also on `FiniteMOGP`, which has no `size`). HeteroscedasticGPs takes `fit` from StatsAPI.
 - `build_prior`, `build_post` and `build_het_post` are no longer exported, and

@@ -5,7 +5,7 @@ using HeteroscedasticGPs: AbstractPredictiveGP
 using Random
 using Test
 using AbstractGPs: SEKernel, ColVecs, RowVecs, marginals
-using Distributions: Normal
+using Distributions: Normal, logpdf
 using JLD2: JLD2
 using StatsBase: mean_and_var
 
@@ -258,4 +258,47 @@ end
         Homoscedastic(; iterations = 1), ColVecs(X), y)
     @test_logs (:warn, r"maxiter = 1 without converging") match_mode=:any fit(
         MLHGP(maxiter = 1, tol = 0.0), ColVecs(X), y)
+end
+
+@testset "ImprovedMLHGP noise-GP bound and noise minimum" begin
+    HG = HeteroscedasticGPs
+    @test ImprovedMLHGP().l_min == 0.5
+    @test_throws ArgumentError ImprovedMLHGP(l_min = -0.1)
+    @test_throws ArgumentError ImprovedMLHGP(l_min = Inf)
+    rng0 = Xoshiro(1)
+    X = randn(rng0, 2, 60)
+    y = sin.(X[1, :]) .+ 0.3 .* X[2, :] .+ (0.05 .+ 0.2 .* abs.(X[1, :])) .* randn(rng0, 60)
+    # Each noise-GP lengthscale respects the bound; l_min = 0 leaves it free
+    gp_b = fit(ImprovedMLHGP(), ColVecs(X), y)
+    @test all(gp_b.noise.θ.l .≥ 0.5 .* HG._median_spacing(X) .- 1e-10)
+    gp_0 = fit(ImprovedMLHGP(l_min = 0), ColVecs(X), y)
+    @test gp_0.spec.l_min == 0
+    @test HG._noise_l_floor(ImprovedMLHGP(l_min = 0), X) === nothing
+    # Integer inputs (e.g. a time index) fit: the bound is computed in floating point
+    t = collect(1:40)
+    gp_t = fit(ImprovedMLHGP(), t, sin.(t ./ 6) .+ 0.1 .* randn(rng0, 40))
+    @test all(gp_t.noise.θ.l .≥ 0.5 .* HG._median_spacing(reshape(t, 1, :)) .- 1e-10)
+    # Default start = per-input std (equivalent to standardized inputs): rescaling an
+    # input rescales its fitted lengthscale and leaves the predictions unchanged
+    Xs = X .* [1000.0, 0.001]
+    g1 = fit(Homoscedastic(), ColVecs(X), y)
+    g2 = fit(Homoscedastic(), ColVecs(Xs), y)
+    @test g2.θ.l ≈ g1.θ.l .* [1000.0, 0.001] rtol = 1e-3
+    @test mean(g2(ColVecs(Xs[:, 1:5]))) ≈ mean(g1(ColVecs(X[:, 1:5]))) rtol = 1e-4
+    # Williams (1996) benchmark, n = 400: tiny noise (sd ≥ 0.01) made the bare max(0, ·)
+    # give ~zero predictive noise (test NLPD ≈ 1e6). The minimum keeps it finite.
+    rng = Xoshiro(3)
+    xw = π .* rand(rng, 1400)
+    yw = sin.(2.5xw) .* sin.(1.5xw) .+
+         (0.01 .+ 0.25(1 .- sin.(2.5xw)) .^ 2) .* randn(rng, 1400)
+    gw = fit(ImprovedMLHGP(; kernel = Matern52Kernel()), xw[1:400], yw[1:400])
+    μw, vw = mean_and_var(gw(xw[401:end]))
+    @test -mean(logpdf.(Normal.(μw, sqrt.(vw)), yw[401:end])) < 10
+    lvl = gw.noise.θ.m * HG.correction_factor(1)
+    @test minimum(HG._noise_var(gw, xw[401:end])) ≥ (HG._noise_sd_min * lvl)^2 * (1 - 1e-8)
+    # Saved specs keep l_min
+    path = tempname() * ".jld2"
+    save_gp(path, fit(ImprovedMLHGP(; l_min = 0.3, iterations = 5), ColVecs(X), y))
+    @test load_gp(path).spec.l_min == 0.3
+    rm(path)
 end

@@ -1,6 +1,7 @@
 ## Tests for multi-output GP types
 
 using HeteroscedasticGPs
+using JLD2: JLD2
 using KernelFunctions
 using LinearAlgebra: Diagonal
 using Statistics: mean, var, std, cov

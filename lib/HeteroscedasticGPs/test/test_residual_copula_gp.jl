@@ -5,6 +5,7 @@
 # (its noise eigenvectors rotate with x); a constant copula over the noise shocks can.
 
 using HeteroscedasticGPs
+using JLD2: JLD2
 using KernelFunctions
 using Statistics: mean, var, std, cov
 using HeteroscedasticGPs: AbstractPredictiveGP

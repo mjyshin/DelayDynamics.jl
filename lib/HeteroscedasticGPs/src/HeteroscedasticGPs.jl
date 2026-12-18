@@ -6,7 +6,6 @@ using Copulas: Copulas, GaussianCopula, TCopula
 using DifferentiationInterface: DifferentiationInterface, AutoZygote
 using Distributions: Distributions, Continuous, Multivariate, MvNormal, Normal, Sampleable,
                      logpdf, params
-using JLD2: JLD2
 using LinearAlgebra: LinearAlgebra, Diagonal, I, Symmetric, diag, eigen, norm
 using Optim: Optim, LBFGS, optimize
 using NLSolversBase: only_fg!
@@ -27,14 +26,12 @@ include("specs.jl")             # AbstractNoiseModel / AbstractMultiOutput algor
 
 include("single/types.jl")      # HomoscedasticGP, HeteroscedasticGP, latent
 include("single/fit.jl")        # fit(noise_spec, X, y), _fit per noise spec
-include("single/io.jl")         # per-model save/load helpers; _GP_FORMAT_VERSION
 
 include("multi/types.jl")       # FiniteMOGP, IndependentMOGP, ResidualCopulaGP, ResidualPCAGP
 include("multi/fit.jl")         # fit(coupling_spec, X, Y)
 include("multi/predict.jl")     # multi-output statistics
-include("multi/io.jl")          # multi-output save_gp
 
-include("io.jl")                # load_gp, formats 1 and 2
+include("io.jl")                # save_gp, load_gp (methods in the JLD2 extension)
 
 export fit
 

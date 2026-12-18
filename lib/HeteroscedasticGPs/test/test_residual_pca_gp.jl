@@ -6,6 +6,7 @@
 # The scaled model contains both, so it should be close to the truth on each.
 
 using HeteroscedasticGPs
+using JLD2: JLD2
 using KernelFunctions
 using Statistics: mean, var, std, cov
 using HeteroscedasticGPs: AbstractPredictiveGP

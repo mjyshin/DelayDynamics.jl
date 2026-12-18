@@ -8,7 +8,6 @@ AbstractGPs = "99985d1d-32ba-4be9-9821-2ec096f28918"
 Copulas = "ae264745-0b69-425e-9d9d-cf662c5eec93"
 DifferentiationInterface = "a0c0ee7d-e4b9-4e03-894e-1c5f64a51d63"
 Distributions = "31c24e10-a181-5473-b8eb-7969acd0382f"
-JLD2 = "033835bb-8acc-5ee8-8aae-3f567f8a3819"
 KernelFunctions = "ec8451be-7e33-11e9-00cf-bbf324bd1392"
 LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
 NLSolversBase = "d41bc354-129a-5804-8e4c-c37616107c6c"
@@ -22,11 +21,16 @@ StatsAPI = "82ae8749-77ed-4fe6-ae5f-f523153014b0"
 StatsBase = "2913bbd2-ae8a-5f71-8c99-4fb6c76f3a91"
 Zygote = "e88e6eb3-aa80-5325-afca-941959d7151f"
 
+[weakdeps]
+JLD2 = "033835bb-8acc-5ee8-8aae-3f567f8a3819"
+
+[extensions]
+HeteroscedasticGPsJLD2Ext = "JLD2"
+
 [compat]
 AbstractGPs = "0.5.25"
 Aqua = "0.8"
 Copulas = "0.1.42, 1"
-DelimitedFiles = "1"
 DifferentiationInterface = "0.7.16"
 Distributions = "0.25.120"
 ExplicitImports = "1"
@@ -49,10 +53,10 @@ julia = "1.10"
 
 [extras]
 Aqua = "4c88cf16-eb10-579e-8560-4a9242c79595"
-DelimitedFiles = "8bb1440f-4735-579b-a4ab-409b98df4dab"
 ExplicitImports = "7d51a73a-1435-4ff3-83d9-f097790105c7"
 SafeTestsets = "1bc83da4-3b8d-516f-aca4-4fe02f6d838f"
+JLD2 = "033835bb-8acc-5ee8-8aae-3f567f8a3819"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
 [targets]
-test = ["Aqua", "DelimitedFiles", "ExplicitImports", "SafeTestsets", "Test"]
+test = ["Aqua", "ExplicitImports", "JLD2", "SafeTestsets", "Test"]

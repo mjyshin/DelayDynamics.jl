@@ -6,7 +6,7 @@ using Random
 using Test
 using AbstractGPs: SEKernel, ColVecs, RowVecs, marginals
 using Distributions: Normal
-using DelimitedFiles: readdlm
+using JLD2: JLD2
 using StatsBase: mean_and_var
 
 @testset "HeteroscedasticGPs" begin
@@ -247,19 +247,6 @@ using StatsBase: mean_and_var
         rm(path1)
         rm(path2)
         rm(path3)
-    end
-
-    @testset "load_gp reads format 1" begin
-        # Fixture and reference predictions: see fixtures/README.md, `gp_v1_*`
-        fixtures = joinpath(@__DIR__, "fixtures")
-        gp = load_gp(joinpath(fixtures, "gp_v1_residual_pca.jld2"))
-        @test gp isa ResidualPCAGP
-        @test all(m -> m isa HeteroscedasticGP && m.spec == ImprovedMLHGP(), gp.base.models)
-        Xq = readdlm(joinpath(fixtures, "gp_v1_residual_pca_xq.csv"), ',')
-        ref = readdlm(joinpath(fixtures, "gp_v1_residual_pca_ref.csv"), ',')
-        μ, σ² = mean_and_var(gp(ColVecs(Xq)))
-        @test maximum(abs, vec(μ) .- ref[1, :]) ≤ 1e-12
-        @test maximum(abs, vec(σ²) .- ref[2, :]) ≤ 1e-12
     end
 end
 

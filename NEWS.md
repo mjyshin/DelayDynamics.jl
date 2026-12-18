@@ -147,6 +147,8 @@
   results there can differ at rounding level.
 - The `signal` of a `HeteroscedasticGP` is an internal posterior with the fields `ρ`, `θ`,
   `lml`, `kernel`, `X` and `y`, not a `HomoscedasticGP`.
+- `save_gp` and `load_gp` are in a JLD2 package extension: load JLD2 (`using JLD2`) to use
+  them. `load_gp` no longer reads files in the first storage format; fit those models again.
 
 ### DiffusionMaps fits one spec
 

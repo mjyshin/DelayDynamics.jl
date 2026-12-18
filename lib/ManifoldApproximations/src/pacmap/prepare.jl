@@ -50,16 +50,11 @@ function prepare(m::AbstractPaCMAP, X::AbstractMatrix{<:Real};
         "$n_FP) — without further pairs there is no repulsive force and the embedding " *
         "collapses; use fewer neighbors or more data"
     ))
-    n ≥ n_MN + 6 || throw(ArgumentError(
-        "n=$n is too small for n_MN=$n_MN (need n ≥ n_MN + 6 for the mid-near sampler)"
-    ))
-    # σ needs 6 other points; the n_MN + 6 check misses this when n_MN = 0.
-    n ≥ 7 ||
-        throw(ArgumentError("n=$n is too small: σ needs at least 6 other points (n ≥ 7)"))
+    _check_sizes(n, n_MN)
 
     Xp, center, xmin, xmax, basis, proj = _preprocess(Xm, m.apply_pca, m.n_components)
 
-    idx, dist, tree = _knn_extra(Xp, n_neighbors_r)
+    idx, dist, tree = _knn(Xp, n_neighbors_r + 50)
     σ = _sigma(dist)
     neighbors = _sample_neighbor_pairs(idx, dist, σ, n_neighbors_r)
 
@@ -76,12 +71,11 @@ function _prepare_given_pairs(m::AbstractPaCMAP, Xm::Matrix{T}, pairs::PaCMAPPai
     m.n_components ≤ min(100, D, n) || throw(ArgumentError(
         "n_components ($(m.n_components)) must be ≤ min(100, D, n) = $(min(100, D, n))"
     ))
-    n ≥ 7 ||
-        throw(ArgumentError("n=$n is too small: σ needs at least 6 other points (n ≥ 7)"))
+    _check_sizes(n, 0)
     pairs.n == n || throw(DimensionMismatch("pairs.n=$(pairs.n) but X has n=$n points"))
 
     Xp, center, xmin, xmax, basis, proj = _preprocess(Xm, m.apply_pca, m.n_components)
-    dist, tree = _knn_for_sigma(Xp)
+    _, dist, tree = _knn(Xp, 6)
     σ = _sigma(dist)
 
     # Counts come from `pairs`, so the model matches what was optimized.

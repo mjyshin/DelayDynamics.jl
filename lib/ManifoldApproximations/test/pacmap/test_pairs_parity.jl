@@ -44,7 +44,7 @@ include(joinpath(@__DIR__, "support", "pacmap_python_parity_rng.jl"))
         # Fixtures: pacmap 0.9.1, random_state=20260525 (fixtures/README.md). The shipped
         # samplers run with the reference's per-slot reseeding (support file).
         Xp, = _preprocess(X, true, 2)
-        idx, dist, _ = ManifoldApproximations._knn_extra(Xp, 10)
+        idx, dist, _ = ManifoldApproximations._knn(Xp, 10 + 50)
         σ = ManifoldApproximations._sigma(dist)
         neighbors = _sample_neighbor_pairs(idx, dist, σ, 10)    # deterministic, no RNG at all
         mn = _sample_mn_pairs(Xp, 5, NumpyReseedMN(20260525, 5))

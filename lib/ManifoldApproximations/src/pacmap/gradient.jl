@@ -35,59 +35,52 @@ function _pacmap_grad!(
     fill!(loss, 0.0)
     y_ij = Vector{T}(undef, dim)
     w_NB64, w_MN64, w_FP64 = Float64(w_NB), Float64(w_MN), Float64(w_FP)
+    nn = isnothing(nn_coef) ? nothing : Float64(nn_coef)
 
-    # Neighbor pairs — attractive, denominator 10.
-    @inbounds for i in 1:n, r in axes(pairs.neighbors, 1)
-
-        j = Int(pairs.neighbors[r, i])
-        d_ij = 1.0
-        for d in 1:dim
-            y_ij[d] = Y[d, i] - Y[d, j]
-            d_ij += Float64(y_ij[d]^2)
-        end
-        loss[1] += w_NB64 * (d_ij / (10.0 + d_ij))
+    # Neighbor pairs: attractive, denominator 10
+    _pair_terms!(grad, loss, 1, Y, pairs.neighbors, y_ij) do d_ij
         c = w_NB64 * (20.0 / (10.0 + d_ij)^2)
-        isnothing(nn_coef) || (c *= Float64(nn_coef) / sqrt(d_ij))
-        for d in 1:dim
+        isnothing(nn) || (c *= nn / sqrt(d_ij))
+        (w_NB64 * (d_ij / (10.0 + d_ij)), c)
+    end
+    # Mid-near pairs: attractive, denominator 10000
+    _pair_terms!(grad, loss, 2, Y, pairs.mn, y_ij) do d_ij
+        (w_MN64 * (d_ij / (10000.0 + d_ij)), w_MN64 * (20000.0 / (10000.0 + d_ij)^2))
+    end
+    # Further pairs: repulsive, so the coefficient is negative
+    _pair_terms!(grad, loss, 3, Y, pairs.fp, y_ij) do d_ij
+        (w_FP64 * (1.0 / (1.0 + d_ij)), -(w_FP64 * (2.0 / (1.0 + d_ij)^2)))
+    end
+    return nothing
+end
+
+# `1 + ‖Y_a[:, i] - Y_b[:, j]‖²` in Float64, with the difference left in `y_ij` (in `T`)
+@inline function _pair_sqdist!(y_ij::Vector{T}, Y_a::Matrix{T}, i::Int, Y_b::Matrix{T},
+        j::Int) where {T}
+    d_ij = 1.0
+    @inbounds for d in eachindex(y_ij)
+        y_ij[d] = Y_a[d, i] - Y_b[d, j]
+        d_ij += Float64(y_ij[d]^2)
+    end
+    return d_ij
+end
+
+# Add the terms of every pair `(i, J[r, i])` of one kind: `term(d_ij)` gives the loss term
+# and the gradient coefficient `c`, negative for a repulsive pair. `a + (-c)·y` equals
+# `a - c·y` exactly, so one loop serves both signs.
+@inline function _pair_terms!(term::F, grad::Matrix{T}, loss::Vector{Float64}, k::Int,
+        Y::Matrix{T}, J::AbstractMatrix, y_ij::Vector{T}) where {F, T}
+    @inbounds for i in axes(Y, 2), r in axes(J, 1)
+
+        j = Int(J[r, i])
+        d_ij = _pair_sqdist!(y_ij, Y, i, Y, j)
+        l, c = term(d_ij)
+        loss[k] += l
+        for d in eachindex(y_ij)
             grad[d, i] = T(Float64(grad[d, i]) + c * Float64(y_ij[d]))
             grad[d, j] = T(Float64(grad[d, j]) - c * Float64(y_ij[d]))
         end
     end
-
-    # Mid-near pairs — attractive, denominator 10000.
-    @inbounds for i in 1:n, r in axes(pairs.mn, 1)
-
-        j = Int(pairs.mn[r, i])
-        d_ij = 1.0
-        for d in 1:dim
-            y_ij[d] = Y[d, i] - Y[d, j]
-            d_ij += Float64(y_ij[d]^2)
-        end
-        loss[2] += w_MN64 * (d_ij / (10000.0 + d_ij))
-        c = w_MN64 * (20000.0 / (10000.0 + d_ij)^2)
-        for d in 1:dim
-            grad[d, i] = T(Float64(grad[d, i]) + c * Float64(y_ij[d]))
-            grad[d, j] = T(Float64(grad[d, j]) - c * Float64(y_ij[d]))
-        end
-    end
-
-    # Further pairs — repulsive, so the sign pattern is flipped.
-    @inbounds for i in 1:n, r in axes(pairs.fp, 1)
-
-        j = Int(pairs.fp[r, i])
-        d_ij = 1.0
-        for d in 1:dim
-            y_ij[d] = Y[d, i] - Y[d, j]
-            d_ij += Float64(y_ij[d]^2)
-        end
-        loss[3] += w_FP64 * (1.0 / (1.0 + d_ij))
-        c = w_FP64 * (2.0 / (1.0 + d_ij)^2)
-        for d in 1:dim
-            grad[d, i] = T(Float64(grad[d, i]) - c * Float64(y_ij[d]))
-            grad[d, j] = T(Float64(grad[d, j]) + c * Float64(y_ij[d]))
-        end
-    end
-
     return nothing
 end
 
@@ -119,11 +112,7 @@ function _pacmap_grad_transform!(
     @inbounds for i in 1:n_new, r in axes(neighbors_new, 1)
 
         j = Int(neighbors_new[r, i])    # index into Y_train
-        d_ij = 1.0
-        for d in 1:dim
-            y_ij[d] = Y_new[d, i] - Y_train[d, j]
-            d_ij += Float64(y_ij[d]^2)
-        end
+        d_ij = _pair_sqdist!(y_ij, Y_new, i, Y_train, j)
         total_loss += w_NB64 * (d_ij / (10.0 + d_ij))
         c = w_NB64 * (20.0 / (10.0 + d_ij)^2)
         for d in 1:dim

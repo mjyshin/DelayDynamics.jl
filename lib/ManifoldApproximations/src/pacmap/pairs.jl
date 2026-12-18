@@ -1,17 +1,16 @@
-## Neighbor scaling ##
+## Size checks ##
 
-"""
-    _knn_for_sigma(X) -> (dist, tree)
-
-Return the 6 nearest other points per point: enough for [`_sigma`](@ref) on the `pairs=` path.
-"""
-function _knn_for_sigma(X::AbstractMatrix{<:AbstractFloat})
-    n = size(X, 2)
-    n_extra = min(6, n - 1)
-    tree = _build_tree(X)
-    _, dist = allknn(tree, n_extra, true)
-    return dist, tree
+# The mid-near sampler needs 6 distinct candidates for each point's last draw, and σ needs
+# 6 other points (`n ≥ 7`, which `n ≥ n_MN + 6` misses when `n_MN = 0`)
+function _check_sizes(n::Int, n_MN::Int)
+    n ≥ n_MN + 6 || throw(ArgumentError(
+        "n=$n is too small: the mid-near sampler needs n ≥ n_MN + 6 = $(n_MN + 6)"))
+    n ≥ 7 ||
+        throw(ArgumentError("n=$n is too small: σ needs at least 6 other points (n ≥ 7)"))
+    return nothing
 end
+
+## Neighbor scaling ##
 
 """
     _sigma(dist) -> Vector{T}
@@ -141,16 +140,17 @@ function _sample_mn_pairs(X::AbstractMatrix{T}, n_MN::Int, rng) where {T <: Abst
                 end
                 d[t] = sqrt(d[t])
             end
-            closest = argmin(d)
-            deleteat!(d, closest)
-            popped = cand[closest]
-            deleteat!(cand, closest)
-            picked_pos = argmin(d)
-            picked = cand[picked_pos]
-            out[m, i] = Int32(picked)
-            push!(reject, picked)
-            insert!(cand, closest, popped)
-            insert!(d, closest, 0.0)    # placeholder; overwritten next round
+            # The second closest: the first minimum, then the first minimum of the rest
+            a = 1
+            for t in 2:6
+                d[t] < d[a] && (a = t)
+            end
+            b = a == 1 ? 2 : 1
+            for t in (b + 1):6
+                t != a && d[t] < d[b] && (b = t)
+            end
+            out[m, i] = Int32(cand[b])
+            push!(reject, cand[b])
         end
     end
     return out
@@ -186,15 +186,9 @@ function sample_pairs(
         rng::AbstractRNG = Random.default_rng()
 ) where {T <: AbstractFloat}
     n = size(X, 2)
-    n ≥ n_MN + 6 || throw(ArgumentError(
-        "n=$n is too small: the mid-near sampler needs n ≥ n_MN + 6 = $(n_MN + 6) to " *
-        "guarantee 6 distinct candidates for every point's last mid-near draw"
-    ))
-    n ≥ 7 || throw(ArgumentError(
-        "n=$n is too small: σ needs at least 6 other points (n ≥ 7)"
-    ))
+    _check_sizes(n, n_MN)
 
-    idx, dist, _ = _knn_extra(X, n_neighbors)
+    idx, dist, _ = _knn(X, n_neighbors + 50)
     σ = _sigma(dist)
     neighbors = _sample_neighbor_pairs(idx, dist, σ, n_neighbors)
     mn = _sample_mn_pairs(X, n_MN, rng)

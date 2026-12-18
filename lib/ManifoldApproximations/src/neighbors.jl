@@ -7,15 +7,13 @@ function _build_tree(X::AbstractMatrix{<:AbstractFloat})
 end
 
 """
-    _knn_extra(X, n_neighbors) -> (idx, dist, tree)
+    _knn(X, k) -> (idx, dist, tree)
 
-Return each point's `min(n_neighbors+50, n-1)` nearest other points (exact, Euclidean).
+Each point's `min(k, n-1)` nearest other points (exact, Euclidean), sorted by distance.
 """
-function _knn_extra(X::AbstractMatrix{<:AbstractFloat}, n_neighbors::Int)
-    n = size(X, 2)
-    n_extra = min(n_neighbors + 50, n - 1)
+function _knn(X::AbstractMatrix{<:AbstractFloat}, k::Int)
     tree = _build_tree(X)
-    idx, dist = allknn(tree, n_extra, true)
+    idx, dist = allknn(tree, min(k, size(X, 2) - 1), true)
     return idx, dist, tree
 end
 

@@ -180,4 +180,5 @@
 - The `backend` and `distance` keywords of `PaCMAP` and `LocalMAP`, `SerialBackend`,
   `AbstractGradientBackend` (also from DelayDynamics' public names) and
   `eltype(::ManifoldApproximation)` are removed.
-  `spatial_median` is no longer exported.
+  `spatial_median` and `frobenius_median` are removed; the consensus uses one internal
+  geometric median. Results are unchanged.

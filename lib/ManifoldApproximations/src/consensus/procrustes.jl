@@ -197,8 +197,7 @@ function procrustes(
     λ = sqrt(L / ss)
     Xλ = [λ .* x for x in Xc]
 
-    consensus_fn = _consensus_fn(statistic)
-    Y = consensus_fn(Xλ)
+    Y = _consensus(statistic, Xλ)
     A = Xλ
     converged = false
     warned_fallback = false
@@ -224,7 +223,7 @@ function procrustes(
         end
         A = [ρ[i] .* A[i] for i in eachindex(A)]
         # Warm start from the current Y: O(1) inner Weiszfeld steps once Y settles
-        Y_new = consensus_fn(A; init = Y)
+        Y_new = _consensus(statistic, A; init = Y)
         Δ = norm(Y_new - Y)
         Y = Y_new
         if Δ < tol

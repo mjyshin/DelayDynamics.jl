@@ -1,15 +1,5 @@
 ## LocalMAP: further pairs sampled again near each point ##
 
-# Embedding distance as the reference's `euclid_dist`: squares in `T`, sum and root in
-# `Float64`, result rounded to `T`.
-@inline function _embedding_dist(Y::Matrix{T}, i::Int, j::Int) where {T}
-    s = 0.0
-    @inbounds for d in axes(Y, 1)
-        s += Float64((Y[d, i] - Y[d, j])^2)
-    end
-    return T(sqrt(s))
-end
-
 """
     _sample_fp_nearby!(rng, out, n_samples, n, self_idx, reject, Y, threshold) -> out
 
@@ -29,7 +19,7 @@ function _sample_fp_nearby!(rng, out::AbstractVector{Int}, n_samples::Int, n::In
             j == self_idx && continue
             accepted = false
             if !any(k -> out[k] == j, 1:(s - 1)) && !(j in reject)
-                _embedding_dist(Y, self_idx, j) > threshold && continue
+                _euclidean(Y, self_idx, Y, j) > threshold && continue
                 accepted = true
             end
             if count > 100

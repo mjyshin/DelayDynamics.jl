@@ -10,7 +10,7 @@ const FILES = [
     "pacmap/test_localmap.jl",
     "umap/test_graph_parity.jl", "umap/test_sgd_parity.jl", "umap/test_fit.jl",
     "test_nadaraya_watson.jl",
-    "consensus/test_procrustes.jl", "consensus/test_spatial_median.jl",
+    "consensus/test_procrustes.jl", "consensus/test_geometric_median.jl",
     "consensus/test_consensus.jl",
     "test_quality.jl"]
 const SELECTED = isempty(ARGS) ? FILES : filter(f -> any(a -> occursin(a, f), ARGS), FILES)

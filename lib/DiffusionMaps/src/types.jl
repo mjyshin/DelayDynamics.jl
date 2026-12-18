@@ -12,7 +12,8 @@ abstract type AbstractBandwidth end
     FixedBandwidth(; epsilon=nothing)
 
 The fixed-bandwidth Gaussian kernel `exp(-‖xᵢ-xⱼ‖²/epsilon)` of Coifman & Lafon [1].
-`epsilon = nothing` uses the median squared k-NN distance (see [`_bw_median_fixed`](@ref)).
+`epsilon = nothing` uses the median squared k-NN distance, so that the kernel is `e⁻¹` at
+the median neighbor distance.
 The default `alpha` of a [`DiffusionMap`](@ref) with this kernel is `0.5`, and `alpha` must
 be in `[0, 1]`.
 
@@ -33,12 +34,12 @@ FixedBandwidth(; epsilon::Union{Nothing, Real} = nothing) = FixedBandwidth(epsil
 
 The variable-bandwidth kernel of Berry & Harlim [1], following the author's reference code
 `VBDM.m` (github.com/tyrusberry/Diffusion-Forecast). The bandwidths `epsilon` and `ϵ₀` come
-from the BGH sweep [2] of [`select_bandwidth_bgh`](@ref) unless given.
+from the bandwidth sweep of [2], Appendix A, unless given.
 
 - `k0::Int`: k-NN count for the pilot bandwidth `ρ₀`; [1] and [2] use 8 throughout.
 - `beta::Float64`: bandwidth exponent, `ρ ∝ q₀^beta`; [1] fixes `-1/2` in every example.
-- `d`: intrinsic dimension. `nothing` uses the BGH estimate, which is biased low (see
-  [`select_bandwidth_bgh`](@ref)).
+- `d`: intrinsic dimension. `nothing` uses the BGH estimate, which is biased low: the sweep
+  sums over the k-NN pairs only (measured 3-24 % low at `n_neighbors = ⌈√n⌉`).
 - `epsilon`: main-kernel bandwidth. `nothing` selects it from the data.
 
 The default `alpha` of a [`DiffusionMap`](@ref) with this kernel is `-d/4`, the

@@ -21,47 +21,55 @@ end
 @inline _floor_eps(x::T) where {T} = x > zero(T) ? x : eps(T)
 
 """
-    predict(model::DiffusionMapModel{T, FixedBandwidth}, X_new) -> Matrix{T}
+    predict(model::DiffusionMapModel, X_new) -> Matrix{T}
 
 Embed the columns of `X_new` (`n_in × m`) as an `n_components × m` matrix by the Nyström
-extension `ψ̃ₖ(x̃) = (1/λₖ) Σⱼ p̃(x̃, xⱼ) Ψₖ(xⱼ)` of `Pψ = λψ` (Coifman & Lafon 2006, §2.3),
-with `p̃`
-the `alpha`-normalized, row-normalized kernel against the `n_neighbors` nearest training
-points. Each query is treated as a new point.
+extension of `Pψ = λψ` (Coifman & Lafon 2006, §2.3). Each query is treated as a new point:
+its kernel row against the `n_neighbors` nearest training points is `alpha`-normalized and
+row-normalized to `p̃`.
+
+- `FixedBandwidth`: `ψ̃ₖ(x̃) = λₖᵗ⁻¹ Σⱼ p̃(x̃, xⱼ) Ψₖ(xⱼ)`.
+- `VariableBandwidth`: the pilot density and `ρ(x̃)` are recomputed for the query, and
+  `ψ̃ₖ(x̃) = λₖᵗ Σⱼ p̃(x̃, xⱼ) Ψₖ(xⱼ) / (1 + (λₖ-1)ρ(x̃)²)`. The denominator is exact for
+  `M = I - diag(ρ⁻²)(I - Q)`. Berry & Harlim (2016) define no spatial out-of-sample
+  extension; this is the standard geometric-harmonics one.
+
+!!! note
+    For `VariableBandwidth`, `predict(model, X)` on the training data `X` differs from
+    `predict(model)`. `fit` symmetrizes the kernel as `(K+Kᵀ)/2`, which halves
+    one-directional k-NN edges, while a query row cannot be symmetrized. A training point
+    also adds its own `exp(0) = 1` to its pilot density (BGH Eq. A5), which a new point
+    does not.
 """
-function predict(
-        model::DiffusionMapModel{T, FixedBandwidth},
-        X_new::AbstractMatrix{<:Real}
-) where {T}
+function predict(model::DiffusionMapModel{T}, X_new::AbstractMatrix{<:Real}) where {T}
     _check_rows(model, X_new)
-    (; t, n_neighbors, bandwidth) = model.method
-    ϵ, α = T(bandwidth.epsilon), T(model.method.alpha)
+    (; n_neighbors) = model.method
+    α = T(model.method.alpha)
+    c = _query_consts(model)
 
     Xq = X_new isa AbstractMatrix{T} ? X_new : Matrix{T}(X_new)
     m_pts = size(Xq, 2)
     R = size(model, 2)
     k::Int = n_neighbors
 
-    idx, dist = knn(model.tree, Xq, k, true)
+    idx, dist = knn(model.tree, Xq, c.k_query, true)
     Z = zeros(T, R, m_pts)
     k_vals = Vector{T}(undef, k)
-
-    λᵗ⁻¹ = model.λ .^ (t - 1)
+    d2 = Vector{T}(undef, c.k_query)
 
     @inbounds for i in 1:m_pts
         nb = idx[i]
-        dij = dist[i]
-
-        @simd for j in 1:k
-            k_vals[j] = exp(-T(dij[j])^2 / ϵ)
+        dist_i = dist[i]
+        @simd for j in eachindex(d2)
+            d2[j] = T(dist_i[j])^2
         end
 
-        q_new = sum(k_vals)
-        q_new_α = _floor_eps(q_new^α)
+        q, ρ2 = _query_row!(k_vals, model, c, nb, d2)
+        q_α = _floor_eps(q^α)
 
         ksum = zero(T)
         @simd for j in 1:k
-            k_vals[j] /= (q_new_α * model.q_α[nb[j]])
+            k_vals[j] /= (q_α * model.q_α[nb[j]])
             ksum += k_vals[j]
         end
         ksum = _floor_eps(ksum)
@@ -74,65 +82,46 @@ function predict(
             @simd for j in 1:k
                 acc += model.Ψ[nb[j], r_out] * k_vals[j]
             end
-            Z[r_out, i] = λᵗ⁻¹[r_out] * acc
+            Z[r_out, i] = _nystrom(model, c.λpow[r_out], model.λ[r_out], acc, ρ2)
         end
     end
     return Z
 end
 
-"""
-    predict(model::DiffusionMapModel{T, VariableBandwidth}, X_new) -> Matrix{T}
-
-Embed the columns of `X_new` (`n_in × m`) by the Nyström extension: recompute the pilot
-density and `ρ(x̃)`, evaluate the main kernel, `alpha`- and row-normalize it to `p̃`, and
-return `ψ̃ₖ(x̃) = λₖᵗ Σⱼ p̃(x̃, xⱼ) Ψₖ(xⱼ) / (1 + (λₖ-1)ρ(x̃)²)`. The denominator is exact for
-`M = I - diag(ρ⁻²)(I - Q)`. Berry & Harlim (2016) define no spatial out-of-sample
-extension; this is the standard geometric-harmonics one.
-
-!!! note
-    `predict(model, X)` on the training data `X` differs from `predict(model)`. `fit` symmetrizes the kernel
-    as `(K+Kᵀ)/2`, which halves one-directional k-NN edges, while a query row cannot be
-    symmetrized. A training point also adds its own `exp(0) = 1` to its pilot density
-    (BGH Eq. A5), which a new point does not.
-"""
-function predict(
-        model::DiffusionMapModel{T, VariableBandwidth},
-        X_new::AbstractMatrix{<:Real}
-) where {T}
-    _check_rows(model, X_new)
+# Constants of a query row: the neighbors it reads and the eigenvalue powers.
+function _query_consts(model::DiffusionMapModel{T, FixedBandwidth}) where {T}
     (; t, n_neighbors, bandwidth) = model.method
-    ϵ, α = T(bandwidth.epsilon), T(model.method.alpha)
-    k0, d, beta = bandwidth.k0, T(bandwidth.d), T(bandwidth.beta)
+    return (; k_query = n_neighbors, ϵ = T(bandwidth.epsilon), λpow = model.λ .^ (t - 1))
+end
+function _query_consts(model::DiffusionMapModel{T, VariableBandwidth}) where {T}
+    (; t, n_neighbors, bandwidth) = model.method
     (; ρ0, ρ, ρ_mean, ϵ0) = model.pilot
+    return (; k_query = max(bandwidth.k0, n_neighbors), bandwidth.k0,
+        ϵ = T(bandwidth.epsilon), d = T(bandwidth.d), beta = T(bandwidth.beta),
+        ρ0, ρ, ρ_mean, ϵ0, ρ0_floor = minimum(ρ0), n_train = length(ρ0),
+        λpow = model.λ .^ t)
+end
 
-    Xq = X_new isa AbstractMatrix{T} ? X_new : Matrix{T}(X_new)
-    m_pts = size(Xq, 2)
-    R = size(model, 2)
-    k::Int = n_neighbors
+# Fill `k_vals` with the query's kernel row from the squared neighbor distances `d2`;
+# return its density (before `alpha`) and `ρ(x̃)²`.
+function _query_row!(k_vals::Vector{T}, ::DiffusionMapModel{T, FixedBandwidth}, c, nb,
+        d2) where {T}
+    @inbounds @simd for j in eachindex(k_vals)
+        k_vals[j] = exp(-d2[j] / c.ϵ)
+    end
+    return sum(k_vals), one(T)
+end
+function _query_row!(k_vals::Vector{T}, ::DiffusionMapModel{T, VariableBandwidth}, c, nb,
+        d2) where {T}
+    (; k0, ϵ, d, beta, ρ0, ρ, ρ_mean, ϵ0, ρ0_floor, n_train) = c
+    k = length(k_vals)
 
-    k_query = max(k0, k)
-    idx_all, dist_all = knn(model.tree, Xq, k_query, true)
-
-    Z = zeros(T, R, m_pts)
-    k_vals = Vector{T}(undef, k)
-    d2_buf = Vector{T}(undef, k_query)
-
-    ρ0_floor = minimum(ρ0)
-    n_train = length(ρ0)
-    λᵗ = model.λ .^ t
-
-    @inbounds for i in 1:m_pts
-        nb_all = idx_all[i]
-        d_all = dist_all[i]
-        @simd for j in 1:k_query
-            d2_buf[j] = T(d_all[j])^2
-        end
-
-        # A query at distance 0 is taken to be that training point and skips it, as `allknn` does.
-        off = iszero(d2_buf[1]) ? 1 : 0
+    # A query at distance 0 is taken to be that training point and skips it, as `allknn` does.
+    @inbounds begin
+        off = iszero(d2[1]) ? 1 : 0
         s = zero(T)
-        @simd for r_nb in (1 + off):(k0 - 1 + off)
-            s += d2_buf[r_nb]
+        for r_nb in (1 + off):(k0 - 1 + off)    # in order, as `fit`
+            s += d2[r_nb]
         end
         ρ0_new = sqrt(s / (k0 - 1))
         ρ0_new > zero(T) || (ρ0_new = ρ0_floor)    # the fit-time floor
@@ -140,8 +129,7 @@ function predict(
         # No (2πϵ₀)^{-d/2} prefactor, matching `fit` and `ρ_mean`.
         q0_new = zero(T)
         for r_nb in 1:k
-            j = nb_all[r_nb]
-            dt_j = d2_buf[r_nb] / (ρ0_new * ρ0[j])
+            dt_j = d2[r_nb] / (ρ0_new * ρ0[nb[r_nb]])
             q0_new += exp(-dt_j / (2 * ϵ0))
         end
         q0_new = _floor_eps(q0_new / (n_train * ρ0_new^d))
@@ -149,34 +137,16 @@ function predict(
         ρ_new = _floor_eps(q0_new^beta / ρ_mean)
 
         for j in 1:k
-            nb_j = nb_all[j]
-            k_vals[j] = exp(-d2_buf[j] / (4 * ϵ * ρ_new * ρ[nb_j]))
-        end
-
-        q_main_new_α = _floor_eps((sum(k_vals) / (ρ_new^d))^α)
-
-        ksum = zero(T)
-        @simd for j in 1:k
-            k_vals[j] /= (q_main_new_α * model.q_α[nb_all[j]])
-            ksum += k_vals[j]
-        end
-
-        ksum = _floor_eps(ksum)
-        @simd for j in 1:k
-            k_vals[j] /= ksum
-        end
-
-        ρ2_new = ρ_new^2
-        for r_out in 1:R
-            acc = zero(T)
-            @simd for j in 1:k
-                acc += k_vals[j] * model.Ψ[nb_all[j], r_out]
-            end
-            λr = model.λ[r_out]
-            Z[r_out, i] = λᵗ[r_out] * acc / (one(T) + (λr - one(T)) * ρ2_new)
+            k_vals[j] = exp(-d2[j] / (4 * ϵ * ρ_new * ρ[nb[j]]))
         end
     end
-    return Z
+    return sum(k_vals) / (ρ_new^d), ρ_new^2
+end
+
+# The Nyström factor; fixed has `ρ ≡ 1`, so its denominator is `λ`.
+_nystrom(::DiffusionMapModel{T, FixedBandwidth}, λpow, λ, acc, ρ2) where {T} = λpow * acc
+function _nystrom(::DiffusionMapModel{T, VariableBandwidth}, λpow, λ, acc, ρ2) where {T}
+    λpow * acc / (one(T) + (λ - one(T)) * ρ2)
 end
 
 """

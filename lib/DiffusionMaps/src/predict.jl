@@ -91,7 +91,8 @@ end
 # Constants of a query row: the neighbors it reads and the eigenvalue powers.
 function _query_consts(model::DiffusionMapModel{T, FixedBandwidth}) where {T}
     (; t, n_neighbors, bandwidth) = model.method
-    return (; k_query = n_neighbors, ϵ = T(bandwidth.epsilon), λpow = model.λ .^ (t - 1))
+    return (;
+        k_query = Int(n_neighbors), ϵ = T(bandwidth.epsilon), λpow = model.λ .^ (t - 1))
 end
 function _query_consts(model::DiffusionMapModel{T, VariableBandwidth}) where {T}
     (; t, n_neighbors, bandwidth) = model.method
@@ -143,7 +144,8 @@ function _query_row!(k_vals::Vector{T}, ::DiffusionMapModel{T, VariableBandwidth
     return sum(k_vals) / (ρ_new^d), ρ_new^2
 end
 
-# The Nyström factor; fixed has `ρ ≡ 1`, so its denominator is `λ`.
+# The Nyström factor. Fixed has `ρ ≡ 1`, so its denominator is `λ`, folded into
+# `λpow = λᵗ⁻¹`; its method does not read `λ` or `ρ2`.
 _nystrom(::DiffusionMapModel{T, FixedBandwidth}, λpow, λ, acc, ρ2) where {T} = λpow * acc
 function _nystrom(::DiffusionMapModel{T, VariableBandwidth}, λpow, λ, acc, ρ2) where {T}
     λpow * acc / (one(T) + (λ - one(T)) * ρ2)

@@ -44,8 +44,9 @@ function _eigs_retry(A64::AbstractMatrix{Float64}, nev::Int;
             try
                 return _eigs(A64, nev, _SHIFT_INVERT_σ; maxiter, tol)
             catch e2
-                e2 isa Union{Arpack.XYAUPD_Exception, LinearAlgebra.PosDefException,
-                    LinearAlgebra.ZeroPivotException, LinearAlgebra.SingularException} ||
+                e2 isa Union{Arpack.XYAUPD_Exception, Arpack.XYEUPD_Exception,
+                    LinearAlgebra.PosDefException, LinearAlgebra.ZeroPivotException,
+                    SparseArrays.CHOLMOD.CHOLMODException} ||
                     rethrow()
             end
         end
@@ -69,11 +70,10 @@ end
 # Pass `A` wrapped in `Symmetric`: `Arpack` selects Lanczos with an exact `issymmetric`
 # test, and `Diagonal*Sparse*Diagonal` is symmetric only to one ulp. `A` is promoted to
 # `Float64`, since the default `tol = 1e-10` is below `eps(Float32)`. `sigma` selects
-# shift-invert mode; `$(_SHIFT_INVERT_σ)` is tried automatically if regular mode fails.
+# shift-invert mode; `_SHIFT_INVERT_σ = 1.001` is tried automatically if regular mode fails.
 # Every solve is checked against the residual `‖Av - λv‖` in the original problem.
 #
-# !!! warning
-# Do not pass `sigma = 1`. 1 is an eigenvalue of both operators, so `A - I` is
+# Warning: do not pass `sigma = 1`. 1 is an eigenvalue of both operators, so `A - I` is
 # singular and the factorization yields eigenvectors wrong by ~1e-2 while ARPACK
 # reports convergence. Shift just past the spectrum's maximum instead.
 function spectral_decomp(
@@ -253,8 +253,7 @@ fit(::Type{DiffusionMap}, X::AbstractMatrix; kwargs...) = fit(DiffusionMap(; kwa
 # `q` and the bandwidth function `ρ`; the tail is VBDM.m's. With the fixed kernel's `ρ ≡ 1`,
 # every step of the tail is the Coifman & Lafon (2006) §3.1 step, exactly in IEEE
 # arithmetic: `P = 1·rowsum(K̃)` and the shift `1/ρ² - 1` is 0.
-function _fit(dm::DiffusionMap, X_mat::Matrix{T}, n_neighbors::Int) where {T <:
-                                                                           AbstractFloat}
+function _fit(dm::DiffusionMap, X_mat::Matrix{T}, n_neighbors::Int) where {T}
     n = size(X_mat, 2)
     (; n_components, maxiter, tol, sigma) = dm
 
@@ -271,7 +270,7 @@ function _fit(dm::DiffusionMap, X_mat::Matrix{T}, n_neighbors::Int) where {T <:
     P = ρ .^ 2 .* vec(sum(K̃; dims = 2))
     all(>(zero(T)), P) || throw(ArgumentError(
         "Some entries of P = ρ²·rowsum(K̃) are non-positive. Data may be degenerate. " *
-        _smaller_d_hint("ρ over/underflows")))
+        (isnothing(pilot) ? "" : _smaller_d_hint("ρ over/underflows"))))
 
     # VBDM.m's +I-shifted generator: trivial eigenvalue exactly 1, eigenvector √P.
     sqrt_P = sqrt.(P)
@@ -298,6 +297,9 @@ function _smaller_d_hint(what)
     "(auto-estimated or user-supplied) intrinsic dimension d is large enough that " *
     "$what — try a smaller d."
 end
+
+# Each `_kernel` returns `(; K, q, ρ, alpha, bandwidth, pilot)`: the symmetric kernel, its
+# density, the bandwidth function, and the fitted `alpha`, bandwidth spec and pilot.
 
 # Coifman & Lafon (2006) §3.1 and Appendix A: `exp(-d²/ϵ)`, symmetrized by `max`.
 function _kernel(bw::FixedBandwidth, dm::DiffusionMap, tree, n::Int, n_neighbors::Int,

@@ -16,8 +16,6 @@ struct FiniteMOGP{T <: AbstractFloat, G <: AbstractPredictiveGP{T}}
 end
 
 Base.eltype(::FiniteMOGP{T}) where {T} = T
-indim(fgp::FiniteMOGP) = indim(fgp.gp)
-outdim(fgp::FiniteMOGP) = outdim(fgp.gp)
 
 Random.rand(fgp::FiniteMOGP) = rand(Random.default_rng(), fgp)
 
@@ -36,15 +34,14 @@ struct IndependentMOGP{T <: AbstractFloat, P, G <: AbstractPredictiveGP{T}} <:
 
     function IndependentMOGP(models::Vector{G}) where {T, G <: AbstractPredictiveGP{T}}
         isempty(models) && throw(ArgumentError("IndependentMOGP needs at least one model"))
-        P = indim(first(models))
-        all(m -> outdim(m) == 1 && indim(m) == P, models) || throw(DimensionMismatch(
+        P = size(first(models), 1)
+        all(m -> size(m) == (P, 1), models) || throw(DimensionMismatch(
             "IndependentMOGP models must be single-output GPs on the same $P inputs"))
         return new{T, P, G}(models)
     end
 end
 
-indim(::IndependentMOGP{T, P}) where {T, P} = P
-outdim(gp::IndependentMOGP) = length(gp.models)
+Base.size(gp::IndependentMOGP{T, P}) where {T, P} = (P, length(gp.models))
 
 ## ResidualCopula ##
 
@@ -101,7 +98,7 @@ struct ResidualCopulaGP{T <: AbstractFloat, P, G <: IndependentMOGP{T, P},
 
     function ResidualCopulaGP(base::G, copula::C, R_ns::AbstractMatrix,
             mean_a::Real) where {T, P, G <: IndependentMOGP{T, P}, C <: Copulas.Copula}
-        D = outdim(base)
+        D = size(base, 2)
         length(copula) == D ||
             throw(DimensionMismatch("copula has dimension $(length(copula)), expected $D"))
         size(R_ns) == (D, D) || throw(DimensionMismatch("R_ns must be $(D)×$(D)"))
@@ -163,7 +160,7 @@ struct ResidualPCAGP{T <: AbstractFloat, P, G <: IndependentMOGP{T, P},
             W_res::AbstractMatrix, pcs::Vector{M}, varying::AbstractVector{Bool},
             mean_a::Real) where {
             T, P, G <: IndependentMOGP{T, P}, M <: AbstractPredictiveGP{T}}
-        D = outdim(base)
+        D = size(base, 2)
         K = length(λ_pc)
         size(W) == (D, K) || throw(DimensionMismatch("W must be $(D)×$(K), got $(size(W))"))
         size(W_res, 1) == D || throw(DimensionMismatch("W_res must have $D rows"))
@@ -176,8 +173,7 @@ struct ResidualPCAGP{T <: AbstractFloat, P, G <: IndependentMOGP{T, P},
     end
 end
 
-indim(::Union{ResidualCopulaGP{T, P}, ResidualPCAGP{T, P}}) where {T, P} = P
-outdim(gp::Union{ResidualCopulaGP, ResidualPCAGP}) = outdim(gp.base)
+Base.size(gp::Union{ResidualCopulaGP, ResidualPCAGP}) = size(gp.base)
 
 ## Shared multi-output interface ##
 
@@ -190,7 +186,7 @@ function FiniteMOGP(gp::_MultiOutputGP, X::AbstractMatrix)
 end
 
 (gp::_MultiOutputGP)(X::AbstractMatrix{<:Real}) = FiniteMOGP(gp, X)
-# Single-point vector → reshape to P×1 for propagator sampling compatibility.
+# Single-point vector → reshape to P×1 so a single point samples like a batch of one.
 (gp::_MultiOutputGP)(x::AbstractVector{<:Real}) = FiniteMOGP(gp, reshape(x, :, 1))
 
 # P=1 convenience: scalar → N=1 FiniteMOGP. Plain Vector → N-point FiniteMOGP.

@@ -8,7 +8,7 @@ the log marginal likelihood with LBFGS.
 
 ```julia
 fit(HomoscedasticGP, X, y; init_params = NamedTuple(), kernel = SEKernel(), jitter = 1e-9,
-    max_jitter = 1e-3, optimizer = default_optimizer, autodiff = AutoZygote(),
+    max_jitter = 1e-3, optimizer = LBFGS(), autodiff = AutoZygote(),
     iterations = 1_000, g_tol = nothing, show_trace = false)
 ```
 
@@ -18,7 +18,7 @@ fit(HomoscedasticGP, X, y; init_params = NamedTuple(), kernel = SEKernel(), jitt
 - `init_params`: starting `σ`, `l`, `ϵ` (defaults `1`, `1`, `0.1`); `l` is a scalar or a length-`P` vector.
 - `kernel`: the KernelFunctions.jl base kernel, scaled by `σ²` and lengthscale `l`.
 - `jitter`: initial diagonal jitter; it rises 10× per Cholesky failure up to `max_jitter`.
-- `optimizer`: the Optim.jl optimizer.
+- `optimizer`: the Optim.jl optimizer; the default is LBFGS with a backtracking line search.
 - `autodiff`: a reverse-mode DifferentiationInterface backend; others work once their package is loaded.
 - `iterations`, `show_trace`: passed to `Optim.Options`.
 - `g_tol`: LBFGS gradient tolerance; `nothing` means [`default_g_tol`](@ref)`(n)`.
@@ -26,8 +26,6 @@ fit(HomoscedasticGP, X, y; init_params = NamedTuple(), kernel = SEKernel(), jitt
 !!! warning
     If LBFGS stops before convergence (for example at the `iterations` limit), the fit
     returns the last iterate and logs one warning per session.
-
-The `Propagator`/`Decoder` constructors default to `Matern52Kernel()` instead of `SEKernel()`.
 """
 function fit(::Type{HomoscedasticGP}, X::_GPInput, y::AbstractVector{<:Real}; kwargs...)
     _fit(Homoscedastic(), X, y; kwargs...)

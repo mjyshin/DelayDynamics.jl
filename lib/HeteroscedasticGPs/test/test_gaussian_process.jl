@@ -21,14 +21,12 @@ using Test
         gp = gp_hom
         @test gp isa IndependentMOGP
         @test all(m -> m isa HomoscedasticGP, gp.models)
-        @test indim(gp) == P
-        @test outdim(gp) == D
+        @test size(gp) == (P, D)
 
         Xq = randn(P, 5)
         fgp = gp(Xq)
         @test fgp isa FiniteMOGP
-        @test indim(fgp) == P
-        @test outdim(fgp) == D
+        @test size(fgp.gp) == (P, D)
 
         μ = mean(fgp)
         σ² = var(fgp)
@@ -52,7 +50,7 @@ using Test
             X, Y[1:1, :]; noise = Homoscedastic(), fit_kw...)
         @test gp isa HomoscedasticGP
         gp1 = fit(IndependentMOGP, X, Y[1:1, :]; noise = Homoscedastic(), fit_kw...)
-        @test gp1 isa IndependentMOGP && outdim(gp1) == 1
+        @test gp1 isa IndependentMOGP && size(gp1, 2) == 1
         @test mean(gp1(X[:, 1:4])) == reshape(mean(gp(ColVecs(X[:, 1:4]))), 1, :)
         @test_throws ArgumentError fit(ResidualCopulaGP, X, Y[1:1, :])
     end
@@ -66,7 +64,7 @@ using Test
     @testset "ImprovedMLHGP models (default)" begin
         gp = fit(IndependentMOGP, X, Y; fit_kw...)
         @test all(m -> m isa HeteroscedasticGP && m.spec == ImprovedMLHGP(), gp.models)
-        @test outdim(gp) == D
+        @test size(gp, 2) == D
     end
 
     @testset "save_gp / load_gp roundtrip — homoscedastic IndependentMOGP" begin
@@ -75,7 +73,7 @@ using Test
         save_gp(path, gp)
         gp2 = load_gp(path)
         @test gp2 isa IndependentMOGP
-        @test outdim(gp2) == D
+        @test size(gp2, 2) == D
         Xq = randn(P, 3)
         @test mean(gp(Xq)) ≈ mean(gp2(Xq))
         rm(path)

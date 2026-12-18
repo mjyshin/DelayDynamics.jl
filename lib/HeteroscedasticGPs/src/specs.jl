@@ -7,8 +7,7 @@
 """
     AbstractNoiseModel
 
-Supertype for the noise-model spec passed as `noise=…` to `fit` and the
-`Propagator`/`Decoder` constructors. Concrete specs:
+Supertype for the noise-model spec passed as `noise=…` to `fit`. Concrete specs:
 
 - [`Homoscedastic`](@ref) — constant observation noise.
 - [`MLHGP`](@ref) — Kersting (2007) most-likely heteroscedastic GP (EM loop).

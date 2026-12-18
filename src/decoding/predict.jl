@@ -38,7 +38,7 @@ _dec_gp_var(gp, Z) = _dec_fgp_var(_dec_finite_gp(gp, Z))
 _dec_gp_std(gp, Z) = _dec_fgp_std(_dec_finite_gp(gp, Z))
 # One draw per column from its single-point distribution, `dependent` (`_point_dist_cached`)
 function _dec_point_rand(rng, gp, Z)
-    D = HeteroscedasticGPs.outdim(gp)
+    D = size(gp, 2)
     return stack(eachcol(Z)) do z
         d = _point_dist_cached(gp, z; dependent = true)
         d === nothing ? zeros(eltype(gp), D) :
@@ -56,7 +56,7 @@ end
 function _dec_gp_rand(rng, gp::_SingleOutputGP, Z)
     _dec_pointwise(Z) && return _dec_point_rand(rng, gp, Z)
     T = eltype(gp)
-    max_jitter = T(HeteroscedasticGPs.default_sample_δmax)
+    max_jitter = T(HeteroscedasticGPs._sample_δmax)
     samp, δ_used = HeteroscedasticGPs._fit_with_jitter(zero(T), max_jitter) do δ_curr
         rand(rng, gp(ColVecs(Z), δ_curr))
     end

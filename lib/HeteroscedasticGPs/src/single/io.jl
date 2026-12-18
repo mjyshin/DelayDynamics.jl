@@ -78,7 +78,7 @@ function _write_header(f, kind, gp)
     f["format"] = _GP_FORMAT_VERSION
     f["kind"] = kind
     f["T"] = eltype(gp)
-    f["P"] = indim(gp)
+    f["P"] = size(gp, 1)
 end
 
 """

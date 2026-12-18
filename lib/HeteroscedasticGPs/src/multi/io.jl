@@ -4,7 +4,7 @@
 # "m$(d)_" for output `d` of the base, "pc$(k)_" for a ResidualPCAGP's PC model `k`.
 
 function _save_base(f, gp::IndependentMOGP)
-    f["D"] = outdim(gp)
+    f["D"] = size(gp, 2)
     for (d, m) in enumerate(gp.models)
         _save_model(f, m, "m$(d)_")
     end

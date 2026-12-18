@@ -55,14 +55,14 @@ _valid_lag_cols(Z::AbstractMatrix) = findall(_finite_cols(Z))
 function _gp_marginals(gp, z::AbstractVector)
     d = _point_dist_cached(gp, z)
     T = eltype(gp)
-    d === nothing && return fill(Normal(zero(T), one(T)), HeteroscedasticGPs.outdim(gp))
+    d === nothing && return fill(Normal(zero(T), one(T)), size(gp, 2))
     return HeteroscedasticGPs._point_marginals(d)
 end
 
 # One draw from the single-point distribution (from the point table, if one is active)
 function _gp_sample(rng, gp, z)
     d = _point_dist_cached(gp, z)
-    d === nothing && return zeros(eltype(gp), HeteroscedasticGPs.outdim(gp))
+    d === nothing && return zeros(eltype(gp), size(gp, 2))
     return d isa Normal ? [rand(rng, d)] : rand(rng, d)
 end
 

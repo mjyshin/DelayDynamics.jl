@@ -59,7 +59,7 @@ Evaluate the predictive distribution at the query inputs `X` (e.g. `ColVecs(M)` 
 `RowVecs(M)`), as an `AbstractGPs.FiniteGP` with noise `θ.ϵ² + jitter`.
 
 `jitter` defaults to `false`, not `0.0`, so it does not promote a `Float32` GP to `Float64`.
-`_indep_rand`/`_dec_gp_rand` raise it to retry sampling on `PosDefException`.
+`_indep_rand` raises it to retry sampling on `PosDefException`.
 """
 function (gp::HomoscedasticGP)(X::AbstractVector{<:AbstractVector}, jitter::Real = false)
     gp.ρ(X, gp.θ.ϵ^2 + eltype(gp)(jitter))
@@ -112,7 +112,7 @@ function (gp::HeteroscedasticGP)(X::AbstractVector{<:AbstractVector}, jitter::Re
 end
 
 function _noise_var(gp::HeteroscedasticGP{T, P, MLHGP}, X::AbstractVector) where {T, P}
-    max.(0, exp.(mean(gp.noise.ρ(X))))
+    exp.(mean(gp.noise.ρ(X)))
 end
 function _noise_var(
         gp::HeteroscedasticGP{T, P, ImprovedMLHGP}, X::AbstractVector) where {T, P}
@@ -136,5 +136,4 @@ Return the AbstractGPs `PosteriorGP` of the latent function `f`, without observa
 latent(gp::HomoscedasticGP) = gp.ρ
 latent(gp::HeteroscedasticGP) = latent(gp.signal)
 
-indim(::Union{HomoscedasticGP{T, P}, HeteroscedasticGP{T, P}}) where {T, P} = P
-outdim(::_SingleOutputGP) = 1
+Base.size(::Union{HomoscedasticGP{T, P}, HeteroscedasticGP{T, P}}) where {T, P} = (P, 1)

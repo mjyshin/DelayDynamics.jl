@@ -3,8 +3,8 @@
 """
     _fit_gp(X, Y; noise = ImprovedMLHGP(), multi = Independent(), kwargs...)
 
-Fit the GP that the specs select, for the `Propagator`/`Decoder` layer: a single-output GP
-for a vector `y` or a one-row `Y`, else the multi-output GP of coupling `multi`.
+Fit the GP that the specs select: a single-output GP for a vector `y` or a one-row `Y`, else
+the multi-output GP of coupling `multi`.
 
 !!! warning
     A coupled `multi` on a one-row `Y` warns and fits a single-output GP instead.

@@ -56,7 +56,7 @@ struct Decoder{T, P, D, Pr <: Union{Nothing, Predictor}} <: AbstractDecoder{T, P
             length(predictor) == 1 || throw(ArgumentError(
                 "a decoder's predictor has one GP per row group, not per lag"))
             gp = _first_gp(predictor)
-            eltype(gp), HeteroscedasticGPs.indim(gp), length(predictor.idxs_predicted)
+            eltype(gp), size(gp, 1), length(predictor.idxs_predicted)
         end
         return new{T, P, D, Pr}(
             _rows_vector(predict), _own(correlate), noise, init_params, kernel, jitter,

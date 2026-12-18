@@ -174,7 +174,7 @@ end
 
 _check_gp_outdim(::Nothing, idxs, name) = nothing
 function _check_gp_outdim(gps, idxs, name)
-    all(gp -> HeteroscedasticGPs.outdim(gp) == length(idxs), gps) ||
+    all(gp -> size(gp, 2) == length(idxs), gps) ||
         throw(DimensionMismatch(
             "$name has length $(length(idxs)), but a GP predicts a different number of outputs"))
     return nothing
@@ -420,7 +420,7 @@ idxs_extended(input::ExtendedInput) = input.idxs_extended
 
 Base.eltype(::AbstractPropagator{T}) where {T} = T
 function MultivariateStats.indim(p::AbstractPropagator)
-    HeteroscedasticGPs.indim(_first_gp(_core(p).predictor))
+    size(_first_gp(_core(p).predictor), 1)
 end
 MultivariateStats.outdim(p::AbstractPropagator) = length(idxs_predicted(p))
 Base.size(p::AbstractPropagator) = (indim(p), outdim(p), length(_dt(p)))

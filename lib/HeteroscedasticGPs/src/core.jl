@@ -4,12 +4,14 @@
     AbstractPredictiveGP{T<:AbstractFloat}
 
 Supertype of every fitted GP predictor in this module, single- and multi-output. `T` is the
-floating-point precision. Not a subtype of `AbstractGPs.AbstractGP`; [`latent`](@ref)
-returns the AbstractGPs posterior of a single-output model.
+floating-point precision. `size(gp)` is `(P, D)`: `P` inputs and `D` outputs. Not a subtype
+of `AbstractGPs.AbstractGP`; [`latent`](@ref) returns the AbstractGPs posterior of a
+single-output model.
 """
 abstract type AbstractPredictiveGP{T <: AbstractFloat} end
 
 Base.eltype(::AbstractPredictiveGP{T}) where {T} = T
+Base.size(gp::AbstractPredictiveGP, i::Integer) = size(gp)[i]
 
 ## Input type alias ##
 
@@ -65,11 +67,11 @@ end
 
 ## Hyperparameter optimization ##
 
-const default_optimizer = LBFGS(;
+const _default_optimizer = LBFGS(;
     alphaguess = Optim.LineSearches.InitialStatic(; scaled = true),
     linesearch = Optim.LineSearches.BackTracking()
 )
-const default_options = (iterations = 1_000, g_tol = 1.0e-6, show_trace = false)
+const _default_options = (iterations = 1_000, g_tol = 1.0e-6, show_trace = false)
 
 """
     default_g_tol(n::Integer) -> Float64
@@ -89,18 +91,18 @@ cap guards large `n`, where some GP hyperparameter directions do not gain curvat
 default_g_tol(n::Integer) = min(4.0e-5 * sqrt(n), 1.0e-2)
 
 # Reverse mode only: under ForwardDiff, `cholesky` takes the generic non-BLAS path for
-# `Dual`s (100+ s, 90+ GiB per Propagator fit, 2026-07-03). Other reverse-mode backends
+# `Dual`s (100+ s and 90+ GiB for one multi-output fit, 2026-07-03). Other reverse-mode backends
 # (e.g. `AutoMooncake(; config = nothing)`) work through the `autodiff` keyword.
-const default_autodiff = AutoZygote()
+const _default_autodiff = AutoZygote()
 
 function optimize_loss(
         loss,
         init_params;
-        optimizer = default_optimizer,
-        autodiff = default_autodiff,
-        iterations = default_options.iterations,
-        g_tol = default_options.g_tol,
-        show_trace = default_options.show_trace
+        optimizer = _default_optimizer,
+        autodiff = _default_autodiff,
+        iterations = _default_options.iterations,
+        g_tol = _default_options.g_tol,
+        show_trace = _default_options.show_trace
 )
     options = Optim.Options(; iterations = iterations, g_tol = g_tol, show_trace = show_trace)
 
@@ -142,8 +144,7 @@ are re-thrown immediately.
 This was originally written for retrying a Cholesky-dependent GP *fit*. `builder`
 is generic: its try/catch wraps the entire call, not just a posterior construction.
 This lets it also retry a Cholesky-dependent posterior *sample* —
-`builder(jitter) = rand(rng, gp(X, jitter))`. See `_indep_rand` in `multi/predict.jl` and
-`_dec_gp_rand` in `decoding/predict.jl`.
+`builder(jitter) = rand(rng, gp(X, jitter))`. See `_indep_rand` in `multi/predict.jl`.
 """
 function _fit_with_jitter(builder, δ_start::Real, max_jitter::Real)
     jitter = oftype(max_jitter, δ_start)
@@ -157,47 +158,17 @@ function _fit_with_jitter(builder, δ_start::Real, max_jitter::Real)
         end
     end
     error("Cholesky decomposition failed at all jitter levels up to max_jitter=$max_jitter. " *
-          "max_jitter is a keyword on `fit`, `Propagator` and `Decoder` (default " *
-          "1e-3); consider passing a larger max_jitter if this persists.")
+          "max_jitter is a keyword of `fit` (default 1e-3); consider passing a larger " *
+          "max_jitter if this persists.")
 end
 
-"""
-    default_sample_δmax
+# Jitter ceiling for retrying a Cholesky-dependent *sample* (not a fit): the fit-time
+# `max_jitter` default, on the same standardized-target scale.
+const _sample_δmax = 1.0e-3
 
-Maximum jitter when retrying a Cholesky-dependent GP *sample* (as opposed to a *fit*)
-that throws `PosDefException`. This can happen when a heteroscedastic GP is queried
-outside its training manifold: the predicted noise variance clamps to exactly zero
-(see [`moment_to_noise_var`](@ref)), while the posterior covariance is a hair negative
-from floating-point roundoff.
-
-This reuses the fit-time `max_jitter` default (`1e-3`). Both bound the same kind of additive
-diagonal loading needed to recover positive-definiteness, on the same standardized-target
-scale established at fit time. This applies the same way whether the query is a single
-point (N=1, the common autoregressive-rollout case) or a larger N-point batch (e.g.
-`Decoder`/PCA-family batch sampling) — the loading magnitude is what matters, not the
-matrix size.
-"""
-const default_sample_δmax = 1.0e-3
-
-"""
-    default_epistemic_δmax
-
-Smaller jitter ceiling for retrying *pure-epistemic* (deliberately near-zero-noise)
-signal draws. See `_signal_draws_and_scale` in `multi/predict.jl`, which samples each
-signal posterior at `X` with a baseline `jitter=1e-10`. This baseline
-avoids injecting aleatoric noise into what is documented as a noise-free draw.
-
-Contamination in the drawn sample scales as `sqrt(jitter)`, not `jitter`. So this
-ceiling (`1e-6`) bounds worst-case injected noise *std* to `~1e-3`, versus `~0.032` if
-[`default_sample_δmax`](@ref) were reused — about a 31x reduction, not the "orders of
-magnitude" the raw variance numbers might suggest.
-
-Tradeoff: for large, ill-conditioned N-point batches, this ceiling may be exhausted
-(and `_fit_with_jitter` will `error(...)`) where the general ceiling would have
-succeeded. We accept this: a loud error is a better failure mode than silently
-contaminating an epistemic-only draw.
-"""
-const default_epistemic_δmax = 1.0e-6
+# Jitter ceiling for retrying a noiseless signal draw: it bounds the injected noise std to
+# about 1e-3 (`√1e-6`); a loud error is better than a contaminated epistemic draw.
+const _epistemic_δmax = 1.0e-6
 
 ## Leave-one-out residual correction (single- and multi-output noise/signal fitting) ##
 

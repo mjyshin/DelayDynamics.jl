@@ -98,6 +98,14 @@
 - Files saved with JLD2 from 0.1 that hold a `Dynamics`, `Propagator` or `Decoder` do not
   load: their types changed.
 
+### HeteroscedasticGPs
+
+- `size(gp)` is `(P, D)`, the input and output dimensions, and replaces `indim`/`outdim`
+  (also on `FiniteMOGP`, which has no `size`). HeteroscedasticGPs takes `fit` from StatsAPI.
+- `build_prior`, `build_post` and `build_het_post` are no longer exported, and
+  `default_optimizer`, `default_options`, `default_autodiff`, `default_sample_δmax` and
+  `default_epistemic_δmax` are internal. Results are unchanged.
+
 ### DiffusionMaps fits one spec
 
 - `fit(DiffusionMap(; n_components, bandwidth, alpha, t, n_neighbors, maxiter, tol, sigma),

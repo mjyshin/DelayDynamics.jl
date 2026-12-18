@@ -19,10 +19,8 @@ using StatsBase: StatsBase, cor, mean, mean_and_cov, mean_and_std, mean_and_var,
                  std, var
 using Zygote: Zygote
 
-# `import` (not `using`) for functions we are *extending* with new methods.
-# Bare `import MultivariateStats` is needed for qualified access (MultivariateStats.PCA etc.) in fit.jl.
-import MultivariateStats
-import MultivariateStats: fit, indim, outdim
+import MultivariateStats    # qualified MultivariateStats.PCA in multi/fit.jl
+import StatsAPI: fit
 
 include("core.jl")              # AbstractPredictiveGP, input handling, GP primitives, LBFGS
 include("heteroscedastic.jl")   # shared heteroscedastic-noise primitives
@@ -39,9 +37,9 @@ include("multi/predict.jl")     # multi-output statistics
 include("multi/io.jl")          # multi-output save_gp
 
 include("io.jl")                # load_gp, formats 1 and 2
-include("fit.jl")               # _fit_gp, the spec-driven router for the system layer
+include("fit.jl")               # _fit_gp, the spec-driven fit router
 
-export fit, indim, outdim
+export fit
 
 ## GP types ##
 export AbstractPredictiveGP
@@ -57,8 +55,5 @@ export GaussianCopula, TCopula
 
 ## I/O ##
 export save_gp, load_gp
-
-## Helpers that downstream code and tests reach for ##
-export build_prior, build_post, build_het_post
 
 end  # module HeteroscedasticGPs

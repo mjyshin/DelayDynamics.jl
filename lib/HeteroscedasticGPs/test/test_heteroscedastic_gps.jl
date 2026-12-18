@@ -22,12 +22,12 @@ using StatsBase: mean_and_var
     gp_i2 = fit(HeteroscedasticGP, ColVecs(X), y; noise = ImprovedMLHGP(v = 2))
     gp_m3 = fit(HeteroscedasticGP, ColVecs(X), y; noise = MLHGP(maxiter = 3))
 
-    @testset "HomoscedasticGP: type, eltype, indim" begin
+    @testset "HomoscedasticGP: type, eltype, size" begin
         gp = gp_h
         @test gp isa HomoscedasticGP
         @test gp isa AbstractPredictiveGP{Float64}
         @test eltype(gp) == Float64
-        @test HeteroscedasticGPs.indim(gp) == P
+        @test size(gp) == (P, 1) && size(gp, 1) == P
     end
 
     @testset "Callable interface: batch (ColVecs → FiniteGP)" begin

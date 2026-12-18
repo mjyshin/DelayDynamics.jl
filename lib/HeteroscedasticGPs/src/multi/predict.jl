@@ -20,7 +20,7 @@ function _indep_mean_and_var(fgp::FiniteMOGP)
 end
 function _indep_rand(rng::Random.AbstractRNG, fgp::FiniteMOGP)
     T = eltype(fgp.X)
-    max_jitter = T(default_sample_δmax)
+    max_jitter = T(_sample_δmax)
     stack(
         begin
             samp, δ_used = _fit_with_jitter(zero(T), max_jitter) do δ_curr
@@ -76,7 +76,7 @@ end
 function _point_dists(gp::_MultiOutputGP, X::AbstractMatrix)
     μ, Σ = mean_and_cov(gp(X))
     T = eltype(μ)
-    return [first(_fit_with_jitter(zero(T), T(default_sample_δmax)) do δ_curr
+    return [first(_fit_with_jitter(zero(T), T(_sample_δmax)) do δ_curr
                 MvNormal(μ[:, n], Symmetric(Σ[:, :, n] + δ_curr * I))
             end) for n in axes(μ, 2)]
 end
@@ -86,7 +86,7 @@ _point_marginals(d::MvNormal) = Normal.(mean(d), sqrt.(var(d)))
 # Per-output marginals at a single query point (N = 1), as the single-output `gp(x) → Normal`
 function AbstractGPs.marginals(fgp::FiniteMOGP)
     let (μ, σ) = mean_and_std(fgp)
-        [Normal(μ[d, 1], σ[d, 1]) for d in 1:outdim(fgp)]
+        [Normal(μ[d, 1], σ[d, 1]) for d in 1:size(fgp.gp, 2)]
     end
 end
 
@@ -139,7 +139,7 @@ function _signal_draws_and_scale(rng::Random.AbstractRNG, fgp::_FiniteScaledGP{T
     ms = fgp.gp.base.models
     # Same jitter-escalation mechanism as `_indep_rand`, on the noiseless signal posterior.
     F = stack(
-        first(_fit_with_jitter(T(1e-10), T(default_epistemic_δmax)) do δ_curr
+        first(_fit_with_jitter(T(1e-10), T(_epistemic_δmax)) do δ_curr
             rand(rng, latent(m)(X, δ_curr))
         end) for m in ms; dims = 1)
     return F, sqrt.(stack(_noise_var(m, X) for m in ms; dims = 1))

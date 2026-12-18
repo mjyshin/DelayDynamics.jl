@@ -168,7 +168,7 @@ AbstractPropSpace, AbstractPropagator, AbstractDecoder, AbstractDynamics,
 AbstractDelaySolution, AbstractPredictiveGP, AbstractNoiseModel, AbstractMultiOutput,
 AbstractBandwidth, AbstractInit, AbstractGradientBackend, AbstractConsensusStatistic
 @public Encoder,
-JointPropagator, TransformedPropagator, FinitePropagator, TransformedDecoder,
+JointPropagator, FinitePropagator,
 FiniteDecoder, FiniteMOGP, Predictor, PhaseInput, ExtendedInput, DataOutput,
 PhaseOutput, DelayDynamicalSystem, EnsembleDelaySummary
 @public predict_step, predict_step!, make_step_cache, delay_window, PaCMAPPairs,

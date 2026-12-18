@@ -3,8 +3,7 @@
 """
     AbstractDecoder{T, P, D}
 
-Common supertype for [`Decoder`](@ref) and [`TransformedDecoder`](@ref), so
-phase-space `Dynamics` can hold either. `T`, `P` and `D` are the element type and the
+Supertype of [`Decoder`](@ref). `T`, `P` and `D` are the element type and the
 input and output sizes, or `Nothing` for a `Decoder` description.
 """
 abstract type AbstractDecoder{T, P, D} end
@@ -17,7 +16,8 @@ abstract type AbstractDecoder{T, P, D} end
 Maps phase-space coordinates back to the data rows `idxs_predicted(dec)`: its settings and,
 once trained, its fitted `predictor` (a one-lag [`Predictor`](@ref)). Build a description
 with `Decoder(; …)` and fit it with [`train`](@ref)`(dec, emb, y)`.
-`train` never changes `dec`.
+`train` never changes `dec`. A trained decoder predicts in the transformed units `u` of the
+embedding it was trained on.
 
 `T` is the element type, `P` the phase dimension and `D` the number of predicted rows of a
 trained decoder; all three are `Nothing` for a description.
@@ -105,7 +105,7 @@ outdim(dec::Decoder{Nothing}) = outdim(_check_trained(dec, "outdim"))
 
 A decoder `Dec <: AbstractDecoder` pinned at `N` phase points (`Z`, a `P×N` matrix).
 Created by calling a decoder: `dec(z)`. `mean`/`var`/`std`/`rand` return `N`-point
-`StateSpaceSet`s, in raw `y` units for a [`TransformedDecoder`](@ref).
+`StateSpaceSet`s, in the transformed units `u` the decoder was trained in.
 """
 struct FiniteDecoder{T <: AbstractFloat, P, D, Dec <: AbstractDecoder{T, P, D}}
     decoder::Dec
@@ -158,28 +158,6 @@ function (dec::Decoder{Nothing})(z::AbstractVector{<:Real})
 end
 (dec::Decoder{Nothing})(z::_Input) = _check_trained(dec, "calling a Decoder")
 
-## TransformedDecoder ##
-
-"""
-    TransformedDecoder{T, P, D, Dec, Tr} <: AbstractDecoder{T, P, D}
-
-A [`Decoder`](@ref) fit on transformed data `u = f(y / s)` (`Decoder(z, y; transform=…)`,
-or `Decoder(embedding, y)` for an `embedding` with a `transform`). `transform` is the fitted
-[`RowTransform`](@ref): public predictions are reported in raw `y` units. A `Dynamics`
-rolls out the unwrapped `decoder` in `u`.
-"""
-struct TransformedDecoder{
-    T <: AbstractFloat, P, D, Dec <: Decoder{T, P, D}, Tr <: RowTransform{T}} <:
-       AbstractDecoder{T, P, D}
-    decoder::Dec
-    transform::Tr
-end
-
-# The decoder that runs on transformed data `u` (what a `Dynamics` stores)
-_untransformed(dec::Decoder) = dec
-_untransformed(tdec::TransformedDecoder) = tdec.decoder
-
 function idxs_predicted(dec::Decoder)
     _check_trained(dec, "idxs_predicted").predictor.idxs_predicted
 end
-idxs_predicted(tdec::TransformedDecoder) = idxs_predicted(tdec.decoder)

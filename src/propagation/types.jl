@@ -87,22 +87,20 @@ Input of a propagator that reads the phase point `z` at each lag.
 struct PhaseInput end
 
 """
-    ExtendedInput{T, Tr}
+    ExtendedInput{T}
 
 Input of a propagator that reads `vcat(std_extend(u[idxs_extended]), z)` at each lag:
 the transformed data rows `idxs_extended`, standardized by the propagator's own fitted
-`std_extend`, above the phase point `z`. `transform` is the data transform `u = f(y / s)`
-those rows were fit in (`NoStage()` if none).
+`std_extend`, above the phase point `z`. The rows are in the transformed units `u` of the
+embedding the propagator was trained on.
 """
-struct ExtendedInput{T <: AbstractFloat, Tr <: Union{NoStage, RowTransform{T}}}
+struct ExtendedInput{T <: AbstractFloat}
     idxs_extended::Vector{Int}
     std_extend::ZScoreTransform{T, Vector{T}}
-    transform::Tr
 
     function ExtendedInput(
-            idxs_extended::AbstractVector{Int}, std_extend::ZScoreTransform{T, Vector{T}},
-            transform::Tr = _NO
-    ) where {T, Tr <: Union{NoStage, RowTransform{T}}}
+            idxs_extended::AbstractVector{Int}, std_extend::ZScoreTransform{T, Vector{T}}
+    ) where {T}
         isempty(idxs_extended) && throw(ArgumentError(
             "idxs_extended must be non-empty; use extend_phase=false for a plain propagator"))
         issorted(idxs_extended) && allunique(idxs_extended) && all(idxs_extended .> 0) ||
@@ -110,18 +108,17 @@ struct ExtendedInput{T <: AbstractFloat, Tr <: Union{NoStage, RowTransform{T}}}
         length(idxs_extended) == length(std_extend.mean) || throw(DimensionMismatch(
             "idxs_extended has length $(length(idxs_extended)) but std_extend is fit to " *
             "$(length(std_extend.mean)) rows"))
-        return new{T, Tr}(Vector{Int}(idxs_extended), std_extend, transform)
+        return new{T}(Vector{Int}(idxs_extended), std_extend)
     end
 end
 
 function Base.:(==)(a::ExtendedInput, b::ExtendedInput)
     a.idxs_extended == b.idxs_extended && a.std_extend.mean == b.std_extend.mean &&
-        a.std_extend.scale == b.std_extend.scale && a.transform == b.transform
+        a.std_extend.scale == b.std_extend.scale
 end
 
 function Base.hash(a::ExtendedInput, h::UInt)
-    hash(a.transform,
-        hash(a.std_extend.scale, hash(a.std_extend.mean, hash(a.idxs_extended, h))))
+    hash(a.std_extend.scale, hash(a.std_extend.mean, hash(a.idxs_extended, h)))
 end
 
 _n_extended(::PhaseInput) = 0
@@ -196,7 +193,7 @@ Base.eltype(pr::Predictor) = eltype(_first_gp(pr))
     AbstractPropagator{T}
 
 Supertype of every propagator: the public [`Propagator`](@ref) and its fitted cores
-([`ModePropagator`](@ref), [`JointPropagator`](@ref), [`TransformedPropagator`](@ref)).
+([`ModePropagator`](@ref), [`JointPropagator`](@ref)).
 `T` is the element type, or `Nothing` for a `Propagator` description.
 """
 abstract type AbstractPropagator{T} end
@@ -267,30 +264,6 @@ struct JointPropagator{
         dt = sort(union(delta.dt, value.dt))
         return new{T, D, V}(
             delta, value, dt, _positions_in(dt, delta.dt), _positions_in(dt, value.dt))
-    end
-end
-
-"""
-    TransformedPropagator{T, P, Tr} <: AbstractPropagator{T}
-
-A data propagator fit on transformed data `u = f(y / s)` (`Propagator(...; transform=…)`,
-or `Propagator(embedding, y)` for an `embedding` with a `transform`). `propagator` works in
-`u`; `transform` is the fitted [`RowTransform`](@ref), so the public methods take a raw `y`
-history and report predictions in raw `y` units. A `Dynamics` rolls out the unwrapped
-`propagator`.
-"""
-struct TransformedPropagator{
-    T, P <: AbstractPropagator{T}, Tr <: RowTransform{T}
-} <: AbstractPropagator{T}
-    propagator::P
-    transform::Tr
-
-    function TransformedPropagator(propagator::P,
-            transform::Tr) where {
-            T, P <: AbstractPropagator{T}, Tr <: RowTransform{T}}
-        _output(propagator) isa DataOutput ||
-            throw(ArgumentError("only a data propagator takes a transform"))
-        return new{T, P, Tr}(propagator, transform)
     end
 end
 
@@ -390,10 +363,9 @@ end
 # The rollout rule of a fitted core
 _mode_of(p::ModePropagator) = p.mode
 _mode_of(::JointPropagator) = JointMode()
-_mode_of(p::TransformedPropagator) = _mode_of(p.propagator)
 
 function _check_core(space::AbstractPropSpace, mode::AbstractPropMode, dt::Vector{Int}, core)
-    core isa Union{ModePropagator, JointPropagator, TransformedPropagator} ||
+    core isa Union{ModePropagator, JointPropagator} ||
         throw(ArgumentError("core must be a fitted propagator, got $(typeof(core))"))
     out = space isa DataSpace ? DataOutput : PhaseOutput
     _output(core) isa out || throw(ArgumentError("core does not forecast in $space"))
@@ -419,19 +391,13 @@ idxs_extended(prop::Propagator{Nothing}) = _check_trained(prop, "idxs_extended")
 
 ## Propagator interface ##
 
-_untransformed(p::AbstractPropagator) = p
-_untransformed(p::TransformedPropagator) = p.propagator
-_untransformed(p::Propagator) = _untransformed(_trained_core(p, "the rollout"))
-
 _core(p::ModePropagator) = p
 _core(p::JointPropagator) = p.delta
-_core(p::TransformedPropagator) = _core(p.propagator)
 _core(p::Propagator) = _core(_trained_core(p, "this Propagator method"))
 
 _output(p::AbstractPropagator) = _core(p).output
 _input(p::AbstractPropagator) = _core(p).input
 _dt(p::Union{ModePropagator, JointPropagator}) = p.dt
-_dt(p::TransformedPropagator) = _dt(p.propagator)
 _dt(p::Propagator) = _dt(_trained_core(p, "this Propagator method"))
 
 """

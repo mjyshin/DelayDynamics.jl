@@ -203,13 +203,6 @@ struct Encoder{T <: AbstractFloat, A0, R0, S1, R1}
     end
 end
 
-# `enc` with its data transform removed: it encodes data that is already in transformed
-# units (`u`), as the rollout's buffers are. See `Dynamics`.
-function _untransformed(enc::Encoder{T}) where {T}
-    Encoder{T}(enc.d, enc.τ, enc.dim_data, enc.dim_phase, _NO,
-        enc.std_data, enc.reducer_delay, enc.std_delay, enc.reducer_phase, enc.std_phase)
-end
-
 ## Query interface ##
 
 Base.eltype(::Encoder{T}) where {T} = T

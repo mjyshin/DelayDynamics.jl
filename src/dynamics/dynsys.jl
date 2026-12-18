@@ -366,7 +366,7 @@ function _resolve_phase_y0(dyn::_PhaseDynamics, Z, y0, rng::Random.AbstractRNG)
         resample = findall(isnan, y0)
         P = outdim(dyn.embedding.encoder)
         z_last = Vector{F}(view(Z, (size(Z, 1) - P + 1):size(Z, 1), size(Z, 2)))
-        fd = _untransformed(dyn.decoder)(z_last)   # a sample in u, as `y_last` holds
+        fd = dyn.decoder(z_last)   # a sample in u, as `y_last` holds
         y_sample = _rand_point(rng, fd; idxs = _idxs_reported(dyn)[resample])
         y0_resolved = Vector{F}(y0)
         y0_resolved[resample] .= y_sample
@@ -867,7 +867,7 @@ end
 
 # The data rows a step records a predictive for, and the most components it records
 function _predictive_layout(dyn::_DataDynamics, aggregator)
-    prop = _untransformed(dyn.propagator)
+    prop = dyn.propagator.core
     return idxs_predicted(prop), _n_components(prop, aggregator)
 end
 _predictive_layout(dyn::_PhaseDynamics, aggregator) = (idxs_predicted(dyn.decoder), 1)

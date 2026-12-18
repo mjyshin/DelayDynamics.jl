@@ -244,17 +244,18 @@ end
 
 ## Finite propagator statistics ##
 
-const _UntransformedFP{T} = FinitePropagator{T, <:Union{ModePropagator, JointPropagator}}
+const _CoreFP{T} = FinitePropagator{T, <:Union{ModePropagator, JointPropagator}}
 
 """
     rand([rng,] fp::FinitePropagator, y=nothing; idxs, aggregator=fp.aggregator) -> StateSpaceSet
 
 One forecast draw of rows `idxs` (default: every forecast row), in the order of `idxs`. A
-data propagator with a DeltaMode part needs `y`, the current data history (`dims × K`, or one column for every
-lag); a phase propagator takes none.
+data propagator with a DeltaMode part needs `y`, the current data history in the
+transformed units `u` (`dims × K`, or one column for every lag); a phase propagator takes
+none. The draw is in `u` too.
 """
 function Base.rand(
-        rng::Random.AbstractRNG, fp::_UntransformedFP, y::Union{Nothing, _Input} = nothing;
+        rng::Random.AbstractRNG, fp::_CoreFP, y::Union{Nothing, _Input} = nothing;
         idxs::Union{Int, AbstractVector{Int}} = idxs_predicted(fp.propagator),
         aggregator::AbstractAggregator = fp.aggregator
 )
@@ -267,7 +268,7 @@ end
 # The draw as a `Vector{T}`: the rollout step uses it directly, since a `StateSpaceSet`'s
 # dimension is a type parameter known only at run time here
 function _rand_point(
-        rng::Random.AbstractRNG, fp::_UntransformedFP{T}, y::Union{Nothing, _Input} = nothing;
+        rng::Random.AbstractRNG, fp::_CoreFP{T}, y::Union{Nothing, _Input} = nothing;
         idxs::Union{Int, AbstractVector{Int}} = idxs_predicted(fp.propagator),
         aggregator::AbstractAggregator = fp.aggregator
 ) where {T}
@@ -277,8 +278,17 @@ function _rand_point(
     return T.(_rand_vec(rng, prop, fp.Z, Y, aggregator)[pos])
 end
 
+"""
+    mean_and_var(fp::FinitePropagator, y=nothing; idxs, aggregator=fp.aggregator)
+        -> (StateSpaceSet, StateSpaceSet)
+
+The predictive mean and variance of rows `idxs` (default: every forecast row), in the
+transformed units `u` the propagator was trained in. The mean is the mean of the per-lag
+predictions; `aggregator` sets how their variances combine. A data propagator with a
+DeltaMode part needs `y`, the current data history in `u`.
+"""
 function StatsBase.mean_and_var(
-        fp::_UntransformedFP{T}, y::Union{Nothing, _Input} = nothing;
+        fp::_CoreFP{T}, y::Union{Nothing, _Input} = nothing;
         idxs::Union{Int, AbstractVector{Int}} = idxs_predicted(fp.propagator),
         aggregator::AbstractAggregator = fp.aggregator
 ) where {T}
@@ -292,7 +302,7 @@ function StatsBase.mean_and_var(
 end
 
 function Statistics.mean(
-        fp::_UntransformedFP{T}, y::Union{Nothing, _Input} = nothing;
+        fp::_CoreFP{T}, y::Union{Nothing, _Input} = nothing;
         idxs::Union{Int, AbstractVector{Int}} = idxs_predicted(fp.propagator),
         aggregator::AbstractAggregator = fp.aggregator
 ) where {T}
@@ -305,7 +315,7 @@ end
 
 # Variance is translation-invariant, so the DeltaMode offset (and `y`) does not enter it
 function Statistics.var(
-        fp::_UntransformedFP{T}, y::Union{Nothing, _Input} = nothing;
+        fp::_CoreFP{T}, y::Union{Nothing, _Input} = nothing;
         idxs::Union{Int, AbstractVector{Int}} = idxs_predicted(fp.propagator),
         aggregator::AbstractAggregator = fp.aggregator
 ) where {T}
@@ -317,130 +327,11 @@ function Statistics.var(
     return _row_sss(T[_aggregate_variance(aggregator, view(𝒩, i, :)) for i in pos])
 end
 
-function Statistics.std(fp::_UntransformedFP, y::Union{Nothing, _Input} = nothing; kwargs...)
+function Statistics.std(fp::_CoreFP, y::Union{Nothing, _Input} = nothing; kwargs...)
     _row_sss(sqrt.(vec(Matrix(var(fp, y; kwargs...)))))
 end
 
-function StatsBase.mean_and_std(fp::_UntransformedFP, y::Union{Nothing, _Input} = nothing; kwargs...)
+function StatsBase.mean_and_std(fp::_CoreFP, y::Union{Nothing, _Input} = nothing; kwargs...)
     μ, σ² = mean_and_var(fp, y; kwargs...)
     return μ, _row_sss(sqrt.(vec(Matrix(σ²))))
-end
-## TransformedPropagator — u-space predictions inverted to raw y units ##
-# `rand` inverts one exact u-space draw; `mean`/`var`/`std` are Monte Carlo over `rand`.
-
-const _TransformedFDP{T} = FinitePropagator{T, <:TransformedPropagator}
-
-function _inner_fp(fp::_TransformedFDP)
-    FinitePropagator(fp.propagator.propagator, fp.Z, fp.aggregator)
-end
-
-# The `y` history in u, once per call; `ColVecs`, so the inner `rand` does not warn per draw
-_forward_y(fp::_TransformedFDP, ::Nothing) = nothing
-function _forward_y(fp::_TransformedFDP, y::_Input)
-    ColVecs(_forward(fp.propagator.transform, _to_colmajor(y)))
-end
-
-# One exact u-space sample, inverted to raw y units; `yζ` is already in u (`_forward_y`)
-function _prop_rand_vec(
-        rng::Random.AbstractRNG, fp::_TransformedFDP,
-        yζ, idxs::Union{Int, AbstractVector{Int}},
-        aggregator::AbstractAggregator; warn::Bool = true
-)
-    ζ = _rand_point(rng, _inner_fp(fp), yζ; idxs, aggregator)
-    idxs_selected = idxs_predicted(fp.propagator)[_select_positions(fp.propagator, idxs)]
-    return _inverse!(ζ, fp.propagator.transform, idxs_selected; warn)
-end
-
-"""
-    rand([rng,] fp::FinitePropagator{...,<:TransformedPropagator}, y=nothing;
-         idxs=idxs_predicted(fp.propagator), aggregator=fp.aggregator) -> StateSpaceSet
-
-Sample from the posterior predictive distribution, in native `y` units. `y` (the current
-data history) is required for `DeltaMode`/`JointMode` propagators, exactly as for the
-untransformed propagator this wraps.
-"""
-function Base.rand(
-        rng::Random.AbstractRNG, fp::_TransformedFDP,
-        y::Union{Nothing, _Input} = nothing;
-        idxs::Union{Int, AbstractVector{Int}} = idxs_predicted(fp.propagator),
-        aggregator::AbstractAggregator = fp.aggregator
-)
-    out = _prop_rand_vec(rng, fp, _forward_y(fp, y), idxs, aggregator)
-    return StateSpaceSet(reshape(out, 1, length(out)); warn = false)
-end
-
-const _TRANSFORMED_PROP_MC_SAMPLES = 1_000
-
-function _prop_mc_mean_var(
-        rng::Random.AbstractRNG, fp::_TransformedFDP,
-        y::Union{Nothing, _Input}, idxs::Union{Int, AbstractVector{Int}},
-        aggregator::AbstractAggregator, n_samples::Int
-)
-    yζ = _forward_y(fp, y)   # once — not per draw, else this warns/reallocates n_samples times
-    # Two-pass over stored draws: a one-pass `E[y²] - E[y]²` cancels catastrophically in
-    # Float32 when the variance is small relative to the mean.
-    return _with_point_cache() do
-        S = stack(_prop_rand_vec(rng, fp, yζ, idxs, aggregator; warn = false)
-        for _ in 1:n_samples)
-        n_out = count(isnan, S)
-        n_out > 0 && _warn_outside_image(n_out)
-        μ = vec(mean(S; dims = 2))
-        (μ, vec(var(S; dims = 2, mean = μ, corrected = false)))
-    end
-end
-
-"""
-    mean_and_var(fp::FinitePropagator{...,<:TransformedPropagator}, y=nothing;
-                 idxs=idxs_predicted(fp.propagator), aggregator=fp.aggregator, n_samples=1_000,
-                 rng=Random.default_rng())
-
-Monte Carlo mean/variance in native `y` units: a warped Gaussian has no closed-form
-moments. Increase `n_samples` for a tighter estimate.
-Pass `rng` for a reproducible draw.
-"""
-function StatsBase.mean_and_var(
-        fp::_TransformedFDP, y::Union{Nothing, _Input} = nothing;
-        idxs::Union{Int, AbstractVector{Int}} = idxs_predicted(fp.propagator),
-        aggregator::AbstractAggregator = fp.aggregator,
-        n_samples::Int = _TRANSFORMED_PROP_MC_SAMPLES,
-        rng::Random.AbstractRNG = Random.default_rng()
-)
-    μ, σ² = _prop_mc_mean_var(rng, fp, y, idxs, aggregator, n_samples)
-    return StateSpaceSet(reshape(μ, 1, length(μ)); warn = false),
-    StateSpaceSet(reshape(σ², 1, length(σ²)); warn = false)
-end
-
-function StatsBase.mean_and_std(fp::_TransformedFDP, y::Union{Nothing, _Input} = nothing; kwargs...)
-    μ, σ² = mean_and_var(fp, y; kwargs...)
-    return μ, StateSpaceSet(sqrt.(Matrix(σ²)); warn = false)
-end
-
-"""
-    mean(fp::FinitePropagator{...,<:TransformedPropagator}, y=nothing; kwargs...)
-
-Monte Carlo mean in native `y` units. Each call draws a fresh `n_samples`-size batch (see
-[`mean_and_var`](@ref)). If you also need the variance/std, call
-[`mean_and_var`](@ref)/[`mean_and_std`](@ref) instead of `mean` and `var`/`std`
-separately — calling both here pays for two independent Monte Carlo batches.
-"""
-function Statistics.mean(fp::_TransformedFDP, y::Union{Nothing, _Input} = nothing; kwargs...)
-    mean_and_var(fp, y; kwargs...)[1]
-end
-"""
-    var(fp::FinitePropagator{...,<:TransformedPropagator}, y=nothing; kwargs...)
-
-Monte Carlo variance in native `y` units. See [`mean`](@ref): prefer
-[`mean_and_var`](@ref) if you also need the mean.
-"""
-function Statistics.var(fp::_TransformedFDP, y::Union{Nothing, _Input} = nothing; kwargs...)
-    mean_and_var(fp, y; kwargs...)[2]
-end
-"""
-    std(fp::FinitePropagator{...,<:TransformedPropagator}, y=nothing; kwargs...)
-
-Monte Carlo standard deviation in native `y` units. See [`mean`](@ref): prefer
-[`mean_and_std`](@ref) if you also need the mean.
-"""
-function Statistics.std(fp::_TransformedFDP, y::Union{Nothing, _Input} = nothing; kwargs...)
-    mean_and_std(fp, y; kwargs...)[2]
 end

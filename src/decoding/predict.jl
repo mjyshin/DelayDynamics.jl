@@ -1,8 +1,5 @@
 ## Decoder sampling ##
-# Plain-decoder methods take `_PlainFiniteDecoder`, so a method missing for the transformed
-# case is a `MethodError`, not a result in warped units.
 const _PlainFiniteDecoder{T, P, D} = FiniteDecoder{T, P, D, <:Decoder}
-const _TransformedFiniteDecoder{T, P, D} = FiniteDecoder{T, P, D, <:TransformedDecoder}
 
 # `_dec_finite_gp` pins one GP at the P×N points `Z`; `_dec_fgp_*` read D_gp×N statistics
 
@@ -160,73 +157,3 @@ function StatsBase.mean_and_std(fd::_PlainFiniteDecoder{T}; idxs = idxs_predicte
     idx = _dec_pos(fd, idxs)
     return _dec_sss(M, idx), _dec_sss(S, idx)
 end
-
-## Transformed FiniteDecoder — u-space predictions inverted to raw y units ##
-# `rand` inverts one exact sample; a warped Gaussian's moments have no closed form, so
-# `mean`/`var`/`std` are Monte Carlo over that `rand`.
-
-# The same query points on the wrapped (u-space) decoder, without copying `Z`
-function _inner_fd(fd::_TransformedFiniteDecoder{T, P, D}) where {T, P, D}
-    inner = fd.decoder.decoder
-    return FiniteDecoder{T, P, D, typeof(inner)}(inner, fd.Z)
-end
-
-function _dec_rand_mat(rng::Random.AbstractRNG, tfd::_TransformedFiniteDecoder, idx;
-        warn::Bool = true)
-    ζ = _dec_assemble_rand(rng, _inner_fd(tfd))[idx, :]
-    return _inverse!(ζ, tfd.decoder.transform, idxs_predicted(tfd.decoder)[idx]; warn)
-end
-
-"""
-    rand([rng,] tfd::FiniteDecoder{T,P,D,<:TransformedDecoder}; idxs=idxs_predicted(tfd.decoder))
-
-Sample from the posterior predictive distribution, in raw `y` units.
-"""
-function Base.rand(rng::Random.AbstractRNG, tfd::_TransformedFiniteDecoder; idxs = idxs_predicted(tfd.decoder))
-    idx = _dec_pos(tfd, idxs)
-    return StateSpaceSet(Matrix{eltype(tfd)}(_dec_rand_mat(rng, tfd, idx)'); warn = false)
-end
-function Base.rand(tfd::_TransformedFiniteDecoder; kwargs...)
-    rand(Random.default_rng(), tfd; kwargs...)
-end
-
-const _TRANSFORMED_MC_SAMPLES = 1_000
-
-# Two-pass over stored draws: a one-pass `E[y²] - E[y]²` cancels catastrophically in
-# Float32 when the variance is small relative to the mean.
-function _dec_mc_mean_var(rng::Random.AbstractRNG, tfd::_TransformedFiniteDecoder, idx, n_samples::Int)
-    S = _with_point_cache() do
-        stack(_dec_rand_mat(rng, tfd, idx; warn = false) for _ in 1:n_samples)
-    end
-    n_out = count(isnan, S)
-    n_out > 0 && _warn_outside_image(n_out)
-    μ = dropdims(mean(S; dims = 3); dims = 3)
-    return μ, dropdims(var(S; dims = 3, mean = μ, corrected = false); dims = 3)
-end
-
-"""
-    mean_and_var(tfd::FiniteDecoder{T,P,D,<:TransformedDecoder}; idxs=idxs_predicted(tfd.decoder), n_samples=1_000,
-                 rng=Random.default_rng())
-
-Monte Carlo mean/variance in raw `y` units. Increase `n_samples` for a
-tighter estimate; pass `rng` for a reproducible draw.
-"""
-function StatsBase.mean_and_var(
-        tfd::_TransformedFiniteDecoder; idxs = idxs_predicted(tfd.decoder),
-        n_samples::Int = _TRANSFORMED_MC_SAMPLES, rng::Random.AbstractRNG = Random.default_rng()
-)
-    idx = _dec_pos(tfd, idxs)
-    μ, σ² = _dec_mc_mean_var(rng, tfd, idx, n_samples)
-    T = eltype(tfd)
-    return StateSpaceSet(Matrix{T}(μ'); warn = false),
-    StateSpaceSet(Matrix{T}(σ²'); warn = false)
-end
-
-function StatsBase.mean_and_std(tfd::_TransformedFiniteDecoder; kwargs...)
-    μ, σ² = mean_and_var(tfd; kwargs...)
-    return μ, StateSpaceSet(sqrt.(Matrix(σ²)); warn = false)
-end
-
-Statistics.mean(tfd::_TransformedFiniteDecoder; kwargs...) = mean_and_var(tfd; kwargs...)[1]
-Statistics.var(tfd::_TransformedFiniteDecoder; kwargs...) = mean_and_var(tfd; kwargs...)[2]
-Statistics.std(tfd::_TransformedFiniteDecoder; kwargs...) = mean_and_std(tfd; kwargs...)[2]

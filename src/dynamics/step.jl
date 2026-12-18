@@ -47,7 +47,7 @@ An unfiltered phase-space rollout carries `Z_buf` and a single `y_last` vector i
 """
 function build_initial_state(dynamics::Dynamics, Y::AbstractMatrix)
     F = eltype(dynamics)
-    enc = dynamics.rollout_encoder   # u-space: the buffers hold transformed data
+    enc = dynamics.embedding.encoder   # its transform is skipped: the buffers hold `u`
     size(Y, 1) == indim(enc) ||
         throw(DimensionMismatch("Y has $(size(Y, 1)) rows, expected indim(enc) = $(indim(enc))"))
     dt_max = maximum(_dt(dynamics.propagator))
@@ -61,7 +61,8 @@ function build_initial_state(dynamics::Dynamics, Y::AbstractMatrix)
     input = _input(dynamics.propagator)
     n_ext = _n_extended(input)
     Z_buf = Matrix{F}(undef, n_ext + enc.dim_phase, n_z)
-    predict!(view(Z_buf, (n_ext + 1):size(Z_buf, 1), :), enc, Y_hist)
+    _predict!(view(Z_buf, (n_ext + 1):size(Z_buf, 1), :), enc, Y_hist,
+        make_cache(enc, size(Y_hist, 2)), _NO)
     _extend_rows!(Z_buf, input, Y_hist)
     return ComponentArray(Y_buf = Y_buf, Z_buf = Z_buf)
 end
@@ -122,8 +123,8 @@ input column is the encoded phase point, below the standardized extended rows of
 [`ExtendedInput`](@ref).
 """
 function data_step!(du, u, p, t)
-    prop = _untransformed(p.dynamics.propagator)   # samples in u, as the buffers hold
-    enc = p.dynamics.rollout_encoder
+    prop = p.dynamics.propagator.core   # samples in u, as the buffers hold
+    enc = p.dynamics.embedding.encoder
     dt = _dt(prop)
 
     # Past Y/Z at the propagator's lags; ColVecs wraps the views without copying
@@ -145,12 +146,12 @@ end
 
 # Encode the newest window `Yw` into `cache.z_step`, the propagator's next input column
 function _encode_step!(cache, enc, ::PhaseInput, Yw)
-    predict_step!(cache.z_step, enc, Yw; cache = cache.enc_cache)
+    _predict_step!(cache.z_step, enc, Yw, cache.enc_cache, _NO)
 end
 function _encode_step!(cache, enc, input::ExtendedInput, Yw)
     n = length(input.idxs_extended)
-    predict_step!(view(cache.z_step, (n + 1):length(cache.z_step)), enc, Yw;
-        cache = cache.enc_cache)
+    _predict_step!(view(cache.z_step, (n + 1):length(cache.z_step)), enc, Yw,
+        cache.enc_cache, _NO)
     _apply_input_transform!(
         view(cache.z_step, 1:n), input, view(Yw, input.idxs_extended, size(Yw, 2)))
 end
@@ -171,8 +172,8 @@ via the shared `_shift_write_y!`/`_shift_write_z!` helpers, as in
 `filter_phase`, at `DynamicalSystem`/`DiscreteProblem` construction time.
 """
 function phase_step!(du, u, p, t)
-    prop = _untransformed(p.dynamics.propagator)   # the fitted core, as data_step! uses
-    dec = _untransformed(p.dynamics.decoder)
+    prop = p.dynamics.propagator.core   # the fitted core, as data_step! uses
+    dec = p.dynamics.decoder
     dt = _dt(prop)
 
     n_z = size(u.Z_buf, 2)
@@ -196,7 +197,7 @@ function phase_step!(du, u, p, t)
     end
 
     if p.filter_phase
-        enc = p.dynamics.rollout_encoder
+        enc = p.dynamics.embedding.encoder
         cache = p.cache
 
         _shift_write_y!(du, u, p, t, idxs_predicted(dec), y_sv)
@@ -232,7 +233,7 @@ end
 # The full phase point: `z_prop` on the modelled coordinates, and the Seasonal clock
 # coordinates at the next clock value (the `yt` reset if given, else last + increment)
 function _with_clock(z_prop, u, p, t)
-    enc = p.dynamics.rollout_encoder
+    enc = p.dynamics.embedding.encoder
     T = eltype(u.Z_buf)
     z = Vector{T}(undef, outdim(enc))
     z[idxs_predicted(p.dynamics.propagator)] .= z_prop

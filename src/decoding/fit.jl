@@ -2,7 +2,7 @@
 
 """
     Decoder(; predict=nothing, correlate=nothing, noise=ImprovedMLHGP(), …) -> Decoder
-    train(dec::Decoder, emb::Embedding, y) -> Decoder or TransformedDecoder
+    train(dec::Decoder, emb::Embedding, y) -> Decoder
 
 A decoder description: the settings of the map from phase points `z` to data rows. It holds
 no data. [`train`](@ref) fits it from the phase points `emb.z` of a trained
@@ -18,9 +18,9 @@ GP training: `noise::`[`AbstractNoiseModel`](@ref) (default [`ImprovedMLHGP`](@r
 `init_params`, `kernel`, `jitter`, `max_jitter`, `optimizer`, `autodiff`, `iterations`,
 `g_tol`, `show_trace`.
 
-The GPs are fit in the transformed units `u = f(y / s)` of `emb`'s `transform`. With a
-`transform`, `train` returns a [`TransformedDecoder`](@ref), whose predictions are in raw
-`y` units.
+The GPs are fit in the transformed units `u = f(y / s)` of `emb`'s `transform`, and the
+trained decoder predicts in those units. A rollout of the whole model ([`Dynamics`](@ref))
+returns raw `y`.
 
 !!! warning
     A `NaN`-contaminated `(z, y)` training pair (from `missing`/`NaN` in the input) is
@@ -55,13 +55,12 @@ function train(dec::Decoder, emb::Embedding, y::_Target)
 end
 
 # Fit `dec`'s settings from phase points `z` to data `y` (auto-aligned), in the units of
-# `transform` (a spec is fitted on `y` with `bound`; a fitted one is reused as is)
+# the embedding's fitted `transform`
 function _fit_decoder(dec::Decoder, z::_Input, y::_Target; predict = dec.predict,
-        transform = nothing, bound = nothing)
+        transform::Union{NoStage, RowTransform} = _NO)
     Z = _to_colmajor(z)
     Y_raw = _targets_to_colmajor(y)
-    tr = _fit_transf(Y_raw, transform; bound)
-    Yt = _align_yz(Z, _forward(tr, Y_raw))
+    Yt = _align_yz(Z, _forward(_fit_transf(Y_raw, transform), Y_raw))
     idxs_predicted = _parse_idxs(predict, axes(Yt, 1), "predict", "the rows of y")
 
     idxs_independent, idxs_correlated, coupling = _parse_correlate(
@@ -92,29 +91,34 @@ function _fit_decoder(dec::Decoder, z::_Input, y::_Target; predict = dec.predict
     end
     predictor = Predictor(_one_lag(gp_independent), _one_lag(gp_correlated),
         idxs_independent, idxs_correlated)
-    decoder = _with_predictor(dec, predictor)
-    return tr isa NoStage ? decoder : TransformedDecoder(decoder, tr)
+    return _with_predictor(dec, predictor)
 end
 
 ## Deprecated data constructors ##
 
 """
-    Decoder(z, y; transform=nothing, bound=nothing, …) -> Decoder or TransformedDecoder
-    Decoder(embedding, y; …) -> Decoder or TransformedDecoder
+    Decoder(z, y; …) -> Decoder
+    Decoder(embedding, y; …) -> Decoder
 
 Deprecated: build a description and train it, `train(Decoder(; …), emb, y)`. The
-`(z, y)` form fits on the phase points `z` directly, with `transform`/`bound` fitted on `y`.
+`(z, y)` form fits on the phase points `z` directly. It takes no `transform` or `bound`:
+those are `Embedding` settings. Unlike 0.1, a trained decoder predicts in the transformed
+units of the embedding.
 """
 function Decoder(z::_Input, y::_Target; transform = nothing, bound = nothing, kwargs...)
     Base.depwarn(
         "`Decoder(z, y; …)` is deprecated: use `train(Decoder(; …), emb, y)` " *
         "with a trained Embedding `emb`.",
         :Decoder)
-    return _fit_decoder(Decoder(; kwargs...), z, y; transform, bound)
+    _check_no_transform(transform, bound, "Decoder(z, y)")
+    return _fit_decoder(Decoder(; kwargs...), z, y)
 end
 
 function Decoder(embedding::Embedding, y::_Target; transform = nothing, kwargs...)
-    Base.depwarn("`Decoder(emb, y; …)` is deprecated: use `train(Decoder(; …), emb, y)`.",
+    Base.depwarn(
+        "`Decoder(emb, y; …)` is deprecated: use `train(Decoder(; …), emb, y)`. " *
+        "Unlike 0.1, a trained decoder predicts in the transformed units of " *
+        "the embedding.",
         :Decoder)
     _check_trained(embedding, "Decoder")
     _check_inherited_transform(transform, "Decoder")

@@ -53,16 +53,12 @@ function _fit_propagator(
     return fit_mode(mode)
 end
 
-# Wrap a fitted propagator so its public outputs are in raw `y` units
-_wrap_transf(prop, ::NoStage) = prop
-_wrap_transf(prop, tr::RowTransform) = TransformedPropagator(prop, tr)
-
 # The propagator input: `z`, or `z` below the standardized transformed data rows
-# `idxs_extended` (fit in `tr`)
-_extended_input(Z, U, ::Nothing, tr) = PhaseInput(), Z
-function _extended_input(Z, U, idxs_extended::Vector{Int}, tr)
+# `idxs_extended`
+_extended_input(Z, U, ::Nothing) = PhaseInput(), Z
+function _extended_input(Z, U, idxs_extended::Vector{Int})
     std_extend, U_std = _fit_std(U[idxs_extended, :])
-    return ExtendedInput(idxs_extended, std_extend, tr), vcat(U_std, Z)
+    return ExtendedInput(idxs_extended, std_extend), vcat(U_std, Z)
 end
 
 ## Shared GP kwarg bundler (avoids repetition across the Propagator methods) ##
@@ -119,8 +115,9 @@ GP training: `noise::`[`AbstractNoiseModel`](@ref) (default [`ImprovedMLHGP`](@r
 `init_params`, `kernel`, `jitter`, `max_jitter`, `optimizer`, `autodiff`, `iterations`,
 `g_tol`, `show_trace`.
 
-The GPs are fit in the transformed units `u = f(y / s)` of `emb`'s `transform`; the
-predictions of a trained data propagator are in raw `y` units. A phase propagator fits no
+The GPs are fit in the transformed units `u = f(y / s)` of `emb`'s `transform`, and a
+trained data propagator predicts in those units: its `y` history is in `u` too. A rollout of
+the whole model ([`Dynamics`](@ref)) takes and returns raw `y`. A phase propagator fits no
 GP for the Seasonal clock coordinates: they are known.
 
 !!! warning
@@ -199,15 +196,16 @@ end
 ## Deprecated data constructors ##
 
 """
-    Propagator(z, y; space=DataSpace(), extend_phase=false, transform=nothing, bound=nothing, …)
+    Propagator(z, y; space=DataSpace(), extend_phase=false, …)
     Propagator(z; …)
     Propagator(embedding, y; …)
     Propagator(embedding; …)
 
 Deprecated: build a description and train it, `train(Propagator(; …), emb, y)` or
 `train(Propagator(; space = PhaseSpace(), …), emb)`. The `(z, y)` forms fit on the phase
-points `z` directly; with `(z, y)`, `extend_phase = true` extends with every row of `y`,
-and `transform`/`bound` are fitted on `y`.
+points `z` directly; with `(z, y)`, `extend_phase = true` extends with every row of `y`.
+They take no `transform` or `bound`: those are `Embedding` settings. Unlike 0.1, a trained
+data propagator predicts in the transformed units of the embedding.
 """
 function Propagator(
         z::_Input,
@@ -221,13 +219,13 @@ function Propagator(
         "`Propagator(z, y; …)` is deprecated: use " *
         "`train(Propagator(; …), emb, y)` with a trained Embedding `emb`.",
         :Propagator)
+    _check_no_transform(transform, bound, "Propagator(z, y)")
     isnothing(extend_phase) && throw(ArgumentError(
         "extend_phase = nothing (the reduced variables) needs an Embedding; " *
         "pass true or false to Propagator(z, y)"))
     spec = Propagator(; extend_phase, kwargs...)
     rows = extend_phase ? collect(axes(_targets_to_colmajor(y), 1)) : nothing
-    core = _fit_from_data(spec.space, z, y; _settings_kw(spec)..., idxs_extended = rows,
-        transform, bound)
+    core = _fit_from_data(spec.space, z, y; _settings_kw(spec)..., idxs_extended = rows)
     return _with_core(spec, core)
 end
 
@@ -246,7 +244,8 @@ end
 function Propagator(embedding::Embedding, y::_Target; transform = nothing, kwargs...)
     Base.depwarn(
         "`Propagator(emb, y; …)` is deprecated: use " *
-        "`train(Propagator(; …), emb, y)`.",
+        "`train(Propagator(; …), emb, y)`. Unlike 0.1, a trained data propagator " *
+        "predicts in the transformed units of the embedding.",
         :Propagator)
     _check_trained(embedding, "Propagator")
     _check_inherited_transform(transform, "Propagator")
@@ -269,8 +268,7 @@ function _fit_from_data(
         space::AbstractPropSpace, z::_Input, y;
         idxs_extended::Union{Nothing, Vector{Int}},
         idxs_known::Vector{Int} = Int[],
-        transform = nothing,
-        bound = nothing,
+        transform::Union{NoStage, RowTransform} = _NO,
         mode, predict, correlate, dt, noise, init_params, kernel, jitter, max_jitter,
         optimizer, autodiff, iterations, g_tol, show_trace
 )
@@ -284,18 +282,16 @@ function _fit_from_data(
             correlate, dt, gp_kw...)
     end
     Y_raw = _targets_to_colmajor(y)
-    tr = _fit_transf(Y_raw, transform; bound)
-    U = _align_yz(Z, _forward(tr, Y_raw))   # `u`, aligned with `Z`
+    U = _align_yz(Z, _forward(_fit_transf(Y_raw, transform), Y_raw))   # the embedding's `u`
     isnothing(idxs_extended) ||
         _parse_idxs(idxs_extended, axes(U, 1), "extend_phase", "the rows of y")
-    input, Zin = _extended_input(Z, U, idxs_extended, tr)
+    input, Zin = _extended_input(Z, U, idxs_extended)
     if space isa PhaseSpace
         idxs = setdiff(1:size(Z, 1), idxs_known)
         return _fit_propagator(mode, PhaseOutput(), input, Zin, Z, idxs;
             correlate, dt, gp_kw...)
     end
     idxs_predicted = _parse_idxs(predict, axes(U, 1), "predict", "the rows of y")
-    prop = _fit_propagator(mode, DataOutput(), input, Zin, U, idxs_predicted;
+    return _fit_propagator(mode, DataOutput(), input, Zin, U, idxs_predicted;
         correlate, dt, gp_kw...)
-    return _wrap_transf(prop, tr)
 end

@@ -100,6 +100,13 @@ function predict!(
         Y::AbstractMatrix;
         cache::EncoderCache{T} = make_cache(enc, size(Y, 2))
 ) where {T}
+    return _predict!(Z, enc, Y, cache, enc.transform)
+end
+
+# `predict!` with the data transform `transform` in place of `enc.transform`; the rollout
+# passes `_NO`, as its buffers already hold transformed data
+function _predict!(Z::AbstractMatrix{T}, enc::Encoder{T}, Y::AbstractMatrix,
+        cache::EncoderCache{T}, transform::Union{NoStage, RowTransform}) where {T}
     size(Y, 1) == enc.dim_data || throw(
         DimensionMismatch(
         "Y has $(size(Y, 1)) rows but enc.dim_data = $(enc.dim_data)"
@@ -130,7 +137,7 @@ function predict!(
     Z_gather = view(cache.Z_gather, :, 1:n)
 
     # (0) transform: raw y → u (NoStage → plain copy)
-    apply!(Y_std, enc.transform, Y)
+    apply!(Y_std, transform, Y)
 
     # (1) std_data (in-place)
     apply!(Y_std, enc.std_data, Y_std)
@@ -202,6 +209,13 @@ function predict_step!(
         Y_window::AbstractMatrix;
         cache::EncoderCache{T}
 ) where {T}
+    return _predict_step!(z, enc, Y_window, cache, enc.transform)
+end
+
+# `predict_step!` with the data transform `transform` in place of `enc.transform` (`_NO` in
+# the rollout)
+function _predict_step!(z::AbstractVector{T}, enc::Encoder{T}, Y_window::AbstractMatrix,
+        cache::EncoderCache{T}, transform::Union{NoStage, RowTransform}) where {T}
     size(Y_window, 1) == enc.dim_data || throw(
         DimensionMismatch(
         "Y_window has $(size(Y_window, 1)) rows but enc.dim_data = $(enc.dim_data)"
@@ -220,7 +234,7 @@ function predict_step!(
     )
 
     # (0) transform on the window: raw y → u (NoStage → plain copy)
-    apply!(cache.Y_std_window, enc.transform, Y_window)
+    apply!(cache.Y_std_window, transform, Y_window)
 
     # (1) std_data (in-place)
     apply!(cache.Y_std_window, enc.std_data, cache.Y_std_window)

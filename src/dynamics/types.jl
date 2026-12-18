@@ -8,7 +8,7 @@ Supertype of [`Dynamics`](@ref).
 abstract type AbstractDynamics{F <: AbstractFloat} end
 
 """
-    Dynamics{F, E, P, D, R} <: AbstractDynamics{F}
+    Dynamics{F, E, P, D} <: AbstractDynamics{F}
     Dynamics(embedding, propagator)            # data space
     Dynamics(embedding, propagator, decoder)   # phase space
 
@@ -25,21 +25,20 @@ A forecast model: an [`Embedding`](@ref), a propagator, and, in phase space, a
 
       z(t) --[phase propagator]--> z'(t+1) --[decoder]--> y(t+1) --[encoder]--> z(t+1)
 
-The embedding owns the one fitted `transform` (see [`Embedding`](@ref)); the constructor
-checks that the propagator, or the decoder, was fit with it. `embedding`, `propagator` and
-`decoder` are stored as given, in raw units. The rollout runs in transformed units `u`,
-through `rollout_encoder` (the encoder without its transform) and the unwrapped propagator
-and decoder: raw data enter at `DynamicalSystem`/`DiscreteProblem` (`y0`, `yt`) and leave
-at solutions and `current_state`.
+The embedding owns the one fitted `transform` (see [`Embedding`](@ref)). Train the
+propagator and the decoder on it (`train(prop, emb, y)`, `train(dec, emb, y)`): they work
+in its transformed units `u`, and so does the rollout. `Dynamics` does not check that the
+parts were trained on this embedding. Raw data enter at
+`DynamicalSystem`/`DiscreteProblem` (`y0`, `yt`) and leave at solutions and
+`current_state`.
 """
 struct Dynamics{
     F, E <: Embedding{F}, P <: Propagator{F},
-    D <: Union{Nothing, AbstractDecoder{F}}, R <: Encoder{F}
+    D <: Union{Nothing, AbstractDecoder{F}}
 } <: AbstractDynamics{F}
     embedding::E
     propagator::P
     decoder::D
-    rollout_encoder::R
 
     function Dynamics(embedding::E,
             propagator::P,
@@ -47,9 +46,7 @@ struct Dynamics{
             F, E <: Embedding{F}, P <: Propagator{F},
             D <: Union{Nothing, AbstractDecoder{F}}}
         _check_parts(embedding, propagator, decoder)
-        rollout_encoder = _untransformed(embedding.encoder)
-        return new{F, E, P, D, typeof(rollout_encoder)}(
-            embedding, propagator, decoder, rollout_encoder)
+        return new{F, E, P, D}(embedding, propagator, decoder)
     end
 end
 
@@ -105,7 +102,6 @@ function _check_parts(embedding::Embedding, propagator, ::Nothing)
         "indim(embedding.encoder) = $(indim(embedding.encoder))"))
     _check_not_seasonal(embedding, idxs_predicted(propagator), "propagated rows")
     _check_input(embedding, _input(propagator), indim(propagator))
-    _check_shared_transf(embedding, propagator, "propagator")
     return nothing
 end
 
@@ -122,7 +118,6 @@ function _check_parts(embedding::Embedding, propagator, decoder::AbstractDecoder
     isempty(clock) || throw(ArgumentError(
         "the phase propagator models the Seasonal clock coordinate(s) $clock of the " *
         "embedding; train it on the embedding, `train(Propagator(; space = PhaseSpace()), emb)`, which leaves them out"))
-    _check_shared_transf(embedding, decoder, "decoder")
     return nothing
 end
 
@@ -136,26 +131,6 @@ function _check_input(embedding::Embedding, input, n_in::Int)
     all(rows_extended .≤ indim(enc)) || throw(ArgumentError(
         "the extended rows $rows_extended exceed indim(embedding.encoder) = $(indim(enc))"))
     _check_not_seasonal(embedding, rows_extended, "extended rows")
-    input isa ExtendedInput && input.transform != enc.transform &&
-        throw(ArgumentError(
-            "the propagator's extended input was fit in a different `transform` than the " *
-            "embedding's; train it on the embedding, `train(Propagator(; …), emb, y)`"))
-    return nothing
-end
-
-# The fitted transform a component carries (`NoStage()` if none)
-_transform_of(p::TransformedPropagator) = p.transform
-_transform_of(p::Propagator) = _transform_of(p.core)
-_transform_of(d::TransformedDecoder) = d.transform
-_transform_of(::Any) = _NO
-
-# The embedding and `part` (the propagator or decoder) must share one fitted transform:
-# the rollout feeds `part`'s output straight back into the encoder.
-function _check_shared_transf(embedding::Embedding, part, name::String)
-    embedding.encoder.transform == _transform_of(part) || throw(ArgumentError(
-        "the embedding and the $name were fit with different `transform`s. Train the " *
-        "$name on the embedding (`train($(name == "decoder" ? "dec" : "prop"), emb, y)`), " *
-        "so it inherits the embedding's transform."))
     return nothing
 end
 

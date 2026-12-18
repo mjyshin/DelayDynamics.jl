@@ -110,7 +110,7 @@ const DD = DelayDynamics
             reduce_phase = [1, 3])
 
         # Only `Embedding` takes Seasonal
-        @test_throws "are set in `Embedding`" Propagator(emb.z, y; transform = 2 => sea)
+        @test_throws "takes no `transform`" Propagator(emb.z, y; transform = 2 => sea)
     end
 
     @testset "propagate / decode / extend_phase" begin

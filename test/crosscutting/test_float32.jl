@@ -1,4 +1,5 @@
 using DelayDynamics
+using HeteroscedasticGPs: HeteroscedasticGPs
 using Random
 using Test
 using AbstractGPs: ColVecs
@@ -81,7 +82,7 @@ include("../helpers.jl")
         for (i, noise) in enumerate(noises), (j, multi) in enumerate(multis)
 
             kernel = kernels[mod1(i + j, 3)]
-            gp = DelayDynamics.HeteroscedasticGPs._fit_gp(
+            gp = HeteroscedasticGPs._fit_gp(
                 X, Y; noise, multi, kernel, iterations = 5)
             @test eltype(gp) == Float32
             f = gp(Xq)
@@ -96,7 +97,7 @@ include("../helpers.jl")
     @testset "a Float64 kernel parameter on Float32 data throws" begin
         X = ColVecs(rand(MersenneTwister(2), Float32, 2, 10))
         y = randn(MersenneTwister(3), Float32, 10)
-        fit_gp = DelayDynamics.HeteroscedasticGPs._fit_gp
+        fit_gp = HeteroscedasticGPs._fit_gp
         @test_throws "give its parameters as Float32" fit_gp(
             X, y; noise = Homoscedastic(), kernel = MaternKernel())
         gp = fit_gp(X, y; noise = Homoscedastic(), kernel = MaternKernel(; ν = 1.5f0),

@@ -13,6 +13,7 @@ include("types.jl")
 include("fit.jl")
 include("predict.jl")
 
+export fit, predict, indim, outdim
 export DiffusionMap
 export AbstractBandwidth, FixedBandwidth, VariableBandwidth
 

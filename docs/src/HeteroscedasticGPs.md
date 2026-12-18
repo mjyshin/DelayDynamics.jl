@@ -1,5 +1,5 @@
-# DelayDynamics.HeteroscedasticGPs
+# HeteroscedasticGPs
 
 ```@autodocs
-Modules = [DelayDynamics.HeteroscedasticGPs]
+Modules = [HeteroscedasticGPs]
 ```

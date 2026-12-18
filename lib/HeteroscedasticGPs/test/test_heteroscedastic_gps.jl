@@ -1,5 +1,7 @@
-using DelayDynamics
-using DelayDynamics: AbstractPredictiveGP
+using HeteroscedasticGPs
+using KernelFunctions
+using Statistics: mean, var, std, cov
+using HeteroscedasticGPs: AbstractPredictiveGP
 using Random
 using Test
 using AbstractGPs: SEKernel, ColVecs, RowVecs, marginals
@@ -25,7 +27,7 @@ using StatsBase: mean_and_var
         @test gp isa HomoscedasticGP
         @test gp isa AbstractPredictiveGP{Float64}
         @test eltype(gp) == Float64
-        @test DelayDynamics.HeteroscedasticGPs.indim(gp) == P
+        @test HeteroscedasticGPs.indim(gp) == P
     end
 
     @testset "Callable interface: batch (ColVecs → FiniteGP)" begin
@@ -165,7 +167,7 @@ using StatsBase: mean_and_var
     end
 
     @testset "default_g_tol: grows like √n, capped" begin
-        HG = DelayDynamics.HeteroscedasticGPs
+        HG = HeteroscedasticGPs
         @test HG.default_g_tol(600) ≈ 4.0e-5 * sqrt(600)
         @test HG.default_g_tol(4 * 600) ≈ 2 * HG.default_g_tol(600)
         @test HG.default_g_tol(10^6) == 1.0e-2
@@ -183,7 +185,7 @@ using StatsBase: mean_and_var
     end
 
     @testset "fit targets, router, latent" begin
-        HG = DelayDynamics.HeteroscedasticGPs
+        HG = HeteroscedasticGPs
         @test_throws ArgumentError ImprovedMLHGP(v = 0)
         gp_iml = fit(HeteroscedasticGP, ColVecs(X), y)
         gp_ml = fit(HeteroscedasticGP, ColVecs(X), y; noise = MLHGP(maxiter = 3, refit = 1))

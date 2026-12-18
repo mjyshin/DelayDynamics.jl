@@ -5,14 +5,16 @@
 #   F:  one shared noise direction whose size varies in x (correlation varies with x)
 # The scaled model contains both, so it should be close to the truth on each.
 
-using DelayDynamics
-using DelayDynamics: AbstractPredictiveGP
+using HeteroscedasticGPs
+using KernelFunctions
+using Statistics: mean, var, std, cov
+using HeteroscedasticGPs: AbstractPredictiveGP
 using Test
 using LinearAlgebra
 using Random
 using Statistics
-const HG = DelayDynamics.HeteroscedasticGPs
-using DelayDynamics.HeteroscedasticGPs: _point_dist   # private; imported for testing
+const HG = HeteroscedasticGPs
+using HeteroscedasticGPs: _point_dist   # private; imported for testing
 
 @testset "ResidualPCAGP" begin
     fmean(x) = [sin(2π * x), cos(2π * x)]

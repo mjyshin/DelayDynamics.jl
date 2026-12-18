@@ -1,4 +1,4 @@
-using DelayDynamics
+using DiffusionMaps
 using LinearAlgebra
 using Random
 using Statistics

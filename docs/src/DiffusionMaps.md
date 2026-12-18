@@ -1,5 +1,5 @@
-# DelayDynamics.DiffusionMaps
+# DiffusionMaps
 
 ```@autodocs
-Modules = [DelayDynamics.DiffusionMaps]
+Modules = [DiffusionMaps]
 ```

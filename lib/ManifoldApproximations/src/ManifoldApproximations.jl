@@ -48,6 +48,7 @@ include("consensus/consensus.jl")
 
 include("nadaraya_watson.jl")
 
+export fit, predict
 export ManifoldApproximation, Consensus
 export PaCMAP, LocalMAP, UMAP, NadarayaWatson
 export PaCMAPPairs, PaCMAPGraph

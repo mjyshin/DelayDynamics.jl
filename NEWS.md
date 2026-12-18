@@ -84,14 +84,16 @@
 
 ### Dependencies and saved files
 
-- Requires SciMLBase 3, Optim 2 and QuasiMonteCarlo 0.5. `DiscreteProblem` and
+- Requires SciMLBase 3 and QuasiMonteCarlo 0.5 (and Optim 2, through HeteroscedasticGPs). `DiscreteProblem` and
   `EnsembleProblem` follow SciMLBase 3.
 - Seeded quasi-Monte Carlo rollouts differ from 0.1 (QuasiMonteCarlo 0.5 changed its
   Owen scrambling).
-- UMAP.jl is replaced by `ManifoldApproximations` (UMAP, PaCMAP, LocalMAP), a package in
-  `lib/ManifoldApproximations` of this repository. It loads alone with
-  `using ManifoldApproximations`, and `DelayDynamics.ManifoldApproximations` still names it.
-  `SurrogateReducer` is removed: pass `predict = NadarayaWatson(…)` to a reducer.
+- UMAP.jl is replaced by `ManifoldApproximations` (UMAP, PaCMAP, LocalMAP).
+- The former submodules `HeteroscedasticGPs`, `DiffusionMaps` and `ManifoldApproximations` are
+  packages in `lib/` of this repository. Each loads alone (`using DiffusionMaps`), exports
+  `fit`, and `DelayDynamics.DiffusionMaps` (and so on) still names it. DelayDynamics no
+  longer depends directly on the packages only they use (Optim, Zygote, JLD2, …).
+- `SurrogateReducer` is removed: pass `predict = NadarayaWatson(…)` to a reducer.
 - `indim` and `outdim` of a `ManifoldApproximation` are removed: use `size(model)`.
 - Files saved with JLD2 from 0.1 that hold a `Dynamics`, `Propagator` or `Decoder` do not
   load: their types changed.

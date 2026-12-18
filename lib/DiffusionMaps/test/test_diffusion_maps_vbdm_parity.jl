@@ -1,4 +1,4 @@
-using DelayDynamics
+using DiffusionMaps
 using DelimitedFiles
 using LinearAlgebra
 using Statistics
@@ -6,7 +6,7 @@ using Test
 
 # Numerical parity against Tyrus Berry's own reference implementation (VBDM.m, run in
 # Octave), independent of the paper-derivation cross-checks already in fit.jl's source
-# comments. See test/subpkg/fixtures/README.md for exactly how the fixture was produced
+# comments. See test/fixtures/README.md for exactly how the fixture was produced
 # and why no MATLAB/Octave source is vendored into this repo.
 #
 # METHODOLOGY (applies to every fixture in this file, and to any fixture added later):

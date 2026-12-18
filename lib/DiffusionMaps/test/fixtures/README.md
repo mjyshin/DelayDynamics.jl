@@ -2,15 +2,13 @@
 
 Every `.csv` here is **numeric output only** from running a reference implementation on a
 fixed synthetic dataset. They exist to give the parity tests a ground truth to check this
-package's subpackages against, independent of the paper-derivation cross-checks already in
-the source comments. The UMAP and PaCMAP fixtures are in
-`lib/ManifoldApproximations/test`.
+package against, independent of the paper-derivation cross-checks already in
+the source comments.
 
 | prefix | manifold | kernel(s)/subpackage covered | reference(s) | test |
 |---|---|---|---|---|
 | `circle_*` | non-uniform unit circle, `N=300`, `d=1` | `VariableBandwidth` | `VBDM.m` (Octave) | `test_diffusion_maps_vbdm_parity.jl` |
 | `swissroll_*` | non-uniform Swiss roll, `N=1500`, `d=2` | `FixedBandwidth`, `VariableBandwidth` | pyDiffMap 0.2.0.1, `VBDM.m` | `test_diffusion_maps_swissroll_parity.jl` |
-| `gp_v1_*` | none (format-1 `save_gp` file) | `HeteroscedasticGPs`' format-1 `load_gp` reader | this package before the GP type restructure | `test_heteroscedastic_gps.jl` |
 
 Both sets follow the same recipe: recreate one example manifold in the reference language
 and in Julia, run both on identical inputs with **identical neighbour semantics**, pin `ϵ`
@@ -37,7 +35,7 @@ Non-uniformly sampled unit circle (Berry & Harlim 2016, ACHA, Fig. 6 setup):
 before passing to `fit(DiffusionMap, X, ...)`, which expects `n_in × n`).
 `circle_psi_ref.csv` is `N × r`, `circle_lambda_ref.csv` is `r × 1`. Both have the trivial
 (eigenvalue ≈ 1, constant eigenvector) leading pair already dropped, matching
-`spectral_decomp`'s convention in `src/DiffusionMaps/fit.jl`.
+`spectral_decomp`'s convention in `src/fit.jl`.
 
 See `circle_meta.txt` for the exact call parameters (`k`, `k0`, `r`, `operator`, `dim`, and
 the resulting `epsilon`). `dim=1` (the true dimension of a circle) is passed explicitly
@@ -357,17 +355,3 @@ references, and — through the Swiss roll — the fully automatic BGH path for 
 2. **The Nyström out-of-sample path.** Both fixtures check `fit` only. `predict` on unseen
    points has no cross-implementation reference at all; `VBDM.m` has no out-of-sample mode,
    so pyDiffMap (`dm.transform`) would have to be the reference.
-
----
-
-## `gp_v1_*` — format-1 GP file
-
-`gp_v1_residual_pca.jld2` is a `ResidualPCAGP` (`ImprovedMLHGP` noise, `P=2`, `D=3`, `n=50`)
-written by `save_gp` in serialization format 1, before the GP type restructure. Its data are
-`rng = MersenneTwister(4)`, `X = randn(rng, 2, 50)`, `Y = [sin(2x₁); cos(x₂); x₁x₂] .+
-(0.1 .+ 0.3|x₁|) .* randn(rng, 3, 50)`, fit with `iterations = 20`. The query points are the
-next draw, `Xq = randn(rng, 2, 7)`, stored in `gp_v1_residual_pca_xq.csv` (2×7) because the
-`MersenneTwister` stream differs between Julia versions (1.10 and 1.13 give different `Xq`).
-`gp_v1_residual_pca_ref.csv` holds the fitted model's
-`vec(mean(gp(Xq)))` (row 1) and `vec(var(gp(Xq)))` (row 2), from the same code before the file
-was saved.

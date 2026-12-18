@@ -1,4 +1,4 @@
-using DelayDynamics
+using DiffusionMaps
 using DelimitedFiles
 using LinearAlgebra
 using Statistics
@@ -6,7 +6,7 @@ using Test
 
 # Numerical parity on a non-uniformly sampled Swiss roll, against BOTH reference
 # implementations at once: pyDiffMap 0.2.0.1 for `FixedBandwidth` and Tyrus Berry's
-# `VBDM.m` (Octave) for `VariableBandwidth`. See test/subpkg/fixtures/README.md for
+# `VBDM.m` (Octave) for `VariableBandwidth`. See test/fixtures/README.md for
 # exactly how the fixture was produced, why no reference source is vendored into this repo,
 # and the measured agreement this file's tolerances are derived from.
 #

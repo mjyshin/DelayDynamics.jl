@@ -1,7 +1,9 @@
 ## Tests for multi-output GP types
 
-using DelayDynamics
-using DelayDynamics: FiniteMOGP
+using HeteroscedasticGPs
+using KernelFunctions
+using Statistics: mean, var, std, cov
+using HeteroscedasticGPs: FiniteMOGP
 using Random
 using Statistics
 using StatsBase
@@ -46,7 +48,7 @@ using Test
     end
 
     @testset "1-row Y: router gives a single-output GP, fit target an IndependentMOGP" begin
-        gp = DelayDynamics.HeteroscedasticGPs._fit_gp(
+        gp = HeteroscedasticGPs._fit_gp(
             X, Y[1:1, :]; noise = Homoscedastic(), fit_kw...)
         @test gp isa HomoscedasticGP
         gp1 = fit(IndependentMOGP, X, Y[1:1, :]; noise = Homoscedastic(), fit_kw...)

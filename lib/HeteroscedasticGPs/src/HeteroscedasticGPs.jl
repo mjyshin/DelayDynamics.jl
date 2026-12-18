@@ -41,6 +41,8 @@ include("multi/io.jl")          # multi-output save_gp
 include("io.jl")                # load_gp, formats 1 and 2
 include("fit.jl")               # _fit_gp, the spec-driven router for the system layer
 
+export fit, indim, outdim
+
 ## GP types ##
 export AbstractPredictiveGP
 export HomoscedasticGP, HeteroscedasticGP

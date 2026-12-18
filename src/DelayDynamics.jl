@@ -48,19 +48,23 @@ include("preproc/standardize.jl")
 
 ## Internal submodules ##
 
-include("DiffusionMaps/DiffusionMaps.jl")
-using .DiffusionMaps
+# The packages in lib/
+using DiffusionMaps: DiffusionMaps, AbstractBandwidth, DiffusionMap, FixedBandwidth,
+                     VariableBandwidth
 
-# The package in lib/ManifoldApproximations
 using ManifoldApproximations: ManifoldApproximations, AbstractConsensusStatistic,
                               AbstractGradientBackend, AbstractInit, ArithmeticMean,
                               Consensus, GeometricMedian, GivenInit, ManifoldApproximation,
                               NadarayaWatson, PCAInit, PaCMAP, RandomInit, ReferenceInit,
                               UMAP
 
-include("HeteroscedasticGPs/HeteroscedasticGPs.jl")
-using .HeteroscedasticGPs
-using .HeteroscedasticGPs: _SingleOutputGP, _MultiOutputGP
+using HeteroscedasticGPs: HeteroscedasticGPs, AbstractMultiOutput, AbstractNoiseModel,
+                          AbstractPredictiveGP, FiniteMOGP, GaussianCopula,
+                          HeteroscedasticGP, Homoscedastic, HomoscedasticGP, ImprovedMLHGP,
+                          Independent, IndependentMOGP, MLHGP, ResidualCopula,
+                          ResidualCopulaGP, ResidualPCA, ResidualPCAGP, TCopula, latent,
+                          load_gp, save_gp
+using HeteroscedasticGPs: _SingleOutputGP, _MultiOutputGP
 # Algorithm specs (noise + output coupling)
 
 # utils.jl needs the AbstractMultiOutput specs above in scope (for `_parse_correlate`)

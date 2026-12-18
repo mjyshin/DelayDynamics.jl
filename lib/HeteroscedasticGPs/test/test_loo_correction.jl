@@ -1,8 +1,10 @@
 # Tests for the leave-one-out residual correction shared by the noise fits.
 
-using DelayDynamics
-using DelayDynamics.HeteroscedasticGPs: _hat_diag, _log_target_offset,
-                                        _studentize_residual   # private; imported for testing
+using HeteroscedasticGPs
+using KernelFunctions
+using Statistics: mean, var, std, cov
+using HeteroscedasticGPs: _hat_diag, _log_target_offset,
+                          _studentize_residual   # private; imported for testing
 using Test
 using LinearAlgebra
 using Random

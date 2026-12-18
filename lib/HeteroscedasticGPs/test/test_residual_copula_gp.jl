@@ -4,9 +4,11 @@
 # with x while output 1's is constant. Fixed-basis PCA coupling cannot represent this
 # (its noise eigenvectors rotate with x); a constant copula over the noise shocks can.
 
-using DelayDynamics
-using DelayDynamics: AbstractPredictiveGP
-using DelayDynamics.HeteroscedasticGPs: _point_dist   # private; imported for testing
+using HeteroscedasticGPs
+using KernelFunctions
+using Statistics: mean, var, std, cov
+using HeteroscedasticGPs: AbstractPredictiveGP
+using HeteroscedasticGPs: _point_dist   # private; imported for testing
 using Test
 using LinearAlgebra
 using Random
@@ -24,7 +26,7 @@ using Statistics
     xt = [0.1, 0.5, 0.9]
 
     gp = fit(ResidualCopulaGP, X, ColVecs(Y))
-    @test_throws "not a `Bool`" DelayDynamics.HeteroscedasticGPs._fit_gp(
+    @test_throws "not a `Bool`" HeteroscedasticGPs._fit_gp(
         X, ColVecs(Y); multi = true)
 
     # t-copula data: constant-scale t₃ shocks with correlation 0.3, so Homoscedastic is the

@@ -374,22 +374,23 @@ using Test
 
         fp = pd2(ColVecs(randn(P, length(dt2))))
         Y_past = ColVecs(randn(D, length(dt2)))
-        out_mix = rand(fp, Y_past; aggregator = Mixture())
-        out_mm = rand(fp, Y_past; aggregator = MomentMatching())
-        out_wb = rand(fp, Y_past; aggregator = Wasserstein())
+        out_mix = rand(DelayDynamics.setproperties(fp; aggregator = Mixture()), Y_past)
+        out_mm = rand(DelayDynamics.setproperties(fp; aggregator = MomentMatching()), Y_past)
+        out_wb = rand(DelayDynamics.setproperties(fp; aggregator = Wasserstein()), Y_past)
         @test all(isfinite, out_mix[1])
         @test all(isfinite, out_mm[1])
         @test all(isfinite, out_wb[1])
-        @test_throws TypeError rand(fp, Y_past; aggregator = :mixture)
-        @test_throws TypeError rand(fp, Y_past; aggregator = mean)
+        # The aggregator is the propagator's; there is no per-call override
+        @test_throws MethodError rand(fp, Y_past; aggregator = Mixture())
+        @test_throws MethodError DelayDynamics.setproperties(fp; aggregator = mean)
 
         jp = Propagator(
             z_sss, y_sss; mode = JointMode(), dt = dt2,
             noise = Homoscedastic(), iterations = 5)
         fp_j = jp(ColVecs(randn(P, length(dt2))))
-        out_j_mix = rand(fp_j, Y_past; aggregator = Mixture())
-        out_j_mm = rand(fp_j, Y_past; aggregator = MomentMatching())
-        out_j_wb = rand(fp_j, Y_past; aggregator = Wasserstein())
+        out_j_mix = rand(DelayDynamics.setproperties(fp_j; aggregator = Mixture()), Y_past)
+        out_j_mm = rand(DelayDynamics.setproperties(fp_j; aggregator = MomentMatching()), Y_past)
+        out_j_wb = rand(DelayDynamics.setproperties(fp_j; aggregator = Wasserstein()), Y_past)
         @test all(isfinite, out_j_mix[1])
         @test all(isfinite, out_j_mm[1])
         @test all(isfinite, out_j_wb[1])
@@ -397,9 +398,9 @@ using Test
         pp = Propagator(z_sss; mode = DeltaMode(), dt = dt2,
             noise = Homoscedastic(), iterations = 5)
         fp_p = pp(ColVecs(randn(P, length(dt2))))
-        z_mix = rand(fp_p; aggregator = Mixture())
-        z_mm = rand(fp_p; aggregator = MomentMatching())
-        z_wb = rand(fp_p; aggregator = Wasserstein())
+        z_mix = rand(DelayDynamics.setproperties(fp_p; aggregator = Mixture()))
+        z_mm = rand(DelayDynamics.setproperties(fp_p; aggregator = MomentMatching()))
+        z_wb = rand(DelayDynamics.setproperties(fp_p; aggregator = Wasserstein()))
         @test all(isfinite, z_mix[1])
         @test all(isfinite, z_mm[1])
         @test all(isfinite, z_wb[1])
@@ -407,9 +408,9 @@ using Test
         jpp = Propagator(z_sss; mode = JointMode(), dt = dt2,
             noise = Homoscedastic(), iterations = 5)
         fp_jp = jpp(ColVecs(randn(P, length(dt2))))
-        zj_mix = rand(fp_jp; aggregator = Mixture())
-        zj_mm = rand(fp_jp; aggregator = MomentMatching())
-        zj_wb = rand(fp_jp; aggregator = Wasserstein())
+        zj_mix = rand(DelayDynamics.setproperties(fp_jp; aggregator = Mixture()))
+        zj_mm = rand(DelayDynamics.setproperties(fp_jp; aggregator = MomentMatching()))
+        zj_wb = rand(DelayDynamics.setproperties(fp_jp; aggregator = Wasserstein()))
         @test all(isfinite, zj_mix[1])
         @test all(isfinite, zj_mm[1])
         @test all(isfinite, zj_wb[1])
@@ -464,13 +465,13 @@ using Test
         fp = pd2(ColVecs(randn(P, length(dt2))))
         Y_past = ColVecs(randn(D, length(dt2)))
 
-        σ²_gm = var(fp; aggregator = Mixture())
-        σ²_mm = var(fp; aggregator = MomentMatching())
-        σ²_wb = var(fp; aggregator = Wasserstein())
+        σ²_gm = var(DelayDynamics.setproperties(fp; aggregator = Mixture()))
+        σ²_mm = var(DelayDynamics.setproperties(fp; aggregator = MomentMatching()))
+        σ²_wb = var(DelayDynamics.setproperties(fp; aggregator = Wasserstein()))
         @test Matrix(σ²_gm) ≈ Matrix(σ²_mm)  # Mixture ≡ MomentMatching (exact identity)
         @test !isapprox(Matrix(σ²_wb), Matrix(σ²_mm))
 
-        μ_wb, σ²_wb_2 = mean_and_var(fp, Y_past; aggregator = Wasserstein())
+        μ_wb, σ²_wb_2 = mean_and_var(DelayDynamics.setproperties(fp; aggregator = Wasserstein()), Y_past)
         @test Matrix(μ_wb) ≈ Matrix(mean(fp, Y_past))  # mean is aggregator-invariant
         @test Matrix(σ²_wb_2) ≈ Matrix(σ²_wb)
     end

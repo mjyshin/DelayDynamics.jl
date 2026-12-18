@@ -273,13 +273,11 @@ function DynamicalSystemsBase.DynamicalSystem(
         z0 = nothing,
         filter_phase::Bool = true,
         trajectories::Int = 1,
-        aggregator::Union{Nothing, AbstractAggregator} = nothing,
         yt = nothing,
         rng::Random.AbstractRNG = Random.default_rng(),
         ensemble::SciMLBase.EnsembleAlgorithm = EnsembleSerial(),
         sampler::SamplingAlgorithm = _default_sampler()
 )
-    dyn = _deprecated_aggregator(dyn, aggregator, "DynamicalSystem(dyn, y0; aggregator)")
     yt_prepared = _prepare_yt(dyn, yt, filter_phase)
     u0, ic = _dynamics_initial_state(dyn, y0, z0, filter_phase, rng)
     return _build_system(dyn, u0, ic, trajectories, yt_prepared, rng,

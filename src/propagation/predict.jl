@@ -247,7 +247,7 @@ end
 const _CoreFP{T} = FinitePropagator{T, <:Union{ModePropagator, JointPropagator}}
 
 """
-    rand([rng,] fp::FinitePropagator, y=nothing; idxs, aggregator=fp.aggregator) -> StateSpaceSet
+    rand([rng,] fp::FinitePropagator, y=nothing; idxs) -> StateSpaceSet
 
 One forecast draw of rows `idxs` (default: every forecast row), in the order of `idxs`. A
 data propagator with a DeltaMode part needs `y`, the current data history in the
@@ -256,10 +256,9 @@ none. The draw is in `u` too.
 """
 function Base.rand(
         rng::Random.AbstractRNG, fp::_CoreFP, y::Union{Nothing, _Input} = nothing;
-        idxs::Union{Int, AbstractVector{Int}} = idxs_predicted(fp.propagator),
-        aggregator::AbstractAggregator = fp.aggregator
+        idxs::Union{Int, AbstractVector{Int}} = idxs_predicted(fp.propagator)
 )
-    _row_sss(_rand_point(rng, fp, y; idxs, aggregator))
+    _row_sss(_rand_point(rng, fp, y; idxs))
 end
 function Base.rand(fp::FinitePropagator, y::Union{Nothing, _Input} = nothing; kwargs...)
     rand(Random.default_rng(), fp, y; kwargs...)
@@ -269,42 +268,39 @@ end
 # dimension is a type parameter known only at run time here
 function _rand_point(
         rng::Random.AbstractRNG, fp::_CoreFP{T}, y::Union{Nothing, _Input} = nothing;
-        idxs::Union{Int, AbstractVector{Int}} = idxs_predicted(fp.propagator),
-        aggregator::AbstractAggregator = fp.aggregator
+        idxs::Union{Int, AbstractVector{Int}} = idxs_predicted(fp.propagator)
 ) where {T}
     prop = fp.propagator
     Y = _history(prop, _output(prop), y, "rand")
     pos = _select_positions(prop, idxs)
-    return T.(_rand_vec(rng, prop, fp.Z, Y, aggregator)[pos])
+    return T.(_rand_vec(rng, prop, fp.Z, Y, fp.aggregator)[pos])
 end
 
 """
-    mean_and_var(fp::FinitePropagator, y=nothing; idxs, aggregator=fp.aggregator)
+    mean_and_var(fp::FinitePropagator, y=nothing; idxs)
         -> (StateSpaceSet, StateSpaceSet)
 
 The predictive mean and variance of rows `idxs` (default: every forecast row), in the
 transformed units `u` the propagator was trained in. The mean is the mean of the per-lag
-predictions; `aggregator` sets how their variances combine. A data propagator with a
+predictions; the propagator's aggregator sets how their variances combine. A data propagator with a
 DeltaMode part needs `y`, the current data history in `u`.
 """
 function StatsBase.mean_and_var(
         fp::_CoreFP{T}, y::Union{Nothing, _Input} = nothing;
-        idxs::Union{Int, AbstractVector{Int}} = idxs_predicted(fp.propagator),
-        aggregator::AbstractAggregator = fp.aggregator
+        idxs::Union{Int, AbstractVector{Int}} = idxs_predicted(fp.propagator)
 ) where {T}
     prop = fp.propagator
     Y = _history(prop, _output(prop), y, "mean_and_var")
     pos = _select_positions(prop, idxs)
     𝒩 = _all_normals(prop, fp.Z, Y)
     μ = T[_aggregate_mean(view(𝒩, i, :)) for i in pos]
-    σ² = T[_aggregate_variance(aggregator, view(𝒩, i, :)) for i in pos]
+    σ² = T[_aggregate_variance(fp.aggregator, view(𝒩, i, :)) for i in pos]
     return _row_sss(μ), _row_sss(σ²)
 end
 
 function Statistics.mean(
         fp::_CoreFP{T}, y::Union{Nothing, _Input} = nothing;
-        idxs::Union{Int, AbstractVector{Int}} = idxs_predicted(fp.propagator),
-        aggregator::AbstractAggregator = fp.aggregator
+        idxs::Union{Int, AbstractVector{Int}} = idxs_predicted(fp.propagator)
 ) where {T}
     prop = fp.propagator
     Y = _history(prop, _output(prop), y, "mean")
@@ -316,15 +312,14 @@ end
 # Variance is translation-invariant, so the DeltaMode offset (and `y`) does not enter it
 function Statistics.var(
         fp::_CoreFP{T}, y::Union{Nothing, _Input} = nothing;
-        idxs::Union{Int, AbstractVector{Int}} = idxs_predicted(fp.propagator),
-        aggregator::AbstractAggregator = fp.aggregator
+        idxs::Union{Int, AbstractVector{Int}} = idxs_predicted(fp.propagator)
 ) where {T}
     prop = fp.propagator
     pos = _select_positions(prop, idxs)
     𝒩 = reduce(hcat,
         [_normals(p.predictor, Zp, _valid_lag_cols(Zp))
          for (p, Zp, _) in _parts(prop, fp.Z, nothing)])
-    return _row_sss(T[_aggregate_variance(aggregator, view(𝒩, i, :)) for i in pos])
+    return _row_sss(T[_aggregate_variance(fp.aggregator, view(𝒩, i, :)) for i in pos])
 end
 
 function Statistics.std(fp::_CoreFP, y::Union{Nothing, _Input} = nothing; kwargs...)

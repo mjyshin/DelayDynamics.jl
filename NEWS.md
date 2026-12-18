@@ -23,8 +23,10 @@
 - Only a trained `Propagator` is callable: `prop(z)` pins it at `z` with its aggregator.
   The internal cores (`JointPropagator` and the lag blocks) are no longer callable, and
   `FinitePropagator(core, z, aggregator)` needs the aggregator.
-- `solve(prob, aggregator)`, `solve(ensemble_prob, aggregator, ensemble)` and the
-  `aggregator` keyword of `DynamicalSystem` are deprecated.
+- `solve(prob, aggregator)`, `solve(ensemble_prob, aggregator, ensemble)`, the
+  `aggregator` keyword of `DynamicalSystem`, and the per-call `aggregator` keyword of
+  `rand`, `mean`, `var` and `mean_and_var` on a `FinitePropagator` are removed. Pin a
+  propagator with another aggregator instead: `setproperties(prop; aggregator)(z)`.
 
 ### The transform lives only in the Embedding
 

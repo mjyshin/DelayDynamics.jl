@@ -278,12 +278,11 @@ DynamicalSystems-style API (`step!`, `trajectory`, `reinit!`, `current_state`).
 """
 function DynamicalSystemsBase.DynamicalSystem(
         prob::_DelayDiscreteProblem;
-        aggregator::Union{Nothing, AbstractAggregator} = nothing,
         rng::Random.AbstractRNG = Random.default_rng(),
         ensemble::SciMLBase.EnsembleAlgorithm = EnsembleSerial(),
         sampler::SamplingAlgorithm = _default_sampler()
 )
-    dyn = _deprecated_aggregator(prob.p.dynamics, aggregator, "DynamicalSystem(prob; aggregator)")
+    dyn = prob.p.dynamics
     # `filter_phase`, `Yt` and the IC spec come from `prob.p`; the rng and cache are new
     root_seed = rand(rng, UInt64)
     p = make_step_params(dyn; Yt = prob.p.Yt,
@@ -293,28 +292,6 @@ function DynamicalSystemsBase.DynamicalSystem(
         [p],
         rng, 0, prob.p.ic, _check_ensemble(ensemble), _check_sampler(sampler)
     )
-end
-
-# The deprecated `aggregator` argument of the rollout entry points: `dyn` with that
-# aggregator, which needs no refit
-_deprecated_aggregator(dyn::Dynamics, ::Nothing, ::String) = dyn
-function _deprecated_aggregator(dyn::Dynamics, agg::AbstractAggregator, what::String)
-    Base.depwarn(
-        "`$what` is deprecated: the aggregator is a Propagator setting. Use " *
-        "`Propagator(; aggregator, …)`, or change it on a trained propagator " *
-        "with `ConstructionBase.setproperties(prop; aggregator)`.",
-        startswith(what, "solve") ? :solve : :DynamicalSystem)
-    return _with_aggregator(dyn, agg)
-end
-
-# `prob` with the propagator aggregator `agg`
-function _with_aggregator(prob::_DelayDiscreteProblem, agg::AbstractAggregator, what::String)
-    dyn = _deprecated_aggregator(prob.p.dynamics, agg, what)
-    p = prob.p
-    return remake(prob;
-        p = DelayStepParams(
-            dyn, p.Yt, p.filter_phase, p.cache, p.root_seed, p.rng, p.clock,
-            p.ic))
 end
 
 ## solve overrides ##
@@ -333,11 +310,6 @@ function SciMLBase.solve(
     t0, horizon, rel = _solve_times(prob, saveat)
     ens = trajectory(sys, horizon; trajectories = 1, saveat = rel)
     return DelaySolution(_ydata(ens)[:, :, 1], _zdata(ens)[:, :, 1], ens.t .+ t0, ens.save_idxs)
-end
-
-# Deprecated: the aggregator as the second positional argument
-function SciMLBase.solve(prob::_DelayDiscreteProblem, aggregator::AbstractAggregator; kwargs...)
-    solve(_with_aggregator(prob, aggregator, "solve(prob, aggregator)"); kwargs...)
 end
 
 # `prob.tspan`'s start, the horizon, and `saveat` relative to the start
@@ -401,13 +373,4 @@ function SciMLBase.solve(
     ens = trajectory(sys, horizon; trajectories, saveat = rel, save_predictive)
     return EnsembleDelaySolution(_ydata(ens), _zdata(ens), ens.t .+ t0, ens.save_idxs,
         time() - clock_start, true, ens.predictive)
-end
-
-# Deprecated: the aggregator as the second positional argument
-function SciMLBase.solve(prob::EnsembleProblem{<:_DelayDiscreteProblem},
-        aggregator::AbstractAggregator,
-        ensemble::SciMLBase.EnsembleAlgorithm = EnsembleSerial(); kwargs...)
-    _check_ensemble_defaults(prob)
-    prob_agg = _with_aggregator(prob.prob, aggregator, "solve(prob, aggregator, …)")
-    return solve(EnsembleProblem(prob_agg), ensemble; kwargs...)
 end

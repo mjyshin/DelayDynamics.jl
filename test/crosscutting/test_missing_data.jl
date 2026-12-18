@@ -206,8 +206,9 @@ using AbstractGPs: ColVecs, RowVecs
             fp = prop(ic)
             for agg in (Mixture(), MomentMatching(), Wasserstein())
                 @test all(isfinite, Matrix(mean(fp, ColVecs(Y_hist))))
-                @test all(isfinite, Matrix(rand(fp, ColVecs(Y_hist); aggregator = agg)))
-                mv, vv = mean_and_var(fp, ColVecs(Y_hist); aggregator = agg)
+                @test all(isfinite,
+                    Matrix(rand(DelayDynamics.setproperties(fp; aggregator = agg), ColVecs(Y_hist))))
+                mv, vv = mean_and_var(DelayDynamics.setproperties(fp; aggregator = agg), ColVecs(Y_hist))
                 @test all(isfinite, Matrix(mv)) && all(isfinite, Matrix(vv))
             end
         end

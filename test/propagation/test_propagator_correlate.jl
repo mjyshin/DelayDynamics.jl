@@ -106,7 +106,7 @@ using Test
         function _draw(agg)
             S = Matrix{Float64}(undef, n_samples, 3)
             for i in 1:n_samples
-                S[i, :] = rand(fp; aggregator = agg)[1]
+                S[i, :] = rand(DelayDynamics.setproperties(fp; aggregator = agg))[1]
             end
             return S
         end

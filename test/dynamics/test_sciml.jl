@@ -94,25 +94,9 @@ end
             y, 4)) isa
               DelaySolution
 
-        # The deprecated positional and keyword forms give the same rollout
-        prob_disc = DiscreteProblem(dyn, y, 4)
-        sol_old = @test_deprecated solve(prob_disc, MomentMatching(); rng = Xoshiro(2))
-        @test Matrix(sol_old.y) == Matrix(sol_mm.y)
-        ens = solve(EnsembleProblem(prob_mm); trajectories = 3, rng = Xoshiro(3))
-        ens_old = @test_deprecated solve(EnsembleProblem(prob_disc), MomentMatching();
-            trajectories = 3, rng = Xoshiro(3))
-        @test length(ens_old.u) == 3
-        @test all(Matrix(ens_old.u[k].y) == Matrix(ens.u[k].y) for k in 1:3)
-        traj(sys) = Matrix(trajectory(sys, 4; trajectories = 2).u[2].y)
-        sys_old = @test_deprecated DynamicalSystem(
-            prob_disc; aggregator = MomentMatching(),
-            rng = Xoshiro(4))
-        @test DelayDynamics._aggregator(sys_old.f) == MomentMatching()
-        @test traj(sys_old) == traj(DynamicalSystem(prob_mm; rng = Xoshiro(4)))
-        sys_old2 = @test_deprecated DynamicalSystem(dyn, y; aggregator = MomentMatching(),
-            rng = Xoshiro(5))
-        @test DelayDynamics._aggregator(sys_old2.f) == MomentMatching()
-        @test traj(sys_old2) == traj(DynamicalSystem(dyn_mm, y; rng = Xoshiro(5)))
+        # The removed per-call forms stay removed
+        @test_throws DelayDynamics.SciMLBase.NonSolverError solve(prob_mm, MomentMatching())
+        @test_throws MethodError DynamicalSystem(dyn, y; aggregator = MomentMatching())
 
         # The step reads the aggregator from a concrete type parameter
         sys = DynamicalSystem(dyn_mm, y)

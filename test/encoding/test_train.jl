@@ -64,28 +64,136 @@ using Test
         @test_throws "needs a trained Embedding" size(e)
         @test_throws "needs a trained Embedding" length(e)
         @test_throws "needs a trained Embedding" predict(e, y)
-        @test_throws "needs a trained Embedding" Propagator(e)
-        @test_throws "needs a trained Embedding" Propagator(e, y)
-        @test_throws "needs a trained Embedding" Decoder(e, y)
+        @test_throws "needs a trained Embedding" train(Propagator(; space = PhaseSpace()), e)
+        @test_throws "needs a trained Embedding" train(Propagator(), e, y)
+        @test_throws "needs a trained Embedding" train(Decoder(), e, y)
         t = train(Embedding(3; reduce_phase = PCAReducer()), y)
-        p = Propagator(t; iterations = 5)
-        d = Decoder(t, y; iterations = 5)
+        p = train(Propagator(; space = PhaseSpace(), iterations = 5), t)
+        d = train(Decoder(; iterations = 5), t, y)
         @test_throws "needs a trained Embedding" Dynamics(e, p, d)
-        @test_throws "needs a trained Embedding" Dynamics(e, Propagator(t, y; iterations = 5))
+        @test_throws "needs a trained Embedding" Dynamics(e,
+            train(Propagator(; iterations = 5), t, y))
     end
 
     @testset "parts check the length of y" begin
         t = train(Embedding(3; reduce_phase = PCAReducer()), y)
         n = length(t)
+        dec = Decoder(; iterations = 5)
         # The training data and its aligned tail both work
-        @test Decoder(t, y; iterations = 5) isa Decoder
-        @test Decoder(t, StateSpaceSet(Y[(end - n + 1):end, :]); iterations = 5) isa Decoder
-        @test_throws "the Embedding was trained on 120" Decoder(
-            t, StateSpaceSet(Y[2:end, :]); iterations = 5)
-        @test_throws "the Embedding was trained on 120" Propagator(
-            t, StateSpaceSet(Y[1:100, :]); iterations = 5)
+        @test train(dec, t, y) isa Decoder{Float64}
+        @test train(dec, t, StateSpaceSet(Y[(end - n + 1):end, :])) isa Decoder{Float64}
+        @test_throws "the Embedding was trained on 120" train(
+            dec, t, StateSpaceSet(Y[2:end, :]))
+        @test_throws "the Embedding was trained on 120" train(
+            Propagator(; iterations = 5), t, StateSpaceSet(Y[1:100, :]))
         # A plain Matrix is dims × samples
-        @test_throws "the Embedding was trained on 120" Decoder(
-            t, permutedims(Y[1:100, :]); iterations = 5)
+        @test_throws "the Embedding was trained on 120" train(
+            dec, t, permutedims(Y[1:100, :]))
+    end
+end
+
+@testset "Propagator and Decoder descriptions and train" begin
+    y = StateSpaceSet(randn(Xoshiro(1), 120, 2))
+    Y = Matrix(y)
+    t = train(Embedding(3; reduce_phase = PCAReducer()), y)
+    gp = (; iterations = 5)
+
+    @testset "a description holds settings only" begin
+        p = Propagator(; mode = DeltaMode(), dt = [2, 1, 2], correlate = ResidualCopula())
+        @test p isa Propagator{Nothing}
+        @test p.core === nothing
+        @test p.space == DataSpace() && p.mode == DeltaMode()
+        @test p.dt == [1, 2]    # sorted and unique
+        @test p.correlate == ResidualCopula()
+        @test Propagator().extend_phase === nothing
+        d = Decoder(; predict = 1, gp...)
+        @test d isa Decoder{Nothing}
+        @test d.predictor === nothing && d.predict == 1 && d.iterations == 5
+        # A vector `predict` is copied
+        rows = [1, 2]
+        d2 = Decoder(; predict = rows)
+        rows[1] = 2
+        @test d2.predict == [1, 2]
+        @test Decoder(; predict = 1:2).predict == [1, 2]    # a range becomes a Vector
+        @test Propagator(; predict = 1:2).predict == [1, 2]
+    end
+
+    @testset "eager checks need no data" begin
+        @test_throws "dt must be positive" Propagator(; dt = 0)
+        @test_throws "dt must have at least one lag" Propagator(; dt = Int[])
+        @test_throws "a PhaseSpace propagator forecasts every phase coordinate" Propagator(;
+            space = PhaseSpace(), predict = 1)
+        @test_throws MethodError Propagator(; transform = log)    # the Embedding's setting
+        @test_throws MethodError Decoder(; bound = (0, Inf))
+    end
+
+    @testset "train fits from the description and changes nothing" begin
+        p = Propagator(; mode = DeltaMode(), gp...)
+        pt = train(p, t, y)
+        @test pt isa Propagator{Float64, DataSpace, DeltaMode}
+        @test p.core === nothing    # unchanged
+        @test (pt.mode, pt.dt, pt.iterations) == (p.mode, p.dt, p.iterations)
+        @test idxs_predicted(pt) == [1, 2]
+        @test size(pt) == (2 + outdim(t.encoder), 2, 1)    # extended with both rows
+        # Training a trained propagator fits again from its settings
+        @test train(pt, t, y).core !== pt.core
+        # A phase propagator needs no data, unless it is extended
+        pp = train(Propagator(; space = PhaseSpace(), gp...), t)
+        @test pp isa Propagator{Float64, PhaseSpace, JointMode}
+        @test idxs_extended(pp) === nothing
+        @test_throws "use train(prop, emb, y)" train(Propagator(; gp...), t)
+        @test_throws "use train(prop, emb, y)" train(
+            Propagator(; space = PhaseSpace(), extend_phase = true), t)
+        # A decoder
+        d = Decoder(; correlate = ResidualCopula(), gp...)
+        dt = train(d, t, y)
+        @test d.predictor === nothing
+        @test dt.correlate == ResidualCopula() && dt.predictor !== nothing
+        @test size(dt) == (outdim(t.encoder), 2)
+        # Trained parts compose into a Dynamics
+        @test Dynamics(t, pt) isa Dynamics
+        @test Dynamics(t, pp, dt) isa Dynamics
+    end
+
+    @testset "same fit as the deprecated data constructors" begin
+        pt = train(Propagator(; mode = ValueMode(), extend_phase = false, gp...), t, y)
+        old = @test_deprecated Propagator(
+            t, y; mode = ValueMode(), extend_phase = false, gp...)
+        @test old isa Propagator{Float64}
+        z_end = t.z[end]
+        @test Matrix(mean(old(z_end))) ≈ Matrix(mean(pt(z_end)))
+        dt = train(Decoder(; gp...), t, y)
+        old_d = @test_deprecated Decoder(t, y; gp...)
+        @test Matrix(mean(old_d(z_end))) ≈ Matrix(mean(dt(z_end)))
+        @test_deprecated Propagator(t; gp...)
+        @test_deprecated Propagator(t.z, y; gp...)
+        @test_deprecated Propagator(t.z; gp...)
+        @test_deprecated Decoder(t.z, y; gp...)
+    end
+
+    @testset "untrained parts" begin
+        p = Propagator()
+        d = Decoder()
+        z = randn(4)
+        for f in (size, indim, outdim, idxs_predicted)
+            @test_throws "$f needs a trained Propagator: use train(prop, emb, y) first" f(p)
+            @test_throws "needs a trained Decoder: use train(dec, emb, y) first" f(d)
+        end
+        @test_throws "idxs_extended needs a trained Propagator" idxs_extended(p)
+        @test_throws "needs a trained Propagator" p(z)
+        @test_throws "needs a trained Decoder" d(z)
+        @test_throws "needs a trained Decoder" d(ColVecs(randn(4, 2)))
+        pp = train(Propagator(; space = PhaseSpace(), gp...), t)
+        @test_throws "needs a trained Propagator" Dynamics(t, p)
+        @test_throws "needs a trained Decoder" Dynamics(t, pp, d)
+        @test_throws "needs a trained Propagator" Dynamics(t,
+            Propagator(; space = PhaseSpace()), train(Decoder(; gp...), t, y))
+    end
+
+    @testset "trained parts must share one element type" begin
+        t32 = train(Embedding(3; reduce_phase = PCAReducer()),
+            StateSpaceSet(Float32.(Y)))
+        p64 = train(Propagator(; extend_phase = false, gp...), t, y)
+        @test_throws "must share one element type, got Float32, Float64" Dynamics(t32, p64)
     end
 end

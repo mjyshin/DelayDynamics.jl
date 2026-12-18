@@ -128,12 +128,14 @@ end
 
 _istrained(::Embedding{Nothing}) = false
 _istrained(::Embedding) = true
+_train_hint(::Embedding) = "train(emb, y)"
 
-# Every use of an embedding's fitted parts goes through this check
-function _check_trained(emb::Embedding, what::String)
-    _istrained(emb) || throw(ArgumentError(
-        "$what needs a trained Embedding: use train(emb, y) first"))
-    return emb
+# Every use of the fitted parts of an `Embedding`, `Propagator` or `Decoder` goes through
+# this check
+function _check_trained(x, what::String)
+    _istrained(x) || throw(ArgumentError(
+        "$what needs a trained $(nameof(typeof(x))): use $(_train_hint(x)) first"))
+    return x
 end
 
 # `y` for a part fitted on `emb`: the training data (`n + w - 1` samples for a window of `w`)

@@ -216,7 +216,7 @@ function _check_not_seasonal(emb, rows, what::String)
     bad = intersect(rows, _idxs_seasonal(emb.encoder))
     isempty(bad) || throw(ArgumentError(
         "the $what include Seasonal clock row(s) $bad of the embedding; refit with " *
-        "`Propagator(emb, y)`/`Decoder(emb, y)`, which leave them out"))
+        "`train(Propagator(; …), emb, y)`/`train(Decoder(; …), emb, y)`, which leave them out"))
     return nothing
 end
 

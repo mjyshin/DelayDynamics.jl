@@ -56,9 +56,15 @@ end
 function Dynamics(embedding::Embedding, propagator::AbstractPropagator)
     Dynamics(embedding, propagator, nothing)
 end
-function Dynamics(embedding::Embedding{Nothing}, propagator::AbstractPropagator,
+# Reached when the parts' element types differ: an untrained part, or mixed precision
+function Dynamics(embedding::Embedding, propagator::AbstractPropagator,
         decoder::Union{Nothing, AbstractDecoder})
     _check_trained(embedding, "Dynamics")
+    _check_trained(propagator, "Dynamics")
+    isnothing(decoder) || _check_trained(decoder, "Dynamics")
+    throw(ArgumentError("the embedding, propagator and decoder must share one element " *
+                        "type, got $(eltype(embedding)), $(eltype(propagator))" *
+                        (isnothing(decoder) ? "" : " and $(eltype(decoder))")))
 end
 
 const _DataDynamics{F} = Dynamics{F, <:Any, <:Any, Nothing}
@@ -105,7 +111,7 @@ function _check_parts(embedding::Embedding, propagator, decoder::AbstractDecoder
     clock = intersect(idxs_predicted(propagator), _clock_phase_coords(enc))
     isempty(clock) || throw(ArgumentError(
         "the phase propagator models the Seasonal clock coordinate(s) $clock of the " *
-        "embedding; refit with `Propagator(emb)`, which leaves them out"))
+        "embedding; train it on the embedding, `train(Propagator(; space = PhaseSpace()), emb)`, which leaves them out"))
     _check_shared_transf(embedding, decoder, "decoder")
     return nothing
 end
@@ -123,12 +129,13 @@ function _check_input(embedding::Embedding, input, n_in::Int)
     input isa ExtendedInput && input.transform != enc.transform &&
         throw(ArgumentError(
             "the propagator's extended input was fit in a different `transform` than the " *
-            "embedding's; fit it with `Propagator(embedding, y; …)`"))
+            "embedding's; train it on the embedding, `train(Propagator(; …), emb, y)`"))
     return nothing
 end
 
 # The fitted transform a component carries (`NoStage()` if none)
 _transform_of(p::TransformedPropagator) = p.transform
+_transform_of(p::Propagator) = _transform_of(p.core)
 _transform_of(d::TransformedDecoder) = d.transform
 _transform_of(::Any) = _NO
 
@@ -136,9 +143,9 @@ _transform_of(::Any) = _NO
 # the rollout feeds `part`'s output straight back into the encoder.
 function _check_shared_transf(embedding::Embedding, part, name::String)
     embedding.encoder.transform == _transform_of(part) || throw(ArgumentError(
-        "the embedding and the $name were fit with different `transform`s. Build the " *
-        "$name from the embedding (`$(name == "decoder" ? "Decoder" : "Propagator")" *
-        "(embedding, y)`), so it inherits the embedding's transform."))
+        "the embedding and the $name were fit with different `transform`s. Train the " *
+        "$name on the embedding (`train($(name == "decoder" ? "dec" : "prop"), emb, y)`), " *
+        "so it inherits the embedding's transform."))
     return nothing
 end
 
@@ -199,10 +206,10 @@ parts inherit them, so `y` is raw data and the dynamics returns raw data), `spac
 The data propagator or the decoder predicts them; `yt` gives the other rows. Each
 `NamedTuple` holds the other keywords of one part's constructor:
 
-- `embedding`: [`Embedding`](@ref)`(y, d, τ; …)` — `reduce_delay`, `reduce_phase`.
-- `propagator`: [`Propagator`](@ref)`(embedding, y; …)` — `mode`, `dt`, `extend_phase`,
-  `correlate` and the GP settings.
-- `decoder`: [`Decoder`](@ref)`(embedding, y; …)` — `correlate` and the GP settings;
+- `embedding`: [`Embedding`](@ref)`(d; τ, …)` — `reduce_delay`, `reduce_phase`.
+- `propagator`: [`Propagator`](@ref)`(; …)` — `mode`, `dt`, `extend_phase`, `correlate`
+  and the GP settings.
+- `decoder`: [`Decoder`](@ref)`(; …)` — `correlate` and the GP settings;
   `PhaseSpace` only.
 
 Every key, and every row and `correlate` value, is checked before any GP fit. To share GP
@@ -231,16 +238,18 @@ function Dynamics(
     space isa DataSpace && !isempty(decoder) &&
         throw(ArgumentError(
             "`decoder` applies to `space = PhaseSpace()`; a DataSpace() Dynamics has no decoder"))
-    emb = train(Embedding(d; τ, transform, bound, embedding...), y)
+    # The descriptions run their eager checks before the slow embedding fit
+    emb_spec = Embedding(d; τ, transform, bound, embedding...)
+    if space isa DataSpace
+        prop_spec = Propagator(; space, predict, propagator...)
+        dec_spec = nothing
+    else
+        prop_spec = Propagator(; space, propagator...)
+        dec_spec = Decoder(; predict, decoder...)
+    end
+    emb = train(emb_spec, y)
     _check_part_values(space, emb, predict, propagator, decoder)
-    return _fit_dynamics(space, emb, y, predict, propagator, decoder)
-end
-
-function _fit_dynamics(::DataSpace, emb::Embedding, y, predict, propagator, decoder)
-    return Dynamics(emb, Propagator(emb, y; space = DataSpace(), predict, propagator...))
-end
-
-function _fit_dynamics(::PhaseSpace, emb::Embedding, y, predict, propagator, decoder)
-    prop = Propagator(emb, y; space = PhaseSpace(), propagator...)
-    return Dynamics(emb, prop, Decoder(emb, y; predict, decoder...))
+    prop = train(prop_spec, emb, y)
+    return isnothing(dec_spec) ? Dynamics(emb, prop) :
+           Dynamics(emb, prop, train(dec_spec, emb, y))
 end

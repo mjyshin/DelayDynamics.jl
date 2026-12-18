@@ -1,5 +1,5 @@
 using DelayDynamics
-using DelayDynamics: AbstractPropagator, JointPropagator
+using DelayDynamics: AbstractPropagator, JointPropagator, ModePropagator
 using Random
 using Statistics
 using Test
@@ -22,14 +22,14 @@ using Test
 
     @testset "data ValueMode Propagator correlate=ResidualCopula() — types and shapes" begin
         prop = prop_v
-        @test prop isa Propagator{
+        @test prop.core isa ModePropagator{
             <:Any, ValueMode, DelayDynamics.DataOutput, DelayDynamics.PhaseInput}
         @test prop isa AbstractPropagator
-        @test isempty(prop.predictor.idxs_independent)
-        @test prop.predictor.idxs_correlated == [1, 2, 3]
+        @test isempty(prop.core.predictor.idxs_independent)
+        @test prop.core.predictor.idxs_correlated == [1, 2, 3]
         @test size(prop) == (2, 3, 1)
 
-        @test prop.predictor.gps_correlated[1] isa ResidualCopulaGP
+        @test prop.core.predictor.gps_correlated[1] isa ResidualCopulaGP
 
         fp = prop(z_raw[:, end])
         @test size(fp) == (2, 3, 1)
@@ -52,17 +52,17 @@ using Test
         prop = Propagator(
             z_sss, y_sss; mode = JointMode(), dt = 1, correlate = ResidualCopula(),
             noise = Homoscedastic(), iterations = 5)
-        @test prop isa JointPropagator{<:Any,
-            <:Propagator{
+        @test prop.core isa JointPropagator{<:Any,
+            <:ModePropagator{
                 <:Any, DeltaMode, DelayDynamics.DataOutput, DelayDynamics.PhaseInput}}
         @test size(prop) == (2, 3, 1)
-        @test prop.delta isa Propagator{
+        @test prop.core.delta isa ModePropagator{
             <:Any, DeltaMode, DelayDynamics.DataOutput, DelayDynamics.PhaseInput}
-        @test isempty(prop.delta.predictor.idxs_independent)
-        @test size(prop.delta) == (2, 3, 1)
+        @test isempty(prop.core.delta.predictor.idxs_independent)
+        @test size(prop.core.delta) == (2, 3, 1)
 
         y0 = StateSpaceSet(y_raw[:, end]')
-        for fp in (prop(z_raw[:, end]), prop.delta(z_raw[:, end]))
+        for fp in (prop(z_raw[:, end]), prop.core.delta(z_raw[:, end]))
             y_next = rand(fp, y0)
             @test all(isfinite, y_next[1])
             @test all(isfinite, mean(fp, y0)[1])
@@ -72,7 +72,7 @@ using Test
     @testset "pratio < 1 — dropped components kept" begin
         prop = Propagator(z_sss, y_sss; mode = ValueMode(),
             dt = 1, correlate = ResidualPCA(pratio = 0.8), noise = Homoscedastic(), iterations = 5)
-        gp = prop.predictor.gps_correlated[1]
+        gp = prop.core.predictor.gps_correlated[1]
         @test size(gp.W, 2) < 3
         @test size(gp.W_res, 2) == 3 - size(gp.W, 2)
 
@@ -140,23 +140,25 @@ using Test
         prop = Propagator(
             z_sss; mode = JointMode(), dt = 1, correlate = ResidualCopula(),
             noise = Homoscedastic(), iterations = 5)
-        @test prop isa JointPropagator{
-            <:Any, <:Propagator{<:Any, DeltaMode, DelayDynamics.PhaseOutput}}
+        @test prop.core isa JointPropagator{
+            <:Any, <:ModePropagator{<:Any, DeltaMode, DelayDynamics.PhaseOutput}}
         @test prop isa AbstractPropagator
         @test size(prop) == (2, 2, 1)
-        @test prop.value isa Propagator{<:Any, ValueMode, DelayDynamics.PhaseOutput}
-        @test prop.delta isa Propagator{<:Any, DeltaMode, DelayDynamics.PhaseOutput}
-        @test isempty(prop.value.predictor.idxs_independent)
-        @test isempty(prop.delta.predictor.idxs_independent)
+        @test prop.core.value isa
+              ModePropagator{<:Any, ValueMode, DelayDynamics.PhaseOutput}
+        @test prop.core.delta isa
+              ModePropagator{<:Any, DeltaMode, DelayDynamics.PhaseOutput}
+        @test isempty(prop.core.value.predictor.idxs_independent)
+        @test isempty(prop.core.delta.predictor.idxs_independent)
 
-        for fp in (prop(z_raw[:, end]), prop.value(z_raw[:, end]),
-            prop.delta(z_raw[:, end]))
+        for fp in (prop(z_raw[:, end]), prop.core.value(z_raw[:, end]),
+            prop.core.delta(z_raw[:, end]))
             @test size(fp) == (2, 2, 1)
             z_next = rand(fp)
             @test dimension(z_next) == 2
             @test all(isfinite, z_next[1])
         end
-        fv = prop.value(z_raw[:, end])
+        fv = prop.core.value(z_raw[:, end])
         @test all(isfinite, mean(fv)[1])
         @test all(var(fv)[1] .> 0)
     end

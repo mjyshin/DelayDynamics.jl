@@ -109,7 +109,7 @@ end
 # A `JointPropagator`'s parts are its value and delta propagators, each on its own lags of
 # `dt`. `Y` is the column-major data history (`D × K`, or `D × 1`), or `nothing`.
 
-_parts(p::Propagator, Z, Y) = ((p, Z, Y),)
+_parts(p::ModePropagator, Z, Y) = ((p, Z, Y),)
 function _parts(p::JointPropagator, Z, Y)
     ((p.value, view(Z, :, p.lags_value), _lag_cols(Y, p.lags_value)),
         (p.delta, view(Z, :, p.lags_delta), _lag_cols(Y, p.lags_delta)))
@@ -118,25 +118,25 @@ end
 _lag_cols(::Nothing, lags) = nothing
 _lag_cols(Y::AbstractMatrix, lags) = size(Y, 2) == 1 ? Y : view(Y, :, lags)
 
-_has_delta(::Propagator{T, M}) where {T, M} = M === DeltaMode
+_has_delta(::ModePropagator{T, M}) where {T, M} = M === DeltaMode
 _has_delta(::JointPropagator) = true
 
 # Rows of the input column that hold the phase point
 _phase_rows(input, Z::AbstractMatrix) = (_n_extended(input) + 1):size(Z, 1)
 
 # The DeltaMode offset of a part (its output rows × lags), or `nothing` for ValueMode
-_offset(::Propagator{T, ValueMode}, Z, Y) where {T} = nothing
-function _offset(p::Propagator{T, DeltaMode, DataOutput}, Z, Y) where {T}
+_offset(::ModePropagator{T, ValueMode}, Z, Y) where {T} = nothing
+function _offset(p::ModePropagator{T, DeltaMode, DataOutput}, Z, Y) where {T}
     Y[p.predictor.idxs_predicted, :]
 end
-function _offset(p::Propagator{T, DeltaMode, PhaseOutput}, Z, Y) where {T}
+function _offset(p::ModePropagator{T, DeltaMode, PhaseOutput}, Z, Y) where {T}
     Z[_phase_rows(p.input, Z)[p.predictor.idxs_predicted], :]
 end
 
 _offset_col(off, k) = view(off, :, size(off, 2) == 1 ? 1 : k)
 
 # Per-lag Normals of a part at its usable lags, shifted by the DeltaMode offset
-function _part_normals(p::Propagator, Z, Y)
+function _part_normals(p::ModePropagator, Z, Y)
     valid = _valid_lag_cols(Z)
     𝒩 = _normals(p.predictor, Z, valid)
     off = _offset(p, Z, Y)
@@ -201,7 +201,7 @@ end
 
 # Number of components `_predictive_normals` can return
 _n_components(prop, ::AbstractGaussianAggregator) = 1
-_n_components(prop::Propagator, ::Mixture) = length(_dt(prop))
+_n_components(prop::ModePropagator, ::Mixture) = length(_dt(prop))
 function _n_components(prop::JointPropagator, ::Mixture)
     length(prop.lags_value) + length(prop.lags_delta)
 end
@@ -244,7 +244,7 @@ end
 
 ## Finite propagator statistics ##
 
-const _UntransformedFP{T} = FinitePropagator{T, <:Union{Propagator, JointPropagator}}
+const _UntransformedFP{T} = FinitePropagator{T, <:Union{ModePropagator, JointPropagator}}
 
 """
     rand([rng,] fp::FinitePropagator, y=nothing; idxs, aggregator=Mixture()) -> StateSpaceSet

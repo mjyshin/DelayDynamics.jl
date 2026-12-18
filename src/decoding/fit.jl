@@ -1,18 +1,26 @@
-## Decoder constructor ##
+## Decoder description and train ##
 
 """
-    Decoder(z, y; predict=nothing, correlate=nothing, noise=ImprovedMLHGP(), transform=nothing, …)
-        -> Decoder or TransformedDecoder
+    Decoder(; predict=nothing, correlate=nothing, noise=ImprovedMLHGP(), …) -> Decoder
+    train(dec::Decoder, emb::Embedding, y) -> Decoder or TransformedDecoder
 
-Train a [`Decoder`](@ref) from phase coordinates `z` to data `y` (auto-aligned).
+A decoder description: the settings of the map from phase points `z` to data rows. It holds
+no data. [`train`](@ref) fits it from the phase points `emb.z` of a trained
+[`Embedding`](@ref) to the raw data `y` (the data `emb` was trained on, or its last
+`length(emb.z)` samples). `train` never changes `dec`.
 
-- `predict`: the rows of `y` to predict (`Int` or vector). Default `nothing`, all rows.
+- `predict`: the rows of `y` to predict (`Int` or vector). Default `nothing`: all rows
+  except the [`Seasonal`](@ref) clock rows; naming a clock row throws.
 - `correlate`: which outputs to couple, and how, as for [`Propagator`](@ref): `nothing`
   (default), a [`AbstractMultiOutput`](@ref) spec (every output), rows, or `rows => spec`.
-- `transform=nothing`: a per-variable data transform, as for [`Propagator`](@ref): a spec
-  is fitted on `y`, a fitted one (`emb.encoder.transform`) is reused as is. Returns a
-  [`TransformedDecoder`](@ref), whose predictions are reported in raw `y` units.
-- `bound=nothing`: per-variable data bounds, as for `Embedding`, fitted with `transform`.
+
+GP training: `noise::`[`AbstractNoiseModel`](@ref) (default [`ImprovedMLHGP`](@ref)`()`),
+`init_params`, `kernel`, `jitter`, `max_jitter`, `optimizer`, `autodiff`, `iterations`,
+`g_tol`, `show_trace`.
+
+The GPs are fit in the transformed units `u = f(y / s)` of `emb`'s `transform`. With a
+`transform`, `train` returns a [`TransformedDecoder`](@ref), whose predictions are in raw
+`y` units.
 
 !!! warning
     A `NaN`-contaminated `(z, y)` training pair (from `missing`/`NaN` in the input) is
@@ -20,14 +28,10 @@ Train a [`Decoder`](@ref) from phase coordinates `z` to data `y` (auto-aligned).
     group (independent vs. correlated) — a NaN confined to one group's outputs doesn't
     cost the other group any training data, mirroring [`Propagator`](@ref)'s masking.
 """
-function Decoder(
-        z::_Input,
-        y::_Target;
+function Decoder(;
         predict::Union{Nothing, _Rows} = nothing,
         correlate = nothing,
         noise::AbstractNoiseModel = ImprovedMLHGP(),
-        transform = nothing,
-        bound = nothing,
         init_params::NamedTuple = NamedTuple(),
         kernel::Kernel = Matern52Kernel(),
         jitter::Real = 1.0e-9,
@@ -38,16 +42,34 @@ function Decoder(
         g_tol::Union{Nothing, Real} = nothing,
         show_trace::Bool = false
 )
+    return Decoder(predict, correlate, noise, init_params, kernel, jitter, max_jitter,
+        optimizer, autodiff, iterations, g_tol, show_trace, nothing)
+end
+
+function train(dec::Decoder, emb::Embedding, y::_Target)
+    _check_trained(emb, "train(dec, emb, y)")
+    _check_y_length(emb, y)
+    enc = emb.encoder
+    predict = _rows_without_seasonal(dec.predict, _idxs_seasonal(enc), indim(enc), "predict")
+    return _fit_decoder(dec, emb.z, y; predict, transform = enc.transform)
+end
+
+# Fit `dec`'s settings from phase points `z` to data `y` (auto-aligned), in the units of
+# `transform` (a spec is fitted on `y` with `bound`; a fitted one is reused as is)
+function _fit_decoder(dec::Decoder, z::_Input, y::_Target; predict = dec.predict,
+        transform = nothing, bound = nothing)
     Z = _to_colmajor(z)
     Y_raw = _targets_to_colmajor(y)
     tr = _fit_transf(Y_raw, transform; bound)
     Yt = _align_yz(Z, _forward(tr, Y_raw))
     idxs_predicted = _parse_idxs(predict, axes(Yt, 1), "predict", "the rows of y")
 
-    idxs_independent, idxs_correlated, coupling = _parse_correlate(idxs_predicted, correlate, "decoder rows")
+    idxs_independent, idxs_correlated, coupling = _parse_correlate(
+        idxs_predicted, dec.correlate, "decoder rows")
+    (; noise, init_params, kernel, jitter, max_jitter, iterations, g_tol, show_trace) = dec
     fit_kw = (; init_params, kernel, jitter, max_jitter, iterations, g_tol, show_trace)
-    isnothing(optimizer) || (fit_kw = merge(fit_kw, (; optimizer)))
-    isnothing(autodiff) || (fit_kw = merge(fit_kw, (; autodiff)))
+    isnothing(dec.optimizer) || (fit_kw = merge(fit_kw, (; dec.optimizer)))
+    isnothing(dec.autodiff) || (fit_kw = merge(fit_kw, (; dec.autodiff)))
     # Masked per group (not jointly): gp_independent and gp_correlated are fit and queried
     # independently, so there's no correctness reason to force them onto identical
     # training columns — doing so would only discard usable data.
@@ -68,46 +90,33 @@ function Decoder(
         HeteroscedasticGPs._fit_gp(ColVecs(Zc), ColVecs(Yc); noise, multi = coupling,
             fit_kw...)
     end
-    decoder = Decoder(gp_independent, gp_correlated, idxs_independent, idxs_correlated)
+    predictor = Predictor(_one_lag(gp_independent), _one_lag(gp_correlated),
+        idxs_independent, idxs_correlated)
+    decoder = _with_predictor(dec, predictor)
     return tr isa NoStage ? decoder : TransformedDecoder(decoder, tr)
 end
 
-"""
-    Decoder(embedding::Embedding, y; predict=nothing, correlate=nothing, noise=ImprovedMLHGP(),
-            …) -> Decoder or TransformedDecoder
+## Deprecated data constructors ##
 
-Convenience wrapper around `Decoder(embedding.z, y; ...)`. It inherits `embedding`'s
-fitted `transform` (`embedding.encoder.transform`), so `y` is raw data, as for `Embedding`;
-passing a `transform` here throws `ArgumentError`. [`Seasonal`](@ref) clock rows are left out
-of the default `predict`; naming one throws.
-
-GP training: `noise::`[`AbstractNoiseModel`](@ref), `init_params`, `kernel`, `jitter`, `max_jitter`,
-`optimizer`, `autodiff`, `iterations`, `g_tol`, `show_trace`.
 """
-function Decoder(
-        embedding::Embedding,
-        y::_Target;
-        predict::Union{Nothing, _Rows} = nothing,
-        correlate = nothing,
-        noise::AbstractNoiseModel = ImprovedMLHGP(),
-        transform = nothing,
-        init_params::NamedTuple = NamedTuple(),
-        kernel::Kernel = Matern52Kernel(),
-        jitter::Real = 1.0e-9,
-        max_jitter::Real = 1.0e-3,
-        optimizer = nothing,
-        autodiff = nothing,
-        iterations::Int = 1_000,
-        g_tol::Union{Nothing, Real} = nothing,
-        show_trace::Bool = false
-)
+    Decoder(z, y; transform=nothing, bound=nothing, …) -> Decoder or TransformedDecoder
+    Decoder(embedding, y; …) -> Decoder or TransformedDecoder
+
+Deprecated: build a description and train it, `train(Decoder(; …), emb, y)`. The
+`(z, y)` form fits on the phase points `z` directly, with `transform`/`bound` fitted on `y`.
+"""
+function Decoder(z::_Input, y::_Target; transform = nothing, bound = nothing, kwargs...)
+    Base.depwarn(
+        "`Decoder(z, y; …)` is deprecated: use `train(Decoder(; …), emb, y)` " *
+        "with a trained Embedding `emb`.",
+        :Decoder)
+    return _fit_decoder(Decoder(; kwargs...), z, y; transform, bound)
+end
+
+function Decoder(embedding::Embedding, y::_Target; transform = nothing, kwargs...)
+    Base.depwarn("`Decoder(emb, y; …)` is deprecated: use `train(Decoder(; …), emb, y)`.",
+        :Decoder)
     _check_trained(embedding, "Decoder")
     _check_inherited_transform(transform, "Decoder")
-    _check_y_length(embedding, y)
-    gp_kw = _gp_kw(;
-        init_params, kernel, jitter, max_jitter, optimizer, autodiff, iterations, g_tol, show_trace)
-    enc = embedding.encoder
-    predict = _rows_without_seasonal(predict, _idxs_seasonal(enc), indim(enc), "predict")
-    return Decoder(embedding.z, y; predict, correlate, noise,
-        transform = embedding.encoder.transform, gp_kw...)
+    return train(Decoder(; kwargs...), embedding, y)
 end

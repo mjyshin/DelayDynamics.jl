@@ -130,8 +130,8 @@ const DD = DelayDynamics
         emb = Embedding(y, 3; transform = log, emb_kw...)
         prop_e = Propagator(emb, y; gp_kw...)
         prop_z = Propagator(emb.z, y; transform = log, gp_kw...)
-        @test prop_e isa TransformedPropagator
-        @test prop_e.transform == prop_z.transform == emb.encoder.transform
+        @test prop_e.core isa TransformedPropagator
+        @test prop_e.core.transform == prop_z.core.transform == emb.encoder.transform
         @test_throws "inherits the embedding" Propagator(emb, y; transform = log, gp_kw...)
         @test_throws "inherits the embedding" Decoder(emb, y; transform = log, gp_kw...)
 
@@ -155,7 +155,7 @@ const DD = DelayDynamics
         n = length(emb.z)
         y_al = StateSpaceSet(Y[(end - n + 1):end, :])
         prop_f = Propagator(emb.z, y_al; transform = emb.encoder.transform, gp_kw...)
-        @test prop_f.transform === emb.encoder.transform
+        @test prop_f.core.transform === emb.encoder.transform
         @test Dynamics(emb, prop_f).decoder === nothing
         @test_throws "different `transform`s" Dynamics(
             emb, Propagator(emb.z, y_al; transform = log, gp_kw...))   # refit on fewer points
@@ -164,7 +164,7 @@ const DD = DelayDynamics
         @test Dynamics(emb_l, Propagator(emb_l; gp_kw...), dec_f).decoder !== nothing
         # no transform (`NoStage`) passes through as no transform
         emb_0 = Embedding(y, 3; emb_kw...)
-        @test !(Propagator(emb_0.z, y; transform = emb_0.encoder.transform, gp_kw...) isa
+        @test !(Propagator(emb_0.z, y; transform = emb_0.encoder.transform, gp_kw...).core isa
                 TransformedPropagator)
         @test_throws "only 1 rows" Decoder(emb.z, StateSpaceSet(Y[:, 1:1]);
             transform = emb.encoder.transform, gp_kw...)

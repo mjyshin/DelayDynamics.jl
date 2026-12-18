@@ -220,8 +220,8 @@ function _fit_transf(Y::AbstractMatrix, spec; bound = nothing)
     end
     spec isa NoStage && (spec = nothing)
     _has_seasonal(spec) && throw(ArgumentError(
-        "transform: Seasonal clock rows are set in `Embedding`; `Propagator(emb, y)` and " *
-        "`Decoder(emb, y)` inherit them"))
+        "transform: Seasonal clock rows are set in `Embedding`; the parts trained on the " *
+        "`Embedding` (`train(prop, emb, y)`, `train(dec, emb, y)`) inherit them"))
     spec === nothing && bound === nothing && return _NO
     return _fit_new_transf(float.(Y), spec, bound)
 end

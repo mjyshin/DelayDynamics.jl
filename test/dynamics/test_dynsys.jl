@@ -1,5 +1,6 @@
 using DelayDynamics
-using DelayDynamics: AbstractDelaySolution, JointPropagator, DelayDynamicalSystem
+using DelayDynamics: AbstractDelaySolution, JointPropagator, ModePropagator,
+                     DelayDynamicalSystem
 using DelayDynamics.DynamicalSystemsBase.StateSpaceSets: SVector
 using Random
 using Test
@@ -30,8 +31,8 @@ using Test
         @test emb isa Embedding
         @test emb.z isa StateSpaceSet
         @test length(emb.z) > 0
-        @test prop isa JointPropagator{<:Any,
-            <:Propagator{
+        @test prop.core isa JointPropagator{<:Any,
+            <:ModePropagator{
                 <:Any, DeltaMode, DelayDynamics.DataOutput, DelayDynamics.PhaseInput}}
         @test (dyn isa Dynamics && dyn.decoder === nothing)
 

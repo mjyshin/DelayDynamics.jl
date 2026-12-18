@@ -115,7 +115,7 @@ end
         emb.z, y; mode = DeltaMode(), extend_phase = true, predict = 1:2, dt = 1,
         noise = Homoscedastic(), iterations = 5
     )
-    @test prop isa Propagator{
+    @test prop.core isa DelayDynamics.ModePropagator{
         <:Any, DeltaMode, DelayDynamics.DataOutput, <:DelayDynamics.ExtendedInput}
     dyn = Dynamics(emb, prop)
     @test (dyn.decoder === nothing &&
@@ -374,11 +374,11 @@ end
         @test idxs_predicted(dyn_p) == [2]
         @test isempty(dyn_p.decoder.predictor.idxs_correlated)
         @test P ≥ 2
-        @test dyn_p.propagator.predictor.idxs_correlated == collect(1:P)
+        @test dyn_p.propagator.core.predictor.idxs_correlated == collect(1:P)
         dyn_c = Dynamics(y, 3, 1; space = PhaseSpace(), kw..., propagator = po(),
             decoder = (; correlate = ResidualCopula(), gp...))
         @test dyn_c.decoder.predictor.idxs_correlated == [1, 2]
-        @test isempty(dyn_c.propagator.predictor.idxs_correlated)
+        @test isempty(dyn_c.propagator.core.predictor.idxs_correlated)
         dyn_d = Dynamics(y, 3, 1; kw..., predict = 1, propagator = po())
         @test idxs_predicted(dyn_d.propagator) == idxs_predicted(dyn_d) == [1]
         @test_throws "not among the decoder rows" Dynamics(
@@ -412,11 +412,9 @@ end
             :idxs_known, Symbol("kwargs...")])
         @test setdiff(kws(DD._fit_embedding, Tuple{Matrix{Float64}, Int, Int}), fixed) ==
               Set(DD._EMBEDDING_KEYS)
-        prop_kws = kws(Propagator, Tuple{typeof(emb), typeof(y)}) ∪
-                   kws(DD._fit_from_data, Tuple{DataSpace, typeof(emb.z), typeof(y)})
-        @test setdiff(prop_kws, fixed) == Set(DD._PROPAGATOR_KEYS)
-        @test setdiff(kws(Decoder, Tuple{typeof(emb), typeof(y)}), fixed) ==
-              Set(DD._DECODER_KEYS)
+        # The descriptions hold every part setting
+        @test setdiff(kws(Propagator, Tuple{}), fixed) == Set(DD._PROPAGATOR_KEYS)
+        @test setdiff(kws(Decoder, Tuple{}), fixed) == Set(DD._DECODER_KEYS)
     end
 end
 

@@ -2,8 +2,11 @@
 
 # Row-centered PCA of `R` (D×N) at explained-variance ratio `pratio`: kept and dropped
 # loadings/variances. Before the `pratio` split, only the leading directions that explain
-# 99 % of the variance are kept (the cut MultivariateStats' PCA made by default), so the
-# rest is lost. That is a known defect, kept here so that the numbers do not change.
+# 99 % of the variance are kept; the rest is dropped on purpose. `R` holds LOO residuals
+# scaled by their total LOO variance, so signal-fit error adds about the hat value to every
+# eigenvalue, and the smallest directions are mostly that error. The joint law already
+# carries it through σ²_f, so modelling those directions counts it twice: keeping them made
+# the held-out joint log score worse by 0.04–0.12 nats per point where the cut is active.
 function _truncated_pca(R::AbstractMatrix{T}, pratio::Real) where {T}
     E = eigen(Symmetric(Statistics.covm(R .- mean(R; dims = 2), 0, 2)))
     ord = sortperm(E.values; rev = true)

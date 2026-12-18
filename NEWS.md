@@ -141,6 +141,12 @@
   a one-row decoder fit summed its targets in another order. The second change is in the
   fit, so in rare cases the optimizer could reach another optimum; the checks found none. Models saved by an earlier
   version can hold single-output GPs: train them again.
+- HeteroscedasticGPs no longer depends on MultivariateStats. `ResidualPCA` computes its PCA
+  from the eigendecomposition of the residual covariance, with the same results. With
+  more outputs than kept residual points, MultivariateStats used an SVD instead, so the
+  results there can differ at rounding level.
+- The `signal` of a `HeteroscedasticGP` is an internal posterior with the fields `ρ`, `θ`,
+  `lml`, `kernel`, `X` and `y`, not a `HomoscedasticGP`.
 
 ### DiffusionMaps fits one spec
 

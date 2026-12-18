@@ -1,12 +1,14 @@
 ## Shared PCA truncation ##
 
-# Row-centered PCA of `R` (D×N) at explained-variance ratio `pratio`: kept and dropped loadings/variances
+# Row-centered PCA of `R` (D×N) at explained-variance ratio `pratio`: kept and dropped
+# loadings/variances. Before the `pratio` split, only the leading directions that explain
+# 99 % of the variance are kept (the cut MultivariateStats' PCA made by default), so the
+# rest is lost. That is a known defect, kept here so that the numbers do not change.
 function _truncated_pca(R::AbstractMatrix{T}, pratio::Real) where {T}
-    D = size(R, 1)
-    pca = MultivariateStats.fit(MultivariateStats.PCA, R .- mean(R; dims = 2);
-        mean = 0, maxoutdim = D)
-    λ = MultivariateStats.principalvars(pca)
-    W_full = MultivariateStats.projection(pca)
+    E = eigen(Symmetric(Statistics.covm(R .- mean(R; dims = 2), 0, 2)))
+    ord = sortperm(E.values; rev = true)
+    k = something(findfirst(≥(sum(E.values) * T(0.99)), cumsum(E.values[ord])), length(ord))
+    λ, W_full = E.values[ord[1:k]], E.vectors[:, ord[1:k]]
     K = something(findfirst(≥(T(pratio)), T.(cumsum(λ) ./ sum(λ))), length(λ))
     return W_full[:, 1:K], λ[1:K], W_full[:, (K + 1):end], λ[(K + 1):end]
 end

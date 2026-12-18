@@ -7,7 +7,7 @@ for one or many outputs: `HomoscedasticGP`, `HeteroscedasticGP` (`MLHGP`, `Impro
 ## Dependencies
 
 AbstractGPs, Copulas, DifferentiationInterface, Distributions, JLD2, KernelFunctions,
-LinearAlgebra, MultivariateStats, NLSolversBase, Optim, ParameterHandling, QuadGK, Random,
+LinearAlgebra, NLSolversBase, Optim, ParameterHandling, QuadGK, Random,
 SpecialFunctions, Statistics, StatsAPI, StatsBase and Zygote.
 
 ## Tests

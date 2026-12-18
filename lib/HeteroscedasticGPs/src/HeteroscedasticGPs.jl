@@ -7,7 +7,7 @@ using DifferentiationInterface: DifferentiationInterface, AutoZygote
 using Distributions: Distributions, Continuous, Multivariate, MvNormal, Normal, Sampleable,
                      logpdf, params
 using JLD2: JLD2
-using LinearAlgebra: LinearAlgebra, Diagonal, I, Symmetric, diag, norm
+using LinearAlgebra: LinearAlgebra, Diagonal, I, Symmetric, diag, eigen, norm
 using Optim: Optim, LBFGS, optimize
 using NLSolversBase: only_fg!
 using ParameterHandling: ParameterHandling, fixed, positive
@@ -19,7 +19,6 @@ using StatsBase: StatsBase, cor, mean, mean_and_var, quantile,
                  std, var
 using Zygote: Zygote
 
-import MultivariateStats    # qualified MultivariateStats.PCA in multi/fit.jl
 import StatsAPI: fit
 
 include("core.jl")              # AbstractPredictiveGP, input handling, GP primitives, LBFGS

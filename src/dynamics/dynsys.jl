@@ -722,20 +722,21 @@ function _apply_sampler!(
     return sys
 end
 
-# Owen scrambling of Sobol points needs a power-of-2 count; each point of the set is uniform,
-# so its first `n` stay unbiased
+# A power-of-2 count makes the m-point Sobol set a net (an aligned block of the sequence);
+# trajectories use its first `n` columns, which stay unbiased because each point is uniform
 _n_points(::SobolSample, n::Integer) = nextpow(2, n)
 _n_points(::SamplingAlgorithm, n::Integer) = n
 
-# Owen scrambling allocates about 1 KB per point and coordinate (pad = 32), and Sobol.jl has
+# Owen scrambling allocates up to about 1 KB per point and coordinate (pad = 32), and Sobol.jl has
 # 21201 dimensions; draws past the cap come from each trajectory's own rng, so the law stays
 # exact and only the later draws lose the point set
 const _MAX_POINT_ENTRIES = 2^18
 _max_dimension(::SamplingAlgorithm, m::Integer) = max(1, _MAX_POINT_ENTRIES ÷ m)
 _max_dimension(::SobolSample, m::Integer) = min(21201, max(1, _MAX_POINT_ENTRIES ÷ m))
 
-# A randomization left at QuasiMonteCarlo's default rng (`TaskLocalRNG` from 0.4; 0.3 used
-# `GLOBAL_RNG`, hence the compat floor) takes a seed from `rng`, so `rng` alone replays a rollout
+# A randomization left at QuasiMonteCarlo's default rng (`TaskLocalRNG`) takes a seed from
+# `rng`, so `rng` alone replays a rollout. The points depend on the QuasiMonteCarlo version
+# (0.5 changed `OwenScramble`), hence the compat floor 0.5
 function _seeded(s::Union{SamplingAlgorithm, RandomizationMethod}, rng::Random.AbstractRNG)
     hasproperty(s, :R) && return setproperties(s; R = _seeded(s.R, rng))
     hasproperty(s, :rng) && s.rng isa Random.TaskLocalRNG &&

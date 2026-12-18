@@ -3,8 +3,8 @@
 Every `.csv` here is **numeric output only** from running a reference implementation on a
 fixed synthetic dataset. They exist to give the parity tests a ground truth to check this
 package's subpackages against, independent of the paper-derivation cross-checks already in
-the source comments. The PaCMAP fixtures are in
-`test/subpkg/ManifoldApproximations/fixtures`.
+the source comments. The UMAP and PaCMAP fixtures are in
+`lib/ManifoldApproximations/test`.
 
 | prefix | manifold | kernel(s)/subpackage covered | reference(s) | test |
 |---|---|---|---|---|

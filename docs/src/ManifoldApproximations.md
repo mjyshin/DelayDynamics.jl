@@ -1,5 +1,5 @@
-# DelayDynamics.ManifoldApproximations
+# ManifoldApproximations
 
 ```@autodocs
-Modules = [DelayDynamics.ManifoldApproximations]
+Modules = [ManifoldApproximations]
 ```

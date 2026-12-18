@@ -1,5 +1,5 @@
-using DelayDynamics.ManifoldApproximations
-using DelayDynamics.ManifoldApproximations: NadarayaWatson, UMAP, fit, predict
+using ManifoldApproximations
+using ManifoldApproximations: NadarayaWatson, UMAP, fit, predict
 using LinearAlgebra
 using Random
 using Statistics

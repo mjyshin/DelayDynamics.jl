@@ -78,7 +78,7 @@ end
     # the UMAP/DiffusionMap dispatch branches in the encoder (_fit_one_reducer, and
     # predict/predict_step's non-linear out-of-sample path) actually work end-to-end.
     # Internal correctness of UMAP, PaCMAP, Consensus and DiffusionMap themselves is
-    # covered in test/subpkg/ManifoldApproximations/ and test_diffusion_maps.jl.
+    # covered in lib/ManifoldApproximations/test/ and test_diffusion_maps.jl.
     Random.seed!(13)
     n_vars3, N3 = 3, 60
     y3 = randn(N3, n_vars3)

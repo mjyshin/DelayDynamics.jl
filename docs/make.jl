@@ -1,11 +1,12 @@
 using Documenter
 using DelayDynamics
+using ManifoldApproximations
 
 DocMeta.setdocmeta!(DelayDynamics, :DocTestSetup, :(using DelayDynamics); recursive = true)
 
 makedocs(;
     modules = [DelayDynamics, DelayDynamics.DiffusionMaps,
-        DelayDynamics.HeteroscedasticGPs, DelayDynamics.ManifoldApproximations],
+        DelayDynamics.HeteroscedasticGPs, ManifoldApproximations],
     sitename = "DelayDynamics.jl",
     format = Documenter.HTML(;
         canonical = "https://mjyshin.github.io/DelayDynamics.jl",

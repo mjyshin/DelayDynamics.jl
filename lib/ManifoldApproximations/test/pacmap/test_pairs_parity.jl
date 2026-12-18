@@ -1,8 +1,8 @@
-using DelayDynamics.ManifoldApproximations
-using DelayDynamics.ManifoldApproximations: fit, predict
-using DelayDynamics.ManifoldApproximations: sample_pairs, _preprocess, PaCMAPPairs,
-                                            _sample_neighbor_pairs,
-                                            _sample_mn_pairs, _sample_fp_pairs
+using ManifoldApproximations
+using ManifoldApproximations: fit, predict
+using ManifoldApproximations: sample_pairs, _preprocess, PaCMAPPairs,
+                              _sample_neighbor_pairs,
+                              _sample_mn_pairs, _sample_fp_pairs
 using DelimitedFiles
 using Random
 using Statistics

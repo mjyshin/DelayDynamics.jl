@@ -1,8 +1,8 @@
 # ManifoldApproximations
 
 Stochastic manifold approximation and projection methods, with Procrustes consensus over
-repeated fits. It is a submodule of DelayDynamics now. It is self-contained, so that it can
-become its own package later.
+repeated fits. It is a package in the `lib/` folder of the DelayDynamics repository, which
+depends on it. It does not depend on DelayDynamics.
 
 ## Usage
 
@@ -74,23 +74,22 @@ top level.
 ## Dependencies
 
 Arpack, LinearAlgebra, NearestNeighbors, Optimisers, Random, SciMLPublic, SparseArrays,
-Statistics and StatsAPI only. Nothing
-in this folder imports from DelayDynamics or its other submodules.
+Statistics and StatsAPI only.
 
 ## Tests
 
-The tests are in `test/subpkg/ManifoldApproximations`, in the same folders as the code.
-Each method folder has its own `fixtures/` (numbers from the Python reference) and
-`support/`. Run them with `GROUP=ManifoldApproximations`. The tests import only from this
-submodule.
+The tests are in `test/`, in the same folders as the code. Each method folder has its own
+`fixtures/` (numbers from the Python reference) and `support/`. Run them from this folder
+with `julia --project -e 'using Pkg; Pkg.test()'`.
 
 ## Plan
 
-The main package's reducers use this submodule: `UMAPReducer`, `PaCMAPReducer` and
+DelayDynamics' reducers use this package: `UMAPReducer`, `PaCMAPReducer` and
 `DiffusionMapReducer` take `predict = NadarayaWatson(...)`. UMAP.jl, ConsensusMAPs and
 `SurrogateReducer` are gone. Open items:
 
 - The default `rng` of UMAP's `predict`: the reference uses a fixed seed, so its transform
   is deterministic. Ours reads `Random.default_rng()`.
-- The main package calls the internal `_nadaraya_watson` for `DiffusionMap`. Before this
-  submodule becomes its own package, make that entry point public.
+- DelayDynamics calls six internals: `_nadaraya_watson`, `_neighbor_tree`,
+  `_neighbor_query`, `_check_new_points`, `_clamp_neighbors` and `_median_knn_distance`.
+  Before this package leaves the repository, give DelayDynamics a public entry point.

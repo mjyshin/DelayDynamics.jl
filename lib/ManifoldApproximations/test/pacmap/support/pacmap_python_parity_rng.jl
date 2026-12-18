@@ -123,7 +123,7 @@ if !@isdefined(NumpyLegacyMT19937)
         end
     end
 
-    # Test seam in src/ManifoldApproximations/pacmap/pairs.jl.
+    # Test seam in src/pacmap/pairs.jl.
     function ManifoldApproximations._randint1(r::NumpyLegacyMT19937, n::Integer)
         next_bounded!(r, n) + 1
     end

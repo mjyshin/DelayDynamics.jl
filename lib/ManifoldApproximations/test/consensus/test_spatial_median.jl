@@ -1,4 +1,4 @@
-using DelayDynamics.ManifoldApproximations: align, spatial_median
+using ManifoldApproximations: align, spatial_median
 using LinearAlgebra
 using Random
 using Test

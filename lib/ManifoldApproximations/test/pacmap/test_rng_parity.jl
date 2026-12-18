@@ -1,5 +1,5 @@
-using DelayDynamics.ManifoldApproximations
-using DelayDynamics.ManifoldApproximations: fit, predict
+using ManifoldApproximations
+using ManifoldApproximations: fit, predict
 using DelimitedFiles
 using Test
 

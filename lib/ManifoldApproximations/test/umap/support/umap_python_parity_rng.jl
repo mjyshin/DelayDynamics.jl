@@ -1,9 +1,9 @@
 # Test-only port of umap-learn 0.5.12's negative-sample generator (umap/utils.py
 # `tau_rand_int`, and the per-vertex seeding in layouts.py `optimize_layout_euclidean`). It
-# plugs into the two test seams in src/ManifoldApproximations/umap/optimizer.jl, so the SGD
+# plugs into the two test seams in src/umap/optimizer.jl, so the SGD
 # can be compared with the reference's trajectory.
 
-using DelayDynamics.ManifoldApproximations
+using ManifoldApproximations
 using Random: AbstractRNG
 
 mutable struct TauRandPerVertex <: AbstractRNG

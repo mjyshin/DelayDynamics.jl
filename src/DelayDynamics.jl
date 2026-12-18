@@ -51,12 +51,12 @@ include("preproc/standardize.jl")
 include("DiffusionMaps/DiffusionMaps.jl")
 using .DiffusionMaps
 
-include("ManifoldApproximations/ManifoldApproximations.jl")
-using .ManifoldApproximations
-
-# ManifoldApproximations uses StatsAPI only and has no `indim`/`outdim`.
-indim(model::ManifoldApproximation) = size(model, 1)
-outdim(model::ManifoldApproximation) = size(model, 2)
+# The package in lib/ManifoldApproximations
+using ManifoldApproximations: ManifoldApproximations, AbstractConsensusStatistic,
+                              AbstractGradientBackend, AbstractInit, ArithmeticMean,
+                              Consensus, GeometricMedian, GivenInit, ManifoldApproximation,
+                              NadarayaWatson, PCAInit, PaCMAP, RandomInit, ReferenceInit,
+                              UMAP
 
 include("HeteroscedasticGPs/HeteroscedasticGPs.jl")
 using .HeteroscedasticGPs

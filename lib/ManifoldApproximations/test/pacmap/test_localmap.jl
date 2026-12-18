@@ -1,7 +1,7 @@
-using DelayDynamics.ManifoldApproximations
-using DelayDynamics.ManifoldApproximations: fit, predict, prepare, embed, AbstractPaCMAP,
-                                            _pacmap_grad!, _pacmap_run!, _sample_fp_nearby!,
-                                            _randint1
+using ManifoldApproximations
+using ManifoldApproximations: fit, predict, prepare, embed, AbstractPaCMAP,
+                              _pacmap_grad!, _pacmap_run!, _sample_fp_nearby!,
+                              _randint1
 using DelimitedFiles
 using LinearAlgebra: norm
 using Random

@@ -1,9 +1,9 @@
-using DelayDynamics.ManifoldApproximations
-using DelayDynamics.ManifoldApproximations: fit, predict, prepare, embed
-using DelayDynamics.ManifoldApproximations: PaCMAPPairs, GivenInit, ReferenceInit, PCAInit,
-                                            RandomInit
-using DelayDynamics.ManifoldApproximations: _pacmap_grad_transform!, _pacmap_grad!,
-                                            SerialBackend
+using ManifoldApproximations
+using ManifoldApproximations: fit, predict, prepare, embed
+using ManifoldApproximations: PaCMAPPairs, GivenInit, ReferenceInit, PCAInit,
+                              RandomInit
+using ManifoldApproximations: _pacmap_grad_transform!, _pacmap_grad!,
+                              SerialBackend
 using DelimitedFiles
 using LinearAlgebra
 using Random

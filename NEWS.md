@@ -88,7 +88,10 @@
   `EnsembleProblem` follow SciMLBase 3.
 - Seeded quasi-Monte Carlo rollouts differ from 0.1 (QuasiMonteCarlo 0.5 changed its
   Owen scrambling).
-- UMAP.jl is replaced by the `ManifoldApproximations` submodule (UMAP, PaCMAP, LocalMAP).
+- UMAP.jl is replaced by `ManifoldApproximations` (UMAP, PaCMAP, LocalMAP), a package in
+  `lib/ManifoldApproximations` of this repository. It loads alone with
+  `using ManifoldApproximations`, and `DelayDynamics.ManifoldApproximations` still names it.
   `SurrogateReducer` is removed: pass `predict = NadarayaWatson(…)` to a reducer.
+- `indim` and `outdim` of a `ManifoldApproximation` are removed: use `size(model)`.
 - Files saved with JLD2 from 0.1 that hold a `Dynamics`, `Propagator` or `Decoder` do not
   load: their types changed.

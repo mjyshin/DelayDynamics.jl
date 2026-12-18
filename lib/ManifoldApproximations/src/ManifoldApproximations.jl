@@ -61,6 +61,6 @@ export AbstractConsensusStatistic, GeometricMedian, ArithmeticMean
 @public AbstractMethod, AbstractPaCMAP, prepare, embed
 
 # `_randint1` gets one more method in
-# test/subpkg/ManifoldApproximations/pacmap/support/pacmap_python_parity_rng.jl.
+# test/pacmap/support/pacmap_python_parity_rng.jl.
 
 end  # module ManifoldApproximations

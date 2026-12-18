@@ -27,7 +27,7 @@ machine). The input data,
 Validating this package's pair-sampling logic against the reference PaCMAP package's own
 (NumPy-legacy-RNG-seeded) `random_state=` runs depends on a from-scratch, bit-exact Julia
 port of NumPy's legacy `RandomState`'s Mersenne Twister, in
-`test/subpkg/ManifoldApproximations/pacmap/support/pacmap_python_parity_rng.jl`. It lives in `test/`, not as a shipped
+`test/pacmap/support/pacmap_python_parity_rng.jl`. It lives in `test/`, not as a shipped
 `random_state=` kwarg, because the reference's approximate k-NN, randomized SVD and Adam ε
 differ from this package's, so no seed could reproduce a whole Python run; the port checks
 pair sampling only. These

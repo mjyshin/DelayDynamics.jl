@@ -3,7 +3,8 @@ using Test
 
 # Groups: `GROUP=Core` (the default) tests the DelayDynamics pipeline stage by stage;
 # `Integration` runs one concern (a transform, a numeric type, missing data) through the
-# whole pipeline; `Quality` runs Aqua and ExplicitImports; each submodule has its own group;
+# whole pipeline; `Quality` runs Aqua and ExplicitImports; each submodule has its own group
+# (ManifoldApproximations, a package in lib/, runs its own tests);
 # `All` runs every group:
 #
 #     GROUP=All julia --project -e 'using Pkg; Pkg.test()'
@@ -21,20 +22,6 @@ const GROUPS = [
         "subpkg/test_diffusion_maps.jl", "subpkg/test_diffusion_maps_analytic.jl",
         "subpkg/test_diffusion_maps_vbdm_parity.jl",
         "subpkg/test_diffusion_maps_swissroll_parity.jl"],
-    "ManifoldApproximations" => [
-        "subpkg/ManifoldApproximations/pacmap/test_fit.jl",
-        "subpkg/ManifoldApproximations/pacmap/test_predict.jl",
-        "subpkg/ManifoldApproximations/pacmap/test_rng_parity.jl",
-        "subpkg/ManifoldApproximations/pacmap/test_optimizer_parity.jl",
-        "subpkg/ManifoldApproximations/pacmap/test_pairs_parity.jl",
-        "subpkg/ManifoldApproximations/pacmap/test_localmap.jl",
-        "subpkg/ManifoldApproximations/umap/test_graph_parity.jl",
-        "subpkg/ManifoldApproximations/umap/test_sgd_parity.jl",
-        "subpkg/ManifoldApproximations/umap/test_fit.jl",
-        "subpkg/ManifoldApproximations/test_nadaraya_watson.jl",
-        "subpkg/ManifoldApproximations/consensus/test_procrustes.jl",
-        "subpkg/ManifoldApproximations/consensus/test_spatial_median.jl",
-        "subpkg/ManifoldApproximations/consensus/test_consensus.jl"],
     "Core" => [
         "encoding/test_encoder.jl", "encoding/test_train.jl", "decoding/test_decoder.jl",
         "propagation/test_propagator.jl", "propagation/test_propagator_correlate.jl",

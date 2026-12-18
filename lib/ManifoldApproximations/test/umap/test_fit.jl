@@ -1,5 +1,5 @@
-using DelayDynamics.ManifoldApproximations
-using DelayDynamics.ManifoldApproximations: UMAP, UMAPGraph, fit, predict, prepare, embed
+using ManifoldApproximations
+using ManifoldApproximations: UMAP, UMAPGraph, fit, predict, prepare, embed
 using DelimitedFiles
 using LinearAlgebra
 using Random

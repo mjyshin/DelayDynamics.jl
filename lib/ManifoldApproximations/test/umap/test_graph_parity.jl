@@ -1,5 +1,5 @@
-using DelayDynamics.ManifoldApproximations
-using DelayDynamics.ManifoldApproximations: prepare
+using ManifoldApproximations
+using ManifoldApproximations: prepare
 using DelimitedFiles
 using LinearAlgebra
 using SparseArrays

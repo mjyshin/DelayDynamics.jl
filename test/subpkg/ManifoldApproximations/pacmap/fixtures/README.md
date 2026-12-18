@@ -7,8 +7,17 @@ fixed synthetic dataset. The parity tests in the folder above use them as ground
 |---|---|---|---|---|
 | `pacmap_rng_*` | none (raw RNG streams) | the NumPy-legacy MT19937 port | `numpy.random.RandomState` 2.0.2 | `test_rng_parity.jl` |
 | `pacmap_pair_*`/`pacmap_grad_*`/`pacmap_snapshots_*`/`pacmap_lrt_*` | Swiss roll, first `N=300` rows | the PaCMAP loss/gradient kernel and weight schedule (bit-exact); the Adam trajectory (to a tolerance, see below) | `pacmap` 0.9.1 | `test_optimizer_parity.jl` |
+| `localmap_*` | the same, with the `pacmap_pair_*` pairs | LocalMAP's last-phase gradient and nearby further-pair sampler (bit-exact), its loop up to the first resampling (to a tolerance), full fits (statistics) | `pacmap` 0.9.1 | `test_localmap.jl` |
 
-No reference source is vendored here; only the numbers. The input data,
+No reference source is vendored here; only the numbers. `localmap_meta.txt` gives the
+LocalMAP settings.
+
+LocalMAP samples further pairs again inside a numba parallel region, whose worker thread has
+its own RNG state that `np.random.seed` does not reach. So `localmap_fp_nearby_ref.csv` comes
+from the reference's serial per-point sampler `sample_FP_nearby`, called in a serial loop after
+seeding, and the loop snapshots end at iteration 211, before the first resampling counts.
+The full fits use `knn_backend='faiss'` (annoy returned no neighbors on the generating
+machine). The input data,
 `swissroll_x_ref.csv`, is shared with the UMAP tests and lives in `../../fixtures`.
 
 ---

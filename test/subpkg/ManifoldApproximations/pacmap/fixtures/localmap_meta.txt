@@ -1,0 +1,5 @@
+pacmap 0.9.1, numba 0.60.0, numpy 2.0.2, NUMBA_NUM_THREADS=1
+dataset: first 300 rows of swissroll_x_ref.csv as float32 (points as rows)
+pairs: pacmap_pair_*_ref.csv; Y200: block 9 of pacmap_snapshots_ref.csv
+numba RNG seeds: draws 7, nearby FP 11 (serial loop); loop num_iters (100, 100, 11), snapshots at iterations [200, 201, 210, 211]; full fits: LocalMAP(random_state=s, knn_backend='faiss'), s = 1..5
+indices are 0-based

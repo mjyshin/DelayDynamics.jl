@@ -23,6 +23,7 @@ include("neighbors.jl")
 include("pacmap/types.jl")
 include("pacmap/preprocess.jl")
 include("pacmap/pairs.jl")
+include("pacmap/localmap.jl")
 include("pacmap/gradient.jl")
 include("pacmap/optimizer.jl")
 include("pacmap/prepare.jl")
@@ -48,7 +49,7 @@ include("consensus/consensus.jl")
 include("deprecated.jl")
 
 export ManifoldApproximation, Consensus
-export PaCMAP
+export PaCMAP, LocalMAP
 export PaCMAPPairs, PaCMAPGraph
 @public UMAPGraph
 export AbstractInit, PCAInit, RandomInit, GivenInit, ReferenceInit, SpectralInit
@@ -57,7 +58,7 @@ export sample_pairs
 export procrustes, spatial_median
 export AbstractConsensusStatistic, GeometricMedian, ArithmeticMean
 
-@public AbstractMethod, prepare, embed
+@public AbstractMethod, AbstractPaCMAP, prepare, embed
 
 # Not exported until the main package drops UMAP.jl (its `UMAP` module would clash).
 @public UMAP

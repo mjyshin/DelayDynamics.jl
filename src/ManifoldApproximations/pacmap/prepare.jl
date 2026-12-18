@@ -1,13 +1,14 @@
 ## prepare: the deterministic stages ##
 
 """
-    prepare(m::PaCMAP, X; pairs=nothing) -> PaCMAPGraph
+    prepare(m::AbstractPaCMAP, X; pairs=nothing) -> PaCMAPGraph
 
 Preprocess `X` (`D × n`), build the k-NN tree, compute σ and select the neighbor pairs, as
 the reference does before it samples. With `pairs`, skip the pair selection: compute only σ
 and the tree (for `predict`), and read the pair counts from `pairs`.
 """
-function prepare(m::PaCMAP, X::AbstractMatrix{<:Real}; pairs::Union{Nothing, PaCMAPPairs} = nothing)
+function prepare(m::AbstractPaCMAP, X::AbstractMatrix{<:Real};
+        pairs::Union{Nothing, PaCMAPPairs} = nothing)
     Xm = _as_float_matrix(X)
     isnothing(pairs) || return _prepare_given_pairs(m, Xm, pairs)
     D, n = size(Xm)
@@ -70,7 +71,7 @@ function prepare(m::PaCMAP, X::AbstractMatrix{<:Real}; pairs::Union{Nothing, PaC
 end
 
 # The `pairs=` path: σ and the tree (for `predict`) only; no pair selection.
-function _prepare_given_pairs(m::PaCMAP, Xm::Matrix{T}, pairs::PaCMAPPairs) where {T}
+function _prepare_given_pairs(m::AbstractPaCMAP, Xm::Matrix{T}, pairs::PaCMAPPairs) where {T}
     D, n = size(Xm)
     m.n_components ≤ min(100, D, n) || throw(ArgumentError(
         "n_components ($(m.n_components)) must be ≤ min(100, D, n) = $(min(100, D, n))"

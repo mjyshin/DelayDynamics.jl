@@ -27,6 +27,7 @@ const GROUPS = [
         "subpkg/ManifoldApproximations/pacmap/test_rng_parity.jl",
         "subpkg/ManifoldApproximations/pacmap/test_optimizer_parity.jl",
         "subpkg/ManifoldApproximations/pacmap/test_pairs_parity.jl",
+        "subpkg/ManifoldApproximations/pacmap/test_localmap.jl",
         "subpkg/ManifoldApproximations/umap/test_graph_parity.jl",
         "subpkg/ManifoldApproximations/umap/test_sgd_parity.jl",
         "subpkg/ManifoldApproximations/umap/test_fit.jl",

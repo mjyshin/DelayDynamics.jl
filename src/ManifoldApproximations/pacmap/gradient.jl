@@ -5,7 +5,8 @@
 # parity depends on this order; see test_optimizer_parity.jl "_pacmap_grad! at Y0".
 
 """
-    _pacmap_grad!(grad, loss, Y, pairs, w_NB, w_MN, w_FP, backend=SerialBackend()) -> nothing
+    _pacmap_grad!(grad, loss, Y, pairs, w_NB, w_MN, w_FP, backend=SerialBackend();
+                  nn_coef=nothing) -> nothing
 
 Overwrite `grad` with PaCMAP's gradient at `Y` (`n_components × n`), and `loss` with its
 `[NB, MN, FP]` components (`Float64` for any `T`; diagnostic only).
@@ -16,10 +17,14 @@ For a pair `(i,j)` with `Δ = Y[:,i] - Y[:,j]` and `d = 1 + ‖Δ‖²`:
 
 `SerialBackend()` visits neighbor, then mid-near, then further pairs, in the reference's
 pair order.
+
+With `nn_coef = c` (LocalMAP's last phase), the neighbor-pair gradient is scaled by `c/√d`,
+as the reference's `pacmap_grad_nearby_recip_sqrt`; the loss is unchanged.
 """
 function _pacmap_grad!(
         grad::Matrix{T}, loss::Vector{Float64}, Y::Matrix{T}, pairs::PaCMAPPairs,
-        w_NB::T, w_MN::T, w_FP::T, ::SerialBackend = SerialBackend()
+        w_NB::T, w_MN::T, w_FP::T, ::SerialBackend = SerialBackend();
+        nn_coef::Union{Nothing, T} = nothing
 ) where {T <: AbstractFloat}
     dim, n = size(Y)
     size(grad) == (dim, n) || throw(DimensionMismatch("grad must be $(dim)×$(n)"))
@@ -42,6 +47,7 @@ function _pacmap_grad!(
         end
         loss[1] += w_NB64 * (d_ij / (10.0 + d_ij))
         c = w_NB64 * (20.0 / (10.0 + d_ij)^2)
+        isnothing(nn_coef) || (c *= Float64(nn_coef) / sqrt(d_ij))
         for d in 1:dim
             grad[d, i] = T(Float64(grad[d, i]) + c * Float64(y_ij[d]))
             grad[d, j] = T(Float64(grad[d, j]) - c * Float64(y_ij[d]))

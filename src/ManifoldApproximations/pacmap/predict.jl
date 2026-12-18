@@ -6,7 +6,7 @@
 # mean of its neighbors' embeddings, not at `0.01 ×` its PCA projection, and the result is
 # deterministic (`rng` is not read).
 function _predict(
-        m::PaCMAP, g::PaCMAPGraph{T}, Y::Matrix{T}, X_new::AbstractMatrix{<:Real},
+        m::AbstractPaCMAP, g::PaCMAPGraph{T}, Y::Matrix{T}, X_new::AbstractMatrix{<:Real},
         ::AbstractRNG) where {T <: AbstractFloat}
     Xn = T.(X_new)
     # Replay `_preprocess` with the STORED training artifacts, in the same step order.

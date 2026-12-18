@@ -9,6 +9,7 @@ become its own package later.
 ```julia
 model = fit(PaCMAP, X; n_neighbors = 10, rng)               # one fit
 model = fit(UMAP, X; n_neighbors = 15, min_dist = 0.1, rng) # UMAP (not yet exported)
+model = fit(LocalMAP, X; low_dist_thres = 10, rng)          # LocalMAP
 model = fit(PaCMAP, X; n_neighbors = 10, n_embeddings = 5, rng)  # consensus of 5 fits
 model = fit(Consensus(PaCMAP(; n_neighbors = 10), 5), X; rng)    # the same, explicitly
 Y = predict(model)              # training embedding
@@ -40,15 +41,16 @@ init.jl                     start layout specs: SpectralInit, PCAInit, RandomIni
 backend.jl                  gradient backends
 neighbors.jl                exact k-NN (KDTree or BallTree)
 deprecated.jl               deprecated forms
-pacmap/                     PaCMAP
-  types.jl                  PaCMAP (the method), PaCMAPGraph, PaCMAPPairs
+pacmap/                     the PaCMAP family: PaCMAP and LocalMAP
+  types.jl                  AbstractPaCMAP, PaCMAP, LocalMAP, PaCMAPGraph, PaCMAPPairs
   preprocess.jl             scaling and PCA, as the reference does
   pairs.jl                  neighbor, mid-near and further-point pairs
+  localmap.jl               LocalMAP's further pairs sampled again near each point
   gradient.jl               loss and gradient kernel
   optimizer.jl              three-phase weight schedule and Adam
-  prepare.jl                prepare(::PaCMAP, X)
-  embed.jl                  initialisation, the Adam loop, embed(::PaCMAP, …)
-  fit.jl                    fit(::PaCMAP, X; pairs, snapshots)
+  prepare.jl                prepare(::AbstractPaCMAP, X)
+  embed.jl                  initialisation, the Adam loop, embed(::AbstractPaCMAP, …)
+  fit.jl                    fit(::AbstractPaCMAP, X; pairs, snapshots)
   predict.jl                new points against the frozen embedding
 umap/                       UMAP, a port of umap-learn
   types.jl                  UMAP (the method), UMAPGraph
@@ -83,6 +85,6 @@ submodule.
 
 ## Plan
 
-LocalMAP comes next, then a `Surrogate(method)` wrapper (Nadaraya–Watson predict), then the
+A `Surrogate(method)` wrapper comes next (Nadaraya–Watson predict), then the
 switch of the main package's reducers to this UMAP. Before that switch, decide the default
 `rng` of UMAP's `predict`: the reference uses a fixed seed, so its transform is deterministic.

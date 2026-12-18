@@ -52,16 +52,21 @@ end
 ## The Adam loop ##
 
 """
-    _pacmap_run!(Y, pairs, n_components, n, lr, n_iters_t, backend, snapshots)
-        -> (loss_history, snap_iters, snaps)
+    _pacmap_run!(Y, pairs, n_components, n, lr, n_iters_t, backend, snapshots;
+                 threshold=nothing, rng=nothing) -> (loss_history, snap_iters, snaps)
 
 Run the three-phase Adam loop in place on `Y` for `sum(n_iters_t)` iterations. Return the
 `3 × iters` loss history and the requested snapshots.
+
+With a LocalMAP `threshold`, each iteration after `n_iters_t[1] + n_iters_t[2]` uses the
+scaled neighbor gradient, and every 10th one then samples the further pairs again from `rng`,
+in place on `pairs.fp`, as the reference's `localmap`.
 """
 function _pacmap_run!(
         Y::Matrix{T}, pairs::PaCMAPPairs, n_components::Int, n::Int, lr::Real,
         n_iters_t::NTuple{3, Int}, backend::AbstractGradientBackend,
-        snapshots::Union{Nothing, AbstractVector{Int}}
+        snapshots::Union{Nothing, AbstractVector{Int}};
+        threshold::Union{Nothing, Real} = nothing, rng = nothing
 ) where {T <: AbstractFloat}
     total_iters = sum(n_iters_t)
     state = _adam_state(Y, T(lr))
@@ -77,12 +82,23 @@ function _pacmap_run!(
         snap_pos += 1
     end
 
+    # LocalMAP: the reference passes `low_dist_thres` and `low_dist_thres / 2` as Float32;
+    # widened for T = Float64, as the phase weights.
+    adjust_from = n_iters_t[1] + n_iters_t[2]
+    thres = isnothing(threshold) ? nothing : T(Float32(threshold))
+    nn_coef = isnothing(threshold) ? nothing : T(Float32(threshold / 2))
+
     for itr in 0:(total_iters - 1)
         # Float32 weights, as the reference; widened for T = Float64.
         w_NB, w_MN, w_FP = T.(_phase_weights(itr, n_iters_t))
-        _pacmap_grad!(grad, loss_step, Y, pairs, w_NB, w_MN, w_FP, backend)
+        adjust = !isnothing(thres) && itr > adjust_from
+        _pacmap_grad!(grad, loss_step, Y, pairs, w_NB, w_MN, w_FP, backend;
+            nn_coef = adjust ? nn_coef : nothing)
         loss_history[:, itr + 1] .= loss_step
         state = _adam_step!(Y, grad, state, itr + 1)
+        if adjust && itr % 10 == 0
+            _resample_fp_nearby!(pairs.fp, pairs.neighbors, Y, thres, rng)
+        end
         if snap_pos ≤ length(snap_iters_r) && snap_iters_r[snap_pos] == itr + 1
             push!(snaps, copy(Y))
             snap_pos += 1
@@ -95,14 +111,18 @@ end
 ## embed: the random stages ##
 
 """
-    embed(m::PaCMAP, g::PaCMAPGraph, rng; snapshots=nothing) -> (Y, diagnostics)
+    embed(m::AbstractPaCMAP, g::PaCMAPGraph, rng; snapshots=nothing) -> (Y, diagnostics)
 
 Sample the mid-near and further pairs from `rng` (unless `g` holds fixed pairs), initialize
-`Y` and run the three-phase Adam loop. The diagnostics are `pairs` (the
-[`PaCMAPPairs`](@ref) that were optimized), `loss` (`3 × sum(num_iters)`, NB/MN/FP per
-iteration, `Float64`), `snapshot_iters` and `snapshots`.
+`Y` and run the three-phase Adam loop (with [`LocalMAP`](@ref)'s adjustment for a
+`LocalMAP`). The diagnostics are `pairs` (the [`PaCMAPPairs`](@ref) that were optimized),
+`loss` (`3 × sum(num_iters)`, NB/MN/FP per iteration, `Float64`), `snapshot_iters` and
+`snapshots`.
+
+For a `LocalMAP`, `pairs` are those of the last iteration, so passing them back as `pairs`
+does not reproduce the fit; `g.pairs` is not changed.
 """
-function embed(m::PaCMAP, g::PaCMAPGraph, rng::AbstractRNG;
+function embed(m::AbstractPaCMAP, g::PaCMAPGraph, rng::AbstractRNG;
         snapshots::Union{Nothing, AbstractVector{Int}} = nothing)
     pairs = if isnothing(g.pairs)
         mn = _sample_mn_pairs(g.Xp, g.n_MN, rng)
@@ -111,9 +131,14 @@ function embed(m::PaCMAP, g::PaCMAPGraph, rng::AbstractRNG;
     else
         g.pairs
     end
+    threshold = _local_threshold(m)
+    if !isnothing(threshold) && pairs === g.pairs
+        pairs = PaCMAPPairs(pairs.neighbors, pairs.mn, copy(pairs.fp), pairs.n)
+    end
     Y = _init_embedding(m.init, g.Xp, g.basis, m.n_components, rng)
     loss, snapshot_iters, snaps = _pacmap_run!(
-        Y, pairs, m.n_components, g.n, m.lr, m.num_iters, m.backend, snapshots
+        Y, pairs, m.n_components, g.n, m.lr, m.num_iters, m.backend, snapshots;
+        threshold, rng
     )
     return Y, (; pairs, loss, snapshot_iters, snapshots = snaps)
 end

@@ -89,7 +89,7 @@ end
 
 Neighbor-only gradient for [`predict`](@ref): optimize `Y_new` against the frozen
 `Y_train`, with `neighbors_new` (`k × n_new`) indexing into `Y_train`. Equal to
-[`_pacmap_grad!`](@ref)'s neighbor term on `hcat(Y_train, Y_new)`, but `O(n_new·k)` per
+`_pacmap_grad!`'s neighbor term on `hcat(Y_train, Y_new)`, but `O(n_new·k)` per
 call. `loss` (length 1) is overwritten with the total neighbor loss.
 """
 function _pacmap_grad_transform!(

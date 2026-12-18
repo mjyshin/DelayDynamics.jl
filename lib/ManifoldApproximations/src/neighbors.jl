@@ -47,7 +47,7 @@ end
     _knn_query(tree, X, X_new, k) -> (idx, dist)
 
 The `k` nearest training points (columns of `X`, indexed by `tree`) of each column of
-`X_new`, as `k × m` matrices sorted by distance, with distances as in [`_knn_with_self`](@ref).
+`X_new`, as `k × m` matrices sorted by distance, with distances as in `_knn_with_self`.
 """
 function _knn_query(tree, X::Matrix{T}, X_new::Matrix{T}, k::Int) where {T <: AbstractFloat}
     m = size(X_new, 2)

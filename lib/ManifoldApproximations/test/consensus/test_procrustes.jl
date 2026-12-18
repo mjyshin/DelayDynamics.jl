@@ -195,14 +195,13 @@ const _OCTAVE_Z_2 = permutedims([2.641520187702214 -3.307953261803222
         @test obj(ρ) < obj(ones(length(A)))
     end
 
-    @testset "_ten_berge_scale rejects a genuinely divergent ensemble" begin
-        # One configuration exactly anti-correlated with the rest: guarantees Φ's leading
-        # eigenvector is not one-signed, breaking the "joint positive scale exists" premise —
-        # this must raise, not silently hand back a sign-flipped/nonsensical scale.
+    @testset "_ten_berge_scale finds no scale for a divergent ensemble" begin
+        # One configuration exactly anti-correlated with the rest: Φ's leading eigenvector
+        # is not one-signed, so no joint positive scale exists.
         Random.seed!(4)
         base = randn(3, 15)
         A = [base, base, base, -base]
-        @test_throws ArgumentError _ten_berge_scale(A)
+        @test _ten_berge_scale(A) === nothing
     end
 
     @testset "degenerate inputs" begin
@@ -217,15 +216,9 @@ const _OCTAVE_Z_2 = permutedims([2.641520187702214 -3.307953261803222
         @test all(iszero, stability)
     end
 
-    @testset "_ten_berge_scale rejects a zero-norm configuration distinctly from a genuinely divergent one" begin
-        # A regression test for a real bug found by re-audit: one embedding collapsed to a
-        # single point (zero norm after alignment/centering) makes Φ's cosine similarities
-        # 0/0 = NaN. Before this fix, that NaN reached `eigen`, which throws `ArgumentError`
-        # too — the SAME exception type `procrustes`'s L≥3 loop's transient-guard `catch`
-        # swallows — so a genuinely collapsed ensemble member was silently (mis)reported as
-        # "not a sign the ensemble itself is irreconcilable" and papered over with ρ=1. This
-        # must now throw `DomainError`, not `ArgumentError`, specifically so it CANNOT be
-        # caught by that transient-fallback catch block (see procrustes.jl's own comments).
+    @testset "a zero-norm configuration throws, and procrustes does not skip it" begin
+        # One embedding collapsed to a point makes Φ's cosines 0/0. That must throw a
+        # `DomainError`, not count as the transient "no joint positive scale" case.
         Random.seed!(8)
         base = randn(3, 15)
         A = [align(base .+ 0.05 .* randn(3, 15), base) for _ in 1:2]

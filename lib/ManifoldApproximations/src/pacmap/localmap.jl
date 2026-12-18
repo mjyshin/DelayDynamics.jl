@@ -39,7 +39,7 @@ end
     _resample_fp_nearby!(fp, neighbors, Y, threshold, rng) -> fp
 
 The reference's `sample_FP_pair_nearby`: sample each point's further pairs again with
-[`_sample_fp_nearby!`](@ref), in place on the `n_FP × n` matrix `fp`.
+`_sample_fp_nearby!`, in place on the `n_FP × n` matrix `fp`.
 """
 function _resample_fp_nearby!(fp::Matrix{Int32}, neighbors::Matrix{Int32}, Y::Matrix{T},
         threshold::T, rng) where {T}

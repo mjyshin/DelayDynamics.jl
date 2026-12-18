@@ -128,13 +128,7 @@ does not reproduce the fit; `g.pairs` is not changed.
 """
 function embed(m::AbstractPaCMAP, g::PaCMAPGraph, rng::AbstractRNG;
         snapshots::Union{Nothing, AbstractVector{Int}} = nothing)
-    pairs = if isnothing(g.pairs)
-        mn = _sample_mn_pairs(g.Xp, g.n_MN, rng)
-        fp = _sample_fp_pairs(g.neighbors, g.n_FP, rng)
-        PaCMAPPairs(g.neighbors, mn, fp, g.n)
-    else
-        g.pairs
-    end
+    pairs = isnothing(g.pairs) ? _draw_pairs(g, rng) : g.pairs
     pairs === g.pairs && (pairs = _own_pairs(m, pairs))
     Y = _init_embedding(m.init, g.Xp, g.preprocess, m.n_components, rng)
     loss, snapshot_iters, snaps = _pacmap_run!(m, Y, pairs, snapshots, rng)

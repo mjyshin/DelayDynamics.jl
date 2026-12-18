@@ -127,6 +127,10 @@ using Test
             X32;
             pairs = model1.diagnostics[1].pairs)
         @test model2.diagnostics[1].pairs === model1.diagnostics[1].pairs
+        # sample_pairs draws the pairs of a fit; with PCAInit the fit on them is the same
+        m = PaCMAP(; num_iters = (20, 20, 20))
+        p = sample_pairs(m, X32; rng = MersenneTwister(2))
+        @test fit(m, X32; pairs = p).Y == fit(m, X32; rng = MersenneTwister(2)).Y
     end
 
     @testset "loss: NB/FP finite throughout, MN goes to exactly 0 once w_MN hits 0 (phase 3)" begin

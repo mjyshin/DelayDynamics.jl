@@ -176,12 +176,26 @@ end
 ## Assembly ##
 
 """
-    sample_pairs(X, n_neighbors, n_MN, n_FP; rng=Random.default_rng()) -> PaCMAPPairs
+    sample_pairs(m::AbstractPaCMAP, X; rng=Random.default_rng()) -> PaCMAPPairs
 
-Build the neighbor, mid-near and further-point graph for preprocessed `X` (`D × n`), with
-`rng` for the mid-near and further-point draws. Reuse the result through `fit(...; pairs=)`.
+The neighbor, mid-near and further pairs that a fit of `m` on `X` (`D × n`) optimizes, with
+`rng` for the mid-near and further draws. `fit(m, X; pairs, rng)` then reuses them: with
+[`PCAInit`](@ref), it equals `fit(m, X; rng)` for the same `rng` state.
 """
-function sample_pairs(
+function sample_pairs(m::AbstractPaCMAP, X::AbstractMatrix{<:Real};
+        rng::AbstractRNG = Random.default_rng())
+    return _draw_pairs(prepare(m, X), rng)
+end
+
+# The mid-near and further pairs of a prepared graph, drawn from `rng`
+function _draw_pairs(g::PaCMAPGraph, rng::AbstractRNG)
+    mn = _sample_mn_pairs(g.Xp, g.n_MN, rng)
+    fp = _sample_fp_pairs(g.neighbors, g.n_FP, rng)
+    return PaCMAPPairs(g.neighbors, mn, fp, g.n)
+end
+
+# The pair graph of already preprocessed `X`, for the pair-parity tests
+function _sample_pairs(
         X::AbstractMatrix{T}, n_neighbors::Int, n_MN::Int, n_FP::Int;
         rng::AbstractRNG = Random.default_rng()
 ) where {T <: AbstractFloat}

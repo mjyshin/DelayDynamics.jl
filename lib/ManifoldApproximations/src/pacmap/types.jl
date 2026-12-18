@@ -5,7 +5,7 @@
 
 Neighbor, mid-near and further pairs as `k × n` `Int32` arrays of 1-based indices: column `i`
 holds point `i`'s partners. Column-major order matches the reference's pair order, which
-[`_pacmap_grad!`](@ref) needs for bit-exact parity. Pass as `fit(PaCMAP(), X; pairs=)` to
+`_pacmap_grad!` needs for bit-exact parity. Pass as `fit(PaCMAP(), X; pairs=)` to
 skip pair sampling.
 
 # Fields
@@ -175,8 +175,6 @@ function Base.show(io::IO, m::LocalMAP)
     print(io, "LocalMAP(n_components=", m.n_components, ", n_neighbors=", m.n_neighbors,
         ", low_dist_thres=", m.low_dist_thres, ")")
 end
-
-# The last-phase adjustment: `nothing` for PaCMAP, the distance threshold for LocalMAP.
 
 ## The prepared graph ##
 

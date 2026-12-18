@@ -1,6 +1,6 @@
 using ManifoldApproximations
 using ManifoldApproximations: fit, predict
-using ManifoldApproximations: sample_pairs, _preprocess, PaCMAPPairs,
+using ManifoldApproximations: _sample_pairs, _preprocess, PaCMAPPairs,
                               _sample_neighbor_pairs,
                               _sample_mn_pairs, _sample_fp_pairs
 using DelimitedFiles
@@ -21,10 +21,10 @@ include(joinpath(@__DIR__, "support", "pacmap_python_parity_rng.jl"))
     N = 300
     X = permutedims(Float32.(X_full[1:N, :]))    # 3×300
 
-    @testset "sample_pairs — shapes and basic invariants" begin
+    @testset "_sample_pairs — shapes and basic invariants" begin
         Xp, _ = _preprocess(X, true, 2)
         Random.seed!(20260525)
-        pairs = sample_pairs(Xp, 10, 5, 20)
+        pairs = _sample_pairs(Xp, 10, 5, 20)
 
         @test size(pairs.neighbors) == (10, N)
         @test size(pairs.mn) == (5, N)
@@ -71,15 +71,15 @@ include(joinpath(@__DIR__, "support", "pacmap_python_parity_rng.jl"))
         @test fp == fp_ref
     end
 
-    @testset "sample_pairs — rejects too-small n for n_MN" begin
+    @testset "_sample_pairs — rejects too-small n for n_MN" begin
         tiny = randn(Float32, 3, 8)    # n=8 < n_MN(5)+6=11
-        @test_throws ArgumentError sample_pairs(tiny, 3, 5, 2)
+        @test_throws ArgumentError _sample_pairs(tiny, 3, 5, 2)
     end
 
     @testset "neighbor-pair overlap vs. reference (one-sided: Julia is exact, reference is approximate)" begin
         Xp, _ = _preprocess(X, true, 2)
         Random.seed!(1)
-        pairs = sample_pairs(Xp, 10, 5, 20)
+        pairs = _sample_pairs(Xp, 10, 5, 20)
 
         py_nbrs = Int.(readdlm(joinpath(_FIXDIR, "pacmap_pair_neighbors_ref.csv"), comma, Int))
         overlaps = Float64[]

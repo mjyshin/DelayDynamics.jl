@@ -35,7 +35,7 @@ Classical two-configuration orthogonal Procrustes solution *with scale*: the ort
 `R` and scalar `s ≥ 0` minimising `‖X_tgt - s·R·X_src‖_F` (Schönemann & Carroll 1970;
 Gower 1975 eq. 13). Both `X_src` and `X_tgt` must already be centered.
 
-`R` is the unconstrained solution (reflection permitted, see [`align`](@ref)). `s` is the
+`R` is the unconstrained solution (reflection permitted, see `align`). `s` is the
 sum of the singular values of `X_tgt·X_src'`, normalised by ‖X_src‖_F² (a standard
 regression-through-the-origin scale, Gower 1975 eq. 12/(7.7)). This is the piece the
 naïve rotation-only fit is missing: fitting *only* a rotation between two independently
@@ -52,7 +52,7 @@ function _rotation_and_scale(X_src::AbstractMatrix{T}, X_tgt::AbstractMatrix{T})
 end
 
 """
-    _ten_berge_scale(A) -> Vector
+    _ten_berge_scale(A) -> Union{Vector, Nothing}
 
 Closed-form joint scaling step for ≥2 already-rotated configurations `A` (Ten Berge 1977;
 cited as the standard modification to Gower's original iterative scale estimate by
@@ -69,23 +69,11 @@ the Courant–Fischer theorem the maximiser of `w'Φw` subject to `‖w‖² = C
 √C · ϕ`, `ϕ` the eigenvector of `Φ`'s largest eigenvalue — giving `ρᵢ = √C·ϕᵢ/‖Aᵢ‖`,
 exactly Goodall's eq. 8.4.
 
-Flipping `ϕ`'s overall sign (it is only defined up to sign) so that `Σᵢϕᵢ > 0` recovers
-`ρᵢ > 0` for every `i` whenever the configurations are all reasonably mutually aligned —
-guaranteed by Perron–Frobenius once every pairwise cosine similarity in `Φ` is positive,
-which is the expected state of affairs here since `A` always arrives freshly rotated onto
-a common reference (see [`procrustes`](@ref)). If some pair is so dissimilar that a
-negative `ρᵢ` results anyway, that configuration cannot be reconciled with the rest by a
-rotation and a *positive* scale — a genuinely degenerate ensemble, not something to paper
-over — so this throws (`ArgumentError`) rather than silently returning a sign-flipping
-"scale". `procrustes`'s outer GPA loop specifically catches (and treats as transient) only
-this `ArgumentError`.
-
-A *different*, non-transient degeneracy is caught separately, before `Φ` is even built: any
-`Aᵢ` with zero Frobenius norm (a configuration that collapsed to a single point after
-alignment — cosine similarity against it is undefined, `0/0`) throws a distinct
-`DomainError`, deliberately NOT an `ArgumentError`, so `procrustes`'s transient-fallback catch
-does not (and must not) swallow it — a collapsed configuration will not resolve itself by
-skipping one rescale round the way a genuine "no positive scale yet" transient can.
+`ϕ` is defined up to sign; the sign with `Σᵢϕᵢ > 0` gives `ρᵢ > 0` for every `i` when every
+pairwise cosine in `Φ` is positive (Perron–Frobenius), the usual case after alignment. If a
+`ρᵢ` is still not positive, no rotation and positive scale reconcile that configuration with
+the rest, and this returns `nothing`. A configuration with zero norm (collapsed to one point)
+throws a `DomainError`: that degeneracy does not resolve in later iterations.
 """
 function _ten_berge_scale(A::AbstractVector{<:AbstractMatrix{T}}) where {T <: Real}
     L = length(A)
@@ -93,22 +81,12 @@ function _ten_berge_scale(A::AbstractVector{<:AbstractMatrix{T}}) where {T <: Re
     nrm = norm.(v)
     all(>(0), nrm) || throw(DomainError(
         nrm, "configuration $(findfirst(iszero, nrm)) of $L has zero norm (collapsed to a " *
-             "single point after alignment) — cosine similarity against it is undefined. " *
-             "This is a genuine degeneracy in the input ensemble (e.g. one fit collapsed " *
-             "entirely), not the transient 'no joint positive scale' case this function also " *
-             "guards against below; it will not resolve by skipping a rescale round, and " *
-             "`procrustes` deliberately does not catch this error type."
-    ))
+             "single point after alignment); the ensemble has a degenerate member"))
     Φ = Symmetric([dot(v[i], v[j]) / (nrm[i] * nrm[j]) for i in 1:L, j in 1:L])
     ef = eigen(Φ)
     ϕ = ef.vectors[:, end]           # LAPACK `eigen` on a Symmetric returns ascending order
     sum(ϕ) < 0 && (ϕ = -ϕ)           # eigenvector sign is arbitrary; pick the branch with ρᵢ > 0
-    all(>(0), ϕ) || throw(ArgumentError(
-        "Ten Berge scaling failed: configurations are too mutually dissimilar for a joint " *
-        "positive scale (some component of the leading eigenvector of the correlation " *
-        "matrix is non-positive). This indicates a genuinely divergent embedding, not a " *
-        "numerical edge case — inspect the inputs rather than rerunning."
-    ))
+    all(>(0), ϕ) || return nothing    # no joint positive scale
     C = sum(abs2, nrm)
     return sqrt(C) .* ϕ ./ nrm
 end
@@ -121,14 +99,14 @@ by Goodall 1991 §8) of a collection `X` of equal-shape embeddings. Each `X[i]` 
 centered; all are placed on one shared scale via a single global factor λ (Gower 1975
 "Computation", so `Σᵢ tr((λXᵢ)(λXᵢ)') = length(X)`) that preserves their *relative*
 spread. The rotation and scale of every embedding are then estimated *jointly*: rotating
-each embedding onto the running consensus (reflection permitted, see [`align`](@ref)),
-rescaling all embeddings simultaneously via the exact [`_ten_berge_scale`](@ref) closed
+each embedding onto the running consensus (reflection permitted, see `align`),
+rescaling all embeddings simultaneously via the exact `_ten_berge_scale` closed
 form, and recomputing the consensus, to convergence.
 
 For exactly two embeddings this constrained joint estimate coincides with the classical
 (unconstrained, one-fixed) two-set Procrustes fit (Gower 1975 p. 44: "with two groups...
 the iterative form of computation... is unnecessary"), so `length(X) == 2` is solved
-directly via [`_rotation_and_scale`](@ref) — no iteration, and bit-for-bit agreement with
+directly via `_rotation_and_scale` — no iteration, and bit-for-bit agreement with
 scipy's `scipy.spatial.procrustes` and MATLAB's `procrustes` (verified in
 `test_procrustes.jl`). `length(X) >= 3` uses the iterative scheme above.
 
@@ -138,7 +116,7 @@ scipy's `scipy.spatial.procrustes` and MATLAB's `procrustes` (verified in
   "mirrored solution" case (Fletcher et al. 2009), so this metric is reserved for
   protecting against fits whose *residual*, not just orientation, disagrees with the rest.
 - `statistic = ArithmeticMean()`: arithmetic mean throughout — breakdown point 0, but exactly
-  the criterion the [`_ten_berge_scale`](@ref) closed form is derived to minimise.
+  the criterion the `_ten_berge_scale` closed form is derived to minimise.
 
 `tol` bounds the Frobenius norm of the last consensus step in the unit-scaled frame
 (`Σᵢ tr(XᵢXᵢ') = length(X)`). `Float16`/`Float32` input (`UMAP.fit` returns `Float32`) is
@@ -203,23 +181,17 @@ function procrustes(
     warned_fallback = false
     for _ in 1:iterations
         A = [align(Xλ[i], Y) for i in 1:L]
-        # A collapsed configuration throws `DomainError` and propagates. No joint positive scale
-        # (`ArgumentError`) is transient in early iterations (it recovered within 1–2 rounds in
-        # every swept PaCMAP/UMAP ensemble), so skip the rescale this round only. Direct use still
-        # throws; see test_procrustes.jl "_ten_berge_scale rejects a genuinely divergent ensemble".
-        ρ = try
-            _ten_berge_scale(A)
-        catch e
-            e isa ArgumentError || rethrow()
-            if !warned_fallback
-                @warn "_ten_berge_scale found no joint positive scale on an early outer " *
-                      "GPA iteration — falling back to no rescaling for this round and " *
-                      "continuing. Expected to resolve within a few iterations; see " *
-                      "`procrustes`'s source comments for why this is not treated as a sign " *
-                      "the ensemble itself is irreconcilable."
-                warned_fallback = true
-            end
-            ones(T, L)
+        # A collapsed configuration throws `DomainError`. No joint positive scale is
+        # transient in early iterations (it recovered within 1–2 rounds in every swept
+        # PaCMAP/UMAP ensemble), so skip the rescale this round only.
+        ρ = _ten_berge_scale(A)
+        if isnothing(ρ)
+            warned_fallback ||
+                @warn "No joint positive scale on an early GPA iteration; " *
+                      "this round skips the rescale. This is expected to resolve within a few " *
+                      "iterations."
+            warned_fallback = true
+            ρ = ones(T, L)
         end
         A = [ρ[i] .* A[i] for i in eachindex(A)]
         # Warm start from the current Y: O(1) inner Weiszfeld steps once Y settles

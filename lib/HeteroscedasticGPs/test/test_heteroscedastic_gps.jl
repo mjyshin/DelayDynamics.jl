@@ -306,3 +306,28 @@ end
     @test ext._spec_from_params((kind = :improved_mlhgp, v = 1, loo_correct = true)).l_min ==
           0
 end
+
+# The prediction-time guards stay on purpose: each one can fire. Float32 data
+# with almost no noise: near the data the predictive variance kxx − ‖U⁻ᵀk‖² + ϵ² loses all
+# its digits to cancellation and can round below 0, and a joint draw at close points can fail
+# its Cholesky factorization.
+@testset "prediction guards: Float32, near-noise-free data" begin
+    rng = Xoshiro(1)
+    x = Float32.(sort(rand(rng, 100)) .* 4)
+    spec = Homoscedastic(; init_params = (ϵ = 1.0f-3,), iterations = 200)
+    gp = fit(Independent(; noise = spec), x, sin.(x))
+    fx = gp(x)
+    # G1/G2: the floor keeps every variance ≥ 0 (raw values can be negative here)
+    @test all(≥(0), var(fx)) && all(≥(0), last(mean_and_var(fx)))
+    @test all(d -> all(isfinite, var(d)), marginals(fx))
+    # G3: the jitter retry draws at duplicated query points
+    @test all(isfinite, rand(rng, gp(repeat(x[1:20], 3))))
+    # G4: ResidualPCA point laws on near-collinear Float32 outputs
+    X = 2 .* rand(rng, Float32, 2, 150) .- 1
+    f = sin.(2X[1, :])
+    e = 0.05f0 .* randn(rng, Float32, 150)
+    Y = permutedims(hcat(f .+ e, 2 .* f .+ 2 .* e .+ 1.0f-4 .* randn(rng, Float32, 150), -f .-
+                                                                                         e))
+    g = fit(ResidualPCA(; noise = spec), ColVecs(X), ColVecs(Y))
+    @test all(d -> all(isfinite, cov(d)), marginals(g(ColVecs(X[:, 1:30]))))
+end

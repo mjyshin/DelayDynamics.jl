@@ -99,7 +99,7 @@ end
 
 ## Multi-output save_gp ##
 #
-# Each component model goes through single/io.jl's `_save_model` under its own prefix:
+# Each component model goes through `_save_model` (above) under its own prefix:
 # "m$(d)_" for output `d` of the base, "pc$(k)_" for a ResidualPCAGP's PC model `k`.
 
 function _save_base(f, gp::IndependentMOGP)

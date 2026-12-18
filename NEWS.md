@@ -142,9 +142,10 @@
   fit, so in rare cases the optimizer could reach another optimum; the checks found none. Models saved by an earlier
   version can hold single-output GPs: train them again.
 - HeteroscedasticGPs no longer depends on MultivariateStats. `ResidualPCA` computes its PCA
-  from the eigendecomposition of the residual covariance, with the same results. With
-  more outputs than kept residual points, MultivariateStats used an SVD instead, so the
-  results there can differ at rounding level.
+  from the eigendecomposition of the residual covariance, with the same results. With at
+  least as many outputs as kept residual points, MultivariateStats used an SVD instead.
+  There, the results can differ at rounding level, and a loading can change sign: draws
+  from a fixed seed then differ, but their distribution is the same.
 - The `signal` of a `HeteroscedasticGP` is an internal posterior with the fields `ρ`, `θ`,
   `lml`, `kernel`, `X` and `y`, not a `HomoscedasticGP`.
 - `save_gp` and `load_gp` are in a JLD2 package extension: load JLD2 (`using JLD2`) to use

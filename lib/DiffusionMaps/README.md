@@ -19,14 +19,14 @@ pkg> add https://github.com/mjyshin/DelayDynamics.jl:lib/DiffusionMaps
 ```julia
 using DiffusionMaps, Random
 
-# A noisy helix in 3-D, one point per column
+# A noisy Swiss roll in 3-D, one point per column
 rng = Xoshiro(1)
-s = 4π .* rand(rng, 500)
-X = vcat(cos.(s)', sin.(s)', 0.2 .* s') .+ 0.02 .* randn(rng, 3, 500)
+s = 1.5π .* (1 .+ 2 .* rand(rng, 600))
+X = vcat((s .* cos.(s))', 20 .* rand(rng, 1, 600), (s .* sin.(s))') .+ 0.1 .* randn(rng, 3, 600)
 
-model = fit(DiffusionMap(; n_components = 2), X[:, 1:400])
-Φ = predict(model)                      # diffusion coordinates, 2 × 400
-Φ_new = predict(model, X[:, 401:end])   # the Nyström extension to new points
+model = fit(DiffusionMap(; n_components = 2), X[:, 1:500])
+Φ = predict(model)                      # diffusion coordinates, 2 × 500
+Φ_new = predict(model, X[:, 501:end])   # the Nyström extension to new points
 eigvals(model)
 ```
 

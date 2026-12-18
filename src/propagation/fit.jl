@@ -117,7 +117,7 @@ GP training: `noise::`[`AbstractNoiseModel`](@ref) (default [`ImprovedMLHGP`](@r
 
 The GPs are fit in the transformed units `u = f(y / s)` of `emb`'s `transform`, and a
 trained data propagator predicts in those units: its `y` history is in `u` too. A rollout of
-the whole model ([`Dynamics`](@ref)) takes and returns raw `y`. A phase propagator fits no
+the whole model ([`DelayMap`](@ref)) takes and returns raw `y`. A phase propagator fits no
 GP for the Seasonal clock coordinates: they are known.
 
 !!! warning

@@ -297,8 +297,8 @@ using Test
             @test idxs_extended(prop) === nothing
             @test size(prop)[1] == outdim(emb_raw.encoder)
 
-            dyn = Dynamics(emb_raw, prop)
-            @test (dyn isa Dynamics && dyn.decoder === nothing)
+            dyn = DelayMap(emb_raw, prop)
+            @test (dyn isa DelayMap && dyn.decoder === nothing)
         end
     end
 

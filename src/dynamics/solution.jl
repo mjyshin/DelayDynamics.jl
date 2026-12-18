@@ -113,6 +113,13 @@ plot(sol, :y)       # median, quantile ribbons, samples (needs Plots.jl)
 writes, so a rollout pays for no per-trajectory containers. With
 `trajectory(…; save_predictive = true)`, the bands of `y` (`median`, `quantile`, `wis`,
 `plot`) come from the saved predictives and need fewer trajectories; see [`trajectory`](@ref).
+
+These statistics are the model's forecast moments and quantiles in raw `y` units, at every
+horizon; a one-step forecast is the solve of `DiscreteProblem(rule, y0, 1)`. Under the
+default randomized quasi-Monte Carlo `sampler`, `mean` and `var` are unbiased estimates,
+usually with a lower variance than independent draws give. A draw outside the transform's
+image is `NaN` and makes `mean` `NaN`; a `bound` on [`Embedding`](@ref) avoids it.
+`quantile` needs no moment estimate.
 """
 struct EnsembleDelaySolution{T, D, P, R, Ay, Az, Pr} <: AbstractDelaySolution
     u::_Trajectories{T, D, P, R, Ay, Az}

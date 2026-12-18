@@ -5,6 +5,7 @@ using Random
 using Statistics
 using Test
 using Logging
+include("../helpers.jl")
 const DD = DelayDynamics
 
 @testset "point-distribution cache" begin
@@ -42,9 +43,9 @@ const DD = DelayDynamics
         y = StateSpaceSet(hcat(sin.(t), cos.(t), sin.(2t)) .+ 0.05 .* randn(rng, 120, 3))
         gp = (; noise = Homoscedastic(), iterations = 5)
         kw = (; embedding = (; reduce_phase = PCAReducer(pratio = 0.99)))
-        dyn_data = Dynamics(y, 3, 1; kw...,                                             # Joint propagator
+        dyn_data = fit_map(y, 3, 1; kw...,                                             # Joint propagator
             propagator = (; dt = [1, 2], correlate = ResidualCopula(), gp...))
-        dyn_phase = Dynamics(y, 3, 1; space = PhaseSpace(), kw...,
+        dyn_phase = fit_map(y, 3, 1; space = PhaseSpace(), kw...,
             propagator = (; dt = [1, 2], gp...), decoder = (;
                 gp...))
         y0 = y[(end - 10):end]

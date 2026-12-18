@@ -33,12 +33,12 @@ the ones already built.
 `ic` is the per-trajectory IC resampling spec from `DiscreteProblem`, so this package's
 ensemble `solve` resamples each trajectory's IC as `DynamicalSystem(dyn, y0)` does.
 
-`filter_phase` only affects phase-space [`Dynamics`](@ref)'s step function. It is fixed at
+`filter_phase` only affects phase-space [`DelayMap`](@ref)'s step function. It is fixed at
 `DiscreteProblem`/`DynamicalSystem` construction time, since it sets the state shape. The
 aggregator is the propagator's (`dynamics.propagator.aggregator`).
 """
 struct DelayStepParams{
-    D <: Dynamics, M <: Union{Nothing, AbstractMatrix}, C <: DelayCache,
+    D <: DelayMap, M <: Union{Nothing, AbstractMatrix}, C <: DelayCache,
     R <: Random.AbstractRNG, K <: AbstractVector, I}
     dynamics::D
     Yt::M
@@ -56,7 +56,7 @@ const _RolloutRNG = Union{Random.Xoshiro, _QMCStream}
 function DelayStepParams(dynamics::D, Yt::M, filter_phase::Bool, cache::C,
         root_seed::UInt64, rng::_RolloutRNG, clock::K,
         ic::I) where {
-        D <: Dynamics, M <: Union{Nothing, AbstractMatrix}, C <: DelayCache,
+        D <: DelayMap, M <: Union{Nothing, AbstractMatrix}, C <: DelayCache,
         K <: AbstractVector, I}
     DelayStepParams{D, M, C, _RolloutRNG, K, I}(
         dynamics, Yt, filter_phase, cache, root_seed, rng, clock, ic)
@@ -75,7 +75,7 @@ trajectory's RNG out of the `root_seed`-derived family via [`_spawn_rng`](@ref).
 `Yt` is stored as given: pass the output of [`_prepare_yt`](@ref).
 """
 function make_step_params(
-        dyn::Dynamics; Yt::Union{Nothing, AbstractMatrix} = nothing,
+        dyn::DelayMap; Yt::Union{Nothing, AbstractMatrix} = nothing,
         filter_phase::Bool = true, root_seed::UInt64, index::Integer = 1, ic = NoICSpec()
 )
     return DelayStepParams(
@@ -86,14 +86,14 @@ end
 ## yt validation ##
 
 # Rows of the unfiltered phase-space state `y_last`: decoded rows and Seasonal clocks
-function _idxs_reported(dyn::_PhaseDynamics)
+function _idxs_reported(dyn::_PhaseMap)
     clocks = _idxs_seasonal(dyn.embedding.encoder)
     isempty(clocks) ? idxs_predicted(dyn.decoder) :
     sort(union(idxs_predicted(dyn.decoder), clocks))
 end
 
 # Rows of `dyn`'s ambient buffer that its step does not sample (they come from `yt`)
-function _idxs_exogenous(dyn::Dynamics)
+function _idxs_exogenous(dyn::DelayMap)
     setdiff(1:indim(dyn.embedding.encoder), idxs_predicted(dyn),
         _idxs_seasonal(dyn.embedding.encoder))
 end
@@ -106,7 +106,7 @@ it has the wrong row count, an infinite entry, or a `NaN` in a row `dyn` does no
 or if such rows exist and `yt === nothing`. The unfiltered phase-space rollout takes
 `yt` only to reset [`Seasonal`](@ref) clock rows.
 """
-function _prepare_yt(dyn::Dynamics, yt, filter_phase::Bool)
+function _prepare_yt(dyn::DelayMap, yt, filter_phase::Bool)
     Di = indim(dyn.embedding.encoder)
     if _z0_is_primary(dyn, filter_phase)
         clocks = _idxs_seasonal(dyn.embedding.encoder)
@@ -172,7 +172,7 @@ function make_step_params_like(p::DelayStepParams, index::Integer; root_seed::UI
 end
 
 # Unfiltered `phase_step!` does not use `p.cache`
-function _make_cache(dyn::Dynamics)
+function _make_cache(dyn::DelayMap)
     F = eltype(dyn)
     z_len = _n_extended(_input(dyn.propagator)) + outdim(dyn.embedding.encoder)
     return DelayCache{F}(make_step_cache(dyn.embedding.encoder), Vector{F}(undef, z_len))
@@ -181,7 +181,7 @@ end
 ## DiscreteProblem ##
 
 """
-    DiscreteProblem(dyn::Dynamics, y0, tspan; z0=nothing, filter_phase=true, yt=nothing,
+    DiscreteProblem(dyn::DelayMap, y0, tspan; z0=nothing, filter_phase=true, yt=nothing,
                      rng=Random.default_rng())
 
 Build a standard `SciMLBase.DiscreteProblem` for one trajectory of the delay
@@ -205,7 +205,7 @@ The returned object is a plain `SciMLBase.DiscreteProblem`. Wrap it with
 `DynamicalSystem(prob_disc)` for the DynamicalSystems-style API.
 """
 function SciMLBase.DiscreteProblem(
-        dyn::Dynamics,
+        dyn::DelayMap,
         y0,
         tspan::Tuple{<:Integer, <:Integer};
         z0 = nothing,
@@ -213,6 +213,7 @@ function SciMLBase.DiscreteProblem(
         yt = nothing,
         rng::Random.AbstractRNG = Random.default_rng()
 )
+    _check_trained(dyn, "DiscreteProblem")
     yt_prepared = _prepare_yt(dyn, yt, filter_phase)
     u0, ic = _dynamics_initial_state(dyn, y0, z0, filter_phase, rng)
     root_seed = rand(rng, UInt64)
@@ -222,7 +223,7 @@ function SciMLBase.DiscreteProblem(
 end
 
 # Single Int tspan: treated as horizon `0:tspan`
-function SciMLBase.DiscreteProblem(dyn::Dynamics, y0, tspan::Integer; kwargs...)
+function SciMLBase.DiscreteProblem(dyn::DelayMap, y0, tspan::Integer; kwargs...)
     DiscreteProblem(dyn, y0, (0, Int(tspan)); kwargs...)
 end
 

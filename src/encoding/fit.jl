@@ -809,7 +809,7 @@ dropped with a `@warn`.
   `[[1, 3] => asinh, 2 => log]`). Row `i` becomes `f(y / sᵢ)`, `sᵢ` the standard deviation
   of its training data; `f` must be finite and monotone there (use `asinh`, not
   `log`, for data with zeros). [`Propagator`](@ref)`(emb, y)`, [`Decoder`](@ref)`(emb, y)`
-  and every `Dynamics` inherit it (`emb.encoder.transform`) and return raw units. The
+  and every `DelayMap` inherit it (`emb.encoder.transform`) and return raw units. The
   inverse comes from `InverseFunctions.inverse` (or `setinverse(f, finv)`), else it is
   numerical (see the warning below). `rows => Seasonal(...)` ([`Seasonal`](@ref)) marks a
   clock row instead: it becomes cos/sin covariates, takes no delay and no `bound`, and is

@@ -15,6 +15,14 @@
 - `Propagator`, `Decoder` and `train` throw `DimensionMismatch` when `y` is neither the
   data the embedding was trained on nor its last `length(emb.z)` samples.
 
+### DelayMap replaces Dynamics
+
+- `Dynamics` is renamed `DelayMap`. `DelayMap(Embedding(d), Propagator(; …)[, Decoder(; …)])`
+  is a description, and `train(rule, y)` trains every part. `DelayMap(emb, prop[, dec])`
+  of trained parts works as before. Descriptions and trained parts do not mix.
+- The fitting constructor `Dynamics(y, d, τ; transform, bound, space, predict, embedding,
+  propagator, decoder)` and its keyword boxes are removed. `AbstractDynamics` is removed.
+
 ### The aggregator is a Propagator setting
 
 - Set it with `Propagator(; aggregator = MomentMatching())`. On a trained propagator,
@@ -32,10 +40,16 @@
 
 - A trained `Propagator` or `Decoder` predicts in the transformed units `u = f(y / s)` of
   its embedding, not in raw `y` units as in 0.1. A data propagator with a DeltaMode part
-  also takes its `y` history in `u`. A `Dynamics` rollout still takes and returns raw `y`.
+  also takes its `y` history in `u`. A `DelayMap` rollout still takes and returns raw `y`.
 - `TransformedPropagator` and `TransformedDecoder` are removed. The deprecated `(z, y)`
   part constructors throw on `transform` and `bound`: set them on `Embedding`.
-- `Dynamics(emb, prop[, dec])` no longer checks that the parts were trained with the
+- Raw-unit forecast moments come from an ensemble solve: `mean`, `var` and `quantile` of
+  `solve(EnsembleProblem(DiscreteProblem(rule, y0, 1)); trajectories)` replace the Monte
+  Carlo `mean_and_var` of the removed wrappers. They differ from 0.1 in three ways: a `yt`
+  value of a predicted row replaces the draw; Seasonal clock rows are not drawn; and a
+  stochastic reducer, or `NaN` in `y0`, re-encodes the start per trajectory, so the moments
+  also integrate over that randomness. Raw moments at a given `z` are no longer offered.
+- `DelayMap(emb, prop[, dec])` no longer checks that the parts were trained with the
   embedding's transform. Train every part on the same embedding.
 
 ### Dependencies and saved files

@@ -3,6 +3,7 @@ using Random
 using Statistics
 using StatsBase
 using Test
+include("../helpers.jl")
 
 const DD = DelayDynamics
 
@@ -147,15 +148,15 @@ const DD = DelayDynamics
         @test_throws "takes no `transform` or `bound`" Decoder(
             emb.z, y; bound = 0, gp_kw...)
         @test_throws MethodError Propagator(; transform = log)
-        # A Dynamics stores the parts as given and the one transform of the embedding
-        dyn = Dynamics(emb, prop_e)
+        # A DelayMap stores the parts as given and the one transform of the embedding
+        dyn = DelayMap(emb, prop_e)
         @test DelayDynamics._transform(dyn) == emb.encoder.transform
         @test dyn.embedding === emb && dyn.propagator === prop_e
         @test Matrix(predict(dyn.embedding, y)) ≈ Matrix(dyn.embedding.z) atol = 1.0e-10
         # A lambda transform works the same way
         emb_l = Embedding(y, 3; transform = x -> log(x), emb_kw...)
         prop_l = train(Propagator(; space = PhaseSpace(), gp_kw...), emb_l)
-        @test Dynamics(emb_l, prop_l, train(Decoder(; gp_kw...), emb_l, y)).decoder !==
+        @test DelayMap(emb_l, prop_l, train(Decoder(; gp_kw...), emb_l, y)).decoder !==
               nothing
     end
 
@@ -166,12 +167,12 @@ const DD = DelayDynamics
     yu = StateSpaceSet(U)
     back(A) = exp.(A) .* s     # u → raw, rows = variables
 
-    @testset "Data-space Dynamics (extend_phase = $extend) rollout ≡ hand-transformed" for extend in (false, true)
+    @testset "Data-space DelayMap (extend_phase = $extend) rollout ≡ hand-transformed" for extend in (false, true)
         # `extend_phase` needs a delay reducer to have anything to prepend
         kw = (; embedding = extend ? (; reduce_delay = PCAReducer()) : emb_kw)
         opts = (; propagator = (; extend_phase = extend, gp_kw...))
-        dyn = Dynamics(y, 3; transform = log, kw..., opts...)
-        dyn_u = Dynamics(yu, 3; kw..., opts...)
+        dyn = fit_map(y, 3; transform = log, kw..., opts...)
+        dyn_u = fit_map(yu, 3; kw..., opts...)
         @test ((dyn.decoder === nothing &&
                 DelayDynamics._input(dyn.propagator) isa DelayDynamics.ExtendedInput)) ==
               extend
@@ -204,14 +205,31 @@ const DD = DelayDynamics
               permutedims(median(Array(sol; var = :y); dims = 3)[:, :, 1])
     end
 
-    @testset "Phase-space Dynamics rollouts in raw units" begin
-        dyn = Dynamics(
+    @testset "one-step ensemble moments ≡ inverted draws of the pinned propagator" begin
+        # Raw-unit forecast moments come from an ensemble solve, not from the parts
+        rule = fit_map(y, 3; transform = log, embedding = emb_kw,
+            propagator = (; mode = ValueMode(), extend_phase = false, gp_kw...))
+        n_traj = 4000
+        sol = solve(EnsembleProblem(DiscreteProblem(rule, y, 1)); trajectories = n_traj,
+            sampler = RandomSample(), rng = Xoshiro(3))
+        μ, σ² = Matrix(mean(sol).y)[end, :], Matrix(var(sol).y)[end, :]
+        fp = rule.propagator(rule.embedding.z[end])
+        tr, rows = rule.embedding.encoder.transform, idxs_predicted(rule.propagator)
+        rng = Xoshiro(4)
+        S = stack(DD._inverse!(Vector(rand(rng, fp)[1]), tr, rows) for _ in 1:n_traj)
+        μ_ref, σ²_ref = vec(mean(S; dims = 2)), vec(var(S; dims = 2))
+        @test all(abs.(μ .- μ_ref) .≤ 5 .* sqrt.(2 .* σ²_ref ./ n_traj))
+        @test σ² ≈ σ²_ref rtol = 0.2
+    end
+
+    @testset "Phase-space DelayMap rollouts in raw units" begin
+        dyn = fit_map(
             y, 3; space = PhaseSpace(), transform = log, embedding = emb_kw, phase_kw...)
         @test DelayDynamics._transform(dyn) ==
               Embedding(y, 3; transform = log, emb_kw...).encoder.transform
         A = Array(trajectory(DynamicalSystem(dyn, y; trajectories = 3), 5))
         @test size(A, 1) == 2 && all(>(0), A)
-        dyn = Dynamics(y, 3; space = PhaseSpace(), transform = log, embedding = emb_kw,
+        dyn = fit_map(y, 3; space = PhaseSpace(), transform = log, embedding = emb_kw,
             data_kw..., predict = [2], decoder = gp_kw)
         # unfiltered: z0 drives, the reported rows are `predict = [2]`, raw
         z0 = ColVecs(Matrix(Embedding(y, 3; transform = log, emb_kw...).z)[end:end, :]')
@@ -227,7 +245,7 @@ const DD = DelayDynamics
     @testset "exogenous row with yt in raw units" begin
         emb = Embedding(y, 3; transform = log, emb_kw...)
         prop = Propagator(emb, y; predict = [1], extend_phase = false, gp_kw...)
-        dyn = Dynamics(emb, prop)
+        dyn = DelayMap(emb, prop)
         h = 4
         yt = fill(NaN, 2, h)
         yt[2, :] = range(2.5, 3.5, length = h)
@@ -265,17 +283,17 @@ const DD = DelayDynamics
         kw = (; embedding = emb_kw,
             propagator = (; extend_phase = false, mode = DeltaMode(), gp_kw...))
         A0 = Array(trajectory(
-            DynamicalSystem(Dynamics(Z0, 3; kw...), Z0;
+            DynamicalSystem(fit_map(Z0, 3; kw...), Z0;
                 trajectories = 50, rng = MersenneTwister(1)),
             30))
         A1 = Array(trajectory(
-            DynamicalSystem(Dynamics(Z0, 3; bound = 1 => 0, kw...),
+            DynamicalSystem(fit_map(Z0, 3; bound = 1 => 0, kw...),
                 Z0; trajectories = 50, rng = MersenneTwister(1)),
             30))
         @test minimum(A0[1, :, :]) < 0
         @test minimum(A1[1, :, :]) == 0
         # observed data outside a bound throw
-        dyn = Dynamics(Z0, 3; bound = 1 => 0, kw...)
+        dyn = fit_map(Z0, 3; bound = 1 => 0, kw...)
         Zneg = Matrix(Z0)
         Zneg[end, 1] = -1.0
         @test_throws "y0 has a value of row 1" DynamicalSystem(dyn, StateSpaceSet(Zneg))

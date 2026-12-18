@@ -19,7 +19,7 @@ GP training: `noise::`[`AbstractNoiseModel`](@ref) (default [`ImprovedMLHGP`](@r
 `g_tol`, `show_trace`.
 
 The GPs are fit in the transformed units `u = f(y / s)` of `emb`'s `transform`, and the
-trained decoder predicts in those units. A rollout of the whole model ([`Dynamics`](@ref))
+trained decoder predicts in those units. A rollout of the whole model ([`DelayMap`](@ref))
 returns raw `y`.
 
 !!! warning

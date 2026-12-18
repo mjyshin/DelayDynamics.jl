@@ -2,6 +2,7 @@ using DelayDynamics
 using Random
 using Statistics
 using Test
+include("../helpers.jl")
 
 const RB = DelayDynamics.RecipesBase
 RB.is_key_supported(::Symbol) = true
@@ -10,9 +11,9 @@ RB.is_key_supported(::Symbol) = true
     t = range(0, 4π, length = 100)
     y = StateSpaceSet(hcat(sin.(t), cos.(t)) .+ 0.05 .* randn(Xoshiro(1), 100, 2))
     gp = (; noise = Homoscedastic(), iterations = 5)
-    dyn = Dynamics(y, 3, 1; embedding = (; reduce_phase = PCAReducer(pratio = 0.99)),
+    dyn = fit_map(y, 3, 1; embedding = (; reduce_phase = PCAReducer(pratio = 0.99)),
         propagator = (; dt = 1, gp...))
-    with_agg(d, agg) = Dynamics(d.embedding,
+    with_agg(d, agg) = DelayMap(d.embedding,
         DelayDynamics.setproperties(d.propagator; aggregator = agg), d.decoder)
     run(n, seed; dyn = dyn, kw...) = trajectory(
         DynamicalSystem(dyn, y; trajectories = n, rng = Xoshiro(seed), kw...), 3;
@@ -68,7 +69,7 @@ RB.is_key_supported(::Symbol) = true
         @test size(s.predictive.μ, 1) == 1
         @test all(isfinite, s.predictive.μ[:, :, 2:end, :])
 
-        dyn_p = Dynamics(y, 3, 1; embedding = (; reduce_phase = PCAReducer(pratio = 0.99)),
+        dyn_p = fit_map(y, 3, 1; embedding = (; reduce_phase = PCAReducer(pratio = 0.99)),
             space = PhaseSpace(), propagator = (; dt = 1, gp...), decoder = gp)
         sp = trajectory(DynamicalSystem(dyn_p, y; trajectories = 16), 3; save_predictive = true)
         @test size(sp.predictive.μ) == (1, 2, 4, 16)
@@ -93,7 +94,7 @@ RB.is_key_supported(::Symbol) = true
 
         yp = StateSpaceSet(exp.(Matrix(y)))
         for f in (log, -)
-            dyn_f = Dynamics(yp, 3, 1; transform = f,
+            dyn_f = fit_map(yp, 3, 1; transform = f,
                 embedding = (; reduce_phase = PCAReducer(pratio = 0.99)),
                 propagator = (; dt = 1, gp...))
             s = trajectory(

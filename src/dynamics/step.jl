@@ -33,10 +33,10 @@ _lag_columns(n::Int, dt::AbstractVector{Int}) = n .- dt .+ 1
 ## State builders ##
 
 """
-    build_initial_state(dynamics::Dynamics, Y::AbstractMatrix) -> ComponentArray
+    build_initial_state(dynamics::DelayMap, Y::AbstractMatrix) -> ComponentArray
 
 Construct the initial flattened state vector for `dynamics` from the observed history
-matrix `Y` (ambient rows × time columns), in transformed units `u` (see `Dynamics`).
+matrix `Y` (ambient rows × time columns), in transformed units `u` (see `DelayMap`).
 The returned `ComponentArray` exposes:
 - `Y_buf::Matrix{T}`  — recent ambient-data window for both encoding and propagation
 - `Z_buf::Matrix{T}`  — recent input window for the propagator: the phase point, below the
@@ -45,7 +45,7 @@ The returned `ComponentArray` exposes:
 An unfiltered phase-space rollout carries `Z_buf` and a single `y_last` vector instead
 (the `(dynamics, Z, y0)` method).
 """
-function build_initial_state(dynamics::Dynamics, Y::AbstractMatrix)
+function build_initial_state(dynamics::DelayMap, Y::AbstractMatrix)
     F = eltype(dynamics)
     enc = dynamics.embedding.encoder   # its transform is skipped: the buffers hold `u`
     size(Y, 1) == indim(enc) ||
@@ -75,7 +75,7 @@ function _extend_rows!(Z_buf, input::ExtendedInput, Y)
         view(Y, input.idxs_extended, (size(Y, 2) - n_z + 1):size(Y, 2)))
 end
 
-function build_initial_state(dynamics::_PhaseDynamics{F}, Z::AbstractMatrix,
+function build_initial_state(dynamics::_PhaseMap{F}, Z::AbstractMatrix,
         y0::AbstractVector) where {F}
     P = outdim(dynamics.embedding.encoder)
     size(Z, 1) == P || throw(
@@ -118,7 +118,7 @@ end
     window_step!(du, u, p, t)
 
 In-place step of a rollout that carries a data window `Y_buf`: a data-space
-[`Dynamics`](@ref), or a phase-space one with `filter_phase = true`. It samples the next
+[`DelayMap`](@ref), or a phase-space one with `filter_phase = true`. It samples the next
 data point ([`_sample_data`](@ref)), shifts it into `Y_buf`, encodes the newest window,
 and shifts that phase point into `Z_buf`, below the standardized extended rows of an
 [`ExtendedInput`](@ref).
@@ -142,7 +142,7 @@ The next data point of a [`window_step!`](@ref): the rows `idxs` it samples and 
 draw `y_sv`, in `u`. A data propagator samples them from the data window; a phase
 propagator proposes the next phase point, and the decoder samples them there.
 """
-function _sample_data(dyn::_DataDynamics, u, p, t)
+function _sample_data(dyn::_DataMap, u, p, t)
     prop = dyn.propagator.core   # samples in u, as the buffers hold
     dt = _dt(prop)
     # Past Y/Z at the propagator's lags; ColVecs wraps the views without copying
@@ -152,7 +152,7 @@ function _sample_data(dyn::_DataDynamics, u, p, t)
     _record_predictive!(p.cache.predictive, fp, Y_past)
     return idxs_predicted(prop), _rand_point(p.rng, fp, Y_past)
 end
-function _sample_data(dyn::_PhaseDynamics, u, p, t)
+function _sample_data(dyn::_PhaseMap, u, p, t)
     return idxs_predicted(dyn.decoder),
     _decode_sample(dyn.decoder, _propose_phase(dyn, u, p, t), p)
 end
@@ -181,7 +181,7 @@ end
 
 # The step function of a rollout: `phase_step!` only for an unfiltered phase-space rollout.
 # The one selector of `DiscreteProblem` and `DynamicalSystem` steps.
-function _step_function(dyn::Dynamics, filter_phase::Bool)
+function _step_function(dyn::DelayMap, filter_phase::Bool)
     return dyn.decoder === nothing || filter_phase ? window_step! : phase_step!
 end
 
@@ -200,7 +200,7 @@ end
 """
     phase_step!(du, u, p, t)
 
-In-place step of an unfiltered (`filter_phase = false`) phase-space [`Dynamics`](@ref).
+In-place step of an unfiltered (`filter_phase = false`) phase-space [`DelayMap`](@ref).
 The phase propagator's proposal is committed to `Z_buf` as is; the decoder's draw at it
 only reports `y` (`u` carries `Z_buf` and `y_last`, not a data window). The filtered step,
 which decodes and then re-encodes, is [`window_step!`](@ref).

@@ -1,5 +1,5 @@
 ## DelayDynamicalSystem ##
-# A stateful set of independent realizations of one `Dynamics` (like DynamicalSystemsBase's
+# A stateful set of independent realizations of one `DelayMap` (like DynamicalSystemsBase's
 # `ParallelDynamicalSystem`): one rolling-buffer `ComponentArray` and one rng per trajectory.
 
 ## IC resampling specs ##
@@ -21,7 +21,7 @@ end
     DelayDynamicalSystem
 
 Mutable system carrying one or more independent stochastic realizations of a
-[`Dynamics`](@ref). Built directly via [`DynamicalSystem`](@ref), or promoted from a
+[`DelayMap`](@ref). Built directly via [`DynamicalSystem`](@ref), or promoted from a
 `SciMLBase.DiscreteProblem` via the same function.
 
 # Fields
@@ -45,7 +45,7 @@ Mutable system carrying one or more independent stochastic realizations of a
                    a randomized quasi-Monte Carlo set, or `RandomSample()` (i.i.d.); see
                    [`DynamicalSystem`](@ref).
 """
-mutable struct DelayDynamicalSystem{D <: Dynamics, U, P, I}
+mutable struct DelayDynamicalSystem{D <: DelayMap, U, P, I}
     f::D
     u0::U
     u::Vector{U}
@@ -75,7 +75,7 @@ _z0_to_colmajor(z0::AbstractMatrix) = z0
 _z0_to_colmajor(z0::StateSpaceSet) = _to_colmajor(z0)
 
 """
-    _normalize_z0(dyn::Dynamics, z0) -> Matrix
+    _normalize_z0(dyn::DelayMap, z0) -> Matrix
 
 Normalize a `z0` override input to a `P × dt_max` matrix.
 
@@ -88,7 +88,7 @@ columns). A single point is only accepted when `dt_max == 1`. It no longer
 broadcasts across multiple lags: repeating one point across a real multi-lag history
 would silently fabricate a stationary IC that the caller may not want.
 """
-function _normalize_z0(dyn::Dynamics{F}, z0) where {F}
+function _normalize_z0(dyn::DelayMap{F}, z0) where {F}
     P = outdim(dyn.embedding.encoder)
     dt_max = maximum(_dt(dyn.propagator))
     z0 === nothing && return fill(F(NaN), P, dt_max)
@@ -111,27 +111,27 @@ end
 ## Constructor (direct) ##
 
 """
-    _z0_is_primary(dyn::Dynamics, filter_phase::Bool) -> Bool
+    _z0_is_primary(dyn::DelayMap, filter_phase::Bool) -> Bool
 
 `true` iff `z0` (not `y0`) is the primary/required IC source for this `dyn`/`filter_phase`
-combination. `filter_phase` only ever means something for phase-space `Dynamics`.
+combination. `filter_phase` only ever means something for phase-space `DelayMap`.
 """
-_z0_is_primary(dyn::Dynamics, filter_phase::Bool) = dyn isa _PhaseDynamics && !filter_phase
+_z0_is_primary(dyn::DelayMap, filter_phase::Bool) = dyn isa _PhaseMap && !filter_phase
 
 """
-    _dynamics_initial_state(dyn::Dynamics, y0, z0, filter_phase, rng) -> (u0, ic)
+    _dynamics_initial_state(dyn::DelayMap, y0, z0, filter_phase, rng) -> (u0, ic)
 
 Shared IC-building logic for [`DynamicalSystem`](@ref) and [`DiscreteProblem`](@ref).
-It covers every `Dynamics` type. Exactly one of `y0`/`z0` is required.
+It covers every `DelayMap` type. Exactly one of `y0`/`z0` is required.
 [`_z0_is_primary`](@ref) decides which one:
-- `z0` primary (phase-space `Dynamics` with `filter_phase=false`): `z0` (a phase-space window
+- `z0` primary (phase-space `DelayMap` with `filter_phase=false`): `z0` (a phase-space window
   or vector) is required. `y0` is an optional override of the reported `y`: the decoded
   rows and any [`Seasonal`](@ref) clock rows, or every ambient row. `NaN` entries in
   `y0` are resampled from the decoder, independently per trajectory. If `y0` is not
   given at all, the function decodes `z0`'s last column instead. A clock row must be
   given: the rollout advances it from there.
 - `y0` primary (everything else): `y0` (a real ambient-data window) is required. The
-  propagator conditions on real ambient data. For phase-space `Dynamics` with
+  propagator conditions on real ambient data. For phase-space `DelayMap` with
   `filter_phase=true`, it also re-encodes the data every step. `z0` is an optional
   `NaN`-sentinel override of the encoder-derived phase — see [`_normalize_z0`](@ref).
 
@@ -141,7 +141,7 @@ snapshot (`initial_state(sys)`), not a per-trajectory draw; per-trajectory IC dr
 happen later, in `_build_u_vec`, from `rng`-derived children.
 """
 function _dynamics_initial_state(
-        dyn::Dynamics, y0, z0, filter_phase::Bool, rng::Random.AbstractRNG)
+        dyn::DelayMap, y0, z0, filter_phase::Bool, rng::Random.AbstractRNG)
     F = eltype(dyn)
     if _z0_is_primary(dyn, filter_phase)
         z0 === nothing && throw(ArgumentError(
@@ -174,7 +174,7 @@ function _dynamics_initial_state(
     else
         y0 === nothing && throw(ArgumentError(
             "y0 (a real ambient-data window) is required" *
-            (dyn isa _PhaseDynamics ? " when filter_phase=true" : "") *
+            (dyn isa _PhaseMap ? " when filter_phase=true" : "") *
             " — the propagator conditions on real ambient data, so it needs a real history " *
             "to start from."
         ))
@@ -210,7 +210,7 @@ function _dynamics_initial_state(
 end
 
 """
-    DynamicalSystem(dyn::Dynamics, y0=nothing; z0=nothing, filter_phase=true,
+    DynamicalSystem(dyn::DelayMap, y0=nothing; z0=nothing, filter_phase=true,
                     trajectories=1, yt=nothing, rng=Random.default_rng(),
                     ensemble=EnsembleSerial(),
                     sampler=SobolSample(R = OwenScramble(base = 2, pad = 32)))
@@ -247,7 +247,7 @@ forecasts.
 
 `yt` (`dims × steps`, column `t` = step `t`) gives known future ambient data. Its non-`NaN`
 entries replace the sampled values at that step, and `NaN` marks an unobserved value. A row
-that the propagator (or decoder, for phase-space `Dynamics`) does not sample takes its value from
+that the propagator (or decoder, for phase-space `DelayMap`) does not sample takes its value from
 `yt` only, so `yt` must give a finite value for that row at every step taken; else the
 constructor, `trajectory`, or `step!` throws. `filter_phase = false` takes no `yt`.
 
@@ -268,7 +268,7 @@ own `predict` runs a short stochastic optimization.
     reported as soon as it happens rather than silently propagated.
 """
 function DynamicalSystemsBase.DynamicalSystem(
-        dyn::Dynamics,
+        dyn::DelayMap,
         y0 = nothing;
         z0 = nothing,
         filter_phase::Bool = true,
@@ -278,6 +278,7 @@ function DynamicalSystemsBase.DynamicalSystem(
         ensemble::SciMLBase.EnsembleAlgorithm = EnsembleSerial(),
         sampler::SamplingAlgorithm = _default_sampler()
 )
+    _check_trained(dyn, "DynamicalSystem")
     yt_prepared = _prepare_yt(dyn, yt, filter_phase)
     u0, ic = _dynamics_initial_state(dyn, y0, z0, filter_phase, rng)
     return _build_system(dyn, u0, ic, trajectories, yt_prepared, rng,
@@ -286,7 +287,7 @@ end
 
 # A flat `y0` is one observed data point, so it accepts `Missing` (coalesced to `NaN`)
 function DynamicalSystemsBase.DynamicalSystem(
-        dyn::Dynamics, y0::AbstractVector{<:Union{Missing, Real}}; kwargs...
+        dyn::DelayMap, y0::AbstractVector{<:Union{Missing, Real}}; kwargs...
 )
     DynamicalSystemsBase.DynamicalSystem(dyn, reshape(_coalesce_nan(y0), :, 1); kwargs...)
 end
@@ -319,7 +320,7 @@ end
 
 _build_u_vec(::NoICSpec, u0, ::Any, n, ::UInt64) = [copy(u0) for _ in 1:n]
 
-function _build_u_vec(ic::DataICSpec, ::Any, dyn::Dynamics, n, ::UInt64)
+function _build_u_vec(ic::DataICSpec, ::Any, dyn::DelayMap, n, ::UInt64)
     return [begin
                 u_k = build_initial_state(dyn, ic.Y0_hist)  # independent encoder call per trajectory
                 _apply_z0!(dyn, u_k, ic.z0_raw)              # pin any non-NaN dims
@@ -328,7 +329,7 @@ function _build_u_vec(ic::DataICSpec, ::Any, dyn::Dynamics, n, ::UInt64)
             for _ in 1:n]
 end
 
-function _build_u_vec(ic::PhaseICSpec, u0, dyn::_PhaseDynamics, n, ic_root_seed::UInt64)
+function _build_u_vec(ic::PhaseICSpec, u0, dyn::_PhaseMap, n, ic_root_seed::UInt64)
     return [begin
                 u_k = copy(u0)
                 # independent decoder sample, trajectory k's own rng (see `_spawn_rng`)
@@ -358,7 +359,7 @@ end
 
 # Phase y0 resolver
 
-function _resolve_phase_y0(dyn::_PhaseDynamics, Z, y0, rng::Random.AbstractRNG)
+function _resolve_phase_y0(dyn::_PhaseMap, Z, y0, rng::Random.AbstractRNG)
     F = eltype(dyn)
     if any(isnan, y0)
         resample = findall(isnan, y0)
@@ -376,7 +377,7 @@ end
 
 # Override the phase rows of u0.Z_buf (its last P rows) with z0 (P × dt_max), skipping
 # NaN entries
-function _apply_z0!(dyn::Dynamics{F}, u0, z0::AbstractMatrix{F}) where {F}
+function _apply_z0!(dyn::DelayMap{F}, u0, z0::AbstractMatrix{F}) where {F}
     P = outdim(dyn.embedding.encoder)
     size(z0, 1) == P || throw(
         DimensionMismatch(
@@ -405,7 +406,7 @@ end
 
 Advance every currently-active sample by one discrete tick.
 """
-function _apply_step!(du, u, p, t, dyn::Dynamics)
+function _apply_step!(du, u, p, t, dyn::DelayMap)
     return _step_function(dyn, p.filter_phase)(du, u, p, t)
 end
 
@@ -602,9 +603,9 @@ initial_time(::DelayDynamicalSystem) = 0
 isdiscretetime(::DelayDynamicalSystem) = true
 
 # Internal: float eltype of the system
-eltype_of(dyn::Dynamics) = eltype(dyn)
+eltype_of(dyn::DelayMap) = eltype(dyn)
 
-function _state_snapshot(dyn::_DataDynamics, u)
+function _state_snapshot(dyn::_DataMap, u)
     Di, P = indim(dyn.embedding.encoder), outdim(dyn.embedding.encoder)
     return (
         y = _inverse!(collect(u.Y_buf[:, end]), _transform(dyn), 1:Di),
@@ -612,7 +613,7 @@ function _state_snapshot(dyn::_DataDynamics, u)
     )
 end
 # `u` holds `Y_buf` (filtered) or `y_last` (unfiltered), fixed by `filter_phase`
-function _state_snapshot(dyn::_PhaseDynamics, u)
+function _state_snapshot(dyn::_PhaseMap, u)
     P = outdim(dyn.embedding.encoder)
     if hasproperty(u, :Y_buf)
         y = _inverse!(collect(u.Y_buf[:, end]), _transform(dyn), 1:size(u.Y_buf, 1))
@@ -778,7 +779,7 @@ _normalize_saveat(v::AbstractVector{<:Integer}) = collect(Int, v)
 
 function _rollout!(
         sys::DelayDynamicalSystem,
-        dynamics::_DataDynamics{F},
+        dynamics::_DataMap{F},
         horizon::Integer,
         saveat::AbstractVector{Int}
 ) where {F}
@@ -821,7 +822,7 @@ end
 # `sys.u[k]` holds `Y_buf` (filtered) or `y_last` (unfiltered), fixed by `filter_phase`
 function _rollout!(
         sys::DelayDynamicalSystem,
-        dynamics::_PhaseDynamics{F},
+        dynamics::_PhaseMap{F},
         horizon::Integer,
         saveat::AbstractVector{Int}
 ) where {F}
@@ -865,11 +866,11 @@ end
 ## Predictive recording ##
 
 # The data rows a step records a predictive for, and the most components it records
-function _predictive_layout(dyn::_DataDynamics)
+function _predictive_layout(dyn::_DataMap)
     prop = dyn.propagator.core
     return idxs_predicted(prop), _n_components(prop, _aggregator(dyn))
 end
-_predictive_layout(dyn::_PhaseDynamics) = (idxs_predicted(dyn.decoder), 1)
+_predictive_layout(dyn::_PhaseMap) = (idxs_predicted(dyn.decoder), 1)
 
 function _enable_predictive!(sys::DelayDynamicalSystem)
     rows, C = _predictive_layout(sys.f)

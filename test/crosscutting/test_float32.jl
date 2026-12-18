@@ -22,7 +22,7 @@ using AbstractGPs: ColVecs
         @test eltype(gp_m) == Float32
     end
 
-    @testset "Propagator/Dynamics/solve round trip in Float32 across noise × correlate" begin
+    @testset "Propagator/DelayMap/solve round trip in Float32 across noise × correlate" begin
         N = 60
         t = range(0.0f0, 4.0f0 * Float32(pi), length = N)
         y = hcat(sin.(t) .+ 0.05f0 .* randn(Float32, N), cos.(t) .+
@@ -44,7 +44,7 @@ using AbstractGPs: ColVecs
                 emb_t, y_sss; mode = JointMode(), extend_phase = true,
                 predict = 1:2, dt = 1, noise = noise, correlate = corr, iterations = 5
             )
-            dyn = Dynamics(emb_t, propagator)
+            dyn = DelayMap(emb_t, propagator)
             sol = solve(DiscreteProblem(dyn, y_sss, 4))
             @test eltype(Matrix(sol.y)) == Float32
             @test all(isfinite, Matrix(sol.y))

@@ -16,7 +16,7 @@ using Test
         predict = 1:2, dt = 1,
         noise = Homoscedastic(), iterations = 5
     )
-    dyn = Dynamics(emb, prop)
+    dyn = DelayMap(emb, prop)
     sys = DynamicalSystem(dyn, y_sss)
     sol = trajectory(sys, 4; trajectories = 12)
 

@@ -4,7 +4,7 @@
     AbstractPropSpace
 
 Supertype of the space tags passed as `space=…` to [`Propagator`](@ref) and
-[`Dynamics`](@ref): [`DataSpace`](@ref) (the default) and [`PhaseSpace`](@ref).
+[`DelayMap`](@ref): [`DataSpace`](@ref) (the default) and [`PhaseSpace`](@ref).
 """
 abstract type AbstractPropSpace end
 
@@ -19,7 +19,7 @@ struct DataSpace <: AbstractPropSpace end
 """
     PhaseSpace()
 
-A propagator in phase space forecasts the phase coordinates `z`; in a [`Dynamics`](@ref), a
+A propagator in phase space forecasts the phase coordinates `z`; in a [`DelayMap`](@ref), a
 [`Decoder`](@ref) maps them to the data rows.
 """
 struct PhaseSpace <: AbstractPropSpace end
@@ -404,7 +404,7 @@ _dt(p::Propagator) = _dt(_trained_core(p, "this Propagator method"))
     idxs_predicted(model) -> Vector{Int}
 
 The output indices that `model` predicts: rows of `y` for a data propagator, a
-[`Decoder`](@ref) or a [`Dynamics`](@ref), and phase coordinates for a phase propagator.
+[`Decoder`](@ref) or a [`DelayMap`](@ref), and phase coordinates for a phase propagator.
 """
 idxs_predicted(p::AbstractPropagator) = _core(p).predictor.idxs_predicted
 

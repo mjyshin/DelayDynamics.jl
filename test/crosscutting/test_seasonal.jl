@@ -128,17 +128,17 @@ const DD = DelayDynamics
         p1 = Propagator(e1, y; gp_kw...)
         @test idxs_extended(p1) === nothing
 
-        # A propagator fit on z directly cannot sample the clock in a Dynamics
+        # A propagator fit on z directly cannot sample the clock in a DelayMap
         praw = Propagator(emb.z, y; mode = ValueMode(), gp_kw...)
-        @test_throws "Seasonal clock row(s) [2]" Dynamics(emb, praw)
+        @test_throws "Seasonal clock row(s) [2]" DelayMap(emb, praw)
         pext = Propagator(emb.z, y; mode = ValueMode(), predict = 1,
             extend_phase = true, gp_kw...)
-        @test_throws "extended rows" Dynamics(emb, pext)
+        @test_throws "extended rows" DelayMap(emb, pext)
     end
 
     @testset "rollout clock" begin
         emb = Embedding(y, 3; transform = 2 => sea)
-        dyn = Dynamics(emb, Propagator(emb, y; mode = ValueMode(), gp_kw...))
+        dyn = DelayMap(emb, Propagator(emb, y; mode = ValueMode(), gp_kw...))
         y0 = y[(end - 9):end]
         sol = trajectory(DynamicalSystem(dyn, y0; rng = MersenneTwister(1)), 5)
         @test Array(sol; var = :y)[2, :, 1] == 160.0:165.0
@@ -154,7 +154,7 @@ const DD = DelayDynamics
         t7 = 7.0 .* t
         y7 = StateSpaceSet(hcat(x, t7))
         e7 = Embedding(y7, 3; transform = 2 => Seasonal(182, increment = 7))
-        d7 = Dynamics(e7, Propagator(e7, y7; mode = ValueMode(), gp_kw...))
+        d7 = DelayMap(e7, Propagator(e7, y7; mode = ValueMode(), gp_kw...))
         sol = trajectory(DynamicalSystem(d7, y7[(end - 9):end]; rng = MersenneTwister(1)), 3)
         @test Array(sol; var = :y)[2, :, 1] == 7.0 .* (160:163)
 
@@ -200,7 +200,7 @@ const DD = DelayDynamics
             @test dimension(rand(prop(emb.z[end:end]))) == outdim(emb.encoder) - 2
             @test size(prop(emb.z[end:end])) == size(prop)
             @test outdim(prop(emb.z[end:end])) == outdim(emb.encoder) - 2
-            dyn = Dynamics(emb, prop, dec)
+            dyn = DelayMap(emb, prop, dec)
             for filter_phase in (true, false)
                 y0f = filter_phase ? y0 : [x[end], t[end]]
                 kw = filter_phase ? (;) : (; z0 = emb.z[end:end])
@@ -216,11 +216,11 @@ const DD = DelayDynamics
             Propagator(emb; mode = ValueMode(), gp_kw...)(emb.z[end:end]); idxs = 3)
 
         # A phase propagator fit on z directly models the clock
-        @test_throws "models the Seasonal clock" Dynamics(
+        @test_throws "models the Seasonal clock" DelayMap(
             emb, Propagator(emb.z; gp_kw...), dec)
 
         # Unfiltered: the clock comes from y0; yt only resets clocks
-        dyn = Dynamics(emb, Propagator(emb; mode = ValueMode(), gp_kw...), dec)
+        dyn = DelayMap(emb, Propagator(emb; mode = ValueMode(), gp_kw...), dec)
         z0 = emb.z[end:end]
         @test_throws "must give the Seasonal clock" DynamicalSystem(
             dyn, nothing; z0, filter_phase = false)
@@ -253,7 +253,7 @@ const DD = DelayDynamics
         emb = Embedding(y32, 3; transform = 2 => sea)
         @test eltype(emb) == Float32
         @test predict(emb, y32) == emb.z
-        dyn = Dynamics(emb, Propagator(emb, y32; mode = ValueMode(), gp_kw...))
+        dyn = DelayMap(emb, Propagator(emb, y32; mode = ValueMode(), gp_kw...))
         sol = trajectory(DynamicalSystem(dyn, y32[(end - 9):end]; rng = MersenneTwister(1)), 3)
         @test Array(sol; var = :y)[2, :, 1] == Float32.(160:163)
     end

@@ -15,8 +15,8 @@ const DD = DelayDynamics
     prop = Propagator(
         emb, y; mode = DeltaMode(), extend_phase = false,
         predict = [1], dt = 1, gp_kw...)
-    dyn = Dynamics(emb, prop)
-    @test (dyn isa Dynamics && dyn.decoder === nothing)
+    dyn = DelayMap(emb, prop)
+    @test (dyn isa DelayMap && dyn.decoder === nothing)
 
     h = 4
     yt_ok = fill(NaN, 2, h)              # row 1 is modelled, so NaN there is allowed
@@ -106,10 +106,10 @@ const DD = DelayDynamics
         end
     end
 
-    @testset "Data-space Dynamics with an extended input: an exogenous row feeds the extended phase" begin
+    @testset "Data-space DelayMap with an extended input: an exogenous row feeds the extended phase" begin
         prop_ext = Propagator(emb, y; mode = DeltaMode(), extend_phase = true,
             predict = [1], dt = 1, gp_kw...)
-        dyn_ext = Dynamics(emb, prop_ext)
+        dyn_ext = DelayMap(emb, prop_ext)
         @test (dyn_ext.decoder === nothing &&
                DelayDynamics._input(dyn_ext.propagator) isa DelayDynamics.ExtendedInput)
         @test_throws "row(s) [2] are not predicted" DynamicalSystem(dyn_ext, y)
@@ -127,11 +127,11 @@ const DD = DelayDynamics
         end
     end
 
-    @testset "Phase-space Dynamics" begin
+    @testset "Phase-space DelayMap" begin
         prop_z = Propagator(emb; mode = DeltaMode(), dt = 1, gp_kw...)
         dec = Decoder(emb, y; predict = [1], gp_kw...)
-        dyn_z = Dynamics(emb, prop_z, dec)
-        @test (dyn_z isa Dynamics && dyn_z.decoder !== nothing)
+        dyn_z = DelayMap(emb, prop_z, dec)
+        @test (dyn_z isa DelayMap && dyn_z.decoder !== nothing)
 
         @test_throws "row(s) [2] are not predicted" DynamicalSystem(dyn_z, y)
         Y = Array(trajectory(DynamicalSystem(dyn_z, y; yt = ColVecs(yt_ok)), h))
@@ -147,7 +147,7 @@ const DD = DelayDynamics
     @testset "fully modelled rows: yt stays optional and may be short" begin
         prop_all = Propagator(emb, y; mode = DeltaMode(), extend_phase = false,
             predict = 1:2, dt = 1, gp_kw...)
-        dyn_all = Dynamics(emb, prop_all)
+        dyn_all = DelayMap(emb, prop_all)
         yt_short = fill(NaN, 2, 1)
         yt_short[2, 1] = 0.3
         Y = Array(trajectory(DynamicalSystem(dyn_all, y; yt = ColVecs(yt_short)), h))

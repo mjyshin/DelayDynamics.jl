@@ -5,6 +5,7 @@ using Random
 using Statistics
 using Test
 using StatsBase: StatsBase
+include("../helpers.jl")
 
 @testset "Encoder pipeline" begin
     Random.seed!(6)
@@ -240,7 +241,7 @@ end
     end
 
     @testset "UMAP's own stochastic predict under EnsembleThreads" begin
-        dyn = Dynamics(StateSpaceSet(y), 3, 1;
+        dyn = fit_map(StateSpaceSet(y), 3, 1;
             embedding = (; reduce_delay = UMAPReducer(n_components = 2, n_neighbors = 8)),
             propagator = (; dt = 1, noise = Homoscedastic(), iterations = 5))
         @test dyn.embedding.encoder.reducer_delay.reducers[1] isa
@@ -254,7 +255,7 @@ end
     end
 
     @testset "reduce_delay; data-space rollout under EnsembleThreads" begin
-        dyn = Dynamics(StateSpaceSet(y), 3, 1;
+        dyn = fit_map(StateSpaceSet(y), 3, 1;
             embedding = (;
                 reduce_delay = UMAPReducer(n_components = 2, n_neighbors = 8, predict = nw)),
             propagator = (; dt = 1, noise = Homoscedastic(), iterations = 5))
@@ -664,7 +665,7 @@ end
         same(c, train(Embedding(1), ys))
         @test length(c.z) == length(ys) && c.encoder.reducer_delay isa DelayDynamics.NoStage
         prop = Propagator(c, ys; noise = Homoscedastic(), iterations = 2)
-        @test Dynamics(c, prop) isa Dynamics
+        @test DelayMap(c, prop) isa DelayMap
     end
 
     @testset "explicit empty reduce_phase skips silently (no warning)" begin
@@ -816,13 +817,13 @@ end
     end
 end
 
-@testset "Dynamics accepts a plain Vector y" begin
+@testset "DelayMap accepts a plain Vector y" begin
     Random.seed!(7)
     yv = randn(60)
-    dyn = Dynamics(yv, 3, 1;
+    dyn = fit_map(yv, 3, 1;
         embedding = (; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.5)),
         propagator = (; iterations = 2))
-    @test dyn isa Dynamics
+    @test dyn isa DelayMap
     @test DelayDynamics.indim(dyn.embedding.encoder) == 1
 end
 

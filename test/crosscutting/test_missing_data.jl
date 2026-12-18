@@ -6,6 +6,7 @@ using Statistics
 using Test
 using AbstractGPs: marginals
 using AbstractGPs: ColVecs, RowVecs
+include("../helpers.jl")
 
 @testset "Missing data end-to-end" begin
     @testset "missing → NaN at ingestion" begin
@@ -336,8 +337,8 @@ using AbstractGPs: ColVecs, RowVecs
         prop = Propagator(
             emb; mode = ValueMode(), dt = 1, noise = Homoscedastic(), iterations = 5)
         dec = Decoder(emb, RowVecs(y); noise = Homoscedastic(), iterations = 5)
-        dyn = Dynamics(emb, prop, dec)
-        @test (dyn isa Dynamics && dyn.decoder !== nothing)
+        dyn = DelayMap(emb, prop, dec)
+        @test (dyn isa DelayMap && dyn.decoder !== nothing)
 
         z0_window = dyn.embedding.z[(end - 2):end]
         y0_clean = y[end, :]
@@ -365,7 +366,7 @@ using AbstractGPs: ColVecs, RowVecs
         Random.seed!(8)
         n_vars, N = 2, 60
         y = randn(N, n_vars)
-        dyn = Dynamics(
+        dyn = fit_map(
             StateSpaceSet(y), 3, 1; embedding = (;
                 reduce_phase = PCAReducer(pratio = 0.95)),
             propagator = (; dt = 1, noise = Homoscedastic(), iterations = 5))
@@ -417,7 +418,7 @@ using AbstractGPs: ColVecs, RowVecs
             # the same gap.
             for agg in (MomentMatching(), Wasserstein())
                 prop_agg = DelayDynamics.setproperties(dyn.propagator; aggregator = agg)
-                dyn_agg = Dynamics(dyn.embedding, prop_agg, dyn.decoder)
+                dyn_agg = DelayMap(dyn.embedding, prop_agg, dyn.decoder)
                 sys_agg = DynamicalSystem(dyn_agg, RowVecs(y0_gap))
                 @test_throws "no usable lag remains at step 1" step!(sys_agg)
             end
@@ -428,7 +429,7 @@ using AbstractGPs: ColVecs, RowVecs
             # fully absorbing eventually), the first 2 steps stay informative from the
             # surviving lags and only the 3rd — once every lag's history covers the gap
             # — has none left. A check that only ran at IC construction would miss this.
-            dyn_multi = Dynamics(
+            dyn_multi = fit_map(
                 StateSpaceSet(y), 3, 1; embedding = (;
                     reduce_phase = PCAReducer(pratio = 0.95)),
                 propagator = (;

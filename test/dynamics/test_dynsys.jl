@@ -4,6 +4,7 @@ using DelayDynamics: AbstractDelaySolution, JointPropagator, ModePropagator,
 using DelayDynamics.DynamicalSystemsBase.StateSpaceSets: SVector
 using Random
 using Test
+include("../helpers.jl")
 
 @testset "DelayDynamicalSystem + trajectory" begin
     Random.seed!(20260525)
@@ -13,7 +14,7 @@ using Test
     t = range(0, 4π, length = N)
     y = hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N))   # N×M
 
-    # Shared Embedding→Propagator→Dynamics build — every testset below fits the same
+    # Shared Embedding→Propagator→DelayMap build — every testset below fits the same
     # pipeline off the same `y`, differing only in `mode` and what it does with the
     # result afterward.
     _build(mode) = begin
@@ -22,7 +23,7 @@ using Test
         prop = Propagator(
             emb.z, y_sss; mode, predict = 1:2, dt = 1, noise = Homoscedastic(),
             iterations = 5)
-        dyn = Dynamics(emb, prop)
+        dyn = DelayMap(emb, prop)
         return y_sss, emb, prop, dyn
     end
 
@@ -34,7 +35,7 @@ using Test
         @test prop.core isa JointPropagator{<:Any,
             <:ModePropagator{
                 <:Any, DeltaMode, DelayDynamics.DataOutput, DelayDynamics.PhaseInput}}
-        @test (dyn isa Dynamics && dyn.decoder === nothing)
+        @test (dyn isa DelayMap && dyn.decoder === nothing)
 
         sys = DynamicalSystem(dyn, y_sss)
         @test sys isa DelayDynamicalSystem
@@ -160,7 +161,7 @@ using Test
     end
 
     @testset "EnsembleThreads: opt-in" begin
-        dyn_t = Dynamics(StateSpaceSet(y), 3, 1;
+        dyn_t = fit_map(StateSpaceSet(y), 3, 1;
             embedding = (; reduce_phase = PCAReducer(pratio = 0.99)),
             propagator = (; dt = 1, noise = Homoscedastic(), iterations = 5))
         sys = DynamicalSystem(dyn_t, StateSpaceSet(y))

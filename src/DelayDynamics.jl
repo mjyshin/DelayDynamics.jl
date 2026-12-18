@@ -142,7 +142,7 @@ export Mixture, MomentMatching, Wasserstein
 export RandomSample, SobolSample, OwenScramble     # QuasiMonteCarlo.jl samplers for `sampler`
 export Decoder
 export idxs_predicted, idxs_extended
-export Dynamics
+export DelayMap
 export DelaySolution, EnsembleDelaySolution
 
 # DynamicalSystems and SciML interfaces
@@ -164,7 +164,7 @@ export Consensus, GeometricMedian, ArithmeticMean
 export wis, quietly, @quietly, setinverse
 
 @public AbstractReducer, AbstractAggregator, AbstractGaussianAggregator, AbstractPropMode,
-AbstractPropSpace, AbstractPropagator, AbstractDecoder, AbstractDynamics,
+AbstractPropSpace, AbstractPropagator, AbstractDecoder,
 AbstractDelaySolution, AbstractPredictiveGP, AbstractNoiseModel, AbstractMultiOutput,
 AbstractBandwidth, AbstractInit, AbstractGradientBackend, AbstractConsensusStatistic
 @public Encoder,

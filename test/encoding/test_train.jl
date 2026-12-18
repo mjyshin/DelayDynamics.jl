@@ -70,8 +70,8 @@ using Test
         t = train(Embedding(3; reduce_phase = PCAReducer()), y)
         p = train(Propagator(; space = PhaseSpace(), iterations = 5), t)
         d = train(Decoder(; iterations = 5), t, y)
-        @test_throws "needs a trained Embedding" Dynamics(e, p, d)
-        @test_throws "needs a trained Embedding" Dynamics(e,
+        @test_throws "descriptions only or trained parts only" DelayMap(e, p, d)
+        @test_throws "descriptions only or trained parts only" DelayMap(e,
             train(Propagator(; iterations = 5), t, y))
     end
 
@@ -150,9 +150,9 @@ end
         @test d.predictor === nothing
         @test dt.correlate == ResidualCopula() && dt.predictor !== nothing
         @test size(dt) == (outdim(t.encoder), 2)
-        # Trained parts compose into a Dynamics
-        @test Dynamics(t, pt) isa Dynamics
-        @test Dynamics(t, pp, dt) isa Dynamics
+        # Trained parts compose into a DelayMap
+        @test DelayMap(t, pt) isa DelayMap
+        @test DelayMap(t, pp, dt) isa DelayMap
     end
 
     @testset "same fit as the deprecated data constructors" begin
@@ -184,16 +184,41 @@ end
         @test_throws "needs a trained Decoder" d(z)
         @test_throws "needs a trained Decoder" d(ColVecs(randn(4, 2)))
         pp = train(Propagator(; space = PhaseSpace(), gp...), t)
-        @test_throws "needs a trained Propagator" Dynamics(t, p)
-        @test_throws "needs a trained Decoder" Dynamics(t, pp, d)
-        @test_throws "needs a trained Propagator" Dynamics(t,
+        mixed = "descriptions only or trained parts only"
+        @test_throws mixed DelayMap(t, p)
+        @test_throws mixed DelayMap(t, pp, d)
+        @test_throws mixed DelayMap(t,
             Propagator(; space = PhaseSpace()), train(Decoder(; gp...), t, y))
+        @test_throws mixed DelayMap(Embedding(3), pp, d)
     end
 
     @testset "trained parts must share one element type" begin
         t32 = train(Embedding(3; reduce_phase = PCAReducer()),
             StateSpaceSet(Float32.(Y)))
         p64 = train(Propagator(; extend_phase = false, gp...), t, y)
-        @test_throws "must share one element type, got Float32, Float64" Dynamics(t32, p64)
+        @test_throws "must share one element type, got Float32, Float64" DelayMap(t32, p64)
+    end
+
+    @testset "DelayMap descriptions and train" begin
+        e = Embedding(3; reduce_phase = PCAReducer())
+        r = DelayMap(e, Propagator(; mode = ValueMode(), extend_phase = false, gp...))
+        @test eltype(r) === Nothing && r.decoder === nothing
+        @test_throws "DynamicalSystem needs a trained DelayMap: use train(rule, y) first" DynamicalSystem(r, y)
+        @test_throws "DiscreteProblem needs a trained DelayMap" DiscreteProblem(r, y, 3)
+        @test_throws "needs a decoder" DelayMap(e, Propagator(; space = PhaseSpace()))
+        @test_throws "takes no decoder" DelayMap(e, Propagator(), Decoder())
+        # train(DelayMap) is train of each part on the trained embedding
+        rt = train(r, y)
+        @test rt isa DelayMap{Float64} && r.embedding.encoder === nothing
+        pt = train(r.propagator, t, y)
+        @test Matrix(mean(rt.propagator(t.z[end]))) ≈ Matrix(mean(pt(t.z[end])))
+        rp = train(
+            DelayMap(e, Propagator(; space = PhaseSpace(), gp...),
+                Decoder(; predict = 2, gp...)), y)
+        @test idxs_predicted(rp) == [2]
+        # Row and correlate settings are checked against the embedding before any GP fit
+        @test_throws "not among the decoder rows" train(
+            DelayMap(e, Propagator(; space = PhaseSpace(), iterations = 10^6),
+                Decoder(; correlate = [1, 9])), y)
     end
 end

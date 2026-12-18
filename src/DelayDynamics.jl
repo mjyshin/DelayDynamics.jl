@@ -166,16 +166,13 @@ export Consensus, GeometricMedian, ArithmeticMean
 # Evaluation and utilities
 export wis, quietly, @quietly, setinverse
 
+# Public, not exported: the supertypes a new reducer, aggregator, mode, space, noise model or
+# initializer subtypes; the DynamicalSystem wrapper type; the window length; the fitted type
+# of `fit(UMAP, …)`/`fit(PaCMAP, …)`.
 @public AbstractReducer, AbstractAggregator, AbstractGaussianAggregator, AbstractPropMode,
-AbstractPropSpace, AbstractPropagator, AbstractDecoder,
-AbstractDelaySolution, AbstractPredictiveGP, AbstractNoiseModel, AbstractMultiOutput,
-AbstractBandwidth, AbstractInit, AbstractGradientBackend, AbstractConsensusStatistic
-@public Encoder,
-JointPropagator, FinitePropagator,
-FiniteDecoder, FiniteMOGP, Predictor, PhaseInput, ExtendedInput, DataOutput,
-PhaseOutput, DelayDynamicalSystem, EnsembleDelaySummary
-@public predict_step, predict_step!, make_step_cache, delay_window, PaCMAPPairs,
-sample_pairs, SerialBackend, spatial_median, ManifoldApproximation,
-PaCMAPGraph, build_prior, build_post, build_het_post
+AbstractPropSpace, AbstractDelaySolution, AbstractPredictiveGP, AbstractNoiseModel,
+AbstractMultiOutput, AbstractBandwidth, AbstractInit, AbstractGradientBackend,
+AbstractConsensusStatistic
+@public DelayDynamicalSystem, delay_window, ManifoldApproximation
 
 end  # module

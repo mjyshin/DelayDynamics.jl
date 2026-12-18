@@ -93,34 +93,3 @@ function _fit_decoder(dec::Decoder, z::_Input, y::_Target; predict = dec.predict
         idxs_independent, idxs_correlated)
     return _with_predictor(dec, predictor)
 end
-
-## Deprecated data constructors ##
-
-"""
-    Decoder(z, y; …) -> Decoder
-    Decoder(embedding, y; …) -> Decoder
-
-Deprecated: build a description and train it, `train(Decoder(; …), emb, y)`. The
-`(z, y)` form fits on the phase points `z` directly. It takes no `transform` or `bound`:
-those are `Embedding` settings. Unlike 0.1, a trained decoder predicts in the transformed
-units of the embedding.
-"""
-function Decoder(z::_Input, y::_Target; transform = nothing, bound = nothing, kwargs...)
-    Base.depwarn(
-        "`Decoder(z, y; …)` is deprecated: use `train(Decoder(; …), emb, y)` " *
-        "with a trained Embedding `emb`.",
-        :Decoder)
-    _check_no_transform(transform, bound, "Decoder(z, y)")
-    return _fit_decoder(Decoder(; kwargs...), z, y)
-end
-
-function Decoder(embedding::Embedding, y::_Target; transform = nothing, kwargs...)
-    Base.depwarn(
-        "`Decoder(emb, y; …)` is deprecated: use `train(Decoder(; …), emb, y)`. " *
-        "Unlike 0.1, a trained decoder predicts in the transformed units of " *
-        "the embedding.",
-        :Decoder)
-    _check_trained(embedding, "Decoder")
-    _check_inherited_transform(transform, "Decoder")
-    return train(Decoder(; kwargs...), embedding, y)
-end

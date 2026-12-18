@@ -6,6 +6,8 @@ using Random
 using Statistics
 using Test
 
+include("../helpers.jl")
+
 @testset "Propagator" begin
     Random.seed!(5)
     P, D, N = 3, 4, 80
@@ -13,9 +15,9 @@ using Test
     y_sss = StateSpaceSet(randn(N, D))
     dt = [1]
     # Shared fits: Delta propagators with one lag and with two lags
-    pd1 = Propagator(
+    pd1 = fit_prop(
         z_sss, y_sss; mode = DeltaMode(), dt, noise = Homoscedastic(), iterations = 5)
-    pd2 = Propagator(
+    pd2 = fit_prop(
         z_sss, y_sss; mode = DeltaMode(), dt = [1, 2],
         noise = Homoscedastic(), iterations = 5)
 
@@ -53,7 +55,7 @@ using Test
         y1_sss = StateSpaceSet(randn(N1, D1))
         dt1 = [1]
 
-        pd_s = Propagator(
+        pd_s = fit_prop(
             z1_sss, y1_sss; mode = DeltaMode(), dt = dt1,
             noise = Homoscedastic(), iterations = 5)
         @test isempty(pd_s.core.predictor.idxs_correlated)
@@ -73,7 +75,7 @@ using Test
     end
 
     @testset "data ValueMode Propagator — pure indep" begin
-        pv = Propagator(z_sss, y_sss; mode = ValueMode(), dt,
+        pv = fit_prop(z_sss, y_sss; mode = ValueMode(), dt,
             noise = Homoscedastic(), iterations = 5)
         @test pv.core isa ModePropagator{
             <:Any, ValueMode, DelayDynamics.DataOutput, DelayDynamics.PhaseInput}
@@ -96,7 +98,7 @@ using Test
 
     @testset "data DeltaMode Propagator — mixed indep+PCA" begin
         corr_sel = [1, 2]
-        pd_mix = Propagator(
+        pd_mix = fit_prop(
             z_sss, y_sss; mode = DeltaMode(), dt, correlate = corr_sel =>
                 ResidualPCA(),
             noise = Homoscedastic(), iterations = 5
@@ -117,15 +119,15 @@ using Test
     @testset "correlate degenerate and invalid rows" begin
         # Explicit correlate rows must be ≥2 outputs of the model
         corr_kw = (; dt, noise = Homoscedastic(), iterations = 5)
-        @test_throws "at least 2 rows" Propagator(
+        @test_throws "at least 2 rows" fit_prop(
             z_sss, y_sss; mode = DeltaMode(), correlate = [2] => ResidualPCA(), corr_kw...)
-        @test_throws "not among the data propagator rows" Propagator(
+        @test_throws "not among the data propagator rows" fit_prop(
             z_sss, y_sss; mode = DeltaMode(), correlate = [99] => ResidualPCA(), corr_kw...)
-        @test_throws "not a `Bool`" Propagator(
+        @test_throws "not a `Bool`" fit_prop(
             z_sss, y_sss; mode = DeltaMode(), correlate = true, corr_kw...)
 
         # A spec over a single-output model falls back to independent
-        pd_v3 = Propagator(
+        pd_v3 = fit_prop(
             z_sss, y_sss; mode = DeltaMode(), dt,
             predict = [3], correlate = ResidualCopula(),
             noise = Homoscedastic(), iterations = 5)
@@ -133,7 +135,7 @@ using Test
         @test pd_v3.core.predictor.idxs_independent == [3]
 
         # rows alone couple with ResidualCopula()
-        pd_rows = Propagator(
+        pd_rows = fit_prop(
             z_sss, y_sss; mode = DeltaMode(), correlate = [1, 2], corr_kw...)
         @test pd_rows.core.predictor.idxs_correlated == [1, 2]
 
@@ -141,7 +143,7 @@ using Test
     end
 
     @testset "data JointPropagator" begin
-        jp = Propagator(z_sss, y_sss; mode = JointMode(), dt,
+        jp = fit_prop(z_sss, y_sss; mode = JointMode(), dt,
             noise = Homoscedastic(), iterations = 5)
         @test jp.core isa JointPropagator{<:Any,
             <:ModePropagator{
@@ -161,18 +163,18 @@ using Test
     end
 
     @testset "extend_phase=true — standalone (z, y), no Embedding" begin
-        p_delta = Propagator(z_sss, y_sss; mode = DeltaMode(),
+        p_delta = fit_prop(z_sss, y_sss; mode = DeltaMode(),
             extend_phase = true, noise = Homoscedastic(), iterations = 5)
         @test p_delta.core isa ModePropagator{
             <:Any, DeltaMode, DelayDynamics.DataOutput, <:DelayDynamics.ExtendedInput}
         @test size(p_delta) == (P + D, D, 1)
 
-        p_value = Propagator(z_sss, y_sss; mode = ValueMode(),
+        p_value = fit_prop(z_sss, y_sss; mode = ValueMode(),
             extend_phase = true, noise = Homoscedastic(), iterations = 5)
         @test p_value.core isa ModePropagator{
             <:Any, ValueMode, DelayDynamics.DataOutput, <:DelayDynamics.ExtendedInput}
 
-        p_joint = Propagator(z_sss, y_sss; mode = JointMode(),
+        p_joint = fit_prop(z_sss, y_sss; mode = JointMode(),
             extend_phase = true, noise = Homoscedastic(), iterations = 5)
         @test p_joint.core isa JointPropagator{<:Any,
             <:ModePropagator{
@@ -180,15 +182,14 @@ using Test
         # delta/value share exactly the same fitted input transform
         @test p_joint.core.delta.input.std_extend === p_joint.core.value.input.std_extend
 
-        p_conv = Propagator(
+        p_conv = fit_prop(
             z_sss, y_sss; extend_phase = true, noise = Homoscedastic(), iterations = 5)
         @test p_conv.core isa JointPropagator{<:Any,
             <:ModePropagator{
                 <:Any, DeltaMode, DelayDynamics.DataOutput, <:DelayDynamics.ExtendedInput}}
 
         # extend_phase takes nothing/true/false only: explicit rows are not accepted
-        @test_throws TypeError Propagator(z_sss, y_sss; extend_phase = [3, 1])
-        @test_throws "needs an Embedding" Propagator(z_sss, y_sss; extend_phase = nothing)
+        @test_throws TypeError fit_prop(z_sss, y_sss; extend_phase = [3, 1])
 
         # rollout-shaped call: Z_ext = vcat(std(y), z), sized Pe = P + D
         Pe = P + D
@@ -202,16 +203,16 @@ using Test
     end
 
     @testset "extend_phase=true — input standardization is fit fresh on y, not on emb" begin
-        emb = Embedding(
+        emb = fit_emb(
             y_sss, 2, 1; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
         z = emb.z
         n = length(z)
         Yt = StateSpaceSet(Matrix(y_sss)[(end - n + 1):end, :])
 
-        p_standalone = Propagator(
+        p_standalone = fit_prop(
             z, Yt; mode = DeltaMode(), extend_phase = true,
             noise = Homoscedastic(), iterations = 5)
-        p_wrapped = Propagator(
+        p_wrapped = fit_prop(
             emb, Yt; mode = DeltaMode(), extend_phase = true,
             noise = Homoscedastic(), iterations = 5)
 
@@ -241,7 +242,7 @@ using Test
         # Same fixture shape as test_encoder.jl's "reduce_delay proper subset": vars 1 and 3
         # are PCA-reduced (1 dim each), var 2 stays as d3 raw rows (delayed, unreduced),
         # vars 4/5 are never delayed at all (1 raw row each) — unreduced = [2,4,5].
-        emb_partial = Embedding(StateSpaceSet(y3), [1:3 => d3], 1;
+        emb_partial = fit_emb(StateSpaceSet(y3), [1:3 => d3], 1;
             reduce_delay = [1, 3] =>
                 PCAReducer(n_components = 1, min_components = 1),
             reduce_phase = nothing)
@@ -249,7 +250,7 @@ using Test
         @testset "_idxs_unreduced / _idxs_reduced — reduce_phase pos_passthrough subset" begin
             # No reducer_delay at all; reducer_phase only pools vars 1 and 3 — var 2 (in
             # d > 1 but unreduced) and vars 4/5 (never delayed) fall to pos_passthrough.
-            emb_phase = Embedding(StateSpaceSet(y3), [1:3 => d3], 1;
+            emb_phase = fit_emb(StateSpaceSet(y3), [1:3 => d3], 1;
                 reduce_delay = nothing, reduce_phase = [1, 3] =>
                     PCAReducer(pratio = 0.5))
             enc = emb_phase.encoder
@@ -260,8 +261,8 @@ using Test
         n3 = length(emb_partial.z)
         Yt3 = StateSpaceSet(Matrix(y3)[(end - n3 + 1):end, :])
 
-        @testset "Propagator(emb, y; extend_phase=true) prepends only the reduced subset" begin
-            prop = Propagator(emb_partial, Yt3; mode = JointMode(),
+        @testset "train(Propagator(; extend_phase = true), emb, y) prepends only the reduced subset" begin
+            prop = fit_prop(emb_partial, Yt3; mode = JointMode(),
                 extend_phase = true, noise = Homoscedastic(), iterations = 5)
             @test prop.core isa JointPropagator{<:Any,
                 <:ModePropagator{<:Any, DeltaMode, DelayDynamics.DataOutput,
@@ -273,21 +274,21 @@ using Test
         end
 
         @testset "extend_phase=true + unrelated predict= (output selection) don't interfere" begin
-            prop = Propagator(emb_partial, Yt3; mode = DeltaMode(),
+            prop = fit_prop(emb_partial, Yt3; mode = DeltaMode(),
                 extend_phase = true, predict = [2, 4], noise = Homoscedastic(), iterations = 5)
             @test idxs_extended(prop) == [1, 3]
             @test idxs_predicted(prop) == [2, 4]
         end
 
         @testset "fully-unreduced embedding — extend_phase=true downgrades to a plain propagator" begin
-            emb_raw = Embedding(StateSpaceSet(y3), 1, 1;
+            emb_raw = fit_emb(StateSpaceSet(y3), 1, 1;
                 reduce_delay = nothing, reduce_phase = nothing)
             @test DelayDynamics._idxs_reduced(emb_raw.encoder) == Int[]
 
             n_raw = length(emb_raw.z)
             Yt_raw = StateSpaceSet(Matrix(y3)[(end - n_raw + 1):end, :])
 
-            prop = @test_logs (:warn, r"extend_phase=true has no effect") match_mode=:any Propagator(
+            prop = @test_logs (:warn, r"extend_phase=true has no effect") match_mode=:any fit_prop(
                 emb_raw, Yt_raw; mode = JointMode(), extend_phase = true,
                 noise = Homoscedastic(), iterations = 5)
             @test prop.core isa JointPropagator{<:Any,
@@ -303,7 +304,7 @@ using Test
     end
 
     @testset "Variable selection" begin
-        pd = Propagator(
+        pd = fit_prop(
             z_sss, y_sss; mode = DeltaMode(), dt, predict = [1, 3],
             noise = Homoscedastic(), iterations = 5)
         @test idxs_predicted(pd) == [1, 3]
@@ -314,13 +315,13 @@ using Test
         @test length(out) == 1
         @test dimension(out) == 1
 
-        @test_throws "predict must be a subset of the rows of y, got [5]" Propagator(
+        @test_throws "predict must be a subset of the rows of y, got [5]" fit_prop(
             z_sss, y_sss; mode = DeltaMode(), dt, predict = 5,
             noise = Homoscedastic(), iterations = 5)
     end
 
     @testset "phase DeltaMode Propagator — pure indep" begin
-        pp = Propagator(
+        pp = fit_prop(
             z_sss; mode = DeltaMode(), dt, noise = Homoscedastic(), iterations = 5)
         @test pp.core isa ModePropagator{<:Any, DeltaMode, DelayDynamics.PhaseOutput}
         @test pp isa AbstractPropagator
@@ -338,7 +339,7 @@ using Test
     # "phase JointPropagator corr=ResidualCopula()".
 
     @testset "phase JointPropagator" begin
-        jp = Propagator(
+        jp = fit_prop(
             z_sss; mode = JointMode(), dt, noise = Homoscedastic(), iterations = 5)
         @test jp.core isa JointPropagator{
             <:Any, <:ModePropagator{<:Any, DeltaMode, DelayDynamics.PhaseOutput}}
@@ -352,14 +353,14 @@ using Test
     end
 
     @testset "phase Propagator: default mode is JointMode" begin
-        pp_corr = Propagator(z_sss; correlate = ResidualCopula(), noise = Homoscedastic(), iterations = 5)
+        pp_corr = fit_prop(z_sss; correlate = ResidualCopula(), noise = Homoscedastic(), iterations = 5)
         @test pp_corr.core isa JointPropagator{
             <:Any, <:ModePropagator{<:Any, DeltaMode, DelayDynamics.PhaseOutput}}
         @test isempty(pp_corr.core.delta.predictor.idxs_independent)
     end
 
     @testset "mean_and_var — multiple lags" begin
-        pd = Propagator(
+        pd = fit_prop(
             z_sss, y_sss; mode = ValueMode(), dt = [1, 2],
             noise = Homoscedastic(), iterations = 5)
         fp = pd(randn(P, 2))
@@ -384,7 +385,7 @@ using Test
         @test_throws MethodError rand(fp, Y_past; aggregator = Mixture())
         @test_throws MethodError DelayDynamics.setproperties(fp; aggregator = mean)
 
-        jp = Propagator(
+        jp = fit_prop(
             z_sss, y_sss; mode = JointMode(), dt = dt2,
             noise = Homoscedastic(), iterations = 5)
         fp_j = jp(ColVecs(randn(P, length(dt2))))
@@ -395,7 +396,7 @@ using Test
         @test all(isfinite, out_j_mm[1])
         @test all(isfinite, out_j_wb[1])
 
-        pp = Propagator(z_sss; mode = DeltaMode(), dt = dt2,
+        pp = fit_prop(z_sss; mode = DeltaMode(), dt = dt2,
             noise = Homoscedastic(), iterations = 5)
         fp_p = pp(ColVecs(randn(P, length(dt2))))
         z_mix = rand(DelayDynamics.setproperties(fp_p; aggregator = Mixture()))
@@ -405,7 +406,7 @@ using Test
         @test all(isfinite, z_mm[1])
         @test all(isfinite, z_wb[1])
 
-        jpp = Propagator(z_sss; mode = JointMode(), dt = dt2,
+        jpp = fit_prop(z_sss; mode = JointMode(), dt = dt2,
             noise = Homoscedastic(), iterations = 5)
         fp_jp = jpp(ColVecs(randn(P, length(dt2))))
         zj_mix = rand(DelayDynamics.setproperties(fp_jp; aggregator = Mixture()))
@@ -436,13 +437,13 @@ using Test
     end
 
     @testset "constructor validation" begin
-        # Propagator(z, y; ...) always derives a disjoint idxs_independent/idxs_correlated and a
+        # fit_prop(z, y; ...) always derives a disjoint idxs_independent/idxs_correlated and a
         # sorted/deduped dt internally, so these invariants can only be violated by calling
         # the 5-arg positional constructor directly — still worth guarding since it's
         # public API. (The idxs_predicted/D consistency check is not independently reachable this
         # way: idxs_predicted is always re-derived as sort(union(idxs_independent, idxs_correlated)) before it
         # gets there, so it can never be unsorted/mismatched at that point.)
-        pd_c1 = Propagator(
+        pd_c1 = fit_prop(
             z_sss, y_sss; mode = DeltaMode(), dt = [1], correlate = ResidualCopula(),
             noise = Homoscedastic(), iterations = 5)
         gi1, gc1 = pd1.core.predictor.gps_independent, pd_c1.core.predictor.gps_correlated   # length-1 (K=1)

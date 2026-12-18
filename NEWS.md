@@ -11,7 +11,7 @@
   that reads no data) and `train(dec, emb, y)`. `train` never changes its arguments.
 - The data constructors `Embedding(y, d, τ)`, `Propagator(z, y)`, `Propagator(z)`,
   `Propagator(emb, y)`, `Propagator(emb)`, `Decoder(z, y)` and `Decoder(emb, y)` are
-  deprecated and forward to `train`.
+  removed. A part trains only on a trained `Embedding`.
 - `Propagator`, `Decoder` and `train` throw `DimensionMismatch` when `y` is neither the
   data the embedding was trained on nor its last `length(emb.z)` samples.
 
@@ -59,8 +59,8 @@
 - A trained `Propagator` or `Decoder` predicts in the transformed units `u = f(y / s)` of
   its embedding, not in raw `y` units as in 0.1. A data propagator with a DeltaMode part
   also takes its `y` history in `u`. A `DelayMap` rollout still takes and returns raw `y`.
-- `TransformedPropagator` and `TransformedDecoder` are removed. The deprecated `(z, y)`
-  part constructors throw on `transform` and `bound`: set them on `Embedding`.
+- `TransformedPropagator` and `TransformedDecoder` are removed. Set `transform` and `bound`
+  on `Embedding`.
 - Raw-unit forecast moments come from an ensemble solve: `mean`, `var` and `quantile` of
   `solve(EnsembleProblem(DiscreteProblem(rule, y0, 1)); trajectories)` replace the Monte
   Carlo `mean_and_var` of the removed wrappers. They differ from 0.1 in three ways: a `yt`
@@ -69,6 +69,18 @@
   also integrate over that randomness. Raw moments at a given `z` are no longer offered.
 - `DelayMap(emb, prop[, dec])` no longer checks that the parts were trained with the
   embedding's transform. Train every part on the same embedding.
+
+### Public names
+
+- `fit(PaCMAP, X, n_components)`, `AbstractPaCMAPInit` and `AbstractConsensus` are removed:
+  use `fit(PaCMAP(; n_components), X)`, `AbstractInit` and `AbstractConsensusStatistic`.
+- These internal names are no longer public: `Encoder`, `JointPropagator`,
+  `FinitePropagator`, `FiniteDecoder`, `FiniteMOGP`, `Predictor`, `PhaseInput`,
+  `ExtendedInput`, `DataOutput`, `PhaseOutput`, `EnsembleDelaySummary`,
+  `AbstractPropagator`, `AbstractDecoder`, `predict_step`, `predict_step!`,
+  `make_step_cache`, `PaCMAPPairs`, `PaCMAPGraph`, `sample_pairs`, `SerialBackend`,
+  `spatial_median`, `build_prior`, `build_post` and `build_het_post`. They stay public in
+  their submodules where they belong to one.
 
 ### Dependencies and saved files
 

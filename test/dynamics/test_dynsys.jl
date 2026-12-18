@@ -19,8 +19,8 @@ include("../helpers.jl")
     # Every testset fits the same pipeline off the same `y`, differing only in `mode`
     _build(mode) = begin
         y_sss = StateSpaceSet(y)
-        emb = Embedding(y_sss, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
-        prop = Propagator(
+        emb = fit_emb(y_sss, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
+        prop = fit_prop(
             emb.z, y_sss; mode, predict = 1:2, dt = 1, noise = Homoscedastic(),
             iterations = 5)
         dyn = DelayMap(emb, prop)

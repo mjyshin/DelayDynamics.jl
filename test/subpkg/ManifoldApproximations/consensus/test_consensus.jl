@@ -106,11 +106,6 @@ using Test
         @test_throws ArgumentError fit(Consensus(m, 3), X; statistic = ArithmeticMean())
     end
 
-    @testset "deprecated names" begin
-        @test ManifoldApproximations.AbstractConsensus === AbstractConsensusStatistic
-        @test ManifoldApproximations.AbstractPaCMAPInit === AbstractInit
-    end
-
     @testset "an unknown keyword is an error, not dropped" begin
         @test_throws MethodError fit(Consensus(m, 3), X; bogus_kwarg = 1)
     end

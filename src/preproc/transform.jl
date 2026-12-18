@@ -489,19 +489,3 @@ function _warn_outside_image(n::Integer)
           "be mapped back to raw units; they are NaN. Set a `bound` on `Embedding` if the " *
           "data have one."
 end
-
-# The deprecated `(z, y)` part constructors: a transform is an `Embedding` setting
-function _check_no_transform(transform, bound, name::String)
-    transform === nothing && bound === nothing || throw(ArgumentError(
-        "$name takes no `transform` or `bound`: they are `Embedding` settings. Use " *
-        "train(Embedding(d; transform, bound), y), then train the part on it"))
-    return nothing
-end
-
-# `Propagator(embedding, y)`/`Decoder(embedding, y)` inherit the embedding's transform
-function _check_inherited_transform(transform, name::String)
-    transform === nothing || throw(ArgumentError(
-        "$name(embedding, y) inherits the embedding's fitted `transform` (see " *
-        "`embedding.encoder.transform`); set `transform` on `Embedding` instead"))
-    return nothing
-end

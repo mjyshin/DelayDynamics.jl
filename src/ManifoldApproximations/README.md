@@ -42,7 +42,6 @@ init.jl                     start layout specs: SpectralInit, PCAInit, RandomIni
 backend.jl                  gradient backends
 neighbors.jl                exact k-NN (KDTree or BallTree)
 nadaraya_watson.jl          NadarayaWatson: a predict algorithm for any method
-deprecated.jl               deprecated forms
 pacmap/                     the PaCMAP family: PaCMAP and LocalMAP
   types.jl                  AbstractPaCMAP, PaCMAP, LocalMAP, PaCMAPGraph, PaCMAPPairs
   preprocess.jl             scaling and PCA, as the reference does

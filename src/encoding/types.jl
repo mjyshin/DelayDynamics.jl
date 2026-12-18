@@ -311,7 +311,7 @@ end
     _idxs_unreduced(enc::Encoder) -> Vector{Int}
 
 Original variable indices whose contribution to `enc`'s phase output `Z` is
-entirely raw/passthrough. Used by `Propagator(emb, y; extend_phase=true)`
+entirely raw/passthrough. Used by `train(Propagator(; extend_phase = true), emb, y)`
 (see [`_idxs_reduced`](@ref), `propagation/types.jl`) to avoid prepending a
 variable that already appears raw inside `emb.z`.
 """
@@ -327,7 +327,7 @@ end
     _idxs_reduced(enc::Encoder) -> Vector{Int}
 
 The variables reduced by either reducer: the complement of [`_idxs_unreduced`](@ref), the subset
-`Propagator(emb, y; extend_phase=true)` prepends alongside `emb.z`.
+`train(Propagator(; extend_phase = true), emb, y)` prepends alongside `emb.z`.
 """
 _idxs_reduced(enc::Encoder) = sort(setdiff(1:enc.dim_data, _idxs_unreduced(enc)))
 

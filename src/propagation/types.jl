@@ -295,7 +295,8 @@ mode, `A` the aggregator, and `C` the type of `core` (`Nothing` for a descriptio
 The settings of a trained propagator are the recipe `train` used. Changing them (for
 example with `ConstructionBase.setproperties`) does not refit `core`; call `train` again.
 The one exception is `aggregator`: it only combines the fitted per-lag forecasts, so
-`setproperties(prop; aggregator = MomentMatching())` gives a valid trained propagator.
+`setproperties(prop; aggregator = MomentMatching())` (or `Accessors.@set
+prop.aggregator = MomentMatching()`) gives a valid trained propagator.
 """
 struct Propagator{T, S <: AbstractPropSpace, M <: AbstractPropMode,
     A <: AbstractAggregator, C} <: AbstractPropagator{T}

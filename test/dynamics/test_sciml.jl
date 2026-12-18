@@ -23,8 +23,8 @@ const _sincos = let
     N = 80
     t = range(0, 4π, length = N)
     y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N)))   # N×M → SSS
-    emb = Embedding(y, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
-    prop = Propagator(
+    emb = fit_emb(y, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
+    prop = fit_prop(
         emb.z, y; mode = DeltaMode(), predict = 1:2, dt = 1,
         noise = Homoscedastic(), iterations = 5)
     (; y, emb, prop)
@@ -119,8 +119,8 @@ end
     t = range(0, 4π, length = N)
     y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N)))
 
-    emb = Embedding(y, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
-    prop = Propagator(
+    emb = fit_emb(y, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
+    prop = fit_prop(
         emb.z, y; mode = DeltaMode(), extend_phase = true, predict = 1:2, dt = 1,
         noise = Homoscedastic(), iterations = 5
     )
@@ -187,14 +187,14 @@ end
     t = range(0, 4π, length = N)
     y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N)))
 
-    emb = Embedding(y, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
-    plain_prop = Propagator(
+    emb = fit_emb(y, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
+    plain_prop = fit_prop(
         emb, y; mode = DeltaMode(), extend_phase = false,
         noise = Homoscedastic(), iterations = 5)
     @test DelayMap(emb, plain_prop).decoder === nothing
-    phase_prop = Propagator(emb; mode = DeltaMode(), noise = Homoscedastic(), iterations = 5)
+    phase_prop = fit_prop(emb; mode = DeltaMode(), noise = Homoscedastic(), iterations = 5)
     @test_throws "needs a decoder" DelayMap(emb, phase_prop)
-    emb_wide = Embedding(y, 4; reduce_delay = nothing)
+    emb_wide = fit_emb(y, 4; reduce_delay = nothing)
     @test_throws DimensionMismatch DelayMap(emb_wide, plain_prop)
 end
 
@@ -247,8 +247,8 @@ end
     t = range(0, 4π, length = N)
     y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N)))
 
-    emb = Embedding(y, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
-    prop = Propagator(
+    emb = fit_emb(y, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
+    prop = fit_prop(
         emb.z, y; mode = JointMode(), dt = [1, 3], noise = Homoscedastic(), iterations = 5)
     dyn = DelayMap(emb, prop)
     @test (dyn isa DelayMap && dyn.decoder === nothing)
@@ -271,10 +271,10 @@ end
     t = range(0, 4π, length = N)
     y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N)))
 
-    emb = Embedding(y, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
-    prop = Propagator(
+    emb = fit_emb(y, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
+    prop = fit_prop(
         emb; mode = DeltaMode(), dt = 1, noise = Homoscedastic(), iterations = 5)
-    dec = Decoder(emb, y; predict = 1:2, noise = Homoscedastic(), iterations = 5)
+    dec = fit_dec(emb, y; predict = 1:2, noise = Homoscedastic(), iterations = 5)
     dyn = DelayMap(emb, prop, dec)
     @test (dyn isa DelayMap && dyn.decoder !== nothing)
 
@@ -327,7 +327,7 @@ end
     end
 
     @testset "filter_phase is a no-op (not an error) for data-space DelayMap" begin
-        prop_data = Propagator(
+        prop_data = fit_prop(
             emb, y; mode = DeltaMode(), extend_phase = false, predict = 1:2, dt = 1,
             noise = Homoscedastic(), iterations = 5)
         dyn_data = DelayMap(emb, prop_data)
@@ -337,7 +337,7 @@ end
     end
 
     @testset "z0 does not broadcast a single point across multiple lags" begin
-        prop_lags = Propagator(emb; mode = DeltaMode(), dt = [1, 2],
+        prop_lags = fit_prop(emb; mode = DeltaMode(), dt = [1, 2],
             noise = Homoscedastic(), iterations = 5)
         dyn_lags = DelayMap(emb, prop_lags, dec)
         @test maximum(prop_lags.dt) == 2
@@ -446,7 +446,7 @@ end
         # input dim (Di=2) — DelayMap's constructor must reject this combination
         # rather than silently truncating or erroring somewhere deep in a step function.
         y3 = StateSpaceSet(hcat(Matrix(y), sin.(t .+ 1) .+ 0.05randn(N)))
-        prop3 = Propagator(
+        prop3 = fit_prop(
             emb.z, y3; mode = DeltaMode(), predict = 1:3,
             dt = 1, noise = Homoscedastic(), iterations = 5)
         @test_throws ArgumentError DelayMap(emb, prop3)
@@ -505,7 +505,7 @@ end
     end
 
     @testset "selecting a row the propagator does not propagate throws" begin
-        p1 = Propagator(emb.z, y; mode = ValueMode(), predict = 1, dt = 1,
+        p1 = fit_prop(emb.z, y; mode = ValueMode(), predict = 1, dt = 1,
             noise = Homoscedastic(), iterations = 5)
         @test_throws "not propagated" rand(p1(emb.z[end:end]); idxs = 2)
     end
@@ -518,14 +518,14 @@ end
     y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(rng, N), cos.(t) .+ 0.05randn(rng, N),
         0.5 .* sin.(2t) .+ 0.05randn(rng, N)))
     gp = (; noise = Homoscedastic(), iterations = 5)
-    emb = Embedding(y, 3; reduce_delay = PCAReducer(n_components = 2))
-    prop = Propagator(emb, y; space = PhaseSpace(), extend_phase = true,
+    emb = fit_emb(y, 3; reduce_delay = PCAReducer(n_components = 2))
+    prop = fit_prop(emb, y; space = PhaseSpace(), extend_phase = true,
         mode = DeltaMode(), gp...)
     @test idxs_extended(prop) == [1, 2, 3]
     @test indim(prop) == 3 + outdim(emb.encoder)
-    @test DelayDynamics._input(Propagator(emb, y; space = PhaseSpace(), gp...)) isa
+    @test DelayDynamics._input(fit_prop(emb, y; space = PhaseSpace(), gp...)) isa
           DelayDynamics.PhaseInput                      # PhaseSpace default: no extension
-    dec = Decoder(emb, y; gp...)
+    dec = fit_dec(emb, y; gp...)
     dyn = DelayMap(emb, prop, dec)
     for filter_phase in (true, false)
         kw = filter_phase ? (;) : (; z0 = emb.z[end:end])
@@ -537,7 +537,7 @@ end
 
     # unfiltered with dt = [1, 2]: the first step drops lag 2 (its extended rows are NaN,
     # no data history) and uses lag 1
-    prop_dt = Propagator(emb, y; space = PhaseSpace(), extend_phase = true,
+    prop_dt = fit_prop(emb, y; space = PhaseSpace(), extend_phase = true,
         mode = DeltaMode(), dt = [1, 2], gp...)
     sol_dt = rollout(DelayMap(emb, prop_dt, dec), nothing, 5; filter_phase = false,
         z0 = emb.z[(end - 1):end], rng = MersenneTwister(2), trajectories = 2)
@@ -549,6 +549,6 @@ end
         propagator = (; extend_phase = true, gp...), predict = 1:2, decoder = gp)
     @test_throws "must be predicted rows" DynamicalSystem(
         dyn_part, nothing; filter_phase = false, z0 = dyn_part.embedding.z[end:end])
-    @test_throws "`predict` selects" Propagator(
+    @test_throws "`predict` selects" fit_prop(
         emb, y; space = PhaseSpace(), predict = 1, gp...)
 end

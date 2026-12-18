@@ -1,5 +1,7 @@
 using DelayDynamics, Test, Statistics, LinearAlgebra
 
+include("../helpers.jl")
+
 const RB = DelayDynamics.RecipesBase
 # Stand-in for the plotting package, as in RecipesBase's own tests
 RB.is_key_supported(::Symbol) = true
@@ -70,7 +72,7 @@ ribbons(rd) = [r for r in rd if haskey(r.plotattributes, :ribbon)]
 
     @testset "Embedding" begin
         y = StateSpaceSet(randn(40, 2))
-        emb = Embedding(y, 3, 1; reduce_delay = nothing,
+        emb = fit_emb(y, 3, 1; reduce_delay = nothing,
             reduce_phase = PCAReducer(n_components = 3))
         n = length(emb.z)
 

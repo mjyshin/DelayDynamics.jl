@@ -3,6 +3,8 @@ using Random
 using Test
 using AbstractGPs: ColVecs
 
+include("../helpers.jl")
+
 @testset "Float32 end-to-end" begin
     Random.seed!(2026)
 
@@ -29,7 +31,7 @@ using AbstractGPs: ColVecs
                                                          0.05f0 .* randn(Float32, N))
         y_sss = StateSpaceSet(Float32.(y))
 
-        emb = Embedding(y_sss, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
+        emb = fit_emb(y_sss, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
         @test eltype(eltype(emb.z)) == Float32
 
         # One pass covers every noise and corr value once: eltype leaks are per axis
@@ -37,10 +39,10 @@ using AbstractGPs: ColVecs
         corrs = (nothing, ResidualCopula(), ResidualPCA())
         # `x -> asinh(x)` has no closed-form inverse known to InverseFunctions, so this
         # also covers the numerical inverse in Float32.
-        emb_t = Embedding(y_sss, 3; transform = x -> asinh(x), reduce_delay = nothing,
+        emb_t = fit_emb(y_sss, 3; transform = x -> asinh(x), reduce_delay = nothing,
             reduce_phase = PCAReducer(pratio = 0.99))
         for (noise, corr) in zip(noises, corrs)
-            propagator = Propagator(
+            propagator = fit_prop(
                 emb_t, y_sss; mode = JointMode(), extend_phase = true,
                 predict = 1:2, dt = 1, noise = noise, correlate = corr, iterations = 5
             )
@@ -57,9 +59,9 @@ using AbstractGPs: ColVecs
         y = hcat(sin.(t) .+ 0.05f0 .* randn(Float32, N), cos.(t) .+
                                                          0.05f0 .* randn(Float32, N))
         y_sss = StateSpaceSet(Float32.(y))
-        emb = Embedding(y_sss, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
+        emb = fit_emb(y_sss, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
 
-        dec = Decoder(emb.z, y_sss; predict = 1:2, iterations = 5)
+        dec = fit_dec(emb.z, y_sss; predict = 1:2, iterations = 5)
         zq = emb.z[1]
         @test eltype(eltype(mean(dec(zq)))) == Float32
         @test eltype(eltype(var(dec(zq)))) == Float32

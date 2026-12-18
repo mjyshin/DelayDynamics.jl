@@ -66,7 +66,7 @@ const DD = DelayDynamics
     end
 
     @testset "Embedding" begin
-        emb = Embedding(y, 3; transform = 2 => sea)
+        emb = fit_emb(y, 3; transform = 2 => sea)
         @test emb.encoder.d == [3, 1]
         @test DD._idxs_seasonal(emb.encoder) == [2]
         @test emb.encoder.transform isa DD.NoStage
@@ -74,72 +74,71 @@ const DD = DelayDynamics
         @test outdim(emb.encoder) == 2 + 2    # PCA floor 2, plus cos/sin
 
         # Seasonal without any delay reducer
-        e2 = Embedding(y, 1; transform = 2 => sea)
+        e2 = fit_emb(y, 1; transform = 2 => sea)
         @test outdim(e2.encoder) == 3
-        e3 = Embedding(y, 3; transform = 2 => sea, reduce_delay = nothing)
+        e3 = fit_emb(y, 3; transform = 2 => sea, reduce_delay = nothing)
         @test outdim(e3.encoder) == 5
         @test predict(e3, y) == e3.z
 
         # Mixed with a function transform, pooled by reduce_phase
         yp = StateSpaceSet(hcat(exp.(x), t))
-        e4 = Embedding(yp, 2; transform = [1 => log, 2 => sea],
+        e4 = fit_emb(yp, 2; transform = [1 => log, 2 => sea],
             reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
         @test e4.encoder.transform.idxs_transformed == [1]
         @test predict(e4, yp) ≈ e4.z
 
         # A scalar bound skips the clock; a named one throws
-        e5 = Embedding(y, 2; transform = 2 => sea, bound = (-5, 5))
+        e5 = fit_emb(y, 2; transform = 2 => sea, bound = (-5, 5))
         @test e5.encoder.transform.idxs_transformed == [1]
-        @test_throws "take no bound" Embedding(y, 2; transform = 2 => sea, bound = 2 => 0)
+        @test_throws "take no bound" fit_emb(y, 2; transform = 2 => sea, bound = 2 => 0)
 
-        @test_throws "take no delay" Embedding(y, [3, 2]; transform = 2 => sea)
-        @test_throws "take no delay" Embedding(y, 2 => 3; transform = 2 => sea)
-        @test_throws "no delay reducer" Embedding(y, 3; transform = 2 => sea,
+        @test_throws "take no delay" fit_emb(y, [3, 2]; transform = 2 => sea)
+        @test_throws "take no delay" fit_emb(y, 2 => 3; transform = 2 => sea)
+        @test_throws "no delay reducer" fit_emb(y, 3; transform = 2 => sea,
             reduce_delay = [1, 2])
-        @test_throws "one clock row" Embedding(y, 3; transform = sea)
-        @test_throws "nothing is left" Embedding(t, 1; transform = 1 => sea)
-        @test_throws "names row 2 twice" Embedding(y, 3; transform = [2 => sea, 2 => sea])
-        @test_throws "names row 2 twice" Embedding(y, 3; transform = [2 => log, 2 => sea])
-        @test_throws "names row 2 twice" Embedding(y, 3; transform = [1:2 => log, 2 => sea])
+        @test_throws "one clock row" fit_emb(y, 3; transform = sea)
+        @test_throws "nothing is left" fit_emb(t, 1; transform = 1 => sea)
+        @test_throws "names row 2 twice" fit_emb(y, 3; transform = [2 => sea, 2 => sea])
+        @test_throws "names row 2 twice" fit_emb(y, 3; transform = [2 => log, 2 => sea])
+        @test_throws "names row 2 twice" fit_emb(y, 3; transform = [1:2 => log, 2 => sea])
 
         # reduce_phase: one reducer for every row skips the clock; a named group throws
         y3 = StateSpaceSet(hcat(x, x .^ 2, t))
-        e6 = Embedding(y3, 3; transform = 3 => sea, reduce_phase = PCAReducer())
+        e6 = fit_emb(y3, 3; transform = 3 => sea, reduce_phase = PCAReducer())
         @test DD._clock_phase_rows(e6.encoder) == [(3, 5:6, outdim(e6.encoder) .+ (-1:0))]
         @test predict(e6, y3) == e6.z
-        @test_throws "cannot be pooled" Embedding(y3, 3; transform = 3 => sea,
+        @test_throws "cannot be pooled" fit_emb(y3, 3; transform = 3 => sea,
             reduce_phase = [1, 3])
 
         # Only `Embedding` takes Seasonal
-        @test_throws "takes no `transform`" Propagator(emb.z, y; transform = 2 => sea)
     end
 
     @testset "propagate / decode / extend_phase" begin
-        emb = Embedding(y, 3; transform = 2 => sea)
-        prop = Propagator(emb, y; mode = ValueMode(), gp_kw...)
+        emb = fit_emb(y, 3; transform = 2 => sea)
+        prop = fit_prop(emb, y; mode = ValueMode(), gp_kw...)
         @test idxs_predicted(prop) == [1]
         @test idxs_extended(prop) == [1]
-        @test_throws "Seasonal clocks" Propagator(emb, y; predict = [1, 2], gp_kw...)
-        dec = Decoder(emb, y; gp_kw...)
+        @test_throws "Seasonal clocks" fit_prop(emb, y; predict = [1, 2], gp_kw...)
+        dec = fit_dec(emb, y; gp_kw...)
         @test idxs_predicted(dec) == [1]
-        @test_throws "Seasonal clocks" Decoder(emb, y; predict = 2, gp_kw...)
+        @test_throws "Seasonal clocks" fit_dec(emb, y; predict = 2, gp_kw...)
 
         # The clock is the only "reduced" variable: no extension
-        e1 = Embedding(y, 1; transform = 2 => sea)
-        p1 = Propagator(e1, y; gp_kw...)
+        e1 = fit_emb(y, 1; transform = 2 => sea)
+        p1 = fit_prop(e1, y; gp_kw...)
         @test idxs_extended(p1) === nothing
 
         # A propagator fit on z directly cannot sample the clock in a DelayMap
-        praw = Propagator(emb.z, y; mode = ValueMode(), gp_kw...)
+        praw = fit_prop(emb.z, y; mode = ValueMode(), gp_kw...)
         @test_throws "Seasonal clock row(s) [2]" DelayMap(emb, praw)
-        pext = Propagator(emb.z, y; mode = ValueMode(), predict = 1,
+        pext = fit_prop(emb.z, y; mode = ValueMode(), predict = 1,
             extend_phase = true, gp_kw...)
         @test_throws "extended rows" DelayMap(emb, pext)
     end
 
     @testset "rollout clock" begin
-        emb = Embedding(y, 3; transform = 2 => sea)
-        dyn = DelayMap(emb, Propagator(emb, y; mode = ValueMode(), gp_kw...))
+        emb = fit_emb(y, 3; transform = 2 => sea)
+        dyn = DelayMap(emb, fit_prop(emb, y; mode = ValueMode(), gp_kw...))
         y0 = y[(end - 9):end]
         sol = rollout(dyn, y0, 5; rng = MersenneTwister(1))
         @test Array(sol; var = :y)[2, :, 1] == 160.0:165.0
@@ -154,8 +153,8 @@ const DD = DelayDynamics
         # Increment other than 1
         t7 = 7.0 .* t
         y7 = StateSpaceSet(hcat(x, t7))
-        e7 = Embedding(y7, 3; transform = 2 => Seasonal(182, increment = 7))
-        d7 = DelayMap(e7, Propagator(e7, y7; mode = ValueMode(), gp_kw...))
+        e7 = fit_emb(y7, 3; transform = 2 => Seasonal(182, increment = 7))
+        d7 = DelayMap(e7, fit_prop(e7, y7; mode = ValueMode(), gp_kw...))
         sol = rollout(d7, y7[(end - 9):end], 3; rng = MersenneTwister(1))
         @test Array(sol; var = :y)[2, :, 1] == 7.0 .* (160:163)
 
@@ -184,16 +183,16 @@ const DD = DelayDynamics
     end
 
     @testset "phase models compute the clock" begin
-        emb = Embedding(y, 3; transform = 2 => sea)
+        emb = fit_emb(y, 3; transform = 2 => sea)
         rows = only(DD._clock_phase_rows(emb.encoder))[3]
         @test clock_z(emb, [160.0]) ≈ reshape(Vector(emb.z[end])[rows], :, 1)
-        dec = Decoder(emb, y; gp_kw...)
+        dec = fit_dec(emb, y; gp_kw...)
         y0 = y[(end - 9):end]
         yt = fill(NaN, 2, 4)
         yt[2, 2] = 10.0
         ts = [160.0, 161.0, 10.0, 11.0, 12.0]
         for mode in (ValueMode(), DeltaMode(), JointMode())
-            prop = Propagator(emb; mode = mode, gp_kw...)
+            prop = fit_prop(emb; mode = mode, gp_kw...)
             @test idxs_predicted(prop) ==
                   setdiff(1:outdim(emb.encoder), rows)
             @test dimension(rand(prop(emb.z[end:end]))) == outdim(emb.encoder) - 2
@@ -210,14 +209,14 @@ const DD = DelayDynamics
             end
         end
         @test_throws "phase coordinate(s) [3] are not modelled" rand(
-            Propagator(emb; mode = ValueMode(), gp_kw...)(emb.z[end:end]); idxs = 3)
+            fit_prop(emb; mode = ValueMode(), gp_kw...)(emb.z[end:end]); idxs = 3)
 
         # A phase propagator fit on z directly models the clock
         @test_throws "models the Seasonal clock" DelayMap(
-            emb, Propagator(emb.z; gp_kw...), dec)
+            emb, fit_prop(emb.z; gp_kw...), dec)
 
         # Unfiltered: the clock comes from y0; yt only resets clocks
-        dyn = DelayMap(emb, Propagator(emb; mode = ValueMode(), gp_kw...), dec)
+        dyn = DelayMap(emb, fit_prop(emb; mode = ValueMode(), gp_kw...), dec)
         z0 = emb.z[end:end]
         @test_throws "must give the Seasonal clock" DynamicalSystem(
             dyn, nothing; z0, filter_phase = false)
@@ -235,7 +234,7 @@ const DD = DelayDynamics
             dyn, [x[end], 5.0], 2; z0, filter_phase = false, rng = MersenneTwister(1))
         @test Array(sol; var = :z)[rows, :, 1] ≈ clock_z(emb, [5.0, 6.0, 7.0])
 
-        pj = Propagator(emb; mode = JointMode(), gp_kw...)
+        pj = fit_prop(emb; mode = JointMode(), gp_kw...)
         @test size(pj) == (outdim(emb.encoder), outdim(emb.encoder) - 2, 1)
         @test_throws "not modelled" mean(pj(emb.z[end:end]); idxs = 3)
         @test_throws "not modelled" var(pj(emb.z[end:end]); idxs = 3)
@@ -243,10 +242,10 @@ const DD = DelayDynamics
 
     @testset "Float32" begin
         y32 = StateSpaceSet(Float32.(hcat(x, t)))
-        emb = Embedding(y32, 3; transform = 2 => sea)
+        emb = fit_emb(y32, 3; transform = 2 => sea)
         @test eltype(emb) == Float32
         @test predict(emb, y32) == emb.z
-        dyn = DelayMap(emb, Propagator(emb, y32; mode = ValueMode(), gp_kw...))
+        dyn = DelayMap(emb, fit_prop(emb, y32; mode = ValueMode(), gp_kw...))
         sol = rollout(dyn, y32[(end - 9):end], 3; rng = MersenneTwister(1))
         @test Array(sol; var = :y)[2, :, 1] == Float32.(160:163)
     end

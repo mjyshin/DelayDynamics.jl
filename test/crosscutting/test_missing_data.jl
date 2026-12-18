@@ -45,7 +45,7 @@ include("../helpers.jl")
         y = Vector{Union{Missing, Float64}}(randn(60))
         y[30] = missing
 
-        emb = Embedding(y, 3, 1; reduce_delay = nothing, reduce_phase = nothing)
+        emb = fit_emb(y, 3, 1; reduce_delay = nothing, reduce_phase = nothing)
         @test any(isnan, Matrix(emb.z))
         @test !all(isnan, Matrix(emb.z))
 
@@ -149,7 +149,7 @@ include("../helpers.jl")
         y_missing[10, 2] = missing
         y_missing[45, 1] = missing
 
-        emb = Embedding(RowVecs(y_missing), 3, 1;
+        emb = fit_emb(RowVecs(y_missing), 3, 1;
             reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.95))
         Zm = Matrix(emb.z)
         @test any(isnan, Zm)
@@ -162,9 +162,9 @@ include("../helpers.jl")
         z = randn(P, n)
         zsss = StateSpaceSet(permutedims(z))
 
-        prop_full = Propagator(zsss; mode = ValueMode(), dt = [1, 2, 3],
+        prop_full = fit_prop(zsss; mode = ValueMode(), dt = [1, 2, 3],
             correlate = nothing, noise = Homoscedastic(), iterations = 5)
-        prop_sub = Propagator(zsss; mode = ValueMode(), dt = [1, 3],
+        prop_sub = fit_prop(zsss; mode = ValueMode(), dt = [1, 3],
             correlate = nothing, noise = Homoscedastic(), iterations = 5)
 
         ic_col = z[:, 20]
@@ -202,7 +202,7 @@ include("../helpers.jl")
         Y_hist = hcat(y[:, 20], y[:, 20])
 
         for mode in (DeltaMode(), JointMode())
-            prop = Propagator(zsss, ysss; mode = mode, dt = [1, 2],
+            prop = fit_prop(zsss, ysss; mode = mode, dt = [1, 2],
                 noise = Homoscedastic(), iterations = 5)
             fp = prop(ic)
             for agg in (Mixture(), MomentMatching(), Wasserstein())
@@ -228,7 +228,7 @@ include("../helpers.jl")
         zsss = StateSpaceSet(permutedims(z))
         ysss = StateSpaceSet(permutedims(y))
 
-        prop = Propagator(zsss, ysss; mode = DeltaMode(), dt = [1, 2],
+        prop = fit_prop(zsss, ysss; mode = DeltaMode(), dt = [1, 2],
             noise = Homoscedastic(), iterations = 5)
         ic = hcat(z[:, 20], z[:, 19])   # both lags clean
         fp = prop(ic)
@@ -260,7 +260,7 @@ include("../helpers.jl")
         zsss = StateSpaceSet(permutedims(z))
         ysss = StateSpaceSet(permutedims(y))
 
-        prop_clean = Propagator(zsss, ysss; mode = ValueMode(), dt = 1,
+        prop_clean = fit_prop(zsss, ysss; mode = ValueMode(), dt = 1,
             noise = Homoscedastic(), iterations = 5)
 
         # Padding both z and y with NaN at the same appended columns makes the surviving
@@ -269,7 +269,7 @@ include("../helpers.jl")
         # pair gets dropped too, leaving exactly columns 1:n-1 of the original data.
         z_pad = hcat(z, fill(NaN, P, 5))
         y_pad = hcat(y, fill(NaN, P, 5))
-        prop_padded = Propagator(StateSpaceSet(permutedims(z_pad)),
+        prop_padded = fit_prop(StateSpaceSet(permutedims(z_pad)),
             StateSpaceSet(permutedims(y_pad)); mode = ValueMode(), dt = 1,
             noise = Homoscedastic(), iterations = 5)
 
@@ -290,7 +290,7 @@ include("../helpers.jl")
 
         # Decoder masks per output group (see below), so an all-NaN Z still needs to hit
         # the same zero-survivors guard for its (only, all-independent-by-default) group.
-        @test_throws ArgumentError Decoder(StateSpaceSet(permutedims(z_allnan)), ysss)
+        @test_throws ArgumentError fit_dec(StateSpaceSet(permutedims(z_allnan)), ysss)
     end
 
     @testset "Decoder masks NaN pairs per output group, not jointly" begin
@@ -305,9 +305,9 @@ include("../helpers.jl")
         y_gap = Matrix{Union{Missing, Float64}}(y)
         y_gap[1, [3, 17]] .= missing   # gaps only in an independent output (var 1)
 
-        dec_gap = Decoder(StateSpaceSet(permutedims(z)), RowVecs(permutedims(y_gap));
+        dec_gap = fit_dec(StateSpaceSet(permutedims(z)), RowVecs(permutedims(y_gap));
             correlate = [3, 4], noise = Homoscedastic(), iterations = 5)
-        dec_clean = Decoder(StateSpaceSet(permutedims(z)), RowVecs(permutedims(y));
+        dec_clean = fit_dec(StateSpaceSet(permutedims(z)), RowVecs(permutedims(y));
             predict = [3, 4], correlate = [3, 4], noise = Homoscedastic(), iterations = 5)
 
         zq = z[:, 1]
@@ -320,7 +320,7 @@ include("../helpers.jl")
         # downstream code expects a real number, e.g. fitting an Embedding.
         X = Matrix{Union{Nothing, Float64}}(randn(3, 20))
         X[1, 1] = nothing
-        @test_throws Exception Embedding(
+        @test_throws Exception fit_emb(
             RowVecs(permutedims(X)), 3, 1; reduce_phase = PCAReducer(pratio = 0.95))
     end
 
@@ -332,11 +332,11 @@ include("../helpers.jl")
         Random.seed!(11)
         n_vars, N = 2, 60
         y = randn(N, n_vars)
-        emb = Embedding(StateSpaceSet(y), 3, 1;
+        emb = fit_emb(StateSpaceSet(y), 3, 1;
             reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.95))
-        prop = Propagator(
+        prop = fit_prop(
             emb; mode = ValueMode(), dt = 1, noise = Homoscedastic(), iterations = 5)
-        dec = Decoder(emb, RowVecs(y); noise = Homoscedastic(), iterations = 5)
+        dec = fit_dec(emb, RowVecs(y); noise = Homoscedastic(), iterations = 5)
         dyn = DelayMap(emb, prop, dec)
         @test (dyn isa DelayMap && dyn.decoder !== nothing)
 

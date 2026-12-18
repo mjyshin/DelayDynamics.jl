@@ -4,6 +4,8 @@ using Random
 using Statistics
 using Test
 
+include("../helpers.jl")
+
 @testset "PCA propagators" begin
     Random.seed!(42)
     # 3D data: dims 1 and 2 correlated (ρ ≈ 0.9), dim 3 independent
@@ -16,7 +18,7 @@ using Test
     z_sss = StateSpaceSet(z_raw')
     y_sss = StateSpaceSet(y_raw')
     # Full iterations: the aggregator-flip test needs a well-fitted correlation
-    prop_v = Propagator(
+    prop_v = fit_prop(
         z_sss, y_sss; mode = ValueMode(), dt = 1,
         correlate = ResidualCopula(), noise = Homoscedastic())
 
@@ -49,7 +51,7 @@ using Test
     end
 
     @testset "data JointPropagator correlate=ResidualCopula() — types and shapes" begin
-        prop = Propagator(
+        prop = fit_prop(
             z_sss, y_sss; mode = JointMode(), dt = 1, correlate = ResidualCopula(),
             noise = Homoscedastic(), iterations = 5)
         @test prop.core isa JointPropagator{<:Any,
@@ -70,7 +72,7 @@ using Test
     end
 
     @testset "pratio < 1 — dropped components kept" begin
-        prop = Propagator(z_sss, y_sss; mode = ValueMode(),
+        prop = fit_prop(z_sss, y_sss; mode = ValueMode(),
             dt = 1, correlate = ResidualPCA(pratio = 0.8), noise = Homoscedastic(), iterations = 5)
         gp = prop.core.predictor.gps_correlated[1]
         @test size(gp.W, 2) < 3
@@ -137,7 +139,7 @@ using Test
     end
 
     @testset "phase JointPropagator correlate=ResidualCopula()" begin
-        prop = Propagator(
+        prop = fit_prop(
             z_sss; mode = JointMode(), dt = 1, correlate = ResidualCopula(),
             noise = Homoscedastic(), iterations = 5)
         @test prop.core isa JointPropagator{

@@ -56,11 +56,6 @@ using Test
         @test_throws ArgumentError fit(m, hcat(X32[:, 1:199], [NaN32, 0, 0]))
     end
 
-    @testset "deprecated positional n_components" begin
-        model = @test_deprecated fit(PaCMAP, X32, 2; num_iters = (0, 0, 0))
-        @test model isa ManifoldApproximation{Float32}
-    end
-
     @testset "pair-count arithmetic" begin
         model = fit(
             PaCMAP, X32; n_components = 2, n_neighbors = 10, MN_ratio = 0.5, FP_ratio = 2.0)

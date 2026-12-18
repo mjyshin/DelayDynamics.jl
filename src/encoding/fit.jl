@@ -76,7 +76,7 @@ function Embedding(d; τ = 1, transform = nothing, bound = nothing,
     return Embedding(d, τ, transform, bound, reduce_delay, reduce_phase)
 end
 
-# A data input in place of `d` is the old `Embedding(y, d, τ)` without its `d`
+# Data in place of `d`: say how to train instead
 function Embedding(
         y::Union{AbstractMatrix, StateSpaceSet, ColVecs, RowVecs,
             AbstractVector{<:AbstractVector}, AbstractVector{<:Union{
@@ -155,26 +155,6 @@ Base.eltype(::Embedding{T}) where {T} = T
 Base.size(emb::Embedding) = size(_check_trained(emb, "size").encoder)
 Base.size(emb::Embedding, i::Int) = size(emb)[i]
 Base.length(emb::Embedding) = length(_check_trained(emb, "length").z)
-
-## Deprecated data constructor ##
-
-"""
-    Embedding(y, d, τ=1; …) -> Embedding
-
-Deprecated: use `train(Embedding(d; τ, …), y)`.
-"""
-function Embedding(y::_Input, d::_Delay, τ::_Delay = 1; kwargs...)
-    Base.depwarn("Embedding(y, d, τ; …) is deprecated; use train(Embedding(d; τ, …), y)",
-        :Embedding)
-    return train(Embedding(d; τ, kwargs...), y)
-end
-
-function Embedding(
-        y::AbstractVector{<:Union{Missing, Real}}, d::_Delay, τ::_Delay = 1; kwargs...)
-    Base.depwarn("Embedding(y, d, τ; …) is deprecated; use train(Embedding(d; τ, …), y)",
-        :Embedding)
-    return train(Embedding(d; τ, kwargs...), y)
-end
 
 ## Fitting helpers ##
 # Each returns `(stage, out)`: a fitted stage or `NoStage()`, and the data after applying

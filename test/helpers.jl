@@ -29,3 +29,26 @@ function engine(rule, y0, n; rng = DelayDynamics.Random.default_rng(),
     return DD_._reinit!(DD_._engine(prob, rng, ensemble, DD_._default_sampler());
         trajectories = n)
 end
+
+# Short forms of the part training calls. `prop` and `dec` on phase points `z` (not an
+# Embedding) fit the GP cores directly, with no transform, for tests of the cores.
+fit_emb(y, d, τ = 1; kw...) = train(Embedding(d; τ, kw...), y)
+fit_prop(emb::Embedding, y; kw...) = train(Propagator(; kw...), emb, y)
+fit_prop(emb::Embedding; kw...) = train(Propagator(; space = PhaseSpace(), kw...), emb)
+function fit_prop(z, y; extend_phase::Bool = false, kw...)
+    DD_ = DelayDynamics
+    spec = Propagator(; extend_phase, kw...)
+    rows = extend_phase ? collect(axes(DD_._targets_to_colmajor(y), 1)) : nothing
+    core = DD_._fit_from_data(spec.space, z, y; DD_._settings_kw(spec)...,
+        idxs_extended = rows)
+    return DD_._with_core(spec, core)
+end
+function fit_prop(z; kw...)
+    DD_ = DelayDynamics
+    spec = Propagator(; space = PhaseSpace(), kw...)
+    core = DD_._fit_from_data(PhaseSpace(), z, nothing; DD_._settings_kw(spec)...,
+        idxs_extended = nothing)
+    return DD_._with_core(spec, core)
+end
+fit_dec(emb::Embedding, y; kw...) = train(Decoder(; kw...), emb, y)
+fit_dec(z, y; kw...) = DelayDynamics._fit_decoder(Decoder(; kw...), z, y)

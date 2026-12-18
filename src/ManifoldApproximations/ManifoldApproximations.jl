@@ -48,8 +48,6 @@ include("consensus/consensus.jl")
 
 include("nadaraya_watson.jl")
 
-include("deprecated.jl")
-
 export ManifoldApproximation, Consensus
 export PaCMAP, LocalMAP, UMAP, NadarayaWatson
 export PaCMAPPairs, PaCMAPGraph

@@ -11,9 +11,9 @@ const DD = DelayDynamics
     N = 80
     t = range(0, 4π, length = N)
     y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N)))
-    emb = Embedding(y, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
+    emb = fit_emb(y, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
     gp_kw = (; noise = Homoscedastic(), iterations = 5)
-    prop = Propagator(
+    prop = fit_prop(
         emb, y; mode = DeltaMode(), extend_phase = false,
         predict = [1], dt = 1, gp_kw...)
     dyn = DelayMap(emb, prop)
@@ -127,7 +127,7 @@ const DD = DelayDynamics
     end
 
     @testset "Data-space DelayMap with an extended input: an exogenous row feeds the extended phase" begin
-        prop_ext = Propagator(emb, y; mode = DeltaMode(), extend_phase = true,
+        prop_ext = fit_prop(emb, y; mode = DeltaMode(), extend_phase = true,
             predict = [1], dt = 1, gp_kw...)
         dyn_ext = DelayMap(emb, prop_ext)
         @test (dyn_ext.decoder === nothing &&
@@ -148,8 +148,8 @@ const DD = DelayDynamics
     end
 
     @testset "Phase-space DelayMap" begin
-        prop_z = Propagator(emb; mode = DeltaMode(), dt = 1, gp_kw...)
-        dec = Decoder(emb, y; predict = [1], gp_kw...)
+        prop_z = fit_prop(emb; mode = DeltaMode(), dt = 1, gp_kw...)
+        dec = fit_dec(emb, y; predict = [1], gp_kw...)
         dyn_z = DelayMap(emb, prop_z, dec)
         @test (dyn_z isa DelayMap && dyn_z.decoder !== nothing)
 
@@ -165,7 +165,7 @@ const DD = DelayDynamics
     end
 
     @testset "fully modelled rows: yt stays optional and may be short" begin
-        prop_all = Propagator(emb, y; mode = DeltaMode(), extend_phase = false,
+        prop_all = fit_prop(emb, y; mode = DeltaMode(), extend_phase = false,
             predict = 1:2, dt = 1, gp_kw...)
         dyn_all = DelayMap(emb, prop_all)
         yt_short = fill(NaN, 2, 1)

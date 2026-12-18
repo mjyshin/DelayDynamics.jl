@@ -1,5 +1,3 @@
-## Propagator training constructors ##
-
 ## Shared GP fitting helpers ##
 
 # Build the target for one lag `l` under a rollout mode.
@@ -91,8 +89,8 @@ propagator that reads no data. `train` never changes `prop`.
 - `aggregator::`[`AbstractAggregator`](@ref): how a forecast combines the per-lag
   predictions: [`Mixture`](@ref) (the default), [`MomentMatching`](@ref) or
   [`Wasserstein`](@ref). It is not used by `train`, so
-  `ConstructionBase.setproperties(prop; aggregator = …)` changes it on a trained
-  propagator without a refit.
+  `ConstructionBase.setproperties(prop; aggregator = …)` or
+  `Accessors.@set prop.aggregator = …` changes it on a trained propagator without a refit.
 - `dt`: the forecast lags (`Int` or vector of `Int`s): one set of GPs per lag.
 - `extend_phase`: train the GP(s) on `vcat(U_std, z)` instead of just `z`, where `U_std`
   is the transformed data rows that `emb`'s encoder reduced (not the [`Seasonal`](@ref)
@@ -191,74 +189,6 @@ function _fit_core(prop::Propagator, emb::Embedding, y)
         merge(_settings_kw(prop), (; predict))...,
         idxs_extended = extend ? idxs_reduced : nothing,
         idxs_known = _clock_phase_coords(enc), transform = enc.transform)
-end
-
-## Deprecated data constructors ##
-
-"""
-    Propagator(z, y; space=DataSpace(), extend_phase=false, …)
-    Propagator(z; …)
-    Propagator(embedding, y; …)
-    Propagator(embedding; …)
-
-Deprecated: build a description and train it, `train(Propagator(; …), emb, y)` or
-`train(Propagator(; space = PhaseSpace(), …), emb)`. The `(z, y)` forms fit on the phase
-points `z` directly; with `(z, y)`, `extend_phase = true` extends with every row of `y`.
-They take no `transform` or `bound`: those are `Embedding` settings. Unlike 0.1, a trained
-data propagator predicts in the transformed units of the embedding.
-"""
-function Propagator(
-        z::_Input,
-        y::_Target;
-        extend_phase::Union{Nothing, Bool} = false,
-        transform = nothing,
-        bound = nothing,
-        kwargs...
-)
-    Base.depwarn(
-        "`Propagator(z, y; …)` is deprecated: use " *
-        "`train(Propagator(; …), emb, y)` with a trained Embedding `emb`.",
-        :Propagator)
-    _check_no_transform(transform, bound, "Propagator(z, y)")
-    isnothing(extend_phase) && throw(ArgumentError(
-        "extend_phase = nothing (the reduced variables) needs an Embedding; " *
-        "pass true or false to Propagator(z, y)"))
-    spec = Propagator(; extend_phase, kwargs...)
-    rows = extend_phase ? collect(axes(_targets_to_colmajor(y), 1)) : nothing
-    core = _fit_from_data(spec.space, z, y; _settings_kw(spec)..., idxs_extended = rows)
-    return _with_core(spec, core)
-end
-
-function Propagator(z::_Input; kwargs...)
-    Base.depwarn(
-        "`Propagator(z; …)` is deprecated: use " *
-        "`train(Propagator(; space = PhaseSpace(), …), emb)` with a trained " *
-        "Embedding `emb`.",
-        :Propagator)
-    spec = Propagator(; space = PhaseSpace(), kwargs...)
-    core = _fit_from_data(PhaseSpace(), z, nothing; _settings_kw(spec)...,
-        idxs_extended = nothing)
-    return _with_core(spec, core)
-end
-
-function Propagator(embedding::Embedding, y::_Target; transform = nothing, kwargs...)
-    Base.depwarn(
-        "`Propagator(emb, y; …)` is deprecated: use " *
-        "`train(Propagator(; …), emb, y)`. Unlike 0.1, a trained data propagator " *
-        "predicts in the transformed units of the embedding.",
-        :Propagator)
-    _check_trained(embedding, "Propagator")
-    _check_inherited_transform(transform, "Propagator")
-    return train(Propagator(; kwargs...), embedding, y)
-end
-
-function Propagator(embedding::Embedding; kwargs...)
-    Base.depwarn(
-        "`Propagator(emb; …)` is deprecated: use " *
-        "`train(Propagator(; space = PhaseSpace(), …), emb)`.",
-        :Propagator)
-    _check_trained(embedding, "Propagator")
-    return train(Propagator(; space = PhaseSpace(), kwargs...), embedding)
 end
 
 # Fit in `space` from phase points `z`, data `y` (or `nothing` for a phase propagator

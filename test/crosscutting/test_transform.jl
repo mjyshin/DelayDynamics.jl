@@ -114,20 +114,20 @@ const DD = DelayDynamics
     end
 
     @testset "Embedding: unit-free, stored, predict symmetric" begin
-        emb = Embedding(y, 3; transform = asinh, emb_kw...)
+        emb = fit_emb(y, 3; transform = asinh, emb_kw...)
         @test emb.encoder.transform isa DD.RowTransform
         @test Matrix(predict(emb.encoder, y)) ≈ Matrix(emb.z) atol = 1.0e-10
         # dividing by s makes the result independent of the data's units
-        emb1000 = Embedding(StateSpaceSet(1000 .* Y), 3; transform = asinh, emb_kw...)
+        emb1000 = fit_emb(StateSpaceSet(1000 .* Y), 3; transform = asinh, emb_kw...)
         @test abs.(Matrix(emb1000.z)) ≈ abs.(Matrix(emb.z)) rtol = 1.0e-8   # PCA signs
         # and it is a real change, not a no-op
         kw2 = (; reduce_delay = nothing, reduce_phase = PCAReducer(n_components = 2))
-        @test !(abs.(Matrix(Embedding(y, 3; kw2...).z)) ≈
-                abs.(Matrix(Embedding(y, 3; transform = asinh, kw2...).z)))
+        @test !(abs.(Matrix(fit_emb(y, 3; kw2...).z)) ≈
+                abs.(Matrix(fit_emb(y, 3; transform = asinh, kw2...).z)))
     end
 
     @testset "parts are trained and predict in the embedding's units" begin
-        emb = Embedding(y, 3; transform = log, emb_kw...)
+        emb = fit_emb(y, 3; transform = log, emb_kw...)
         n = length(emb.z)
         # `u = f(y / s)` by hand, aligned with `emb.z`
         tr = emb.encoder.transform
@@ -135,18 +135,12 @@ const DD = DelayDynamics
         z_end = emb.z[end]
         kw = (; mode = ValueMode(), extend_phase = false, gp_kw...)
         prop_e = train(Propagator(; kw...), emb, y)
-        prop_u = Propagator(emb.z, yu; kw...)    # the deprecated (z, y) form, on u by hand
+        prop_u = fit_prop(emb.z, yu; kw...)    # the GP core on u by hand
         @test Matrix(mean(prop_e(z_end))) ≈ Matrix(mean(prop_u(z_end)))
         dec_e = train(Decoder(; gp_kw...), emb, y)
-        dec_u = Decoder(emb.z, yu; gp_kw...)
+        dec_u = fit_dec(emb.z, yu; gp_kw...)
         @test Matrix(mean(dec_e(z_end))) ≈ Matrix(mean(dec_u(z_end)))
         # The parts hold no transform: it is an Embedding setting
-        @test_throws "inherits the embedding" Propagator(emb, y; transform = log, gp_kw...)
-        @test_throws "inherits the embedding" Decoder(emb, y; transform = log, gp_kw...)
-        @test_throws "takes no `transform` or `bound`" Propagator(
-            emb.z, y; transform = log, gp_kw...)
-        @test_throws "takes no `transform` or `bound`" Decoder(
-            emb.z, y; bound = 0, gp_kw...)
         @test_throws MethodError Propagator(; transform = log)
         # A DelayMap stores the parts as given and the one transform of the embedding
         dyn = DelayMap(emb, prop_e)
@@ -154,7 +148,7 @@ const DD = DelayDynamics
         @test dyn.embedding === emb && dyn.propagator === prop_e
         @test Matrix(predict(dyn.embedding, y)) ≈ Matrix(dyn.embedding.z) atol = 1.0e-10
         # A lambda transform works the same way
-        emb_l = Embedding(y, 3; transform = x -> log(x), emb_kw...)
+        emb_l = fit_emb(y, 3; transform = x -> log(x), emb_kw...)
         prop_l = train(Propagator(; space = PhaseSpace(), gp_kw...), emb_l)
         @test DelayMap(emb_l, prop_l, train(Decoder(; gp_kw...), emb_l, y)).decoder !==
               nothing
@@ -219,13 +213,13 @@ const DD = DelayDynamics
         dyn = fit_map(
             y, 3; space = PhaseSpace(), transform = log, embedding = emb_kw, phase_kw...)
         @test DelayDynamics._transform(dyn) ==
-              Embedding(y, 3; transform = log, emb_kw...).encoder.transform
+              fit_emb(y, 3; transform = log, emb_kw...).encoder.transform
         A = Array(rollout(dyn, y, 5; trajectories = 3))
         @test size(A, 1) == 2 && all(>(0), A)
         dyn = fit_map(y, 3; space = PhaseSpace(), transform = log, embedding = emb_kw,
             data_kw..., predict = [2], decoder = gp_kw)
         # unfiltered: z0 drives, the reported rows are `predict = [2]`, raw
-        z0 = ColVecs(Matrix(Embedding(y, 3; transform = log, emb_kw...).z)[end:end, :]')
+        z0 = ColVecs(Matrix(fit_emb(y, 3; transform = log, emb_kw...).z)[end:end, :]')
         sol = rollout(dyn, nothing, 5; z0, filter_phase = false, trajectories = 3)
         @test sol.save_idxs == [2]
         @test all(x -> 1 < x < 6, Array(sol; var = :y))      # row 2 lives near 3 ± 1
@@ -235,8 +229,8 @@ const DD = DelayDynamics
     end
 
     @testset "exogenous row with yt in raw units" begin
-        emb = Embedding(y, 3; transform = log, emb_kw...)
-        prop = Propagator(emb, y; predict = [1], extend_phase = false, gp_kw...)
+        emb = fit_emb(y, 3; transform = log, emb_kw...)
+        prop = fit_prop(emb, y; predict = [1], extend_phase = false, gp_kw...)
         dyn = DelayMap(emb, prop)
         h = 4
         yt = fill(NaN, 2, h)
@@ -265,7 +259,7 @@ const DD = DelayDynamics
         @test t0 == t1 && hash(t0) == hash(t1)
         @test_throws "outside its bound" DD._fit_transf(D2, nothing; bound = 2 => (0, 1))
         @test_throws "already carries its bounds" DD._fit_transf(
-            D2, Embedding(y, 3; transform = asinh, bound = 0, emb_kw...).encoder.transform;
+            D2, fit_emb(y, 3; transform = asinh, bound = 0, emb_kw...).encoder.transform;
             bound = 0)
 
         # censoring inside the rollout: a series near 0 with no transform goes negative

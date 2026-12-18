@@ -4,18 +4,20 @@ using DelayDynamics.DynamicalSystemsBase.StateSpaceSets: SVector
 using Random
 using Test
 
+include("../helpers.jl")
+
 @testset "Decoder" begin
     Random.seed!(7)
     n_vars, N = 2, 60
     y = randn(N, n_vars)   # N×M: samples × features
 
-    emb = Embedding(StateSpaceSet(y), 2, 1;
+    emb = fit_emb(StateSpaceSet(y), 2, 1;
         reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
     z = emb.z                                          # StateSpaceSet (n × P)
     n = length(emb.z)
     Yt = StateSpaceSet(y[(end - n + 1):end, :])        # aligned N×M slice → SSS
 
-    dec = Decoder(z, Yt; noise = Homoscedastic())
+    dec = fit_dec(z, Yt; noise = Homoscedastic())
     @test dec isa Decoder
     @test indim(dec) == outdim(emb.encoder)
     @test outdim(dec) == n_vars
@@ -78,11 +80,11 @@ using Test
     end
 
     @testset "constructor validation" begin
-        # Decoder(z, y; ...) always derives disjoint/sorted/positive idxs_independent/idxs_correlated
+        # fit_dec(z, y; ...) always derives disjoint/sorted/positive idxs_independent/idxs_correlated
         # internally, so these invariants can only be violated by calling the low-level
         # positional Decoder(gp_independent, gp_correlated, idxs_independent, idxs_correlated) constructor
         # directly — still worth guarding since it's public API.
-        dec_corr = Decoder(z, Yt; noise = Homoscedastic(), correlate = ResidualCopula())
+        dec_corr = fit_dec(z, Yt; noise = Homoscedastic(), correlate = ResidualCopula())
         @test only(dec_corr.predictor.gps_correlated) !== nothing
         gp_i, gp_c = only(dec.predictor.gps_independent),
         only(dec_corr.predictor.gps_correlated)   # both outdim == n_vars == 2
@@ -92,7 +94,7 @@ using Test
         @test_throws ArgumentError Decoder(gp_i, nothing, [0, 1], Int[])   # non-positive
         @test_throws ArgumentError Decoder(gp_i, nothing, [2, 1], Int[])   # unsorted
         @test_throws DimensionMismatch Decoder(gp_i, nothing, [1], Int[])   # length mismatch
-        @test_throws "predict must be a subset of the rows of y, got [5]" Decoder(
+        @test_throws "predict must be a subset of the rows of y, got [5]" fit_dec(
             z, Yt; predict = 5, noise = Homoscedastic(), iterations = 5)
     end
 end

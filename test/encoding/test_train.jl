@@ -44,12 +44,6 @@ using Test
         t2 = train(t, StateSpaceSet(2 .* Y))
         @test t2.encoder !== t.encoder
         @test length(t2) == length(t)
-        # Same result as the deprecated data constructors, which warn
-        old = @test_deprecated Embedding(y, 3; reduce_phase = PCAReducer())
-        @test Matrix(old.z) == Matrix(t.z)
-        v = randn(Xoshiro(3), 40)
-        old_v = @test_deprecated Embedding(v, 2, 1)
-        @test Matrix(old_v.z) == Matrix(train(Embedding(2), v).z)
         # A vector `d` is copied: changing the caller's vector later changes nothing
         dv = [3, 1]
         e2 = Embedding(dv)
@@ -153,22 +147,6 @@ end
         # Trained parts compose into a DelayMap
         @test DelayMap(t, pt) isa DelayMap
         @test DelayMap(t, pp, dt) isa DelayMap
-    end
-
-    @testset "same fit as the deprecated data constructors" begin
-        pt = train(Propagator(; mode = ValueMode(), extend_phase = false, gp...), t, y)
-        old = @test_deprecated Propagator(
-            t, y; mode = ValueMode(), extend_phase = false, gp...)
-        @test old isa Propagator{Float64}
-        z_end = t.z[end]
-        @test Matrix(mean(old(z_end))) ≈ Matrix(mean(pt(z_end)))
-        dt = train(Decoder(; gp...), t, y)
-        old_d = @test_deprecated Decoder(t, y; gp...)
-        @test Matrix(mean(old_d(z_end))) ≈ Matrix(mean(dt(z_end)))
-        @test_deprecated Propagator(t; gp...)
-        @test_deprecated Propagator(t.z, y; gp...)
-        @test_deprecated Propagator(t.z; gp...)
-        @test_deprecated Decoder(t.z, y; gp...)
     end
 
     @testset "untrained parts" begin

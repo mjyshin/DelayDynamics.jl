@@ -188,11 +188,11 @@ function _pc_var(gp::ResidualPCAGP, X)
 end
 _pc_model_var(gp::ResidualPCAGP, m, X) = _pc_model_var(first(gp.base.models), m, X)
 function _pc_model_var(
-        base_model::HeteroscedasticGP{T, P, ImprovedMLHGP}, m, X) where {T, P}
+        base_model::HeteroscedasticGP{T, P, <:ImprovedMLHGP}, m, X) where {T, P}
     v = base_model.spec.v
     moment_to_noise_var(mean(m.ρ(X)), v, T(correction_factor(v)))
 end
-_pc_model_var(::HeteroscedasticGP{T, P, MLHGP}, m, X) where {T, P} = _noise_var(m, X)
+_pc_model_var(::HeteroscedasticGP{T, P, <:MLHGP}, m, X) where {T, P} = _noise_var(m, X)
 
 # Unnormalized shock factor: ξ ∝ W s + W_res r has covariance M(x) = W diag(σ²) Wᵀ + W_res W_resᵀ;
 # returns σ_z (K×N) and the per-output scale sqrt(diag M) (D×N) that turns M into R(x)

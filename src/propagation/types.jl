@@ -287,9 +287,8 @@ for a description. `S` is the space ([`DataSpace`](@ref) or [`PhaseSpace`](@ref)
 mode, `A` the aggregator, and `C` the type of `core` (`Nothing` for a description).
 
 # Fields
-- `space`, `mode`, `aggregator`, `dt`, `extend_phase`, `predict`, `correlate`, `noise`, `init_params`,
-  `kernel`, `jitter`, `max_jitter`, `optimizer`, `autodiff`, `iterations`, `g_tol`,
-  `show_trace`: the settings (see `Propagator(; …)`).
+- `space`, `mode`, `aggregator`, `dt`, `extend_phase`, `predict`, `correlate`, `noise`: the
+  settings (see `Propagator(; …)`).
 - `core`: the fitted GPs, or `nothing` before `train`. Internal.
 
 The settings of a trained propagator are the recipe `train` used. Changing them (for
@@ -308,24 +307,12 @@ struct Propagator{T, S <: AbstractPropSpace, M <: AbstractPropMode,
     predict::Union{Nothing, Int, Vector{Int}}
     correlate::Any
     noise::AbstractNoiseModel
-    init_params::NamedTuple
-    kernel::Kernel
-    jitter::Real
-    max_jitter::Real
-    optimizer::Any
-    autodiff::Any
-    iterations::Int
-    g_tol::Union{Nothing, Real}
-    show_trace::Bool
     core::C
 
     function Propagator(space::S, mode::M, aggregator::A,
             dt::Union{Int, AbstractVector{Int}},
             extend_phase::Union{Nothing, Bool}, predict::Union{Nothing, _Rows}, correlate,
-            noise::AbstractNoiseModel, init_params::NamedTuple, kernel::Kernel, jitter::Real,
-            max_jitter::Real, optimizer, autodiff, iterations::Int,
-            g_tol::Union{Nothing, Real}, show_trace::Bool,
-            core::C
+            noise::AbstractNoiseModel, core::C
     ) where {S <: AbstractPropSpace, M <: AbstractPropMode, A <: AbstractAggregator, C}
         dt = _dt_vector(dt)
         _check_dt(dt)
@@ -337,9 +324,7 @@ struct Propagator{T, S <: AbstractPropSpace, M <: AbstractPropMode,
         T = core === nothing ? Nothing : eltype(core)
         return new{T, S, M, A, C}(
             space, mode, aggregator, dt, extend_phase, _rows_vector(predict),
-            _own(correlate), noise,
-            init_params, kernel, jitter, max_jitter, optimizer, autodiff, iterations, g_tol,
-            show_trace, core)
+            _own(correlate), noise, core)
     end
 end
 
@@ -356,9 +341,7 @@ _dt_vector(dt::AbstractVector{Int}) = sort(unique(dt))
 function _with_core(prop::Propagator, core)
     return Propagator(
         prop.space, prop.mode, prop.aggregator, prop.dt, prop.extend_phase, prop.predict,
-        prop.correlate, prop.noise, prop.init_params, prop.kernel, prop.jitter,
-        prop.max_jitter, prop.optimizer, prop.autodiff, prop.iterations, prop.g_tol,
-        prop.show_trace, core)
+        prop.correlate, prop.noise, core)
 end
 
 # The rollout rule of a fitted core

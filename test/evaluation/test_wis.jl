@@ -16,7 +16,7 @@ include("../helpers.jl")
     prop = fit_prop(
         emb.z, y_sss; mode = DeltaMode(),
         predict = 1:2, dt = 1,
-        noise = Homoscedastic(), iterations = 5
+        noise = hom(iterations = 5)
     )
     dyn = DelayMap(emb, prop)
     sol = solve(EnsembleProblem(DiscreteProblem(dyn, y_sss, 4)); trajectories = 12)

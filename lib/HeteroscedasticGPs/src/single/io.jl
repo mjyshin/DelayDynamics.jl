@@ -30,7 +30,9 @@ function _load_het(spec, T, P, f, prefix)
     HeteroscedasticGP(signal, noise, spec)
 end
 
-# Noise specs are stored as NamedTuples, not as the spec structs
+# Noise specs are stored as NamedTuples, not as the spec structs. Only the fields that
+# prediction reads are stored: a loaded spec has the default GP options (kernel,
+# optimizer, …), which prediction does not use.
 _spec_params(s::MLHGP) = (kind = :mlhgp, maxiter = s.maxiter, tol = s.tol, refit = s.refit)
 function _spec_params(s::ImprovedMLHGP)
     (kind = :improved_mlhgp, v = s.v, loo_correct = s.loo_correct)

@@ -246,7 +246,7 @@ end
             embedding = (;
                 reduce_delay = UMAPReducer(
                 n_components = 2, n_neighbors = 8, predict = nothing)),
-            propagator = (; dt = 1, noise = Homoscedastic(), iterations = 5))
+            propagator = (; dt = 1, noise = hom(iterations = 5)))
         @test dyn.embedding.encoder.reducer_delay.reducers[1] isa
               DelayDynamics.ManifoldApproximation
         sol = solve(EnsembleProblem(DiscreteProblem(dyn, StateSpaceSet(y), 3)),
@@ -258,7 +258,7 @@ end
         dyn = fit_map(StateSpaceSet(y), 3, 1;
             embedding = (;
                 reduce_delay = UMAPReducer(n_components = 2, n_neighbors = 8, predict = nw)),
-            propagator = (; dt = 1, noise = Homoscedastic(), iterations = 5))
+            propagator = (; dt = 1, noise = hom(iterations = 5)))
         @test dyn.embedding.encoder.reducer_delay.reducers[1] isa
               NadarayaWatsonModel
         sol = solve(EnsembleProblem(DiscreteProblem(dyn, StateSpaceSet(y), 3)),
@@ -659,7 +659,7 @@ end
         c = quiet(() -> train(Embedding([1, 1, 1]), ys))
         same(c, train(Embedding(1), ys))
         @test length(c.z) == length(ys) && c.encoder.reducer_delay isa DelayDynamics.NoStage
-        prop = fit_prop(c, ys; noise = Homoscedastic(), iterations = 2)
+        prop = fit_prop(c, ys; noise = hom(iterations = 2))
         @test DelayMap(c, prop) isa DelayMap
     end
 
@@ -817,7 +817,7 @@ end
     yv = randn(60)
     dyn = fit_map(yv, 3, 1;
         embedding = (; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.5)),
-        propagator = (; iterations = 2))
+        propagator = (; noise = iml(iterations = 2)))
     @test dyn isa DelayMap
     @test DelayDynamics.indim(dyn.embedding.encoder) == 1
 end

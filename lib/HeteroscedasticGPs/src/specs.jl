@@ -1,13 +1,67 @@
 ## Algorithm specs ##
 #
-# Strategy objects that select how a GP is fit, dispatched on by `_fit` and `_fit_gp`.
+# A spec holds every option of a fit: `fit(noise_spec, X, y)` for one output,
+# `fit(coupling_spec, X, Y)` for several.
+
+## GP fitting options, shared by every noise spec ##
+
+# The options of one homoscedastic GP fit. Every noise spec holds one, in its `options`
+# field, and its inner GP fits use the same options.
+struct _GPOptions{K <: Kernel, I <: NamedTuple, O, A}
+    kernel::K
+    init_params::I
+    jitter::Float64
+    max_jitter::Float64
+    optimizer::O
+    autodiff::A
+    iterations::Int
+    g_tol::Union{Nothing, Float64}
+    show_trace::Bool
+    function _GPOptions(kernel::K, init_params::I, jitter::Real, max_jitter::Real,
+            optimizer::O, autodiff::A, iterations::Integer, g_tol::Union{Nothing, Real},
+            show_trace::Bool) where {K, I, O, A}
+        jitter ≥ 0 || throw(ArgumentError("jitter must be ≥ 0, got $jitter"))
+        max_jitter ≥ jitter ||
+            throw(ArgumentError("max_jitter ($max_jitter) must be ≥ jitter ($jitter)"))
+        iterations ≥ 0 || throw(ArgumentError("iterations must be ≥ 0, got $iterations"))
+        isnothing(g_tol) || g_tol > 0 ||
+            throw(ArgumentError("g_tol must be positive, got $g_tol"))
+        new{K, I, O, A}(
+            kernel, init_params, Float64(jitter), Float64(max_jitter), optimizer,
+            autodiff, Int(iterations), isnothing(g_tol) ? nothing : Float64(g_tol),
+            show_trace)
+    end
+end
+function _GPOptions(; kernel::Kernel = SEKernel(), init_params::NamedTuple = NamedTuple(),
+        jitter::Real = 1.0e-9, max_jitter::Real = 1.0e-3, optimizer = _default_optimizer,
+        autodiff = _default_autodiff, iterations::Integer = 1_000,
+        g_tol::Union{Nothing, Real} = nothing, show_trace::Bool = false)
+    _GPOptions(kernel, init_params, jitter, max_jitter, optimizer, autodiff, iterations,
+        g_tol, show_trace)
+end
+
+const _GP_OPTIONS_DOC = """
+GP fitting options (the same for every GP this spec fits):
+
+- `kernel`: the KernelFunctions.jl base kernel, scaled by `σ²` and lengthscale `l`
+  (default `SEKernel()`).
+- `init_params`: starting `σ`, `l`, `ϵ` (defaults `1`, `1`, `0.1`); `l` is a scalar or a
+  length-`P` vector.
+- `jitter`: initial diagonal jitter (default `1e-9`); it rises 10× per Cholesky failure up
+  to `max_jitter` (default `1e-3`).
+- `optimizer`: the Optim.jl optimizer (default LBFGS with a backtracking line search).
+- `autodiff`: a reverse-mode DifferentiationInterface backend (default `AutoZygote()`).
+- `iterations`, `show_trace`: passed to `Optim.Options` (defaults `1000`, `false`).
+- `g_tol`: LBFGS gradient tolerance; `nothing` (default) means
+  [`default_g_tol`](@ref)`(n)`."""
 
 ## Noise model — the per-output / per-PC scalar noise strategy ##
 
 """
     AbstractNoiseModel
 
-Supertype for the noise-model spec passed as `noise=…` to `fit`. Concrete specs:
+Supertype of the noise-model specs. `fit(spec, X, y)` fits one output with it, and the
+coupling specs ([`AbstractMultiOutput`](@ref)) fit each output with it. Concrete specs:
 
 - [`Homoscedastic`](@ref) — constant observation noise.
 - [`MLHGP`](@ref) — Kersting (2007) most-likely heteroscedastic GP (EM loop).
@@ -15,11 +69,22 @@ Supertype for the noise-model spec passed as `noise=…` to `fit`. Concrete spec
 """
 abstract type AbstractNoiseModel end
 
-"Constant (homoscedastic) observation noise."
-struct Homoscedastic <: AbstractNoiseModel end
+"""
+    Homoscedastic(; kernel=SEKernel(), init_params, jitter, max_jitter, optimizer, autodiff,
+                  iterations, g_tol, show_trace)
+
+Constant (homoscedastic) observation noise. `fit(Homoscedastic(; …), X, y)` returns a
+[`HomoscedasticGP`](@ref).
+
+$_GP_OPTIONS_DOC
+"""
+struct Homoscedastic{G <: _GPOptions} <: AbstractNoiseModel
+    options::G
+end
+Homoscedastic(; kwargs...) = Homoscedastic(_GPOptions(; kwargs...))
 
 """
-    MLHGP(; maxiter=20, tol=1e-4, refit=2)
+    MLHGP(; maxiter=20, tol=1e-4, refit=2, kernel=SEKernel(), …)
 
 Kersting et al. (2007) most-likely heteroscedastic GP, fit by the EM loop of its
 Algorithm 1. Each iteration:
@@ -36,19 +101,31 @@ Algorithm 1. Each iteration:
 
 The loop stops after `maxiter` iterations, with a warning (once per session) if step 6 has
 not converged. At a training point `σ²_fi = Hᵢ·Dᵢ`, so `E[g²ᵢ] = Dᵢ` with the raw residual;
-step 2 removes the offset `κ(Hᵢ)` of `log g²`.
+step 2 removes the offset `κ(Hᵢ)` of `log g²`. `fit(MLHGP(; …), X, y)` returns a
+[`HeteroscedasticGP`](@ref).
+
+$_GP_OPTIONS_DOC
 """
-struct MLHGP <: AbstractNoiseModel
+struct MLHGP{G <: _GPOptions} <: AbstractNoiseModel
     maxiter::Int
     tol::Float64
     refit::Int
+    options::G
+    function MLHGP(maxiter::Integer, tol::Real, refit::Integer, options::G) where {G}
+        maxiter ≥ 1 || throw(ArgumentError("MLHGP requires maxiter ≥ 1 (got $maxiter); " *
+                            "the EM loop must run at least once to fit the noise GP"))
+        refit ≥ 1 || throw(ArgumentError("MLHGP requires refit ≥ 1 (got $refit); the " *
+                            "first iteration must fit the noise GP"))
+        tol ≥ 0 || throw(ArgumentError("MLHGP requires tol ≥ 0 (got $tol)"))
+        new{G}(Int(maxiter), Float64(tol), Int(refit), options)
+    end
 end
-function MLHGP(; maxiter::Int = 20, tol::Real = 1.0e-4, refit::Int = 2)
-    MLHGP(maxiter, Float64(tol), refit)
+function MLHGP(; maxiter::Integer = 20, tol::Real = 1.0e-4, refit::Integer = 2, kwargs...)
+    MLHGP(maxiter, tol, refit, _GPOptions(; kwargs...))
 end
 
 """
-    ImprovedMLHGP(; v=1, loo_correct=true)
+    ImprovedMLHGP(; v=1, loo_correct=true, kernel=SEKernel(), …)
 
 Zhang & Ni (2020) improved most-likely heteroscedastic GP:
 
@@ -68,62 +145,92 @@ the raw `rᵢ` has variance `ϵ²(1−Hᵢᵢ)`, not `ϵ²`. The studentized res
 `ϵ²` exactly under `gp_1`'s model and stays Gaussian, so `s_v` applies to it unchanged.
 Zhang & Ni (2020) do not correct for this. On synthetic data with `N=100` it moves 90%
 held-out coverage from 0.888 to 0.900. Pass `loo_correct=false` for the paper's raw
-residual.
+residual. `fit(ImprovedMLHGP(; …), X, y)` returns a [`HeteroscedasticGP`](@ref).
+
+$_GP_OPTIONS_DOC
 """
-struct ImprovedMLHGP <: AbstractNoiseModel
+struct ImprovedMLHGP{G <: _GPOptions} <: AbstractNoiseModel
     v::Int
     loo_correct::Bool
+    options::G
+    function ImprovedMLHGP(v::Integer, loo_correct::Bool, options::G) where {G}
+        v > 0 || throw(ArgumentError("absolute-moment order v must be positive, got $v"))
+        new{G}(Int(v), loo_correct, options)
+    end
 end
-function ImprovedMLHGP(; v::Int = 1, loo_correct::Bool = true)
-    v > 0 || throw(ArgumentError("absolute-moment order v must be positive, got $v"))
-    ImprovedMLHGP(v, loo_correct)
+function ImprovedMLHGP(; v::Integer = 1, loo_correct::Bool = true, kwargs...)
+    ImprovedMLHGP(v, loo_correct, _GPOptions(; kwargs...))
 end
+
+# The homoscedastic spec of a noise spec's inner GP fits
+_homoscedastic(n::AbstractNoiseModel) = Homoscedastic(n.options)
 
 ## Multi-output coupling — how multiple outputs share structure ##
 
 """
     AbstractMultiOutput
 
-Supertype for the output-coupling spec passed as `multi=…`. Concrete specs:
+Supertype of the output-coupling specs: `fit(spec, X, Y)` fits the `D` rows of `Y`. Each
+spec holds the noise spec `noise` of its per-output GPs; `nothing` (default) means
+[`ImprovedMLHGP`](@ref)`()`. Concrete specs:
 
-- [`Independent`](@ref) — no coupling; one GP per output (default).
+- [`Independent`](@ref) — no coupling; one GP per output.
 - [`ResidualPCA`](@ref) — couples the noise through an input-dependent Gaussian copula.
 - [`ResidualCopula`](@ref) — couples the noise through a constant copula of any family.
 
 """
 abstract type AbstractMultiOutput end
 
-"No output coupling — fit one GP per output."
-struct Independent <: AbstractMultiOutput end
+"""
+    Independent(; noise=nothing)
+
+No output coupling: one GP per output, each fit with `noise`. `fit(Independent(; …), X, Y)`
+returns an [`IndependentMOGP`](@ref); a one-row `Y` gives a one-model `IndependentMOGP`.
+"""
+struct Independent{N <: Union{Nothing, AbstractNoiseModel}} <: AbstractMultiOutput
+    noise::N
+end
+Independent(; noise::Union{Nothing, AbstractNoiseModel} = nothing) = Independent(noise)
 
 """
-    ResidualPCA(; pratio=1.0)
+    ResidualPCA(; pratio=1.0, noise=nothing)
 
 Couple the outputs' noise through the principal components of their leave-one-out
 residuals, each divided by its output's own noise scale (the residuals
 [`ResidualCopula`](@ref) uses). `pratio` is the explained-variance ratio setting how many
-principal components may vary with the input. See [`ResidualPCAGP`](@ref).
+principal components may vary with the input. `fit(ResidualPCA(; …), X, Y)` returns a
+[`ResidualPCAGP`](@ref); `Y` needs at least two rows.
 """
-struct ResidualPCA <: AbstractMultiOutput
+struct ResidualPCA{N <: Union{Nothing, AbstractNoiseModel}} <: AbstractMultiOutput
     pratio::Float64
+    noise::N
+    function ResidualPCA(pratio::Real, noise::N) where {N}
+        0 < pratio ≤ 1 ||
+            throw(ArgumentError("ResidualPCA requires 0 < pratio ≤ 1 (got $pratio)"))
+        new{N}(Float64(pratio), noise)
+    end
 end
-ResidualPCA(; pratio::Real = 1.0) = ResidualPCA(Float64(pratio))
+function ResidualPCA(; pratio::Real = 1.0, noise::Union{Nothing, AbstractNoiseModel} = nothing)
+    ResidualPCA(Float64(pratio), noise)
+end
 
 """
-    ResidualCopula(; family=GaussianCopula)
+    ResidualCopula(; family=GaussianCopula, noise=nothing)
 
 Couple the outputs' noise through a copula of type `family` (a Copulas.jl copula type,
-e.g. `GaussianCopula` or `TCopula`), fit to the leave-one-out residuals of independent
-per-output GPs. See [`ResidualCopulaGP`](@ref).
+e.g. `GaussianCopula` or `TCopula`, not an instance), fit to the leave-one-out residuals of
+independent per-output GPs. `fit(ResidualCopula(; …), X, Y)` returns a
+[`ResidualCopulaGP`](@ref); `Y` needs at least two rows.
 """
-struct ResidualCopula{F <: Copulas.Copula} <: AbstractMultiOutput
+struct ResidualCopula{F <: Copulas.Copula, N <: Union{Nothing, AbstractNoiseModel}} <:
+       AbstractMultiOutput
     family::Type{F}
+    noise::N
 end
-ResidualCopula(; family = GaussianCopula) = ResidualCopula(family)
+function ResidualCopula(; family::Type{<:Copulas.Copula} = GaussianCopula,
+        noise::Union{Nothing, AbstractNoiseModel} = nothing)
+    ResidualCopula(family, noise)
+end
 
-# Return `multi` if it is a `AbstractMultiOutput` spec; throw a targeted error for a `Bool`
-_check_multi(multi::AbstractMultiOutput) = multi
-function _check_multi(multi::Bool)
-    throw(ArgumentError("`multi` takes a `AbstractMultiOutput` spec, not a `Bool`: use " *
-                        "`Independent()` or a coupled spec such as `ResidualCopula()`"))
-end
+# The noise spec of a coupling spec's per-output GPs
+_noise(m::AbstractMultiOutput) = something(m.noise, ImprovedMLHGP())

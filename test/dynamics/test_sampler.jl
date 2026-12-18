@@ -30,7 +30,7 @@ include("../helpers.jl")
 
     t = range(0, 4π, length = 100)
     y = StateSpaceSet(hcat(sin.(t), cos.(t)) .+ 0.05 .* randn(Xoshiro(1), 100, 2))
-    gp = (; noise = Homoscedastic(), iterations = 5)
+    gp = (; noise = hom(iterations = 5))
     dyn = fit_map(y, 3, 1; embedding = (; reduce_phase = PCAReducer(pratio = 0.99)),
         propagator = (; dt = 1, gp...))
     sobol(seed) = SobolSample(R = OwenScramble(base = 2, pad = 32, rng = Xoshiro(seed)))

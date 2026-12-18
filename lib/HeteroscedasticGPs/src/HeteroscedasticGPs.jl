@@ -27,17 +27,16 @@ include("heteroscedastic.jl")   # shared heteroscedastic-noise primitives
 include("specs.jl")             # AbstractNoiseModel / AbstractMultiOutput algorithm specs
 
 include("single/types.jl")      # HomoscedasticGP, HeteroscedasticGP, latent
-include("single/fit.jl")        # fit(HomoscedasticGP | HeteroscedasticGP, …), _fit per noise spec
+include("single/fit.jl")        # fit(noise_spec, X, y), _fit per noise spec
 include("single/predict.jl")    # single-output callable interface
 include("single/io.jl")         # per-model save/load helpers; _GP_FORMAT_VERSION
 
 include("multi/types.jl")       # FiniteMOGP, IndependentMOGP, ResidualCopulaGP, ResidualPCAGP
-include("multi/fit.jl")         # fit(IndependentMOGP | ResidualCopulaGP | ResidualPCAGP, …)
+include("multi/fit.jl")         # fit(coupling_spec, X, Y)
 include("multi/predict.jl")     # multi-output statistics
 include("multi/io.jl")          # multi-output save_gp
 
 include("io.jl")                # load_gp, formats 1 and 2
-include("fit.jl")               # _fit_gp, the spec-driven fit router
 
 export fit
 

@@ -8,44 +8,37 @@ _lag_target(::ValueMode, A, idxs, l, n) = A[idxs, (1 + l):n]
 # for a data propagator, the phase point for a phase propagator)
 function _fit_lag_gps(
         mode::AbstractPropMode, Zin::AbstractMatrix, A::AbstractMatrix, idxs::Vector{Int},
-        dt::Vector{Int}; multi::AbstractMultiOutput, noise::AbstractNoiseModel, init_params::NamedTuple,
-        kernel::Kernel, jitter::Real, max_jitter::Real, optimizer, autodiff,
-        iterations::Int, g_tol::Union{Nothing, Real}, show_trace::Bool
-)
+        dt::Vector{Int}; multi::AbstractMultiOutput, noise::AbstractNoiseModel)
     n = size(A, 2)
-    fit_kw = (; init_params, kernel, jitter, max_jitter, iterations, g_tol, show_trace)
-    isnothing(optimizer) || (fit_kw = merge(fit_kw, (; optimizer)))
-    isnothing(autodiff) || (fit_kw = merge(fit_kw, (; autodiff)))
     return [begin
                 Z_in, A_out = _drop_nan_pairs(
                     Zin[:, 1:(n - l)], _lag_target(mode, A, idxs, l, n), "lag $l")
-                HeteroscedasticGPs._fit_gp(ColVecs(Z_in), ColVecs(A_out); noise, multi,
-                    fit_kw...)
+                _fit_gp(noise, multi, Z_in, A_out)
             end
             for l in dt]
 end
 
 function _fit_predictor(
         mode::AbstractPropMode, Zin, A, idxs::Vector{Int}; correlate, dt::Vector{Int},
-        what::String, gp_kw...)
+        what::String, noise)
     idxs_independent, idxs_correlated, coupling = _parse_correlate(idxs, correlate, what)
     gps_independent = isempty(idxs_independent) ? nothing :
                       _fit_lag_gps(mode, Zin, A, idxs_independent, dt;
-        multi = Independent(), gp_kw...)
+        multi = isempty(idxs_correlated) ? coupling : Independent(), noise)
     gps_correlated = isempty(idxs_correlated) ? nothing :
                      _fit_lag_gps(
-        mode, Zin, A, idxs_correlated, dt; multi = coupling, gp_kw...)
+        mode, Zin, A, idxs_correlated, dt; multi = coupling, noise)
     return Predictor(gps_independent, gps_correlated, idxs_independent, idxs_correlated)
 end
 
 # A `ModePropagator` for `DeltaMode`/`ValueMode`, a `JointPropagator` for `JointMode`
 function _fit_propagator(
         mode::AbstractPropMode, output, input, Zin, A, idxs::Vector{Int};
-        correlate, dt::Union{Int, AbstractVector{Int}}, gp_kw...)
+        correlate, dt::Union{Int, AbstractVector{Int}}, noise)
     dt_vec = dt isa Int ? [dt] : sort(unique(collect(Int, dt)))
     what = output isa DataOutput ? "data propagator rows" : "phase propagator coordinates"
     fit_mode(m) = ModePropagator(m, output, input,
-        _fit_predictor(m, Zin, A, idxs; correlate, dt = dt_vec, what, gp_kw...), dt_vec)
+        _fit_predictor(m, Zin, A, idxs; correlate, dt = dt_vec, what, noise), dt_vec)
     mode isa JointMode &&
         return JointPropagator(fit_mode(DeltaMode()), fit_mode(ValueMode()))
     return fit_mode(mode)
@@ -59,20 +52,12 @@ function _extended_input(Z, U, idxs_extended::Vector{Int})
     return ExtendedInput(idxs_extended, std_extend), vcat(U_std, Z)
 end
 
-## Shared GP kwarg bundler (avoids repetition across the Propagator methods) ##
-
-function _gp_kw(;
-        init_params, kernel, jitter, max_jitter, optimizer, autodiff, iterations, g_tol, show_trace)
-    (; init_params, kernel, jitter, max_jitter,
-        optimizer, autodiff, iterations, g_tol, show_trace)
-end
-
 ## Description and train ##
 
 """
     Propagator(; space=DataSpace(), mode=JointMode(), aggregator=Mixture(), dt=1,
                extend_phase=nothing, predict=nothing, correlate=nothing,
-               noise=ImprovedMLHGP(), …) -> Propagator
+               noise=ImprovedMLHGP(; kernel = Matern52Kernel())) -> Propagator
     train(prop::Propagator, emb::Embedding, y) -> Propagator
     train(prop::Propagator, emb::Embedding) -> Propagator
 
@@ -108,10 +93,10 @@ propagator that reads no data. `train` never changes `prop`.
   [`AbstractMultiOutput`](@ref) spec ([`ResidualCopula`](@ref)`()`, [`ResidualPCA`](@ref)`()`)
   couples every output; rows (at least 2) couple those rows with `ResidualCopula()`;
   `rows => spec` couples those rows with `spec`. The other outputs use independent GPs.
-
-GP training: `noise::`[`AbstractNoiseModel`](@ref) (default [`ImprovedMLHGP`](@ref)`()`),
-`init_params`, `kernel`, `jitter`, `max_jitter`, `optimizer`, `autodiff`, `iterations`,
-`g_tol`, `show_trace`.
+- `noise::`[`AbstractNoiseModel`](@ref): the noise spec of every GP, which also holds the GP
+  fitting options (`kernel`, `iterations`, `optimizer`, …). Default
+  [`ImprovedMLHGP`](@ref)`(; kernel = Matern52Kernel())`. A `correlate` spec without its own
+  `noise` uses this one; a `correlate` spec with its own `noise` keeps it.
 
 The GPs are fit in the transformed units `u = f(y / s)` of `emb`'s `transform`, and a
 trained data propagator predicts in those units: its `y` history is in `u` too. A rollout of
@@ -130,21 +115,10 @@ function Propagator(;
         extend_phase::Union{Nothing, Bool} = nothing,
         predict::Union{Nothing, _Rows} = nothing,
         correlate = nothing,
-        noise::AbstractNoiseModel = ImprovedMLHGP(),
-        init_params::NamedTuple = NamedTuple(),
-        kernel::Kernel = Matern52Kernel(),
-        jitter::Real = 1.0e-9,
-        max_jitter::Real = 1.0e-3,
-        optimizer = nothing,
-        autodiff = nothing,
-        iterations::Int = 1_000,
-        g_tol::Union{Nothing, Real} = nothing,
-        show_trace::Bool = false
+        noise::AbstractNoiseModel = _DEFAULT_NOISE
 )
     return Propagator(
-        space, mode, aggregator, dt, extend_phase, predict, correlate, noise, init_params,
-        kernel, jitter, max_jitter, optimizer, autodiff, iterations, g_tol, show_trace,
-        nothing)
+        space, mode, aggregator, dt, extend_phase, predict, correlate, noise, nothing)
 end
 
 function train(prop::Propagator, emb::Embedding, y::_Target)
@@ -164,9 +138,7 @@ end
 
 # The training settings `_fit_from_data` takes
 function _settings_kw(prop::Propagator)
-    return (; prop.mode, prop.predict, prop.correlate, prop.dt, prop.noise,
-        prop.init_params, prop.kernel, prop.jitter, prop.max_jitter, prop.optimizer,
-        prop.autodiff, prop.iterations, prop.g_tol, prop.show_trace)
+    return (; prop.mode, prop.predict, prop.correlate, prop.dt, prop.noise)
 end
 
 # Fit the core of `prop` on `emb.z` and the raw data `y` (`nothing`: no data rows)
@@ -199,17 +171,12 @@ function _fit_from_data(
         idxs_extended::Union{Nothing, Vector{Int}},
         idxs_known::Vector{Int} = Int[],
         transform::Union{NoStage, RowTransform} = _NO,
-        mode, predict, correlate, dt, noise, init_params, kernel, jitter, max_jitter,
-        optimizer, autodiff, iterations, g_tol, show_trace
-)
+        mode, predict, correlate, dt, noise)
     Z = _to_colmajor(z)   # the `Propagator` description checked `predict` against `space`
-    gp_kw = (; noise,
-        _gp_kw(; init_params, kernel, jitter, max_jitter, optimizer,
-            autodiff, iterations, g_tol, show_trace)...)
     if y === nothing
         idxs = setdiff(1:size(Z, 1), idxs_known)
         return _fit_propagator(mode, PhaseOutput(), PhaseInput(), Z, Z, idxs;
-            correlate, dt, gp_kw...)
+            correlate, dt, noise)
     end
     Y_raw = _targets_to_colmajor(y)
     U = _align_yz(Z, _forward(_fit_transf(Y_raw, transform), Y_raw))   # the embedding's `u`
@@ -219,9 +186,9 @@ function _fit_from_data(
     if space isa PhaseSpace
         idxs = setdiff(1:size(Z, 1), idxs_known)
         return _fit_propagator(mode, PhaseOutput(), input, Zin, Z, idxs;
-            correlate, dt, gp_kw...)
+            correlate, dt, noise)
     end
     idxs_predicted = _parse_idxs(predict, axes(U, 1), "predict", "the rows of y")
     return _fit_propagator(mode, DataOutput(), input, Zin, U, idxs_predicted;
-        correlate, dt, gp_kw...)
+        correlate, dt, noise)
 end

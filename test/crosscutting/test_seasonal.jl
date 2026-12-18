@@ -8,7 +8,7 @@ const DD = DelayDynamics
 
 @testset "Seasonal" begin
     rng = MersenneTwister(7)
-    gp_kw = (; noise = Homoscedastic(), iterations = 5)
+    gp_kw = (; noise = hom(iterations = 5))
     N = 160
     t = collect(1.0:N)
     x = sin.(2π .* t ./ 26) .+ 0.1 .* randn(rng, N)

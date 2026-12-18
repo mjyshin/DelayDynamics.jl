@@ -37,8 +37,8 @@ using HeteroscedasticGPs: _point_dist   # private; imported for testing
     X, Y = simulate(Σ_E1, 101)
     # The structural tests need no large N; only ImprovedMLHGP (the KL test) uses all 400.
     Xsub, Ysub = ColVecs(X.X[:, 1:3:end]), ColVecs(Y.X[:, 1:3:end])
-    fits = Dict(n => fit(ResidualPCAGP, n == ImprovedMLHGP() ? X : Xsub,
-                    n == ImprovedMLHGP() ? Y : Ysub; noise = n)
+    fits = Dict(n => fit(ResidualPCA(; noise = n), n == ImprovedMLHGP() ? X : Xsub,
+                    n == ImprovedMLHGP() ? Y : Ysub)
     for n in (ImprovedMLHGP(), MLHGP(maxiter = 3), Homoscedastic()))
     gp = fits[ImprovedMLHGP()]
 
@@ -52,8 +52,7 @@ using HeteroscedasticGPs: _point_dist   # private; imported for testing
             @test g isa ResidualPCAGP
             @test all(isfinite, cov(g(xg)))
         end
-        g = fit(ResidualPCAGP, Xsub, Ysub; multi = ResidualPCA(pratio = 0.5),
-            noise = Homoscedastic())
+        g = fit(ResidualPCA(pratio = 0.5, noise = Homoscedastic()), Xsub, Ysub)
         @test size(g.W, 2) == 1
         @test size(g.W_res) == (2, 1)
         Z, keep, _ = HG._loo_scores(g.base)
@@ -63,7 +62,7 @@ using HeteroscedasticGPs: _point_dist   # private; imported for testing
     @testset "close to the truth on both noise structures" begin
         @test mean_kl(gp, Σ_E1) < 0.05
         XF, YF = simulate(Σ_F, 101)
-        gpF = fit(ResidualPCAGP, XF, YF)
+        gpF = fit(ResidualPCA(), XF, YF)
         @test mean_kl(gpF, Σ_F) < 0.05
 
         # rand on the input-dependent path matches cov

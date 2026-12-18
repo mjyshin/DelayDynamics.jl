@@ -18,9 +18,9 @@ using StatsBase: mean_and_var
     y = [f(X[:, i]) + noise_sd(X[:, i]) * randn() for i in 1:n]
 
     # Shared fits, reused by the type, callable, raw-matrix and save/load testsets
-    gp_h = fit(HomoscedasticGP, ColVecs(X), y)
-    gp_i2 = fit(HeteroscedasticGP, ColVecs(X), y; noise = ImprovedMLHGP(v = 2))
-    gp_m3 = fit(HeteroscedasticGP, ColVecs(X), y; noise = MLHGP(maxiter = 3))
+    gp_h = fit(Homoscedastic(), ColVecs(X), y)
+    gp_i2 = fit(ImprovedMLHGP(v = 2), ColVecs(X), y)
+    gp_m3 = fit(MLHGP(maxiter = 3), ColVecs(X), y)
 
     @testset "HomoscedasticGP: type, eltype, size" begin
         gp = gp_h
@@ -126,8 +126,7 @@ using StatsBase: mean_and_var
                 rng = MersenneTwister(i)
                 xs = sort(rand(rng, N))
                 y1 = f1.(xs) .+ σ_true .* randn(rng, N)
-                gp = fit(HeteroscedasticGP, ColVecs(reshape(xs, 1, :)), y1;
-                    noise = MLHGP(maxiter = 10))
+                gp = fit(MLHGP(maxiter = 10), ColVecs(reshape(xs, 1, :)), y1)
                 ϵv = gp.signal.θ.ϵ
                 ϵ_hat[i] = ϵv isa AbstractVector ? mean(ϵv) : ϵv
             end
@@ -146,8 +145,8 @@ using StatsBase: mean_and_var
                 xs = sort(rand(rng, N))
                 y1 = f1.(xs) .+ σ_true .* randn(rng, N)
                 Xso = ColVecs(reshape(xs, 1, :))
-                gp_off = fit(HeteroscedasticGP, Xso, y1; noise = ImprovedMLHGP(loo_correct = false))
-                gp_on = fit(HeteroscedasticGP, Xso, y1; noise = ImprovedMLHGP(loo_correct = true))
+                gp_off = fit(ImprovedMLHGP(loo_correct = false), Xso, y1)
+                gp_on = fit(ImprovedMLHGP(loo_correct = true), Xso, y1)
                 ϵoff = gp_off.signal.θ.ϵ
                 ϵon = gp_on.signal.θ.ϵ
                 bias_off[i] = (ϵoff isa AbstractVector ? mean(ϵoff) : ϵoff) - σ_true
@@ -159,9 +158,8 @@ using StatsBase: mean_and_var
             xs = sort(rand(rng, N))
             y1 = f1.(xs) .+ σ_true .* randn(rng, N)
             Xso = ColVecs(reshape(xs, 1, :))
-            gp_default = fit(HeteroscedasticGP, Xso, y1)
-            gp_explicit_on = fit(HeteroscedasticGP, Xso, y1;
-                noise = ImprovedMLHGP(v = 1, loo_correct = true))
+            gp_default = fit(ImprovedMLHGP(), Xso, y1)
+            gp_explicit_on = fit(ImprovedMLHGP(v = 1, loo_correct = true), Xso, y1)
             @test gp_default.signal.θ.ϵ == gp_explicit_on.signal.θ.ϵ
         end
     end
@@ -172,35 +170,36 @@ using StatsBase: mean_and_var
         @test HG.default_g_tol(4 * 600) ≈ 2 * HG.default_g_tol(600)
         @test HG.default_g_tol(10^6) == 1.0e-2
         # An explicit g_tol overrides the rule: a loose one stops the optimizer sooner
-        g_loose = fit(HomoscedasticGP, ColVecs(X), y; g_tol = 1.0)
+        g_loose = fit(Homoscedastic(; g_tol = 1.0), ColVecs(X), y)
         @test g_loose.lml ≤ gp_h.lml + 1e-8
     end
 
     @testset "init_params: per-dimension lengthscales" begin
         # Starting at the fitted lengthscales gives the same optimum
-        gp_l = fit(HomoscedasticGP, ColVecs(X), y; init_params = (l = gp_h.θ.l,))
+        gp_l = fit(Homoscedastic(; init_params = (l = gp_h.θ.l,)), ColVecs(X), y)
         @test gp_l.lml ≈ gp_h.lml rtol = 1e-4
-        @test_throws DimensionMismatch fit(HomoscedasticGP, ColVecs(X), y;
-            init_params = (l = [1.0, 1.0, 1.0],))
+        @test_throws DimensionMismatch fit(
+            Homoscedastic(; init_params = (l = [1.0, 1.0, 1.0],)), ColVecs(X), y)
     end
 
-    @testset "fit targets, router, latent" begin
-        HG = HeteroscedasticGPs
+    @testset "fit by spec, spec checks, latent" begin
         @test_throws ArgumentError ImprovedMLHGP(v = 0)
-        gp_iml = fit(HeteroscedasticGP, ColVecs(X), y)
-        gp_ml = fit(HeteroscedasticGP, ColVecs(X), y; noise = MLHGP(maxiter = 3, refit = 1))
-        @test gp_iml isa HeteroscedasticGP{Float64, P, ImprovedMLHGP}
-        @test gp_ml isa HeteroscedasticGP{Float64, P, MLHGP}
+        @test_throws ArgumentError MLHGP(refit = 0)
+        @test_throws ArgumentError MLHGP(maxiter = 0)
+        @test_throws ArgumentError MLHGP(tol = -1)
+        @test_throws ArgumentError ResidualPCA(pratio = 0)
+        @test_throws ArgumentError ResidualPCA(pratio = 1.5)
+        @test_throws ArgumentError Homoscedastic(; jitter = 1.0, max_jitter = 0.1)
+        @test_throws ArgumentError Homoscedastic(; g_tol = 0)
+        @test_throws MethodError fit(:unknown, ColVecs(X), y)
+        gp_iml = fit(ImprovedMLHGP(), ColVecs(X), y)
+        gp_ml = fit(MLHGP(maxiter = 3, refit = 1), ColVecs(X), y)
+        @test gp_iml isa HeteroscedasticGP{Float64, P, <:ImprovedMLHGP}
+        @test gp_ml isa HeteroscedasticGP{Float64, P, <:MLHGP}
         @test gp_ml.signal.θ.ϵ isa Vector && gp_ml.noise.θ.ϵ isa Real
-
-        # The router fits the same model as the matching target
-        @test HG._fit_gp(ColVecs(X), y; noise = Homoscedastic()).θ == gp_h.θ
-        @test HG._fit_gp(ColVecs(X), y).signal.θ == gp_iml.signal.θ
-
-        @test_throws ArgumentError fit(HeteroscedasticGP, ColVecs(X), y; noise = Homoscedastic())
-        @test_throws TypeError fit(HeteroscedasticGP, ColVecs(X), y; noise = :unknown)
-        @test_throws ArgumentError fit(HeteroscedasticGP, ColVecs(X), y;
-            noise = MLHGP(refit = 0))
+        # The model type is inferred; P is set from the data at run time.
+        @test (@inferred HomoscedasticGP fit(Homoscedastic(), ColVecs(X), y)) isa
+              HomoscedasticGP
 
         Xq = ColVecs(randn(P, 4))
         @test latent(gp_h) === gp_h.ρ
@@ -209,7 +208,7 @@ using StatsBase: mean_and_var
     end
 
     @testset "Raw-matrix warning" begin
-        gp = @test_warn "AbstractMatrix" fit(HomoscedasticGP, X, y)
+        gp = @test_warn "AbstractMatrix" fit(Homoscedastic(), X, y)
         @test gp isa HomoscedasticGP
 
         @test_warn "AbstractMatrix" gp_h(randn(P, 5))
@@ -271,7 +270,7 @@ end
     X = randn(rng, 1, 40)
     y = sin.(2 .* vec(X)) .+ 0.1 .* randn(rng, 40)
     @test_logs (:warn, r"LBFGS.*without converging") match_mode=:any fit(
-        HomoscedasticGP, ColVecs(X), y; iterations = 1)
+        Homoscedastic(; iterations = 1), ColVecs(X), y)
     @test_logs (:warn, r"maxiter = 1 without converging") match_mode=:any fit(
-        HeteroscedasticGP, ColVecs(X), y; noise = MLHGP(maxiter = 1, tol = 0.0))
+        MLHGP(maxiter = 1, tol = 0.0), ColVecs(X), y)
 end

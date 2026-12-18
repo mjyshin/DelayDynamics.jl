@@ -6,7 +6,7 @@
 Single-output GP with constant additive Gaussian noise of standard deviation `θ.ϵ` on `P`
 inputs. Holds the `AbstractGPs.PosteriorGP` `ρ`, the fitted hyperparameters `θ`, the
 log-marginal-likelihood `lml` at the optimum, the `kernel`, and the training data `X`, `y`.
-Fit one with `fit(HomoscedasticGP, X, y)`.
+Fit one with `fit(Homoscedastic(; …), X, y)`.
 """
 struct HomoscedasticGP{T <: AbstractFloat, P, Po <: AbstractGPs.PosteriorGP,
     Θ <: NamedTuple, K <: Kernel} <: AbstractPredictiveGP{T}
@@ -83,7 +83,7 @@ a homoscedastic GP that predicts the noise at new inputs, and `spec` the
 - `ImprovedMLHGP`: `noise` models the absolute `spec.v`-th residual moment, converted by
   [`moment_to_noise_var`](@ref).
 
-Fit one with `fit(HeteroscedasticGP, X, y; noise)`.
+Fit one with `fit(ImprovedMLHGP(; …), X, y)` or `fit(MLHGP(; …), X, y)`.
 """
 struct HeteroscedasticGP{T <: AbstractFloat, P, N <: Union{MLHGP, ImprovedMLHGP},
     S <: HomoscedasticGP{T, P}, G <: HomoscedasticGP{T, P}} <: AbstractPredictiveGP{T}
@@ -111,11 +111,11 @@ function (gp::HeteroscedasticGP)(X::AbstractVector{<:AbstractVector}, jitter::Re
     gp.signal.ρ(X, Diagonal(_noise_var(gp, X) .+ eltype(gp)(jitter)))
 end
 
-function _noise_var(gp::HeteroscedasticGP{T, P, MLHGP}, X::AbstractVector) where {T, P}
+function _noise_var(gp::HeteroscedasticGP{T, P, <:MLHGP}, X::AbstractVector) where {T, P}
     exp.(mean(gp.noise.ρ(X)))
 end
 function _noise_var(
-        gp::HeteroscedasticGP{T, P, ImprovedMLHGP}, X::AbstractVector) where {T, P}
+        gp::HeteroscedasticGP{T, P, <:ImprovedMLHGP}, X::AbstractVector) where {T, P}
     v = gp.spec.v
     s_v = eltype(gp)(correction_factor(v))
     moment_to_noise_var(mean(gp.noise.ρ(X)), v, s_v)

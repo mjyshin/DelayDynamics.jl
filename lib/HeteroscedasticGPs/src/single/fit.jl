@@ -1,68 +1,29 @@
-## Public fit targets ##
+## Public fit ##
 
 """
-    fit(HomoscedasticGP, X, y; kwargs...) -> HomoscedasticGP
+    fit(noise::AbstractNoiseModel, X, y) -> HomoscedasticGP | HeteroscedasticGP
 
-Fit a single-output homoscedastic GP on inputs `X` and targets `y` (`n`) by maximizing
-the log marginal likelihood with LBFGS.
-
-```julia
-fit(HomoscedasticGP, X, y; init_params = NamedTuple(), kernel = SEKernel(), jitter = 1e-9,
-    max_jitter = 1e-3, optimizer = LBFGS(), autodiff = AutoZygote(),
-    iterations = 1_000, g_tol = nothing, show_trace = false)
-```
+Fit a single-output GP on inputs `X` and targets `y` (`n`) with the noise spec `noise`:
+[`Homoscedastic`](@ref) gives a [`HomoscedasticGP`](@ref), [`MLHGP`](@ref) or
+[`ImprovedMLHGP`](@ref) a [`HeteroscedasticGP`](@ref). The spec holds every fitting option.
+Each GP maximizes its log marginal likelihood with the spec's optimizer.
 
 `X` is `ColVecs(M)` (P×n), `RowVecs(M)` (n×P), a vector of points, or a plain matrix
 (column-major assumed, with an ambiguity warning).
-
-- `init_params`: starting `σ`, `l`, `ϵ` (defaults `1`, `1`, `0.1`); `l` is a scalar or a length-`P` vector.
-- `kernel`: the KernelFunctions.jl base kernel, scaled by `σ²` and lengthscale `l`.
-- `jitter`: initial diagonal jitter; it rises 10× per Cholesky failure up to `max_jitter`.
-- `optimizer`: the Optim.jl optimizer; the default is LBFGS with a backtracking line search.
-- `autodiff`: a reverse-mode DifferentiationInterface backend; others work once their package is loaded.
-- `iterations`, `show_trace`: passed to `Optim.Options`.
-- `g_tol`: LBFGS gradient tolerance; `nothing` means [`default_g_tol`](@ref)`(n)`.
 
 !!! warning
     If LBFGS stops before convergence (for example at the `iterations` limit), the fit
     returns the last iterate and logs one warning per session.
 """
-function fit(::Type{HomoscedasticGP}, X::_GPInput, y::AbstractVector{<:Real}; kwargs...)
-    _fit(Homoscedastic(), X, y; kwargs...)
-end
-
-"""
-    fit(HeteroscedasticGP, X, y; noise = ImprovedMLHGP(), kwargs...) -> HeteroscedasticGP
-
-Fit a single-output heteroscedastic GP with the algorithm `noise`, an [`MLHGP`](@ref) or an
-[`ImprovedMLHGP`](@ref). `X`, `y` and the other keywords are as for
-`fit(HomoscedasticGP, …)`; they configure every component GP fit.
-"""
-function fit(::Type{HeteroscedasticGP}, X::_GPInput, y::AbstractVector{<:Real};
-        noise::AbstractNoiseModel = ImprovedMLHGP(), kwargs...)
-    _fit(_check_het_noise(noise), X, y; kwargs...)
-end
-
-_check_het_noise(noise::Union{MLHGP, ImprovedMLHGP}) = noise
-function _check_het_noise(::Homoscedastic)
-    throw(ArgumentError("`fit(HeteroscedasticGP, …)` needs `noise = MLHGP()` or " *
-                        "`ImprovedMLHGP()`; use `fit(HomoscedasticGP, …)` for constant noise"))
-end
+fit(noise::AbstractNoiseModel, X::_GPInput, y::AbstractVector{<:Real}) = _fit(noise, X, y)
 
 ## Homoscedastic GP training ##
 
 const θ_default = (σ = 1, l = 1, ϵ = 1.0e-1)
 
-function _fit(
-        ::Homoscedastic,
-        X_raw::_GPInput,
-        y::AbstractVector{<:Real};
-        init_params::NamedTuple = NamedTuple(),
-        kernel::Kernel = SEKernel(),
-        jitter::Real = 1.0e-9,
-        max_jitter::Real = 1.0e-3,
-        kwargs...
-)
+function _fit(spec::Homoscedastic, X_raw::_GPInput, y::AbstractVector{<:Real})
+    (; kernel, init_params, jitter, max_jitter, optimizer,
+        autodiff, iterations, show_trace) = spec.options
     X_mat = _to_colmajor(X_raw)
     X = ColVecs(X_mat)   # wrap once; passed to all internal GP calls — never re-wrapped
     P = size(X_mat, 1)
@@ -84,9 +45,7 @@ function _fit(
     )
 
     # Standardize targets; s_eff = 1 for constant targets avoids 0/0.
-    # `g_tol = nothing` (the default everywhere upstream) means `default_g_tol(n)`
-    g_tol = something(get(kwargs, :g_tol, nothing), default_g_tol(length(y)))
-    kwargs = Base.structdiff(values(kwargs), NamedTuple{(:g_tol,)})
+    g_tol = something(spec.options.g_tol, default_g_tol(length(y)))
 
     m_y = mean(y)
     s_y = std(y)
@@ -96,7 +55,8 @@ function _fit(
     θ_opt = first(
         _fit_with_jitter(jitter, max_jitter) do δ_curr
         J = θ -> loss(kernel, θ, X, ỹ, δ_curr)
-        θ, result = optimize_loss(J, init_params; kwargs..., g_tol)
+        θ, result = optimize_loss(
+            J, init_params; optimizer, autodiff, iterations, g_tol, show_trace)
         # A line search that never found a finite point returns normally; escalate jitter
         isfinite(result.minimum) || throw(LinearAlgebra.PosDefException(0))
         Optim.converged(result) || @warn "GP hyperparameter optimization (LBFGS) " *
@@ -124,21 +84,10 @@ end
 
 ## MLHGP training ##
 
-function _fit(
-        spec::MLHGP,
-        X_raw::_GPInput,
-        y::AbstractVector{<:Real};
-        init_params::NamedTuple = NamedTuple(),
-        kernel::Kernel = SEKernel(),
-        jitter::Real = 1.0e-9,
-        max_jitter::Real = 1.0e-3,
-        kwargs...
-)
+function _fit(spec::MLHGP, X_raw::_GPInput, y::AbstractVector{<:Real})
     (; maxiter, tol, refit) = spec
-    maxiter ≥ 1 ||
-        throw(ArgumentError("MLHGP requires maxiter ≥ 1 (got $maxiter); the EM loop must run at least once to fit the noise GP"))
-    refit ≥ 1 ||
-        throw(ArgumentError("MLHGP requires refit ≥ 1 (got $refit); the first iteration must fit the noise GP"))
+    (; kernel, max_jitter) = spec.options
+    inner = _homoscedastic(spec)
     X_mat = _to_colmajor(X_raw)
     X = ColVecs(X_mat)   # wrap once; never re-wrapped inside primitives
     n = length(y)
@@ -146,8 +95,7 @@ function _fit(
     max_jitter = T(max_jitter)
     P = size(X_mat, 1)
 
-    gp_1 = _fit(Homoscedastic(), X, y; init_params = init_params,
-        kernel = kernel, jitter = jitter, max_jitter = max_jitter, kwargs...)
+    gp_1 = _fit(inner, X, y)
     θ_f = gp_1.θ
     ϵ² = fill(θ_f.ϵ^2, n)
 
@@ -167,8 +115,7 @@ function _fit(
 
         # Step 3: noise GP on log noise variances
         if iter ≤ refit
-            gp_2 = _fit(Homoscedastic(), X, z; init_params = init_params,
-                kernel = kernel, jitter = jitter, max_jitter = max_jitter, kwargs...)
+            gp_2 = _fit(inner, X, z)
         else
             θ_z = (gp_2.θ..., m = mean(z))
             ρ_z, δ_z = _fit_with_jitter(zero(T), max_jitter) do δ_curr
@@ -209,17 +156,10 @@ end
 
 ## ImprovedMLHGP training ##
 
-function _fit(
-        spec::ImprovedMLHGP,
-        X_raw::_GPInput,
-        y::AbstractVector{<:Real};
-        init_params::NamedTuple = NamedTuple(),
-        kernel::Kernel = SEKernel(),
-        jitter::Real = 1.0e-9,
-        max_jitter::Real = 1.0e-3,
-        kwargs...
-)
+function _fit(spec::ImprovedMLHGP, X_raw::_GPInput, y::AbstractVector{<:Real})
     (; v, loo_correct) = spec
+    (; kernel, max_jitter) = spec.options
+    inner = _homoscedastic(spec)
     X_mat = _to_colmajor(X_raw)
     X = ColVecs(X_mat)   # wrap once; never re-wrapped inside primitives
     T = promote_type(eltype(X_mat), eltype(y))
@@ -227,8 +167,7 @@ function _fit(
     s_v = T(correction_factor(v))
 
     # Step 1: GP1 — standard homoscedastic fit on signal
-    gp_1 = _fit(Homoscedastic(), X, y; init_params = init_params,
-        kernel = kernel, jitter = jitter, max_jitter = max_jitter, kwargs...)
+    gp_1 = _fit(inner, X, y)
 
     # Step 2: pseudo-targets zᵢ ≔ |rᵢ|ᵛ
     μ_y = mean(gp_1.ρ(X))
@@ -240,8 +179,7 @@ function _fit(
     z = abs.(r) .^ v
 
     # Step 3: GP2 — standard homoscedastic fit on pseudo-targets
-    gp_2 = _fit(Homoscedastic(), X, z; init_params = init_params,
-        kernel = kernel, jitter = jitter, max_jitter = max_jitter, kwargs...)
+    gp_2 = _fit(inner, X, z)
 
     # Step 4: heteroscedastic noise at training points
     μ_z = mean(gp_2.ρ(X))

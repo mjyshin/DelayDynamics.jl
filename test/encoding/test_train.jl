@@ -2,6 +2,8 @@ using DelayDynamics
 using Random
 using Test
 
+include("../helpers.jl")
+
 @testset "Embedding description and train" begin
     y = StateSpaceSet(randn(Xoshiro(1), 120, 2))
     Y = Matrix(y)
@@ -62,24 +64,24 @@ using Test
         @test_throws "needs a trained Embedding" train(Propagator(), e, y)
         @test_throws "needs a trained Embedding" train(Decoder(), e, y)
         t = train(Embedding(3; reduce_phase = PCAReducer()), y)
-        p = train(Propagator(; space = PhaseSpace(), iterations = 5), t)
-        d = train(Decoder(; iterations = 5), t, y)
+        p = train(Propagator(; space = PhaseSpace(), noise = iml(iterations = 5)), t)
+        d = train(Decoder(; noise = iml(iterations = 5)), t, y)
         @test_throws "descriptions only or trained parts only" DelayMap(e, p, d)
         @test_throws "descriptions only or trained parts only" DelayMap(e,
-            train(Propagator(; iterations = 5), t, y))
+            train(Propagator(; noise = iml(iterations = 5)), t, y))
     end
 
     @testset "parts check the length of y" begin
         t = train(Embedding(3; reduce_phase = PCAReducer()), y)
         n = length(t)
-        dec = Decoder(; iterations = 5)
+        dec = Decoder(; noise = iml(iterations = 5))
         # The training data and its aligned tail both work
         @test train(dec, t, y) isa Decoder{Float64}
         @test train(dec, t, StateSpaceSet(Y[(end - n + 1):end, :])) isa Decoder{Float64}
         @test_throws "the Embedding was trained on 120" train(
             dec, t, StateSpaceSet(Y[2:end, :]))
         @test_throws "the Embedding was trained on 120" train(
-            Propagator(; iterations = 5), t, StateSpaceSet(Y[1:100, :]))
+            Propagator(; noise = iml(iterations = 5)), t, StateSpaceSet(Y[1:100, :]))
         # A plain Matrix is dims × samples
         @test_throws "the Embedding was trained on 120" train(
             dec, t, permutedims(Y[1:100, :]))
@@ -90,7 +92,7 @@ end
     y = StateSpaceSet(randn(Xoshiro(1), 120, 2))
     Y = Matrix(y)
     t = train(Embedding(3; reduce_phase = PCAReducer()), y)
-    gp = (; iterations = 5)
+    gp = (; noise = iml(iterations = 5))
 
     @testset "a description holds settings only" begin
         p = Propagator(; mode = DeltaMode(), dt = [2, 1, 2], correlate = ResidualCopula())
@@ -102,7 +104,7 @@ end
         @test Propagator().extend_phase === nothing
         d = Decoder(; predict = 1, gp...)
         @test d isa Decoder{Nothing}
-        @test d.predictor === nothing && d.predict == 1 && d.iterations == 5
+        @test d.predictor === nothing && d.predict == 1 && d.noise.options.iterations == 5
         # A vector `predict` is copied
         rows = [1, 2]
         d2 = Decoder(; predict = rows)
@@ -126,7 +128,7 @@ end
         pt = train(p, t, y)
         @test pt isa Propagator{Float64, DataSpace, DeltaMode}
         @test p.core === nothing    # unchanged
-        @test (pt.mode, pt.dt, pt.iterations) == (p.mode, p.dt, p.iterations)
+        @test (pt.mode, pt.dt, pt.noise) == (p.mode, p.dt, p.noise)
         @test idxs_predicted(pt) == [1, 2]
         @test size(pt) == (2 + outdim(t.encoder), 2, 1)    # extended with both rows
         # Training a trained propagator fits again from its settings
@@ -196,7 +198,7 @@ end
         @test idxs_predicted(rp) == [2]
         # Row and correlate settings are checked against the embedding before any GP fit
         @test_throws "not among the decoder rows" train(
-            DelayMap(e, Propagator(; space = PhaseSpace(), iterations = 10^6),
+            DelayMap(e, Propagator(; space = PhaseSpace(), noise = iml(iterations = 10^6)),
                 Decoder(; correlate = [1, 9])), y)
     end
 end

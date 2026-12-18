@@ -52,3 +52,7 @@ function fit_prop(z; kw...)
 end
 fit_dec(emb::Embedding, y; kw...) = train(Decoder(; kw...), emb, y)
 fit_dec(z, y; kw...) = DelayDynamics._fit_decoder(Decoder(; kw...), z, y)
+
+# Noise specs with DelayDynamics' default kernel, for short GP fits in tests
+hom(; kw...) = Homoscedastic(; kernel = Matern52Kernel(), kw...)
+iml(; kw...) = ImprovedMLHGP(; kernel = Matern52Kernel(), kw...)

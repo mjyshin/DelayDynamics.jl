@@ -11,8 +11,8 @@ const DD = DelayDynamics
 @testset "point-distribution cache" begin
     @testset "point table: scope and memoization" begin
         rng = MersenneTwister(1)
-        gp = fit(HomoscedasticGP, ColVecs(rand(rng, 1, 30)), randn(rng, 30);
-            iterations = 5)
+        gp = fit(Homoscedastic(; iterations = 5), ColVecs(rand(rng, 1, 30)),
+            randn(rng, 30))
         @test !DD._in_point_cache()
         DD._with_point_cache() do
             @test DD._in_point_cache()
@@ -41,7 +41,7 @@ const DD = DelayDynamics
         rng = MersenneTwister(3)
         t = range(0, 6π, length = 120)
         y = StateSpaceSet(hcat(sin.(t), cos.(t), sin.(2t)) .+ 0.05 .* randn(rng, 120, 3))
-        gp = (; noise = Homoscedastic(), iterations = 5)
+        gp = (; noise = hom(iterations = 5))
         kw = (; embedding = (; reduce_phase = PCAReducer(pratio = 0.99)))
         dyn_data = fit_map(y, 3, 1; kw...,                                             # Joint propagator
             propagator = (; dt = [1, 2], correlate = ResidualCopula(), gp...))

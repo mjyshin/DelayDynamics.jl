@@ -12,7 +12,7 @@ const DD = DelayDynamics
     t = range(0, 4π, length = N)
     y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N)))
     emb = fit_emb(y, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
-    gp_kw = (; noise = Homoscedastic(), iterations = 5)
+    gp_kw = (; noise = hom(iterations = 5))
     prop = fit_prop(
         emb, y; mode = DeltaMode(), extend_phase = false,
         predict = [1], dt = 1, gp_kw...)

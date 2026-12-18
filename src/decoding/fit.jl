@@ -1,7 +1,8 @@
 ## Decoder description and train ##
 
 """
-    Decoder(; predict=nothing, correlate=nothing, noise=ImprovedMLHGP(), …) -> Decoder
+    Decoder(; predict=nothing, correlate=nothing,
+            noise=ImprovedMLHGP(; kernel = Matern52Kernel())) -> Decoder
     train(dec::Decoder, emb::Embedding, y) -> Decoder
 
 A decoder description: the settings of the map from phase points `z` to data rows. It holds
@@ -13,10 +14,8 @@ no data. [`train`](@ref) fits it from the phase points `emb.z` of a trained
   except the [`Seasonal`](@ref) clock rows; naming a clock row throws.
 - `correlate`: which outputs to couple, and how, as for [`Propagator`](@ref): `nothing`
   (default), a [`AbstractMultiOutput`](@ref) spec (every output), rows, or `rows => spec`.
-
-GP training: `noise::`[`AbstractNoiseModel`](@ref) (default [`ImprovedMLHGP`](@ref)`()`),
-`init_params`, `kernel`, `jitter`, `max_jitter`, `optimizer`, `autodiff`, `iterations`,
-`g_tol`, `show_trace`.
+- `noise::`[`AbstractNoiseModel`](@ref): the noise spec and GP fitting options, as for
+  [`Propagator`](@ref). Default [`ImprovedMLHGP`](@ref)`(; kernel = Matern52Kernel())`.
 
 The GPs are fit in the transformed units `u = f(y / s)` of `emb`'s `transform`, and the
 trained decoder predicts in those units. A rollout of the whole model ([`DelayMap`](@ref))
@@ -31,19 +30,9 @@ returns raw `y`.
 function Decoder(;
         predict::Union{Nothing, _Rows} = nothing,
         correlate = nothing,
-        noise::AbstractNoiseModel = ImprovedMLHGP(),
-        init_params::NamedTuple = NamedTuple(),
-        kernel::Kernel = Matern52Kernel(),
-        jitter::Real = 1.0e-9,
-        max_jitter::Real = 1.0e-3,
-        optimizer = nothing,
-        autodiff = nothing,
-        iterations::Int = 1_000,
-        g_tol::Union{Nothing, Real} = nothing,
-        show_trace::Bool = false
+        noise::AbstractNoiseModel = _DEFAULT_NOISE
 )
-    return Decoder(predict, correlate, noise, init_params, kernel, jitter, max_jitter,
-        optimizer, autodiff, iterations, g_tol, show_trace, nothing)
+    return Decoder(predict, correlate, noise, nothing)
 end
 
 function train(dec::Decoder, emb::Embedding, y::_Target)
@@ -65,10 +54,7 @@ function _fit_decoder(dec::Decoder, z::_Input, y::_Target; predict = dec.predict
 
     idxs_independent, idxs_correlated, coupling = _parse_correlate(
         idxs_predicted, dec.correlate, "decoder rows")
-    (; noise, init_params, kernel, jitter, max_jitter, iterations, g_tol, show_trace) = dec
-    fit_kw = (; init_params, kernel, jitter, max_jitter, iterations, g_tol, show_trace)
-    isnothing(dec.optimizer) || (fit_kw = merge(fit_kw, (; dec.optimizer)))
-    isnothing(dec.autodiff) || (fit_kw = merge(fit_kw, (; dec.autodiff)))
+    noise = dec.noise
     # Masked per group (not jointly): gp_independent and gp_correlated are fit and queried
     # independently, so there's no correctness reason to force them onto identical
     # training columns — doing so would only discard usable data.
@@ -78,16 +64,16 @@ function _fit_decoder(dec::Decoder, z::_Input, y::_Target; predict = dec.predict
         Zi, Yi = _drop_nan_pairs(
             Z, view(Yt, idxs_independent, :),
             "the (z, y) training pairs (independent outputs)")
-        HeteroscedasticGPs._fit_gp(ColVecs(Zi), ColVecs(Yi);
-            noise, multi = Independent(), fit_kw...)
+        # With no coupled rows, `coupling` is the `Independent` spec that keeps the noise
+        # spec of `correlate`
+        _fit_gp(noise, isempty(idxs_correlated) ? coupling : Independent(), Zi, Yi)
     end
     gp_correlated = if isempty(idxs_correlated)
         nothing
     else
         Zc, Yc = _drop_nan_pairs(
             Z, view(Yt, idxs_correlated, :), "the (z, y) training pairs (correlated outputs)")
-        HeteroscedasticGPs._fit_gp(ColVecs(Zc), ColVecs(Yc); noise, multi = coupling,
-            fit_kw...)
+        _fit_gp(noise, coupling, Zc, Yc)
     end
     predictor = Predictor(_one_lag(gp_independent), _one_lag(gp_correlated),
         idxs_independent, idxs_correlated)

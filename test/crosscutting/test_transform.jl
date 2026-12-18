@@ -9,7 +9,7 @@ const DD = DelayDynamics
 
 @testset "transform" begin
     Random.seed!(42)
-    gp_kw = (; noise = Homoscedastic(), iterations = 5)
+    gp_kw = (; noise = hom(iterations = 5))
     data_kw = (; propagator = (; gp_kw...))
     phase_kw = (; data_kw..., decoder = (; gp_kw...))
     emb_kw = (; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))

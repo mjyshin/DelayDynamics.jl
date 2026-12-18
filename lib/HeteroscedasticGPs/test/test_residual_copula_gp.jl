@@ -25,9 +25,8 @@ using Statistics
     X = ColVecs(reshape(xs, 1, :))
     xt = [0.1, 0.5, 0.9]
 
-    gp = fit(ResidualCopulaGP, X, ColVecs(Y))
-    @test_throws "not a `Bool`" HeteroscedasticGPs._fit_gp(
-        X, ColVecs(Y); multi = true)
+    gp = fit(ResidualCopula(), X, ColVecs(Y))
+    @test_throws MethodError fit(true, X, ColVecs(Y))
 
     # t-copula data: constant-scale t₃ shocks with correlation 0.3, so Homoscedastic is the
     # exact noise model. One t fit (`gpt`) and its Gaussian twin share these data.
@@ -35,8 +34,7 @@ using Statistics
     L3 = cholesky([1 0.3; 0.3 1]).L
     shock() = 0.1 .* (L3 * randn(rng_t, 2)) ./ sqrt(sum(abs2, randn(rng_t, 3)) / 3)
     Yt = reduce(hcat, [[sin(2π * x), cos(2π * x)] .+ shock() for x in xs])
-    gpt = fit(ResidualCopulaGP, X, ColVecs(Yt);
-        multi = ResidualCopula(family = TCopula), noise = Homoscedastic())
+    gpt = fit(ResidualCopula(family = TCopula, noise = Homoscedastic()), X, ColVecs(Yt))
 
     @testset "fit: type, recovered correlation, diagnostic" begin
         @test gp isa ResidualCopulaGP
@@ -90,15 +88,14 @@ using Statistics
             c = [quantile(Z[d, :], 0.99) for d in 1:2]
             mean((Z[1, :] .> c[1]) .& (Z[2, :] .> c[2]))
         end
-        gpg = fit(ResidualCopulaGP, X, ColVecs(Yt);
-            multi = ResidualCopula(), noise = Homoscedastic())
+        gpg = fit(ResidualCopula(; noise = Homoscedastic()), X, ColVecs(Yt))
         @test joint_q99(gpt) > 2joint_q99(gpg)
     end
 
     @testset "ResidualCopula spec accepts only copula types" begin
         @test ResidualCopula().family === GaussianCopula
         @test ResidualCopula(family = TCopula).family === TCopula
-        @test_throws MethodError ResidualCopula(family = :gauss)
+        @test_throws TypeError ResidualCopula(family = :gauss)
     end
 
     @testset "_point_dist matches rand for the independent base" begin

@@ -26,7 +26,7 @@ Random.rand(fgp::FiniteMOGP) = rand(Random.default_rng(), fgp)
 
 Multi-output GP with one independent single-output GP (`models[d]`, a
 [`HomoscedasticGP`](@ref) or [`HeteroscedasticGP`](@ref)) per output. Fit one with
-`fit(IndependentMOGP, X, Y; noise)`.
+`fit(Independent(; noise), X, Y)`.
 """
 struct IndependentMOGP{T <: AbstractFloat, P, G <: AbstractPredictiveGP{T}} <:
        AbstractPredictiveGP{T}
@@ -76,8 +76,8 @@ leave-one-out standardized residuals of `base` [3].
 
 # Fit via
 ```julia
-fit(ResidualCopulaGP, X, Y)                                         # Gaussian copula
-fit(ResidualCopulaGP, X, Y; multi = ResidualCopula(family = TCopula))  # tail dependence
+fit(ResidualCopula(), X, Y)                          # Gaussian copula
+fit(ResidualCopula(; family = TCopula), X, Y)        # tail dependence
 ```
 
 [1] - A. Sklar. "Fonctions de répartition à n dimensions et leurs marges". Publications de
@@ -139,8 +139,8 @@ varying PC, `R` is the Pearson correlation of the residuals, the Gaussian
 
 # Fit via
 ```julia
-fit(ResidualPCAGP, X, Y)                                   # default noise = ImprovedMLHGP()
-fit(ResidualPCAGP, X, Y; multi = ResidualPCA(pratio = 0.95))
+fit(ResidualPCA(), X, Y)                    # default noise = ImprovedMLHGP()
+fit(ResidualPCA(; pratio = 0.95), X, Y)
 ```
 
 [1] - C. E. Rasmussen and C. K. I. Williams. "Gaussian Processes for Machine Learning",

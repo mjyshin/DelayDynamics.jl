@@ -14,10 +14,10 @@ using Test
     P, D, N = 3, 2, 60
     X = randn(P, N)           # P×N inputs
     Y = randn(D, N)           # D×N outputs
-    fit_kw = (; iterations = 5)
-    gp_hom = fit(IndependentMOGP, X, Y; noise = Homoscedastic(), fit_kw...)
+    hom = Homoscedastic(; iterations = 5)
+    gp_hom = fit(Independent(; noise = hom), X, Y)
 
-    @testset "fit(IndependentMOGP, X, Y; noise = Homoscedastic())" begin
+    @testset "fit(Independent(; noise = Homoscedastic()), X, Y)" begin
         gp = gp_hom
         @test gp isa IndependentMOGP
         @test all(m -> m isa HomoscedasticGP, gp.models)
@@ -45,25 +45,26 @@ using Test
         @test mean_and_std(fgp)[1] ≈ μ
     end
 
-    @testset "1-row Y: router gives a single-output GP, fit target an IndependentMOGP" begin
-        gp = HeteroscedasticGPs._fit_gp(
-            X, Y[1:1, :]; noise = Homoscedastic(), fit_kw...)
+    @testset "1-row Y: a one-model IndependentMOGP, the same as the single-output GP" begin
+        gp = fit(hom, ColVecs(X), Y[1, :])
         @test gp isa HomoscedasticGP
-        gp1 = fit(IndependentMOGP, X, Y[1:1, :]; noise = Homoscedastic(), fit_kw...)
+        gp1 = fit(Independent(; noise = hom), X, Y[1:1, :])
         @test gp1 isa IndependentMOGP && size(gp1, 2) == 1
         @test mean(gp1(X[:, 1:4])) == reshape(mean(gp(ColVecs(X[:, 1:4]))), 1, :)
-        @test_throws ArgumentError fit(ResidualCopulaGP, X, Y[1:1, :])
+        @test_throws ArgumentError fit(ResidualCopula(), X, Y[1:1, :])
     end
 
     @testset "MLHGP models" begin
-        gp = fit(IndependentMOGP, X, Y; noise = MLHGP(maxiter = 1), fit_kw...)
-        @test all(m -> m isa HeteroscedasticGP && m.spec == MLHGP(maxiter = 1), gp.models)
+        ml = MLHGP(; maxiter = 1, iterations = 5)
+        gp = fit(Independent(; noise = ml), X, Y)
+        @test all(m -> m isa HeteroscedasticGP && m.spec === ml, gp.models)
         @test size(mean(gp(randn(P, 3)))) == (D, 3)
     end
 
     @testset "ImprovedMLHGP models (default)" begin
-        gp = fit(IndependentMOGP, X, Y; fit_kw...)
-        @test all(m -> m isa HeteroscedasticGP && m.spec == ImprovedMLHGP(), gp.models)
+        gp = fit(Independent(; noise = ImprovedMLHGP(; iterations = 5)), X, Y)
+        @test all(m -> m isa HeteroscedasticGP && m.spec isa ImprovedMLHGP, gp.models)
+        @test HeteroscedasticGPs._noise(Independent()) == ImprovedMLHGP()    # noise = nothing
         @test size(gp, 2) == D
     end
 

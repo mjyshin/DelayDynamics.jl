@@ -53,7 +53,7 @@ include("../helpers.jl")
     @testset "data JointPropagator correlate=ResidualCopula() — types and shapes" begin
         prop = fit_prop(
             z_sss, y_sss; mode = JointMode(), dt = 1, correlate = ResidualCopula(),
-            noise = Homoscedastic(), iterations = 5)
+            noise = hom(iterations = 5))
         @test prop.core isa JointPropagator{<:Any,
             <:ModePropagator{
                 <:Any, DeltaMode, DelayDynamics.DataOutput, DelayDynamics.PhaseInput}}
@@ -73,7 +73,7 @@ include("../helpers.jl")
 
     @testset "pratio < 1 — dropped components kept" begin
         prop = fit_prop(z_sss, y_sss; mode = ValueMode(),
-            dt = 1, correlate = ResidualPCA(pratio = 0.8), noise = Homoscedastic(), iterations = 5)
+            dt = 1, correlate = ResidualPCA(pratio = 0.8), noise = hom(iterations = 5))
         gp = prop.core.predictor.gps_correlated[1]
         @test size(gp.W, 2) < 3
         @test size(gp.W_res, 2) == 3 - size(gp.W, 2)
@@ -141,7 +141,7 @@ include("../helpers.jl")
     @testset "phase JointPropagator correlate=ResidualCopula()" begin
         prop = fit_prop(
             z_sss; mode = JointMode(), dt = 1, correlate = ResidualCopula(),
-            noise = Homoscedastic(), iterations = 5)
+            noise = hom(iterations = 5))
         @test prop.core isa JointPropagator{
             <:Any, <:ModePropagator{<:Any, DeltaMode, DelayDynamics.PhaseOutput}}
         @test prop isa AbstractPropagator
@@ -165,4 +165,23 @@ include("../helpers.jl")
         @test all(isfinite, mean(fv)[1])
         @test all(var(fv)[1] .> 0)
     end
+end
+
+@testset "a correlate spec keeps its own noise spec" begin
+    rng = Xoshiro(7)
+    z = StateSpaceSet(randn(rng, 60, 2))
+    y = StateSpaceSet(randn(rng, 60, 2))
+    y1 = StateSpaceSet(randn(rng, 60, 1))
+    kw = (; mode = ValueMode(), dt = 1, noise = iml(iterations = 5))
+    # Independent over every row: the rows use the spec's noise, not the part's
+    p = fit_prop(z, y; kw..., correlate = Independent(; noise = hom(iterations = 5)))
+    @test all(m -> m isa HomoscedasticGP, p.core.predictor.gps_independent[1].models)
+    # A coupled spec over one row falls back to an independent GP with the spec's noise
+    p1 = fit_prop(z, y1; kw..., correlate = ResidualCopula(; noise = hom(iterations = 5)))
+    @test p1.core.predictor.gps_independent[1] isa HomoscedasticGP
+    # With no noise of its own, the spec uses the part's
+    p2 = fit_prop(z, y1; kw..., correlate = ResidualCopula())
+    @test p2.core.predictor.gps_independent[1] isa HeteroscedasticGP
+    @test_throws "cannot give some rows their own noise spec" fit_prop(
+        z, y; kw..., correlate = [1, 2] => Independent(; noise = hom()))
 end

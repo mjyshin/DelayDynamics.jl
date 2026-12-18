@@ -105,6 +105,24 @@
 - `build_prior`, `build_post` and `build_het_post` are no longer exported, and
   `default_optimizer`, `default_options`, `default_autodiff`, `default_sample_δmax` and
   `default_epistemic_δmax` are internal. Results are unchanged.
+- A spec says how to fit. `fit(noise, X, y)` fits one output with a noise spec:
+  `Homoscedastic`, `MLHGP` or `ImprovedMLHGP`. `fit(coupling, X, Y)` fits many outputs
+  with a coupling spec: `Independent`, `ResidualPCA` or `ResidualCopula`. The noise spec
+  holds the GP options (`kernel`, `init_params`, `jitter`, `max_jitter`, `optimizer`,
+  `autodiff`, `iterations`, `g_tol`, `show_trace`) and checks them when it is built. A
+  coupling spec holds its noise spec in `noise`; `nothing` gives `ImprovedMLHGP()`.
+  `ResidualCopula(; family)` takes a copula type, such as `TCopula`.
+- The forms `fit(HomoscedasticGP, …)`, `fit(HeteroscedasticGP, …; noise)`,
+  `fit(IndependentMOGP, …)` and the `fit` keywords are removed. Results are unchanged.
+- `Propagator` and `Decoder` take one `noise` spec in place of the nine GP keywords. The
+  default is `ImprovedMLHGP(; kernel = Matern52Kernel())`, as before. For example,
+  `Propagator(; iterations = 5)` is now
+  `Propagator(; noise = ImprovedMLHGP(; kernel = Matern52Kernel(), iterations = 5))`. A
+  `correlate` spec without its own `noise` uses this one; one with its own keeps it.
+  `rows => Independent(; noise)` throws, because it cannot set the noise of some rows only.
+- The noise and coupling specs are parametric types, and `Homoscedastic` is no longer a
+  singleton: write `HeteroscedasticGP{T,P,<:MLHGP}`, not `HeteroscedasticGP{T,P,MLHGP}`.
+  `MLHGP` checks `tol ≥ 0` and `ResidualPCA` checks `0 < pratio ≤ 1`.
 
 ### DiffusionMaps fits one spec
 

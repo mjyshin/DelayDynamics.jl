@@ -83,13 +83,12 @@ include("../helpers.jl")
         P, n = 2, 25
         X = randn(P, n)
         y = [sin(X[1, i]) + 0.05randn() for i in 1:n]
-        gp = fit(HomoscedasticGP, ColVecs(X), y; iterations = 5)
+        gp = fit(Homoscedastic(; iterations = 5), ColVecs(X), y)
         z_nan = [NaN, 1.0]
         @test_throws DomainError gp(z_nan)
 
         Y = randn(2, n)
-        gp_mo = fit(IndependentMOGP, ColVecs(X), ColVecs(Y); noise = Homoscedastic(),
-            iterations = 5)
+        gp_mo = fit(Independent(; noise = Homoscedastic(; iterations = 5)), ColVecs(X), ColVecs(Y))
         # mean() alone never builds a `Normal` (it's a raw posterior-mean computation);
         # marginals() is the path `_gp_marginals` actually calls in the propagator code.
         @test_throws DomainError marginals(gp_mo(z_nan))
@@ -165,9 +164,9 @@ include("../helpers.jl")
         zsss = StateSpaceSet(permutedims(z))
 
         prop_full = fit_prop(zsss; mode = ValueMode(), dt = [1, 2, 3],
-            correlate = nothing, noise = Homoscedastic(), iterations = 5)
+            correlate = nothing, noise = hom(iterations = 5))
         prop_sub = fit_prop(zsss; mode = ValueMode(), dt = [1, 3],
-            correlate = nothing, noise = Homoscedastic(), iterations = 5)
+            correlate = nothing, noise = hom(iterations = 5))
 
         ic_col = z[:, 20]
         zs_full_nan = hcat(ic_col, fill(NaN, P), ic_col)
@@ -205,7 +204,7 @@ include("../helpers.jl")
 
         for mode in (DeltaMode(), JointMode())
             prop = fit_prop(zsss, ysss; mode = mode, dt = [1, 2],
-                noise = Homoscedastic(), iterations = 5)
+                noise = hom(iterations = 5))
             fp = prop(ic)
             for agg in (Mixture(), MomentMatching(), Wasserstein())
                 @test all(isfinite, Matrix(mean(fp, ColVecs(Y_hist))))
@@ -231,7 +230,7 @@ include("../helpers.jl")
         ysss = StateSpaceSet(permutedims(y))
 
         prop = fit_prop(zsss, ysss; mode = DeltaMode(), dt = [1, 2],
-            noise = Homoscedastic(), iterations = 5)
+            noise = hom(iterations = 5))
         ic = hcat(z[:, 20], z[:, 19])   # both lags clean
         fp = prop(ic)
 
@@ -263,7 +262,7 @@ include("../helpers.jl")
         ysss = StateSpaceSet(permutedims(y))
 
         prop_clean = fit_prop(zsss, ysss; mode = ValueMode(), dt = 1,
-            noise = Homoscedastic(), iterations = 5)
+            noise = hom(iterations = 5))
 
         # Padding both z and y with NaN at the same appended columns makes the surviving
         # (post-drop) pairs exactly equal prop_clean's training set: for the last real
@@ -273,7 +272,7 @@ include("../helpers.jl")
         y_pad = hcat(y, fill(NaN, P, 5))
         prop_padded = fit_prop(StateSpaceSet(permutedims(z_pad)),
             StateSpaceSet(permutedims(y_pad)); mode = ValueMode(), dt = 1,
-            noise = Homoscedastic(), iterations = 5)
+            noise = hom(iterations = 5))
 
         zq = z[:, 1]
         @test mean(prop_clean(zq)) ≈ mean(prop_padded(zq)) atol=1.0e-8
@@ -308,9 +307,9 @@ include("../helpers.jl")
         y_gap[1, [3, 17]] .= missing   # gaps only in an independent output (var 1)
 
         dec_gap = fit_dec(StateSpaceSet(permutedims(z)), RowVecs(permutedims(y_gap));
-            correlate = [3, 4], noise = Homoscedastic(), iterations = 5)
+            correlate = [3, 4], noise = hom(iterations = 5))
         dec_clean = fit_dec(StateSpaceSet(permutedims(z)), RowVecs(permutedims(y));
-            predict = [3, 4], correlate = [3, 4], noise = Homoscedastic(), iterations = 5)
+            predict = [3, 4], correlate = [3, 4], noise = hom(iterations = 5))
 
         zq = z[:, 1]
         @test Matrix(mean(dec_gap(zq); idxs = [3, 4])) ≈ Matrix(mean(dec_clean(zq))) atol=1.0e-6
@@ -337,8 +336,8 @@ include("../helpers.jl")
         emb = fit_emb(StateSpaceSet(y), 3, 1;
             reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.95))
         prop = fit_prop(
-            emb; mode = ValueMode(), dt = 1, noise = Homoscedastic(), iterations = 5)
-        dec = fit_dec(emb, RowVecs(y); noise = Homoscedastic(), iterations = 5)
+            emb; mode = ValueMode(), dt = 1, noise = hom(iterations = 5))
+        dec = fit_dec(emb, RowVecs(y); noise = hom(iterations = 5))
         dyn = DelayMap(emb, prop, dec)
         @test (dyn isa DelayMap && dyn.decoder !== nothing)
 
@@ -373,7 +372,7 @@ include("../helpers.jl")
         dyn = fit_map(
             StateSpaceSet(y), 3, 1; embedding = (;
                 reduce_phase = PCAReducer(pratio = 0.95)),
-            propagator = (; dt = 1, noise = Homoscedastic(), iterations = 5))
+            propagator = (; dt = 1, noise = hom(iterations = 5)))
 
         # dt=1 means Z_buf keeps only the *last* delay-embedded point, so the gap must
         # fall inside the final delay window (the last d*τ raw samples) to contaminate it
@@ -438,7 +437,7 @@ include("../helpers.jl")
                 StateSpaceSet(y), 3, 1; embedding = (;
                     reduce_phase = PCAReducer(pratio = 0.95)),
                 propagator = (;
-                    dt = [1, 2, 3], noise = Homoscedastic(), iterations = 5))
+                    dt = [1, 2, 3], noise = hom(iterations = 5)))
             sys_multi = DynamicalSystem(dyn_multi, RowVecs(y0_gap))
             step!(sys_multi)
             @test current_time(sys_multi) == 1

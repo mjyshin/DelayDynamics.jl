@@ -95,6 +95,6 @@ include("../helpers.jl")
         @test_throws ArgumentError Decoder(gp_i, nothing, [2, 1], Int[])   # unsorted
         @test_throws DimensionMismatch Decoder(gp_i, nothing, [1], Int[])   # length mismatch
         @test_throws "predict must be a subset of the rows of y, got [5]" fit_dec(
-            z, Yt; predict = 5, noise = Homoscedastic(), iterations = 5)
+            z, Yt; predict = 5, noise = hom(iterations = 5))
     end
 end

@@ -23,9 +23,7 @@ embedding it was trained on.
 trained decoder; all three are `Nothing` for a description.
 
 # Fields
-- `predict`, `correlate`, `noise`, `init_params`, `kernel`, `jitter`, `max_jitter`,
-  `optimizer`, `autodiff`, `iterations`, `g_tol`, `show_trace`: the settings (see
-  `Decoder(; …)`).
+- `predict`, `correlate`, `noise`: the settings (see `Decoder(; …)`).
 - `predictor`: the fitted GPs, or `nothing` before `train`. Internal.
 
 The settings of a trained decoder are the recipe `train` used. Changing them (for example
@@ -35,21 +33,10 @@ struct Decoder{T, P, D, Pr <: Union{Nothing, Predictor}} <: AbstractDecoder{T, P
     predict::Union{Nothing, Int, Vector{Int}}
     correlate::Any
     noise::AbstractNoiseModel
-    init_params::NamedTuple
-    kernel::Kernel
-    jitter::Real
-    max_jitter::Real
-    optimizer::Any
-    autodiff::Any
-    iterations::Int
-    g_tol::Union{Nothing, Real}
-    show_trace::Bool
     predictor::Pr
 
     function Decoder(predict::Union{Nothing, _Rows}, correlate, noise::AbstractNoiseModel,
-            init_params::NamedTuple, kernel::Kernel, jitter::Real, max_jitter::Real,
-            optimizer, autodiff, iterations::Int, g_tol::Union{Nothing, Real},
-            show_trace::Bool, predictor::Pr) where {Pr <: Union{Nothing, Predictor}}
+            predictor::Pr) where {Pr <: Union{Nothing, Predictor}}
         T, P, D = if predictor === nothing
             Nothing, Nothing, Nothing
         else
@@ -59,16 +46,13 @@ struct Decoder{T, P, D, Pr <: Union{Nothing, Predictor}} <: AbstractDecoder{T, P
             eltype(gp), size(gp, 1), length(predictor.idxs_predicted)
         end
         return new{T, P, D, Pr}(
-            _rows_vector(predict), _own(correlate), noise, init_params, kernel, jitter,
-            max_jitter, optimizer, autodiff, iterations, g_tol, show_trace, predictor)
+            _rows_vector(predict), _own(correlate), noise, predictor)
     end
 end
 
 # The settings of `dec` with the fitted `predictor` (`nothing` gives the description)
 function _with_predictor(dec::Decoder, predictor)
-    return Decoder(dec.predict, dec.correlate, dec.noise, dec.init_params, dec.kernel,
-        dec.jitter, dec.max_jitter, dec.optimizer, dec.autodiff, dec.iterations, dec.g_tol,
-        dec.show_trace, predictor)
+    return Decoder(dec.predict, dec.correlate, dec.noise, predictor)
 end
 
 _istrained(dec::Decoder) = !isnothing(dec.predictor)

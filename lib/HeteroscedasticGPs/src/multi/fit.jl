@@ -11,42 +11,22 @@ function _truncated_pca(R::AbstractMatrix{T}, pratio::Real) where {T}
     return W_full[:, 1:K], λ[1:K], W_full[:, (K + 1):end], λ[(K + 1):end]
 end
 
-## Public fit targets ##
+## Public fit ##
 
 """
-    fit(IndependentMOGP, X, Y; noise = ImprovedMLHGP(), kwargs...) -> IndependentMOGP
+    fit(multi::AbstractMultiOutput, X, Y) -> IndependentMOGP | ResidualCopulaGP | ResidualPCAGP
 
-Fit one single-output GP per row of `Y` (`ColVecs`, `RowVecs` or a column-major matrix),
-each with noise model `noise` and the keywords of `fit(HomoscedasticGP, …)`. A one-row `Y`
-gives a one-model `IndependentMOGP`.
+Fit one GP per row of `Y` (`ColVecs`, `RowVecs` or a column-major matrix) with the noise
+spec of `multi`, and couple their noise as `multi` says: [`Independent`](@ref) gives an
+[`IndependentMOGP`](@ref), [`ResidualCopula`](@ref) a [`ResidualCopulaGP`](@ref) and
+[`ResidualPCA`](@ref) a [`ResidualPCAGP`](@ref). A coupled spec needs at least two rows.
 """
-function fit(::Type{IndependentMOGP}, X::_GPInput, Y::_GPInput;
-        noise::AbstractNoiseModel = ImprovedMLHGP(), kwargs...)
-    _fit_independent(noise, ColVecs(_to_colmajor(X)), _to_colmajor_y(Y); kwargs...)
+function fit(multi::AbstractMultiOutput, X::_GPInput, Y::_GPInput)
+    _fit_coupled(multi, _noise(multi), ColVecs(_to_colmajor(X)), _check_y(multi, Y))
 end
 
-"""
-    fit(ResidualCopulaGP, X, Y; multi = ResidualCopula(), noise = ImprovedMLHGP(), kwargs...)
-
-Fit an [`IndependentMOGP`](@ref) as for `fit(IndependentMOGP, …)` and couple its noise with
-the copula family of `multi`. `Y` needs at least two rows.
-"""
-function fit(::Type{ResidualCopulaGP}, X::_GPInput, Y::_GPInput;
-        multi::ResidualCopula = ResidualCopula(), noise::AbstractNoiseModel = ImprovedMLHGP(),
-        kwargs...)
-    _fit_coupled(multi, noise, ColVecs(_to_colmajor(X)), _check_coupled_y(Y); kwargs...)
-end
-
-"""
-    fit(ResidualPCAGP, X, Y; multi = ResidualPCA(), noise = ImprovedMLHGP(), kwargs...)
-
-Fit an [`IndependentMOGP`](@ref) as for `fit(IndependentMOGP, …)` and couple its noise
-through the residual principal components selected by `multi`. `Y` needs at least two rows.
-"""
-function fit(::Type{ResidualPCAGP}, X::_GPInput, Y::_GPInput;
-        multi::ResidualPCA = ResidualPCA(), noise::AbstractNoiseModel = ImprovedMLHGP(), kwargs...)
-    _fit_coupled(multi, noise, ColVecs(_to_colmajor(X)), _check_coupled_y(Y); kwargs...)
-end
+_check_y(::Independent, Y) = _to_colmajor_y(Y)
+_check_y(::AbstractMultiOutput, Y) = _check_coupled_y(Y)
 
 function _check_coupled_y(Y)
     Y_mat = _to_colmajor_y(Y)
@@ -57,8 +37,8 @@ end
 
 ## MO fitting — Independent ##
 
-function _fit_independent(noise::AbstractNoiseModel, X::_GPInput, Y::AbstractMatrix{<:Real}; kwargs...)
-    IndependentMOGP([_fit(noise, X, Y[d, :]; kwargs...) for d in axes(Y, 1)])
+function _fit_independent(noise::AbstractNoiseModel, X::_GPInput, Y::AbstractMatrix{<:Real})
+    IndependentMOGP([_fit(noise, X, Y[d, :]) for d in axes(Y, 1)])
 end
 
 ## MO fitting — ResidualCopula ##
@@ -93,10 +73,8 @@ function _loo_scores(base::IndependentMOGP{T}) where {T}
 end
 
 function _fit_coupled(
-        c::ResidualCopula, n::AbstractNoiseModel, X_col::ColVecs, Y_mat::AbstractMatrix{<:Real};
-        kwargs...
-)
-    base = _fit_independent(n, X_col, Y_mat; kwargs...)
+        c::ResidualCopula, n::AbstractNoiseModel, X_col::ColVecs, Y_mat::AbstractMatrix{<:Real})
+    base = _fit_independent(n, X_col, Y_mat)
     Z, keep, mean_a = _loo_scores(base)
     copula = fit(c.family, Copulas.pseudos(Z[:, keep]))
     return ResidualCopulaGP(base, copula, _normal_scores_cor(copula), mean_a)
@@ -105,13 +83,11 @@ end
 ## MO fitting — ResidualPCA ##
 
 # Per-PC variance models σ_k²(x) for the PC scores `S` (K×N), one per noise family
-_fit_pc_var(::Homoscedastic, X, S; kwargs...) = HomoscedasticGP{eltype(S), length(X[1])}[]
-function _fit_pc_var(n::ImprovedMLHGP, X, S; kwargs...)
-    [_fit(Homoscedastic(), X, abs.(S[k, :]) .^ n.v; kwargs...) for k in axes(S, 1)]
+_fit_pc_var(::Homoscedastic, X, S) = HomoscedasticGP{eltype(S), length(X[1])}[]
+function _fit_pc_var(n::ImprovedMLHGP, X, S)
+    [_fit(_homoscedastic(n), X, abs.(S[k, :]) .^ n.v) for k in axes(S, 1)]
 end
-function _fit_pc_var(n::MLHGP, X, S; kwargs...)
-    [_fit(n, X, S[k, :]; kwargs...) for k in axes(S, 1)]
-end
+_fit_pc_var(n::MLHGP, X, S) = [_fit(n, X, S[k, :]) for k in axes(S, 1)]
 
 # LOO posterior mean of a homoscedastic GP at its own training inputs (R&W eq. 5.12)
 _loo_mean(gp::HomoscedasticGP) = gp.y .- gp.ρ.data.α ./ _inv_diag(gp.ρ)
@@ -133,20 +109,17 @@ function _pc_varying(n::AbstractNoiseModel, pcs, S, λ_pc)
 end
 
 function _fit_coupled(
-        c::ResidualPCA, n::AbstractNoiseModel, X_col::ColVecs, Y_mat::AbstractMatrix{<:Real};
-        kwargs...
-)
-    base = _fit_independent(n, X_col, Y_mat; kwargs...)
+        c::ResidualPCA, n::AbstractNoiseModel, X_col::ColVecs, Y_mat::AbstractMatrix{<:Real})
+    base = _fit_independent(n, X_col, Y_mat)
     Z, keep, mean_a = _loo_scores(base)
     Zk = Z[:, keep]
     W, λ_pc, W_drop, λ_drop = _truncated_pca(Zk, c.pratio)
     S = W' * (Zk .- mean(Zk; dims = 2))                      # K×N_kept PC scores
-    pcs = _fit_pc_var(n, ColVecs(X_col.X[:, keep]), S; kwargs...)
+    pcs = _fit_pc_var(n, ColVecs(X_col.X[:, keep]), S)
     varying = _pc_varying(n, pcs, S, λ_pc)
     return ResidualPCAGP(base, W, λ_pc, W_drop .* sqrt.(λ_drop'), pcs, varying, mean_a)
 end
 
-function _fit_coupled(
-        ::Independent, n::AbstractNoiseModel, X_col::ColVecs, Y_mat; kwargs...)
-    _fit_independent(n, X_col, Y_mat; kwargs...)
+function _fit_coupled(::Independent, n::AbstractNoiseModel, X_col::ColVecs, Y_mat)
+    _fit_independent(n, X_col, Y_mat)
 end

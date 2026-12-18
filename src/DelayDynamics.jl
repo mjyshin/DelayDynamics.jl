@@ -25,7 +25,7 @@ using LoggingExtras: MinLevelLogger
 import LinearAlgebra
 using RecipesBase: RecipesBase, @recipe, @series
 using AbstractGPs: AbstractGPs
-using KernelFunctions: KernelFunctions, ColVecs, Kernel, Matern12Kernel, Matern32Kernel,
+using KernelFunctions: KernelFunctions, ColVecs, Matern12Kernel, Matern32Kernel,
                        Matern52Kernel, Matern72Kernel, MaternKernel, RowVecs, SEKernel,
                        with_lengthscale
 using SciMLBase: SciMLBase, DiscreteProblem, EnsembleProblem, EnsembleSerial,

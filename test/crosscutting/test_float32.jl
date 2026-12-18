@@ -9,19 +9,17 @@ include("../helpers.jl")
 @testset "Float32 end-to-end" begin
     Random.seed!(2026)
 
-    @testset "fit(HomoscedasticGP) stays Float32 (no silent Float64 promotion)" begin
+    @testset "fit(Homoscedastic()) stays Float32 (no silent Float64 promotion)" begin
         P, n = 2, 30
         X = randn(Float32, P, n)
         y = Float32[sin(2.5f0 * X[1, i]) + 0.1f0 * randn(Float32) for i in 1:n]
-        gp = fit(HomoscedasticGP, ColVecs(X), y; iterations = 5)
+        gp = fit(Homoscedastic(; iterations = 5), ColVecs(X), y)
         @test eltype(gp) == Float32
 
-        gp_i = fit(HeteroscedasticGP, ColVecs(X), y; noise = ImprovedMLHGP(v = 2),
-            iterations = 5)
+        gp_i = fit(ImprovedMLHGP(; v = 2, iterations = 5), ColVecs(X), y)
         @test eltype(gp_i) == Float32
 
-        gp_m = fit(HeteroscedasticGP, ColVecs(X), y; noise = MLHGP(maxiter = 3),
-            iterations = 5)
+        gp_m = fit(MLHGP(; maxiter = 3, iterations = 5), ColVecs(X), y)
         @test eltype(gp_m) == Float32
     end
 
@@ -36,7 +34,9 @@ include("../helpers.jl")
         @test eltype(eltype(emb.z)) == Float32
 
         # One pass covers every noise and corr value once: eltype leaks are per axis
-        noises = (Homoscedastic(), MLHGP(maxiter = 3), ImprovedMLHGP())
+        noises = (hom(iterations = 5),
+            MLHGP(; maxiter = 3, kernel = Matern52Kernel(), iterations = 5),
+            iml(iterations = 5))
         corrs = (nothing, ResidualCopula(), ResidualPCA())
         # `x -> asinh(x)` has no closed-form inverse known to InverseFunctions, so this
         # also covers the numerical inverse in Float32.
@@ -45,7 +45,7 @@ include("../helpers.jl")
         for (noise, corr) in zip(noises, corrs)
             propagator = fit_prop(
                 emb_t, y_sss; mode = JointMode(), extend_phase = true,
-                predict = 1:2, dt = 1, noise = noise, correlate = corr, iterations = 5
+                predict = 1:2, dt = 1, noise = noise, correlate = corr
             )
             dyn = DelayMap(emb_t, propagator)
             sol = solve(DiscreteProblem(dyn, y_sss, 4))
@@ -62,7 +62,7 @@ include("../helpers.jl")
         y_sss = StateSpaceSet(Float32.(y))
         emb = fit_emb(y_sss, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
 
-        dec = fit_dec(emb.z, y_sss; predict = 1:2, iterations = 5)
+        dec = fit_dec(emb.z, y_sss; predict = 1:2, noise = iml(iterations = 5))
         zq = emb.z[1]
         @test eltype(eltype(mean(dec(zq)))) == Float32
         @test eltype(eltype(var(dec(zq)))) == Float32
@@ -77,13 +77,13 @@ include("../helpers.jl")
         # Latin square over the kernels: each (kernel, noise) and (kernel, coupling) pair
         # appears once, with no extra fits
         kernels = (SEKernel(), Matern32Kernel(), Matern52Kernel())
-        noises = (Homoscedastic(), ImprovedMLHGP(), MLHGP(maxiter = 3))
-        multis = (Independent(), ResidualPCA(), ResidualCopula())
+        noises = ((; kw...) -> Homoscedastic(; kw...), (; kw...) -> ImprovedMLHGP(; kw...),
+            (; kw...) -> MLHGP(; maxiter = 3, kw...))
+        multis = (Independent, ResidualPCA, ResidualCopula)
         for (i, noise) in enumerate(noises), (j, multi) in enumerate(multis)
 
             kernel = kernels[mod1(i + j, 3)]
-            gp = HeteroscedasticGPs._fit_gp(
-                X, Y; noise, multi, kernel, iterations = 5)
+            gp = fit(multi(; noise = noise(; kernel, iterations = 5)), X, Y)
             @test eltype(gp) == Float32
             f = gp(Xq)
             @test all(isfinite, cov(f))
@@ -97,11 +97,9 @@ include("../helpers.jl")
     @testset "a Float64 kernel parameter on Float32 data throws" begin
         X = ColVecs(rand(MersenneTwister(2), Float32, 2, 10))
         y = randn(MersenneTwister(3), Float32, 10)
-        fit_gp = HeteroscedasticGPs._fit_gp
-        @test_throws "give its parameters as Float32" fit_gp(
-            X, y; noise = Homoscedastic(), kernel = MaternKernel())
-        gp = fit_gp(X, y; noise = Homoscedastic(), kernel = MaternKernel(; ν = 1.5f0),
-            iterations = 5)
+        @test_throws "give its parameters as Float32" fit(
+            Homoscedastic(; kernel = MaternKernel()), X, y)
+        gp = fit(Homoscedastic(; kernel = MaternKernel(; ν = 1.5f0), iterations = 5), X, y)
         @test eltype(mean(gp(X))) == Float32
     end
 end

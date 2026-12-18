@@ -24,14 +24,16 @@ end
 
 Split `idxs_out` into independent and coupled rows. `correlate` is `nothing`, a
 [`AbstractMultiOutput`](@ref) spec (couple every row), rows (with [`ResidualCopula`](@ref)`()`), or
-`rows => spec`. A spec over a single row falls back to `Independent()`. `outputs` names
-what `idxs_out` index, for error messages.
+`rows => spec`. A spec that couples no rows (`Independent`, or a spec over a single row)
+returns every row as independent, with `Independent(; noise = spec.noise)` as `coupling`
+so that its noise spec is kept. `outputs` names what `idxs_out` index, for error messages.
 """
 function _parse_correlate(idxs_out::Vector{Int}, ::Nothing, ::String)
     (idxs_out, Int[], Independent())
 end
 function _parse_correlate(idxs_out::Vector{Int}, m::AbstractMultiOutput, ::String)
-    (m isa Independent || length(idxs_out) <= 1) && return (idxs_out, Int[], Independent())
+    (m isa Independent || length(idxs_out) <= 1) &&
+        return (idxs_out, Int[], Independent(; noise = m.noise))
     return (Int[], idxs_out, m)
 end
 function _parse_correlate(idxs_out::Vector{Int}, rows::_Rows, outputs::String)
@@ -45,7 +47,12 @@ function _parse_correlate(
         "`correlate` rows $bad are not among the $outputs $idxs_out"))
     length(idxs_correlated) >= 2 ||
         throw(ArgumentError("`correlate` needs at least 2 rows to couple, got $idxs_correlated"))
-    p.second isa Independent && return (idxs_out, Int[], Independent())
+    if p.second isa Independent
+        p.second.noise === nothing || throw(ArgumentError(
+            "`rows => Independent(; noise)` cannot give some rows their own noise spec: " *
+            "set `noise` on the part, or fit the rows in another part"))
+        return (idxs_out, Int[], Independent())
+    end
     return (sort(setdiff(idxs_out, idxs_correlated)), idxs_correlated, p.second)
 end
 function _parse_correlate(::Vector{Int}, ::Bool, ::String)
@@ -56,6 +63,24 @@ function _parse_correlate(::Vector{Int}, correlate, ::String)
     throw(ArgumentError("`correlate` takes `nothing`, a `AbstractMultiOutput` spec, rows, or a " *
                         "`rows => spec` pair; got $(repr(correlate))"))
 end
+
+## GP fitting ##
+
+# The default noise spec of a `Propagator` and a `Decoder`
+const _DEFAULT_NOISE = ImprovedMLHGP(; kernel = Matern52Kernel())
+
+# Fit the GP(s) from the columns of `Z` to the rows of `Y`: a single-output GP for one row,
+# else the coupling `multi`. The GPs use `noise` unless `multi` has its own.
+function _fit_gp(noise, multi, Z, Y)
+    size(Y, 1) == 1 ? fit(something(multi.noise, noise), ColVecs(Z), vec(Y)) :
+    fit(_with_noise(multi, noise), ColVecs(Z), ColVecs(Y))
+end
+
+_with_noise(m::Independent, n) = Independent(; noise = something(m.noise, n))
+function _with_noise(m::ResidualCopula, n)
+    ResidualCopula(; m.family, noise = something(m.noise, n))
+end
+_with_noise(m::ResidualPCA, n) = ResidualPCA(; m.pratio, noise = something(m.noise, n))
 
 ## Point-distribution table ##
 #

@@ -34,7 +34,7 @@ end
             y = f.(xs) .+ sqrt(σ²_true) .* randn(rng, N)
             X = ColVecs(reshape(xs, 1, :))
 
-            gp = fit(HomoscedasticGP, X, y)
+            gp = fit(Homoscedastic(), X, y)
             R = reshape(y .- mean(gp.ρ(X)), 1, :)
             hat = reshape(_hat_diag(gp.ρ, gp.θ.ϵ^2), 1, :)
             mse .+= [mean(abs2, R), mean(abs2, R ./ (1 .- hat)),
@@ -69,7 +69,7 @@ end
         X = ColVecs(reshape(xs, 1, :))
         xt = collect(0.05:0.1:0.95)
 
-        gpH = fit(ResidualPCAGP, X, ColVecs(Y); noise = Homoscedastic())
+        gpH = fit(ResidualPCA(; noise = Homoscedastic()), X, ColVecs(Y))
         @test all(isfinite, gpH.W)
         @test all(isfinite, gpH.λ_pc)
         Σ = cov(gpH(reshape(xt, 1, :)))

@@ -67,6 +67,14 @@ include(joinpath(@__DIR__, "..", "support", "embedding_quality.jl"))
         @test eltype(Y_new) === Float32
         @test all(isfinite, Y_new)
         @test predict(model) == model.Y
+        # The default rng is a fresh Xoshiro(42) per call: repeatable, and the global RNG is
+        # neither read nor advanced
+        Random.seed!(1)
+        r = rand()
+        Random.seed!(1)
+        @test predict(model, X_new) == predict(model, X_new) ==
+              predict(model, X_new; rng = Xoshiro(42))
+        @test rand() == r
         @test predict(model, X_new[:, 1]; rng = Xoshiro(6)) isa Vector{Float32}
         @test_throws DimensionMismatch predict(model, X_new[1:2, :])
     end

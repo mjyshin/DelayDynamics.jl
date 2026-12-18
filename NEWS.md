@@ -177,6 +177,10 @@
 
 ### ManifoldApproximations fits one spec
 
+- `predict(model, X_new)` defaults to `rng = Xoshiro(42)`, a new one per call, in place of
+  the global RNG. UMAP's `predict` on new points is now repeatable and no longer advances the
+  global RNG; its numbers change once. (The seed is umap-learn's default `transform_seed`,
+  not its random stream.) The other methods do not read `rng`.
 - `fit(spec, X; rng)` fits a method, and `fit(Consensus(method, n; statistic, threaded), X;
   rng)` fits a consensus. `fit(M, X; kwargs...)` is short for `fit(M(; kwargs...), X)`, and
   its keywords are only fields of `M`. `fit` no longer takes `n_embeddings`, `statistic` or

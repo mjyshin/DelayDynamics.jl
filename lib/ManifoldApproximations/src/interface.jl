@@ -124,25 +124,28 @@ end
 
 """
     predict(model::ManifoldApproximation) -> Matrix{T}
-    predict(model::ManifoldApproximation, X_new::AbstractMatrix; rng=Random.default_rng())
-    predict(model::ManifoldApproximation, x::AbstractVector; rng=Random.default_rng())
+    predict(model::ManifoldApproximation, X_new::AbstractMatrix; rng=Xoshiro(42))
+    predict(model::ManifoldApproximation, x::AbstractVector; rng=Xoshiro(42))
 
 Without data, return a copy of the training embedding. With data (`D × n_new`), embed the new
 points against the frozen training embedding, as the method's reference `transform` does.
-Methods with a deterministic `predict` (such as [`PaCMAP`](@ref)) do not read `rng`. For a
+Methods with a deterministic `predict` (such as [`PaCMAP`](@ref)) do not read `rng`. The
+default `rng` is a new `Xoshiro(42)` on each call, so the same call gives the same result.
+The seed is umap-learn's default `transform_seed = 42`; the random stream differs from
+umap-learn's, so the numbers do not match it. For a
 fast, deterministic approximation, use `fit(NadarayaWatson(), X, predict(model))`
 (see [`NadarayaWatson`](@ref)).
 """
 predict(model::ManifoldApproximation) = copy(model.Y)
 
 function predict(model::ManifoldApproximation, X_new::AbstractMatrix{<:Real};
-        rng::AbstractRNG = Random.default_rng())
+        rng::AbstractRNG = Random.Xoshiro(42))
     _check_new_points(model, X_new)
     return _predict(model.method, model.prepared, model.Y, X_new, rng)
 end
 
 function predict(model::ManifoldApproximation, x::AbstractVector{<:Real};
-        rng::AbstractRNG = Random.default_rng())
+        rng::AbstractRNG = Random.Xoshiro(42))
     return vec(predict(model, reshape(x, :, 1); rng))
 end
 

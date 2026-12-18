@@ -1,6 +1,6 @@
 # DelayDynamics release notes
 
-## Unreleased (breaking)
+## 0.2.0 (unreleased, breaking)
 
 ### Describe, then train
 

@@ -89,12 +89,12 @@ function _pacmap_run!(m::AbstractPaCMAP, Y::Matrix{T}, pairs::PaCMAPPairs,
     return loss_history, (snap_pos > 1 ? snap_iters_r[1:(snap_pos - 1)] : Int[]), snaps
 end
 
-# LocalMAP's last phase starts after the first two phases. The reference passes
-# `low_dist_thres` and `low_dist_thres / 2` as Float32; they are widened for T = Float64, as
-# the phase weights.
+# LocalMAP's last phase starts after the first two phases.
 _in_last_phase(m::LocalMAP, itr) = itr > m.num_iters[1] + m.num_iters[2]
 
-# The neighbor-gradient scale of `_pacmap_grad!`
+# The neighbor-gradient scale of `_pacmap_grad!`. Here and in `_resample!`, the reference
+# passes `low_dist_thres` and `low_dist_thres / 2` as Float32; they are widened for
+# T = Float64, as the phase weights.
 _nn_coef(::PaCMAP, ::Type, itr) = nothing
 function _nn_coef(m::LocalMAP, ::Type{T}, itr) where {T}
     _in_last_phase(m, itr) ? T(Float32(m.low_dist_thres / 2)) : nothing

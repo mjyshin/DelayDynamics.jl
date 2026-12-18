@@ -184,6 +184,7 @@
   geometric median. Results are unchanged.
 - `sample_pairs(m, X; rng)` takes the method and the raw data, and draws the pairs a fit of
   `m` on `X` optimizes; the old form took preprocessed data and pair counts. With `PCAInit`,
-  `fit(m, X; pairs = sample_pairs(m, X; rng))` equals `fit(m, X; rng)`.
+  `fit(m, X; pairs = sample_pairs(m, X; rng = copy(r)), rng = r)` equals `fit(m, X; rng = r)`
+  (LocalMAP also draws from the `rng` of `fit`).
 - `PaCMAPGraph` holds its preprocessing in one field, `preprocess`, in place of `center`,
   `xmin`, `xmax`, `basis` and `proj`, and has a type parameter for it.

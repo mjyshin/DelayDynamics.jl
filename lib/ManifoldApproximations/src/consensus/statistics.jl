@@ -35,7 +35,8 @@ struct ArithmeticMean <: AbstractConsensusStatistic end
 # ℝ^{d⋅n}, so the norm is Frobenius), by the Weiszfeld algorithm (Weiszfeld 1937), with
 # Ostresh's (1978) floor for an iterate on a data point. It minimizes ∑ ‖Xᵢ − M‖ and is
 # robust to up to half the points being outliers. `init` seeds it: pass the previous
-# answer inside an outer fixed-point loop to converge in a few steps.
+# answer inside an outer fixed-point loop to converge in a few steps. It runs in the
+# element type of `Xs`; `procrustes` promotes Float32 data to Float64 before the call.
 function _geometric_median(Xs::AbstractVector{<:AbstractArray{T, N}};
         init::AbstractArray{T, N} = mean(Xs), maxiter::Int = 200,
         tol::Real = 1.0e-9) where {T <: Real, N}

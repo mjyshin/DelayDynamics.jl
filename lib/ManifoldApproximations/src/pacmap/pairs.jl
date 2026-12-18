@@ -3,8 +3,9 @@
 # The mid-near sampler needs 6 distinct candidates for each point's last draw, and σ needs
 # 6 other points (`n ≥ 7`, which `n ≥ n_MN + 6` misses when `n_MN = 0`)
 function _check_sizes(n::Int, n_MN::Int)
-    n ≥ n_MN + 6 || throw(ArgumentError(
-        "n=$n is too small: the mid-near sampler needs n ≥ n_MN + 6 = $(n_MN + 6)"))
+    n_MN == 0 || n ≥ n_MN + 6 ||
+        throw(ArgumentError(
+            "n=$n is too small: the mid-near sampler needs n ≥ n_MN + 6 = $(n_MN + 6)"))
     n ≥ 7 ||
         throw(ArgumentError("n=$n is too small: σ needs at least 6 other points (n ≥ 7)"))
     return nothing
@@ -180,7 +181,8 @@ end
 
 The neighbor, mid-near and further pairs that a fit of `m` on `X` (`D × n`) optimizes, with
 `rng` for the mid-near and further draws. `fit(m, X; pairs, rng)` then reuses them: with
-[`PCAInit`](@ref), it equals `fit(m, X; rng)` for the same `rng` state.
+`PCAInit`, it equals `fit(m, X; rng)` when both `rng` start in the same state. LocalMAP
+also draws from the `rng` of `fit`, so pass one to it.
 """
 function sample_pairs(m::AbstractPaCMAP, X::AbstractMatrix{<:Real};
         rng::AbstractRNG = Random.default_rng())

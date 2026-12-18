@@ -22,7 +22,7 @@ function _indep_rand(rng::Random.AbstractRNG, fgp::FiniteMOGP{T}) where {T}
     max_jitter = T(_sample_δmax)
     stack(
         begin
-            samp, δ_used = _fit_with_jitter(zero(T), max_jitter) do δ_curr
+            samp, δ_used = _retry_with_jitter(zero(T), max_jitter) do δ_curr
                 rand(rng, m(fgp.x, δ_curr))
             end
             δ_used > 0 &&
@@ -107,7 +107,7 @@ function _signal_draws_and_scale(rng::Random.AbstractRNG, fgp::_FiniteScaledGP{T
     ms = fgp.gp.base.models
     # Same jitter-escalation mechanism as `_indep_rand`, on the noiseless signal posterior.
     F = stack(
-        first(_fit_with_jitter(T(1e-10), T(_epistemic_δmax)) do δ_curr
+        first(_retry_with_jitter(T(1e-10), T(_epistemic_δmax)) do δ_curr
             rand(rng, latent(m)(X, δ_curr))
         end) for m in ms; dims = 1)
     return F, sqrt.(stack(_noise_var(m, X) for m in ms; dims = 1))
@@ -195,7 +195,7 @@ StatsBase.mean_and_var(fgp::_FiniteResidualPCAGP) = mean_and_var(_base_fgp(fgp))
 
 function _marginals(fgp::_FiniteResidualPCAGP{T}) where {T}
     μ, Σ = _mean_and_cov(fgp)
-    return [first(_fit_with_jitter(zero(T), T(_sample_δmax)) do δ_curr
+    return [first(_retry_with_jitter(zero(T), T(_sample_δmax)) do δ_curr
                 MvNormal(μ[:, n], Symmetric(Σ[:, :, n] + δ_curr * I))
             end) for n in axes(μ, 2)]
 end

@@ -73,12 +73,25 @@ _noise_var(gp::HomoscedasticGP, X::AbstractVector) = fill(gp.θ.ϵ^2, length(X))
 
 ## Heteroscedastic GP ##
 
+# The signal of a `HeteroscedasticGP`: the posterior under per-point training noise (`θ.ϵ`
+# is a vector), with the fields `save_gp` stores. It is not a GP on its own: the noise at
+# new inputs comes from the noise GP.
+struct _SignalPosterior{T <: AbstractFloat, Po <: AbstractGPs.PosteriorGP,
+    Θ <: NamedTuple, K <: Kernel}
+    ρ::Po
+    θ::Θ
+    lml::T
+    kernel::K
+    X::Matrix{T}
+    y::Vector{T}
+end
+
 """
     HeteroscedasticGP{T, P, N, S, G}
 
-Single-output GP whose noise variance depends on the input. `signal` is a
-[`HomoscedasticGP`](@ref) with per-point training noise (its `θ.ϵ` is a vector), `noise`
-a homoscedastic GP that predicts the noise at new inputs, and `spec` the
+Single-output GP whose noise variance depends on the input. `signal` is the signal
+posterior under per-point training noise (`signal.ρ`, `signal.θ` with a vector `θ.ϵ`,
+`signal.lml`), `noise` a homoscedastic GP that predicts the noise at new inputs, and `spec` the
 [`MLHGP`](@ref) or [`ImprovedMLHGP`](@ref) that fit it:
 
 - `MLHGP`: `noise` models `log ϵ²`, so `ϵ²(x) = exp(μ_noise(x))`.
@@ -88,7 +101,7 @@ a homoscedastic GP that predicts the noise at new inputs, and `spec` the
 Fit one with `fit(ImprovedMLHGP(; …), X, y)` or `fit(MLHGP(; …), X, y)`.
 """
 struct HeteroscedasticGP{T <: AbstractFloat, P, N <: Union{MLHGP, ImprovedMLHGP},
-    S <: HomoscedasticGP{T, P}, G <: HomoscedasticGP{T, P}} <: AbstractPredictiveGP{T}
+    S <: _SignalPosterior{T}, G <: HomoscedasticGP{T, P}} <: AbstractPredictiveGP{T}
     signal::S
     noise::G
     spec::N
@@ -96,7 +109,7 @@ struct HeteroscedasticGP{T <: AbstractFloat, P, N <: Union{MLHGP, ImprovedMLHGP}
     function HeteroscedasticGP(signal::S,
             noise::G,
             spec::N) where {T, P,
-            N <: Union{MLHGP, ImprovedMLHGP}, S <: HomoscedasticGP{T, P},
+            N <: Union{MLHGP, ImprovedMLHGP}, S <: _SignalPosterior{T},
             G <: HomoscedasticGP{T, P}}
         return new{T, P, N, S, G}(signal, noise, spec)
     end
@@ -136,6 +149,6 @@ const _SingleOutputGP = Union{HomoscedasticGP, HeteroscedasticGP}
 Return the AbstractGPs `PosteriorGP` of the latent function `f`, without observation noise.
 """
 latent(gp::HomoscedasticGP) = gp.ρ
-latent(gp::HeteroscedasticGP) = latent(gp.signal)
+latent(gp::HeteroscedasticGP) = gp.signal.ρ
 
 Base.size(::Union{HomoscedasticGP{T, P}, HeteroscedasticGP{T, P}}) where {T, P} = (P, 1)

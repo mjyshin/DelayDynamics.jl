@@ -26,17 +26,32 @@ _to_colmajor(v::AbstractVector{<:Real}) = reshape(v, 1, length(v))
 
 ## GP-building primitives ##
 
-build_prior(k::Kernel, θ::NamedTuple) = GP(θ.m, θ.σ^2 * with_lengthscale(k, θ.l))
+_prior(k::Kernel, θ::NamedTuple) = GP(θ.m, θ.σ^2 * with_lengthscale(k, θ.l))
 
-function build_post(
+# Observation-noise covariance: a scalar `ϵ` is one noise std, a vector `ϵ` one per point
+_noise_cov(ϵ::Real, jitter::Real) = ϵ^2 + jitter
+_noise_cov(ϵ::AbstractVector, jitter::Real) = Diagonal(ϵ .^ 2 .+ jitter)
+
+function _posterior(
         k::Kernel, θ::NamedTuple, X::ColVecs, y::AbstractVector{<:Real}, jitter::Real)
-    ρ_prior = build_prior(k, θ)
-    posterior(ρ_prior(X, θ.ϵ^2 + jitter), y)
+    posterior(_prior(k, θ)(X, _noise_cov(θ.ϵ, jitter)), y)
 end
 
-function loss(k::Kernel, θ::NamedTuple, X::ColVecs, y::AbstractVector{<:Real}, jitter::Real)
-    ρ_prior = build_prior(k, θ)
-    -logpdf(ρ_prior(X, θ.ϵ^2 + jitter), y)    # negative log marginal likelihood
+# Negative log marginal likelihood
+function _nlml(
+        k::Kernel, θ::NamedTuple, X::ColVecs, y::AbstractVector{<:Real}, jitter::Real)
+    -logpdf(_prior(k, θ)(X, _noise_cov(θ.ϵ, jitter)), y)
+end
+
+# The posterior of `y` at `X` under `θ`, with jitter raised from 0 until its Cholesky
+# factorization succeeds; the jitter used is absorbed into `θ.ϵ`. Returns `(ρ, θ, lml, δ)`.
+function _condition(k::Kernel, θ::NamedTuple, X::ColVecs, y::AbstractVector{<:Real},
+        max_jitter::Real)
+    ρ, δ = _retry_with_jitter(zero(max_jitter), max_jitter) do δ_curr
+        _posterior(k, θ, X, y, δ_curr)
+    end
+    δ > 0 && (θ = (θ..., ϵ = sqrt.(θ.ϵ .^ 2 .+ δ)))
+    return ρ, θ, -_nlml(k, θ, X, y, 0), δ
 end
 
 ## Hyperparameter optimization ##
@@ -92,7 +107,7 @@ function optimize_loss(
             return F !== nothing ? val : nothing
         elseif F !== nothing
             # Line-search trial value: no AD runs here, so a PosDefException can return Inf
-            # and BackTracking shrinks the step instead of `_fit_with_jitter` restarting.
+            # and BackTracking shrinks the step instead of `_retry_with_jitter` restarting.
             return try
                 loss_packed(x)
             catch e
@@ -108,19 +123,11 @@ end
 
 ## Jitter retry helper ##
 
-"""
-    _fit_with_jitter(builder, δ_start, max_jitter) -> (result, δ_used)
-
-Call `builder(jitter)` with increasing jitter until it succeeds (Cholesky does not
-throw `PosDefException`) or the jitter exceeds `max_jitter`. Non-Cholesky exceptions
-are re-thrown immediately.
-
-This was originally written for retrying a Cholesky-dependent GP *fit*. `builder`
-is generic: its try/catch wraps the entire call, not just a posterior construction.
-This lets it also retry a Cholesky-dependent posterior *sample* —
-`builder(jitter) = rand(rng, gp(X, jitter))`. See `_indep_rand` in `multi/predict.jl`.
-"""
-function _fit_with_jitter(builder, δ_start::Real, max_jitter::Real)
+# Call `builder(jitter)` with increasing jitter until its Cholesky factorization succeeds
+# (no `PosDefException`) or the jitter exceeds `max_jitter`; return `(result, jitter)`.
+# Other exceptions are re-thrown. `builder` can fit, condition or sample, e.g.
+# `rand(rng, gp(X, jitter))` in `_indep_rand`.
+function _retry_with_jitter(builder, δ_start::Real, max_jitter::Real)
     jitter = oftype(max_jitter, δ_start)
     while jitter ≤ max_jitter
         try

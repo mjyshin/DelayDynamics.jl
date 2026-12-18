@@ -16,18 +16,18 @@ vector of vectors, or a vector of reals for `P = 1`.
     returns the last iterate and logs one warning per session.
 """
 function fit(noise::AbstractNoiseModel, X::AbstractVector, y::AbstractVector{<:Real})
-    _fit(noise, X, y)
+    _fit(noise, ColVecs(_to_colmajor(X)), y)
 end
 
 ## Homoscedastic GP training ##
 
 const θ_default = (σ = 1, l = 1, ϵ = 1.0e-1)
 
-function _fit(spec::Homoscedastic, X_raw::AbstractVector, y::AbstractVector{<:Real})
+# Each `_fit` takes the inputs as `ColVecs`, wrapped once by `fit`.
+function _fit(spec::Homoscedastic, X::ColVecs, y::AbstractVector{<:Real})
     (; kernel, init_params, jitter, max_jitter, optimizer,
         autodiff, iterations, show_trace) = spec.options
-    X_mat = _to_colmajor(X_raw)
-    X = ColVecs(X_mat)   # wrap once; passed to all internal GP calls — never re-wrapped
+    X_mat = X.X
     P = size(X_mat, 1)
     # Working precision T comes from the data; Float64 literal defaults are narrowed to T
     T = promote_type(eltype(X_mat), eltype(y))
@@ -55,8 +55,8 @@ function _fit(spec::Homoscedastic, X_raw::AbstractVector, y::AbstractVector{<:Re
     ỹ = (y .- m_y) ./ s_eff
 
     θ_opt = first(
-        _fit_with_jitter(jitter, max_jitter) do δ_curr
-        J = θ -> loss(kernel, θ, X, ỹ, δ_curr)
+        _retry_with_jitter(jitter, max_jitter) do δ_curr
+        J = θ -> _nlml(kernel, θ, X, ỹ, δ_curr)
         θ, result = optimize_loss(
             J, init_params; optimizer, autodiff, iterations, g_tol, show_trace)
         # A line search that never found a finite point returns normally; escalate jitter
@@ -71,13 +71,7 @@ function _fit(spec::Homoscedastic, X_raw::AbstractVector, y::AbstractVector{<:Re
 
     θ_opt = (θ_opt..., σ = θ_opt.σ * s_eff, ϵ = θ_opt.ϵ * s_eff, m = m_y)
 
-    ρ_post, δ_used = _fit_with_jitter(zero(T), max_jitter) do δ_curr
-        build_post(kernel, θ_opt, X, y, δ_curr)
-    end
-    if δ_used > 0
-        θ_opt = (θ_opt..., ϵ = sqrt(θ_opt.ϵ^2 + δ_used))
-    end
-    lml = -loss(kernel, θ_opt, X, y, 0)
+    ρ_post, θ_opt, lml, _ = _condition(kernel, θ_opt, X, y, max_jitter)
 
     Xt = Matrix{T}(X_mat)
     yt = Vector{T}(y)
@@ -86,12 +80,11 @@ end
 
 ## MLHGP training ##
 
-function _fit(spec::MLHGP, X_raw::AbstractVector, y::AbstractVector{<:Real})
+function _fit(spec::MLHGP, X::ColVecs, y::AbstractVector{<:Real})
     (; maxiter, tol, refit) = spec
     (; kernel, max_jitter) = spec.options
     inner = _homoscedastic(spec)
-    X_mat = _to_colmajor(X_raw)
-    X = ColVecs(X_mat)   # wrap once; never re-wrapped inside primitives
+    X_mat = X.X
     n = length(y)
     T = promote_type(eltype(X_mat), eltype(y))
     max_jitter = T(max_jitter)
@@ -119,12 +112,8 @@ function _fit(spec::MLHGP, X_raw::AbstractVector, y::AbstractVector{<:Real})
         if iter ≤ refit
             gp_2 = _fit(inner, X, z)
         else
-            θ_z = (gp_2.θ..., m = mean(z))
-            ρ_z, δ_z = _fit_with_jitter(zero(T), max_jitter) do δ_curr
-                build_post(kernel, θ_z, X, z, δ_curr)
-            end
-            δ_z > 0 && (θ_z = (θ_z..., ϵ = sqrt(θ_z.ϵ^2 + δ_z)))
-            lml_z = -loss(kernel, θ_z, X, z, 0)
+            ρ_z, θ_z, lml_z, _ = _condition(
+                kernel, (gp_2.θ..., m = mean(z)), X, z, max_jitter)
             gp_2 = HomoscedasticGP{T, P}(ρ_z, θ_z, T(lml_z), kernel, Matrix{T}(X_mat), z)
         end
 
@@ -132,18 +121,11 @@ function _fit(spec::MLHGP, X_raw::AbstractVector, y::AbstractVector{<:Real})
         g̃² = exp.(mean(gp_2.ρ(X)))
 
         # Step 5: refit signal with diagonal het noise; θ.ϵ is a std, g̃² a variance
-        θ_f = (gp_1.θ..., ϵ = sqrt.(g̃²))
-        ρ_f, δ_used = _fit_with_jitter(zero(T), max_jitter) do δ_curr
-            build_het_post(kernel, θ_f, X, y, δ_curr)
-        end
-        if δ_used > 0
-            θ_f = (θ_f..., ϵ = sqrt.(θ_f.ϵ .^ 2 .+ δ_used))
-            g̃² = θ_f.ϵ .^ 2
-        end
-        lml_f = -het_loss(kernel, θ_f, X, y, 0)
+        ρ_f, θ_f, lml_f, δ_used = _condition(
+            kernel, (gp_1.θ..., ϵ = sqrt.(g̃²)), X, y, max_jitter)
+        δ_used > 0 && (g̃² = θ_f.ϵ .^ 2)
 
-        gp_1 = HomoscedasticGP{T, P}(
-            ρ_f, θ_f, T(lml_f), kernel, Matrix{T}(X_mat), Vector{T}(y))
+        gp_1 = _SignalPosterior(ρ_f, θ_f, T(lml_f), kernel, Matrix{T}(X_mat), Vector{T}(y))
         ϵ² = g̃²
 
         # Step 6: convergence check in log-space
@@ -158,12 +140,11 @@ end
 
 ## ImprovedMLHGP training ##
 
-function _fit(spec::ImprovedMLHGP, X_raw::AbstractVector, y::AbstractVector{<:Real})
+function _fit(spec::ImprovedMLHGP, X::ColVecs, y::AbstractVector{<:Real})
     (; v, loo_correct) = spec
     (; kernel, max_jitter) = spec.options
     inner = _homoscedastic(spec)
-    X_mat = _to_colmajor(X_raw)
-    X = ColVecs(X_mat)   # wrap once; never re-wrapped inside primitives
+    X_mat = X.X
     T = promote_type(eltype(X_mat), eltype(y))
     max_jitter = T(max_jitter)
     s_v = T(correction_factor(v))
@@ -188,19 +169,8 @@ function _fit(spec::ImprovedMLHGP, X_raw::AbstractVector, y::AbstractVector{<:Re
     ϵ = sqrt.(moment_to_noise_var(μ_z, v, s_v))
 
     # Step 5: refit signal with diagonal het noise
-    θ_f = (gp_1.θ..., ϵ = ϵ)
-    ρ_f, δ_used = _fit_with_jitter(zero(T), max_jitter) do δ_curr
-        build_het_post(kernel, θ_f, X, y, δ_curr)
-    end
-    if δ_used > 0
-        θ_f = (θ_f..., ϵ = sqrt.(θ_f.ϵ .^ 2 .+ δ_used))
-    end
-    lml_f = -het_loss(kernel, θ_f, X, y, 0)
-
-    P = size(X_mat, 1)
-    Xt = Matrix{T}(X_mat)
-    yt = Vector{T}(y)
-    signal = HomoscedasticGP{T, P}(ρ_f, θ_f, T(lml_f), kernel, Xt, yt)
+    ρ_f, θ_f, lml_f, _ = _condition(kernel, (gp_1.θ..., ϵ = ϵ), X, y, max_jitter)
+    signal = _SignalPosterior(ρ_f, θ_f, T(lml_f), kernel, Matrix{T}(X_mat), Vector{T}(y))
 
     return HeteroscedasticGP(signal, gp_2, spec)
 end

@@ -89,7 +89,7 @@ end
             reduce_phase = UMAPReducer(n_components = 2, n_neighbors = 8))
         @test outdim(emb.encoder) == 2
         @test dimension(emb.z) == 2
-        @test only(emb.encoder.reducer_phase.reducers).method isa UMAP
+        @test only(emb.encoder.reducer_phase.reducers) isa NadarayaWatsonModel    # default predict
 
         Z = predict(emb.encoder, StateSpaceSet(y3))
         @test dimension(Z) == 2
@@ -103,9 +103,9 @@ end
         @test all(isfinite, z_step)
     end
 
-    @testset "DiffusionMapReducer" begin
+    @testset "DiffusionMapReducer (predict = $p)" for p in (NadarayaWatson(), nothing)
         emb = fit_emb(StateSpaceSet(y3), 3, 1; reduce_delay = nothing,
-            reduce_phase = DiffusionMapReducer(n_components = 2, n_neighbors = 8))
+            reduce_phase = DiffusionMapReducer(n_components = 2, n_neighbors = 8, predict = p))
         @test outdim(emb.encoder) == 2
         @test dimension(emb.z) == 2
 
@@ -121,9 +121,9 @@ end
         @test all(isfinite, z_step)
     end
 
-    @testset "PaCMAPReducer" begin
+    @testset "PaCMAPReducer (predict = $p)" for p in (NadarayaWatson(), nothing)
         emb = fit_emb(StateSpaceSet(y3), 3, 1; reduce_delay = nothing,
-            reduce_phase = PaCMAPReducer(n_components = 2, n_neighbors = 8))
+            reduce_phase = PaCMAPReducer(n_components = 2, n_neighbors = 8, predict = p))
         @test outdim(emb.encoder) == 2
         @test dimension(emb.z) == 2
 
@@ -142,7 +142,7 @@ end
     @testset "PaCMAPReducer on a >100-row block (PaCMAP's D>100 branch) predicts" begin
         y1 = randn(MersenneTwister(7), 200, 1)
         emb = fit_emb(StateSpaceSet(y1), 110, 1; reduce_delay = nothing,
-            reduce_phase = PaCMAPReducer(n_components = 2, n_neighbors = 8))
+            reduce_phase = PaCMAPReducer(n_components = 2, n_neighbors = 8, predict = nothing))
         Z = predict(emb.encoder, StateSpaceSet(y1))
         @test length(Z) == length(emb.z)
         @test all(isfinite, Matrix(Z))
@@ -243,7 +243,9 @@ end
 
     @testset "UMAP's own stochastic predict under EnsembleThreads" begin
         dyn = fit_map(StateSpaceSet(y), 3, 1;
-            embedding = (; reduce_delay = UMAPReducer(n_components = 2, n_neighbors = 8)),
+            embedding = (;
+                reduce_delay = UMAPReducer(
+                n_components = 2, n_neighbors = 8, predict = nothing)),
             propagator = (; dt = 1, noise = Homoscedastic(), iterations = 5))
         @test dyn.embedding.encoder.reducer_delay.reducers[1] isa
               DelayDynamics.ManifoldApproximation
@@ -867,7 +869,7 @@ end
                 2 => PCAReducer(pratio = 0.9)],
             reduce_phase = nothing)
         dr = emb.encoder.reducer_delay
-        @test dr.reducers[1].method isa UMAP
+        @test dr.reducers[1] isa NadarayaWatsonModel
         @test dr.reducers[2] isa DelayDynamics.PCA
         Z = predict(emb.encoder, StateSpaceSet(y6))
         @test all(isfinite, Matrix(Z))

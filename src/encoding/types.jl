@@ -21,7 +21,8 @@ A per-variable dimensionality reducer applied after delay embedding. Variable `i
 reducer per entry; the rest pass through as raw `d[i]`-row blocks (see
 [`apply_delay_reducer!`](@ref)).
 
-`R` is typically `PCA{T}`, `DiffusionMap{T}`, `ManifoldApproximation` or (for a `d = 1` clock row)
+`R` is typically `PCA{T}`, `NadarayaWatsonModel`, `DiffusionMap{T}`, `ManifoldApproximation` or
+(for a `d = 1` clock row)
 [`SeasonalFeatures{T}`](@ref), or a wider type when variables use different reducers.
 """
 struct DelayReducer{T <: AbstractFloat, R}

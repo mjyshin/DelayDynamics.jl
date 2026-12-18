@@ -109,6 +109,12 @@
   `NadarayaWatson(model)` are removed. The kernel mean works in the space of `X`: for a
   PaCMAP reducer this is now the raw delay windows, not PaCMAP's preprocessed space, so
   seeded results with `predict = NadarayaWatson(…)` on a PaCMAP reducer change slightly.
+- `UMAPReducer`, `PaCMAPReducer` and `DiffusionMapReducer` now default to
+  `predict = NadarayaWatson()`: new points get the kernel mean of the training embedding,
+  fast and deterministic. Pass `predict = nothing` for the method's own map (UMAP's
+  transform, PaCMAP's `predict`, the Nyström extension). Seeded results of these reducers
+  change. In a 7-dataset forecast benchmark (2026-10), the kernel mean matched UMAP's and
+  PaCMAP's own maps in accuracy at 70–500× faster encoding, and was mixed against Nyström.
 - The `backend` and `distance` keywords of `PaCMAP` and `LocalMAP`, `SerialBackend`,
   `AbstractGradientBackend` (also from DelayDynamics' public names) and
   `eltype(::ManifoldApproximation)` are removed.

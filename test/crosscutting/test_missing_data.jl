@@ -129,7 +129,9 @@ include("../helpers.jl")
 
         for spec in (PCAReducer(pratio = 0.95),
             DiffusionMapReducer(n_components = 2, n_neighbors = 8),
-            PaCMAPReducer(n_components = 2, n_neighbors = 8))
+            DiffusionMapReducer(n_components = 2, n_neighbors = 8, predict = nothing),
+            PaCMAPReducer(n_components = 2, n_neighbors = 8),
+            PaCMAPReducer(n_components = 2, n_neighbors = 8, predict = nothing))
             r = @test_logs (:warn,) match_mode=:any DelayDynamics._fit_one_reducer(
                 spec, DelayDynamics._finite_columns(block_nan, "test block"))
             pred = DelayDynamics._predict_masked(r, block_nan)

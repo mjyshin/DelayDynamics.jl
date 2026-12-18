@@ -230,7 +230,7 @@ end
 
 """
     UMAPReducer(; n_components=nothing, pratio=0.9, n_neighbors=nothing, n_embeddings=1,
-                predict=nothing, min_components=2, kwargs=NamedTuple())
+                predict=NadarayaWatson(), min_components=2, kwargs=NamedTuple())
 
 UMAP reduction: `fit(UMAP(; n_components, n_neighbors, kwargs...), B)`, or a
 `Consensus` of `n_embeddings` such fits (see [`UMAP`](@ref) and [`Consensus`](@ref)).
@@ -243,11 +243,13 @@ UMAP reduction: `fit(UMAP(; n_components, n_neighbors, kwargs...), B)`, or a
   [`DiffusionMapReducer`](@ref)'s).
 - `n_embeddings::Int=1`: number of UMAP fits combined by Procrustes consensus. The members
   share one fuzzy graph.
-- `predict`: `nothing` (default) embeds new points with UMAP's own transform, a short
-  stochastic optimization. A [`NadarayaWatson`](@ref) uses the kernel mean of the training
-  embedding instead (`fit(NadarayaWatson(…), B, predict(model))`): fast and deterministic.
-  Its bandwidth is computed once at fit. A given `bandwidth` is a distance between raw delay
-  windows.
+- `predict`: how new points are embedded. A [`NadarayaWatson`](@ref) (default) fits a
+  kernel mean of the training embedding over the reducer's input `B` (the standardized delay
+  windows for `reduce_delay`, the phase coordinates for `reduce_phase`). It is fast and
+  deterministic, and its output stays inside the range of the training embedding. Its
+  bandwidth is computed once at fit; a given `bandwidth` is a distance in `B`. The training
+  `z` is also this kernel mean, so it is a smoothed form of the method's own embedding.
+  `nothing` uses UMAP's own transform, a short stochastic optimization.
 - `kwargs`: `UMAP` keywords (e.g. `min_dist`, `spread`, `n_epochs`), plus `statistic`
   (an [`AbstractConsensusStatistic`](@ref)), `threaded` and `rng`.
 """
@@ -263,7 +265,7 @@ end
 function UMAPReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Real = 0.9,
         n_neighbors::Union{Nothing, Int} = nothing,
         n_embeddings::Union{Nothing, Int} = nothing,
-        predict::Union{Nothing, NadarayaWatson} = nothing,
+        predict::Union{Nothing, NadarayaWatson} = NadarayaWatson(),
         min_components::Int = 2, kwargs::NamedTuple = NamedTuple())
     min_components ≥ 1 ||
         throw(ArgumentError("min_components must be ≥ 1, got $min_components"))
@@ -277,7 +279,7 @@ end
 
 """
     DiffusionMapReducer(; n_components=nothing, pratio=0.9, n_neighbors=nothing,
-                bandwidth=VariableBandwidth(), predict=nothing, min_components=2,
+                bandwidth=VariableBandwidth(), predict=NadarayaWatson(), min_components=2,
                 kwargs=NamedTuple())
 
 Diffusion-map reduction.
@@ -286,9 +288,13 @@ Diffusion-map reduction.
 - `bandwidth`: the kernel spec ([`AbstractBandwidth`](@ref)).
 - `n_neighbors`: k-NN graph size. `nothing` (default) defers to
   `DiffusionMaps.fit`'s own `ceil(√n)` default.
-- `predict`: `nothing` (default) embeds new points with the Nyström extension, which is
-  unreliable far from the training data. A [`NadarayaWatson`](@ref) uses the kernel mean
-  of the training embedding instead (neighbors in the input space).
+- `predict`: how new points are embedded. A [`NadarayaWatson`](@ref) (default) fits a
+  kernel mean of the training embedding over the reducer's input `B` (the standardized delay
+  windows for `reduce_delay`, the phase coordinates for `reduce_phase`). It is fast and
+  deterministic, and its output stays inside the range of the training embedding. Its
+  bandwidth is computed once at fit; a given `bandwidth` is a distance in `B`. The training
+  `z` is also this kernel mean, so it is a smoothed form of the method's own embedding.
+  `nothing` uses the Nyström extension, which is unreliable far from the training data.
 - `kwargs`: forwarded to `fit(DiffusionMap, …)`.
 
 `n_components`/`pratio` is not the same thing as [`VariableBandwidth`](@ref)'s
@@ -311,7 +317,7 @@ function DiffusionMapReducer(;
         n_components::Union{Nothing, Int} = nothing, pratio::Real = 0.9,
         n_neighbors::Union{Nothing, Int} = nothing,
         bandwidth::Union{Nothing, AbstractBandwidth} = nothing,
-        predict::Union{Nothing, NadarayaWatson} = nothing,
+        predict::Union{Nothing, NadarayaWatson} = NadarayaWatson(),
         min_components::Int = 2, kwargs::NamedTuple = NamedTuple())
     min_components ≥ 1 ||
         throw(ArgumentError("min_components must be ≥ 1, got $min_components"))
@@ -325,7 +331,7 @@ end
 
 """
     PaCMAPReducer(; n_components=nothing, pratio=0.9, n_neighbors=nothing, n_embeddings=1,
-                  predict=nothing, min_components=2, kwargs=NamedTuple())
+                  predict=NadarayaWatson(), min_components=2, kwargs=NamedTuple())
 
 PaCMAP reduction: `fit(Consensus(PaCMAP(; …), n_embeddings), B; rng)` (see
 [`PaCMAP`](@ref) and [`Consensus`](@ref)).
@@ -338,16 +344,19 @@ PaCMAP reduction: `fit(Consensus(PaCMAP(; …), n_embeddings), B; rng)` (see
   `kwargs`.
 - `n_embeddings::Int=1`: number of PaCMAP fits combined by Procrustes consensus. The members
   share one neighbor graph; each draws its own mid-near and further pairs.
-- `predict`: `nothing` (default) uses PaCMAP's own `predict` (below). A
-  [`NadarayaWatson`](@ref) uses the kernel mean of the training embedding instead
-  (`fit(NadarayaWatson(…), B, predict(model))`). A given `bandwidth` is a distance between raw
-  delay windows.
+- `predict`: how new points are embedded. A [`NadarayaWatson`](@ref) (default) fits a
+  kernel mean of the training embedding over the reducer's input `B` (the standardized delay
+  windows for `reduce_delay`, the phase coordinates for `reduce_phase`). It is fast and
+  deterministic, and its output stays inside the range of the training embedding. Its
+  bandwidth is computed once at fit; a given `bandwidth` is a distance in `B`. The training
+  `z` is also this kernel mean, so it is a smoothed form of the method's own embedding.
+  `nothing` uses PaCMAP's own `predict` (below).
 - `kwargs`: `PaCMAP` keywords (e.g. `MN_ratio`, `FP_ratio`, `lr`, `num_iters`,
   `apply_pca`), plus `statistic` (an [`AbstractConsensusStatistic`](@ref)), `threaded` and
   `rng`.
 
-PaCMAP has no closed-form out-of-sample map: `predict` on new points re-optimizes a small
-Adam loop against the frozen training embedding. This costs more per call than
+PaCMAP has no closed-form out-of-sample map: its own `predict` on new points re-optimizes
+a small Adam loop against the frozen training embedding. This costs more per call than
 [`PCAReducer`](@ref), but the cost scales with the number of new points only, not the
 training set size. It is deterministic and allocates fresh state per call.
 """
@@ -363,7 +372,7 @@ end
 function PaCMAPReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Real = 0.9,
         n_neighbors::Union{Nothing, Int} = nothing,
         n_embeddings::Union{Nothing, Int} = nothing,
-        predict::Union{Nothing, NadarayaWatson} = nothing,
+        predict::Union{Nothing, NadarayaWatson} = NadarayaWatson(),
         min_components::Int = 2, kwargs::NamedTuple = NamedTuple())
     min_components ≥ 1 ||
         throw(ArgumentError("min_components must be ≥ 1, got $min_components"))

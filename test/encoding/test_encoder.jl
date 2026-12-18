@@ -1,6 +1,5 @@
 using DelayDynamics
-using DelayDynamics: Encoder, predict_step, predict_step!, make_step_cache, delay_window,
-                     uses_umap
+using DelayDynamics: Encoder, predict_step, predict_step!, make_step_cache, delay_window
 using Logging
 using Random
 using Statistics
@@ -75,11 +74,10 @@ end
 
 @testset "UMAP / DiffusionMap phase reducers" begin
     # Everything above only ever exercises PCAReducer. These are smoke tests confirming
-    # the UMAP/DiffusionMap dispatch branches in the encoder (_fit_one_reducer, uses_umap,
-    # and predict/predict_step's non-linear out-of-sample path) actually work end-to-end.
-    # Internal correctness of ConsensusUMAP/Consensus(PaCMAP)/DiffusionMap themselves is
-    # covered in test/subpkg/test_consensus_umap.jl, test_consensus_pacmap.jl, and
-    # test_diffusion_maps.jl.
+    # the UMAP/DiffusionMap dispatch branches in the encoder (_fit_one_reducer, and
+    # predict/predict_step's non-linear out-of-sample path) actually work end-to-end.
+    # Internal correctness of UMAP, PaCMAP, Consensus and DiffusionMap themselves is
+    # covered in test/subpkg/ManifoldApproximations/ and test_diffusion_maps.jl.
     Random.seed!(13)
     n_vars3, N3 = 3, 60
     y3 = randn(N3, n_vars3)
@@ -89,7 +87,7 @@ end
             reduce_phase = UMAPReducer(n_components = 2, n_neighbors = 8))
         @test outdim(emb.encoder) == 2
         @test dimension(emb.z) == 2
-        @test uses_umap(emb.encoder)
+        @test only(emb.encoder.reducer_phase.reducers).method isa UMAP
 
         Z = predict(emb.encoder, StateSpaceSet(y3))
         @test dimension(Z) == 2
@@ -108,7 +106,6 @@ end
             reduce_phase = DiffusionMapReducer(n_components = 2, n_neighbors = 8))
         @test outdim(emb.encoder) == 2
         @test dimension(emb.z) == 2
-        @test !uses_umap(emb.encoder)
 
         Z = predict(emb.encoder, StateSpaceSet(y3))
         @test dimension(Z) == 2
@@ -127,7 +124,6 @@ end
             reduce_phase = PaCMAPReducer(n_components = 2, n_neighbors = 8))
         @test outdim(emb.encoder) == 2
         @test dimension(emb.z) == 2
-        @test !uses_umap(emb.encoder)    # no spectral-init hazard; see PaCMAPReducer's docstring
 
         Z = predict(emb.encoder, StateSpaceSet(y3))
         @test dimension(Z) == 2
@@ -158,7 +154,7 @@ end
         # N=24 is comfortably below the old hardcoded n_neighbors=32 default, which used
         # to throw here (n_neighbors < N required by the wrapped fits). With n_neighbors
         # unset, each reducer now defers to its callee's own size-adaptive default
-        # (UMAP.jl's 15, DiffusionMaps.fit's ceil(sqrt(N))), so this must not throw.
+        # (UMAP's 15, DiffusionMaps.fit's ceil(sqrt(N))), so this must not throw.
         Random.seed!(41)
         n_vars_small, N_small = 3, 24
         y_small = randn(N_small, n_vars_small)
@@ -175,72 +171,66 @@ end
     end
 end
 
-@testset "SurrogateReducer" begin
+@testset "predict = NadarayaWatson()" begin
     Random.seed!(17)
     N = 60
     y = randn(N, 3)
     Y = Matrix(y')
+    nw = NadarayaWatson(; n_neighbors = 10)
+    _reducer(emb) = only(emb.encoder.reducer_phase.reducers)
 
-    @testset "outputs are convex combinations of training outputs" begin
-        emb = Embedding(StateSpaceSet(y), 3, 1; reduce_delay = nothing,
-            reduce_phase = SurrogateReducer(PCAReducer(n_components = 2)))
-        r = only(emb.encoder.reducer_phase.reducers)
-        @test r isa DelayDynamics.NadarayaWatson
-        lo, hi = vec(minimum(r.Z; dims = 2)), vec(maximum(r.Z; dims = 2))
-        for x in (zeros(indim(r)), 1e3 .* randn(indim(r)))   # inside and far outside
-            z = predict(r, x)
-            @test all(isfinite, z)
-            @test all(lo .- 1e-12 .<= z .<= hi .+ 1e-12)
-        end
-        X = randn(indim(r), 5)
-        @test predict(r, X) ≈ reduce(hcat, [predict(r, X[:, j]) for j in 1:5])
-    end
-
-    @testset "UMAP surrogate with n_transforms > 1" begin
-        spec = SurrogateReducer(UMAPReducer(n_components = 2, n_neighbors = 8, n_transforms = 3))
-        emb = Embedding(StateSpaceSet(y), 3, 1; reduce_delay = nothing, reduce_phase = spec)
-        r = only(emb.encoder.reducer_phase.reducers)
-        @test r.inner === nothing
-        @test !uses_umap(emb.encoder)
-        @test outdim(emb.encoder) == 2
-
-        Z = predict(emb.encoder, StateSpaceSet(y))
-        @test Matrix(Z) == Matrix(predict(emb.encoder, StateSpaceSet(y)))   # deterministic
-        @test Matrix(Z) ≈ Matrix(emb.z)
-        @test predict_step(emb.encoder, Y) ≈ Matrix(Z)[end, :]
-    end
-
-    @testset "save_inner, reduce_delay, n_neighbors clamp" begin
-        spec = SurrogateReducer(UMAPReducer(n_components = 2, n_neighbors = 8);
-            save_inner = true)
-        emb = Embedding(StateSpaceSet(y), 3, 1; reduce_delay = [1 => spec])
-        r = emb.encoder.reducer_delay.reducers[1]
-        @test r.inner isa ConsensusUMAP
-        @test !uses_umap(emb.encoder)
-        @test predict_step(emb.encoder, Y) ≈ Matrix(emb.z)[end, :]
-
-        emb_big = @test_logs (:warn, r"n_neighbors") match_mode=:any Embedding(
-            StateSpaceSet(y), 3, 1; reduce_delay = nothing,
-            reduce_phase = SurrogateReducer(PCAReducer(); n_neighbors = 500))
-        @test only(emb_big.encoder.reducer_phase.reducers).n_neighbors == N - 3
-    end
-
-    @testset "any inner reducer: DiffusionMap, PaCMAP" begin
-        for inner in (DiffusionMapReducer(n_components = 2, n_neighbors = 8),
-            PaCMAPReducer(n_components = 2, n_neighbors = 8))
+    @testset "outputs are convex combinations of the training embedding" begin
+        for spec in (UMAPReducer(n_components = 2, n_neighbors = 8, predict = nw),
+            PaCMAPReducer(n_components = 2, n_neighbors = 8, predict = nw),
+            DiffusionMapReducer(n_components = 2, n_neighbors = 8, predict = nw))
             emb = Embedding(StateSpaceSet(y), 3, 1; reduce_delay = nothing,
-                reduce_phase = SurrogateReducer(inner))
-            @test only(emb.encoder.reducer_phase.reducers) isa DelayDynamics.NadarayaWatson
-            @test predict_step(emb.encoder, Y) ≈ Matrix(emb.z)[end, :]
+                reduce_phase = spec)
+            r = _reducer(emb)
+            @test r isa DelayDynamics._KernelMeanReducer
+            @test r.Y == predict(r.reducer)    # the training embedding
+            @test r.alg.n_neighbors == 10 && r.alg.bandwidth > 0    # computed once at fit
+            lo, hi = vec(minimum(r.Y; dims = 2)), vec(maximum(r.Y; dims = 2))
+            for x in (zeros(9), 1e3 .* randn(9))    # inside and far outside
+                z = predict(r, x)
+                @test all(isfinite, z)
+                @test all(lo .- 1e-6 .<= z .<= hi .+ 1e-6)
+            end
+            X = randn(9, 5)
+            @test predict(r, X) ≈ reduce(hcat, [predict(r, X[:, j]) for j in 1:5])
+            Z = predict(emb.encoder, StateSpaceSet(y))
+            @test Matrix(Z) == Matrix(predict(emb.encoder, StateSpaceSet(y)))  # deterministic
+            @test predict_step(emb.encoder, Y) ≈ Matrix(Z)[end, :]
         end
+    end
+
+    @testset "same result as NadarayaWatson on the model" begin
+        emb = Embedding(StateSpaceSet(y), 3, 1; reduce_delay = nothing,
+            reduce_phase = PaCMAPReducer(n_components = 2, n_neighbors = 8, predict = nw))
+        r = _reducer(emb)
+        X = randn(9, 4)
+        @test predict(r, X) ==
+              predict(r.reducer, X, NadarayaWatson(r.reducer; n_neighbors = 10))
+        @test_throws DimensionMismatch predict(r, randn(8, 2))
+    end
+
+    @testset "n_neighbors clamp; a given bandwidth is kept" begin
+        emb = @test_logs (:warn, r"n_neighbors") match_mode=:any Embedding(
+            StateSpaceSet(y), 3, 1; reduce_delay = nothing,
+            reduce_phase = DiffusionMapReducer(n_components = 2, n_neighbors = 8,
+                predict = NadarayaWatson(; n_neighbors = 500)))
+        @test _reducer(emb).alg.n_neighbors == N - 3
+        emb = Embedding(StateSpaceSet(y), 3, 1; reduce_delay = nothing,
+            reduce_phase = PaCMAPReducer(n_components = 2, n_neighbors = 8,
+                predict = NadarayaWatson(; bandwidth = 0.25)))
+        @test _reducer(emb).alg.bandwidth == 0.25
     end
 
     @testset "Float32 stays Float32; NaN windows give NaN" begin
         emb = Embedding(StateSpaceSet(Float32.(y)), 3, 1; reduce_delay = nothing,
-            reduce_phase = SurrogateReducer(PCAReducer(n_components = 2)))
-        r = only(emb.encoder.reducer_phase.reducers)
-        @test eltype(r.Z) == Float32
-        @test eltype(predict(r, randn(Float32, indim(r)))) == Float32
+            reduce_phase = PaCMAPReducer(n_components = 2, n_neighbors = 8, predict = nw))
+        r = _reducer(emb)
+        @test eltype(r.Y) == Float32
+        @test eltype(predict(r, randn(Float32, 9))) == Float32
 
         y_nan = copy(y)
         y_nan[30, 2] = NaN
@@ -249,20 +239,12 @@ end
         @test all(isfinite, Z[1:20, :])
     end
 
-    @testset "repeated windows: bandwidth falls back to positive distances" begin
-        X = hcat(zeros(3, 40), randn(3, 20))   # 40 identical windows
-        r = DelayDynamics._fit_one_reducer(
-            SurrogateReducer(PCAReducer(n_components = 2); n_neighbors = 5), X)
-        @test r.bandwidth > 0
-        @test_throws ArgumentError DelayDynamics._fit_one_reducer(
-            SurrogateReducer(PCAReducer(n_components = 1)), zeros(2, 10))
-    end
-
-    @testset "data-space rollout under EnsembleThreads" begin
+    @testset "UMAP's own stochastic predict under EnsembleThreads" begin
         dyn = Dynamics(StateSpaceSet(y), 3, 1;
-            embedding = (;
-                reduce_delay = SurrogateReducer(UMAPReducer(n_components = 2, n_neighbors = 8))),
+            embedding = (; reduce_delay = UMAPReducer(n_components = 2, n_neighbors = 8)),
             propagator = (; dt = 1, noise = Homoscedastic(), iterations = 5))
+        @test dyn.embedding.encoder.reducer_delay.reducers[1] isa
+              DelayDynamics.ManifoldApproximation
         sys = DynamicalSystem(dyn, StateSpaceSet(y); trajectories = 4,
             ensemble = EnsembleThreads())
         step!(sys, 3)
@@ -271,9 +253,19 @@ end
         @test allfinite(current_state(sys))
     end
 
-    @testset "constructor guards" begin
-        @test_throws ArgumentError SurrogateReducer(SurrogateReducer(PCAReducer()))
-        @test_throws ArgumentError SurrogateReducer(PCAReducer(); n_neighbors = 0)
+    @testset "reduce_delay; data-space rollout under EnsembleThreads" begin
+        dyn = Dynamics(StateSpaceSet(y), 3, 1;
+            embedding = (;
+                reduce_delay = UMAPReducer(n_components = 2, n_neighbors = 8, predict = nw)),
+            propagator = (; dt = 1, noise = Homoscedastic(), iterations = 5))
+        @test dyn.embedding.encoder.reducer_delay.reducers[1] isa
+              DelayDynamics._KernelMeanReducer
+        sys = DynamicalSystem(dyn, StateSpaceSet(y); trajectories = 4,
+            ensemble = EnsembleThreads())
+        step!(sys, 3)
+        allfinite(x::Number) = isfinite(x)
+        allfinite(x) = all(allfinite, x)
+        @test allfinite(current_state(sys))
     end
 end
 
@@ -393,8 +385,6 @@ end
             n_neighbors = 8, kwargs = (; n_neighbors = 99))
         @test_throws ArgumentError UMAPReducer(
             n_embeddings = 3, kwargs = (; n_embeddings = 99))
-        @test_throws ArgumentError UMAPReducer(n_transforms = 3, kwargs = (;
-            n_transforms = 99))
         @test UMAPReducer(kwargs = (; n_embeddings = 5)).n_embeddings == 1  # field untouched
         @test UMAPReducer(n_embeddings = 5).n_embeddings == 5
     end
@@ -870,20 +860,17 @@ end
         @test dr.reducers[1] !== dr.reducers[2]    # independently fit, not shared/aliased
     end
 
-    @testset "heterogeneous reducer types correctly trigger uses_umap" begin
-        # Regression test for a dispatch bug found in adversarial review: `DelayReducer`'s
-        # UMAP-usage check used to pattern-match on the type parameter
-        # (`::DelayReducer{T,<:UMAP.UMAPResult}`), which silently misses a UMAP reducer
-        # once delayed variables use different reducer *types* — `DelayReducer{T,R}`'s
-        # `R` becomes a small `Union` rather than one concrete type, so the parametric
-        # match fails even though `dr.reducers` genuinely contains a UMAP result. Without
-        # the runtime-element-check fix, `uses_umap` below would silently return `false`.
+    @testset "heterogeneous reducer types per variable" begin
+        # Delayed variables with different reducer types: `DelayReducer{T,R}`'s `R` is a
+        # small `Union`, and each variable keeps its own fitted reducer.
         emb = Embedding(StateSpaceSet(y6), d6, 1;
             reduce_delay = [
                 1 => UMAPReducer(n_components = 2, n_neighbors = 8),
                 2 => PCAReducer(pratio = 0.9)],
             reduce_phase = nothing)
-        @test uses_umap(emb.encoder)
+        dr = emb.encoder.reducer_delay
+        @test dr.reducers[1].method isa UMAP
+        @test dr.reducers[2] isa DelayDynamics.PCA
         Z = predict(emb.encoder, StateSpaceSet(y6))
         @test all(isfinite, Matrix(Z))
     end

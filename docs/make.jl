@@ -4,7 +4,7 @@ using DelayDynamics
 DocMeta.setdocmeta!(DelayDynamics, :DocTestSetup, :(using DelayDynamics); recursive = true)
 
 makedocs(;
-    modules = [DelayDynamics, DelayDynamics.ConsensusMAPs, DelayDynamics.DiffusionMaps,
+    modules = [DelayDynamics, DelayDynamics.DiffusionMaps,
         DelayDynamics.HeteroscedasticGPs, DelayDynamics.ManifoldApproximations],
     sitename = "DelayDynamics.jl",
     format = Documenter.HTML(;
@@ -12,7 +12,7 @@ makedocs(;
         edit_link = "main"
     ),
     pages = ["Home" => "index.md", "Internals" => "internals.md",
-        "ConsensusMAPs" => "ConsensusMAPs.md", "DiffusionMaps" => "DiffusionMaps.md",
+        "DiffusionMaps" => "DiffusionMaps.md",
         "HeteroscedasticGPs" => "HeteroscedasticGPs.md",
         "ManifoldApproximations" => "ManifoldApproximations.md"]
 )

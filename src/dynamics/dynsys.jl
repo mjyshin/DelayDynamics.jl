@@ -254,8 +254,8 @@ constructor, `trajectory`, or `step!` throws. `filter_phase = false` takes no `y
 
 Non-`NaN` entries in `z0` override the encoder output. `NaN` entries (the default) use
 a fresh encoder call per trajectory, so each trajectory gets an independent IC draw.
-This matters when the encoder is stochastic — for example, ConsensusUMAP's
-`UMAP.transform` uses SGD and adds noise.
+This matters when the encoder is stochastic — for example, a [`UMAPReducer`](@ref)'s
+own `predict` runs a short stochastic optimization.
 
 !!! warning
     A gap in `y0` (from `missing`/`NaN` in the underlying data) that leaves the initial

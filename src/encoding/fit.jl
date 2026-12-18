@@ -91,8 +91,8 @@ end
     AbstractReducer
 
 Supertype for dimensionality-reduction specs: [`PCAReducer`](@ref),
-[`UMAPReducer`](@ref), [`DiffusionMapReducer`](@ref), [`PaCMAPReducer`](@ref), and the wrapper
-[`SurrogateReducer`](@ref). `nothing` skips the reduction stage.
+[`UMAPReducer`](@ref), [`DiffusionMapReducer`](@ref) and [`PaCMAPReducer`](@ref). `nothing`
+skips the reduction stage.
 """
 abstract type AbstractReducer end
 
@@ -149,48 +149,54 @@ end
 
 """
     UMAPReducer(; n_components=nothing, pratio=0.9, n_neighbors=nothing, n_embeddings=1,
-                n_transforms=1, min_components=2, kwargs=NamedTuple())
+                predict=nothing, min_components=2, kwargs=NamedTuple())
 
-Consensus-UMAP reduction.
+UMAP reduction: `fit(UMAP, B; n_components, n_neighbors, n_embeddings, kwargs...)` (see
+[`UMAP`](@ref) and [`Consensus`](@ref)).
 
 - `n_components`, `pratio`, `min_components`: as in [`PCAReducer`](@ref) — if
   `n_components` is `nothing`, it's estimated from a preliminary PCA at
   variance ratio `pratio`.
-- `n_neighbors`: k-NN graph size. `nothing` (default) defers to `UMAP.jl`'s
-  own default (currently 15) — a fixed structure dial, not one that scales
-  with sample size (unlike [`DiffusionMapReducer`](@ref)'s).
-- `n_embeddings`/`n_transforms`: stochasticity controls forwarded to
-  `fit(ConsensusUMAP, …)` (independent UMAP fits consensused, and
-  `transform` calls medianed per `predict`; see that docstring).
-- `kwargs`: forwarded to `fit(ConsensusUMAP, …)` (e.g. `consensus`, or UMAP's distance `metric`).
+- `n_neighbors`: k-NN graph size. `nothing` (default) keeps `UMAP`'s default (`15`), a
+  fixed structure dial, not one that scales with sample size (unlike
+  [`DiffusionMapReducer`](@ref)'s).
+- `n_embeddings::Int=1`: number of UMAP fits combined by Procrustes consensus. The members
+  share one fuzzy graph.
+- `predict`: `nothing` (default) embeds new points with UMAP's own transform, a short
+  stochastic optimization. A [`NadarayaWatson`](@ref) uses the kernel mean of the training
+  embedding instead: fast and deterministic. Its bandwidth is computed once at fit. A
+  given `bandwidth` is a distance between raw delay windows.
+- `kwargs`: `UMAP` keywords (e.g. `min_dist`, `spread`, `n_epochs`), plus `statistic`
+  (an [`AbstractConsensusStatistic`](@ref)), `threaded` and `rng`.
 """
 struct UMAPReducer <: AbstractReducer
     n_components::Union{Nothing, Int}
     pratio::Float64
     n_neighbors::Union{Nothing, Int}
     n_embeddings::Int
-    n_transforms::Int
+    predict::Union{Nothing, NadarayaWatson}
     min_components::Int
     kwargs::NamedTuple
 end
 function UMAPReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Real = 0.9,
         n_neighbors::Union{Nothing, Int} = nothing,
         n_embeddings::Union{Nothing, Int} = nothing,
-        n_transforms::Union{Nothing, Int} = nothing,
+        predict::Union{Nothing, NadarayaWatson} = nothing,
         min_components::Int = 2, kwargs::NamedTuple = NamedTuple())
     min_components ≥ 1 ||
         throw(ArgumentError("min_components must be ≥ 1, got $min_components"))
     explicit = Tuple(n
-    for (n, v) in ((:n_neighbors, n_neighbors), (:n_embeddings, n_embeddings),
-            (:n_transforms, n_transforms)) if v !== nothing)
+    for (n, v) in ((:n_neighbors, n_neighbors), (:n_embeddings, n_embeddings))
+    if v !== nothing)
     _check_no_kwargs_overlap(kwargs, explicit...)
-    UMAPReducer(n_components, Float64(pratio), n_neighbors,
-        something(n_embeddings, 1), something(n_transforms, 1), min_components, kwargs)
+    UMAPReducer(n_components, Float64(pratio), n_neighbors, something(n_embeddings, 1),
+        predict, min_components, kwargs)
 end
 
 """
     DiffusionMapReducer(; n_components=nothing, pratio=0.9, n_neighbors=nothing,
-                bandwidth=VariableBandwidth(), min_components=2, kwargs=NamedTuple())
+                bandwidth=VariableBandwidth(), predict=nothing, min_components=2,
+                kwargs=NamedTuple())
 
 Diffusion-map reduction.
 
@@ -198,6 +204,9 @@ Diffusion-map reduction.
 - `bandwidth`: the kernel spec ([`AbstractBandwidth`](@ref)).
 - `n_neighbors`: k-NN graph size. `nothing` (default) defers to
   `DiffusionMaps.fit`'s own `ceil(√n)` default.
+- `predict`: `nothing` (default) embeds new points with the Nyström extension, which is
+  unreliable far from the training data. A [`NadarayaWatson`](@ref) uses the kernel mean
+  of the training embedding instead (neighbors in the input space).
 - `kwargs`: forwarded to `fit(DiffusionMap, …)`.
 
 `n_components`/`pratio` is not the same thing as [`VariableBandwidth`](@ref)'s
@@ -212,6 +221,7 @@ struct DiffusionMapReducer{B <: AbstractBandwidth} <: AbstractReducer
     pratio::Float64
     n_neighbors::Union{Nothing, Int}
     bandwidth::B
+    predict::Union{Nothing, NadarayaWatson}
     min_components::Int
     kwargs::NamedTuple
 end
@@ -219,6 +229,7 @@ function DiffusionMapReducer(;
         n_components::Union{Nothing, Int} = nothing, pratio::Real = 0.9,
         n_neighbors::Union{Nothing, Int} = nothing,
         bandwidth::Union{Nothing, AbstractBandwidth} = nothing,
+        predict::Union{Nothing, NadarayaWatson} = nothing,
         min_components::Int = 2, kwargs::NamedTuple = NamedTuple())
     min_components ≥ 1 ||
         throw(ArgumentError("min_components must be ≥ 1, got $min_components"))
@@ -227,12 +238,12 @@ function DiffusionMapReducer(;
     if v !== nothing)
     _check_no_kwargs_overlap(kwargs, explicit...)
     DiffusionMapReducer(n_components, Float64(pratio), n_neighbors,
-        something(bandwidth, VariableBandwidth()), min_components, kwargs)
+        something(bandwidth, VariableBandwidth()), predict, min_components, kwargs)
 end
 
 """
     PaCMAPReducer(; n_components=nothing, pratio=0.9, n_neighbors=nothing, n_embeddings=1,
-                  min_components=2, kwargs=NamedTuple())
+                  predict=nothing, min_components=2, kwargs=NamedTuple())
 
 PaCMAP reduction: `fit(Consensus(PaCMAP(; …), n_embeddings), B; rng)` (see
 [`PaCMAP`](@ref) and [`Consensus`](@ref)).
@@ -245,6 +256,10 @@ PaCMAP reduction: `fit(Consensus(PaCMAP(; …), n_embeddings), B; rng)` (see
   `kwargs`.
 - `n_embeddings::Int=1`: number of PaCMAP fits combined by Procrustes consensus. The members
   share one neighbor graph; each draws its own mid-near and further pairs.
+- `predict`: `nothing` (default) uses PaCMAP's own `predict` (below). A
+  [`NadarayaWatson`](@ref) uses the kernel mean of the training embedding instead. A given
+  `bandwidth` is a distance in PaCMAP's preprocessed space (windows scaled to `[0, 1]` and
+  centered, or their PCA projection above 100 rows), not between raw windows.
 - `kwargs`: `PaCMAP` keywords (e.g. `MN_ratio`, `FP_ratio`, `lr`, `num_iters`,
   `apply_pca`), plus `statistic` (an [`AbstractConsensusStatistic`](@ref)), `threaded` and
   `rng`.
@@ -252,20 +267,21 @@ PaCMAP reduction: `fit(Consensus(PaCMAP(; …), n_embeddings), B; rng)` (see
 PaCMAP has no closed-form out-of-sample map: `predict` on new points re-optimizes a small
 Adam loop against the frozen training embedding. This costs more per call than
 [`PCAReducer`](@ref), but the cost scales with the number of new points only, not the
-training set size. It is deterministic and allocates fresh state per call, so
-[`uses_umap`](@ref) does not cover this reducer.
+training set size. It is deterministic and allocates fresh state per call.
 """
 struct PaCMAPReducer <: AbstractReducer
     n_components::Union{Nothing, Int}
     pratio::Float64
     n_neighbors::Union{Nothing, Int}
     n_embeddings::Int
+    predict::Union{Nothing, NadarayaWatson}
     min_components::Int
     kwargs::NamedTuple
 end
 function PaCMAPReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Real = 0.9,
         n_neighbors::Union{Nothing, Int} = nothing,
         n_embeddings::Union{Nothing, Int} = nothing,
+        predict::Union{Nothing, NadarayaWatson} = nothing,
         min_components::Int = 2, kwargs::NamedTuple = NamedTuple())
     min_components ≥ 1 ||
         throw(ArgumentError("min_components must be ≥ 1, got $min_components"))
@@ -274,34 +290,7 @@ function PaCMAPReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Re
     if v !== nothing)
     _check_no_kwargs_overlap(kwargs, explicit...)
     PaCMAPReducer(n_components, Float64(pratio), n_neighbors, something(n_embeddings, 1),
-        min_components, kwargs)
-end
-
-"""
-    SurrogateReducer(inner::AbstractReducer; n_neighbors=15, save_inner=false)
-
-Fit `inner`, then replace its out-of-sample `predict` with a Nadaraya–Watson estimate over
-the training windows and their outputs `predict(inner, windows)` ([`NadarayaWatson`](@ref)). This
-replaces a slow `predict` (UMAP, PaCMAP), and [`uses_umap`](@ref) is `false` for it.
-
-- `n_neighbors`: number of nearest training windows averaged per query (separate from the
-  `inner` spec's own `n_neighbors`). The Gaussian bandwidth is the median distance from a
-  training window to its `n_neighbors` nearest others.
-- `save_inner`: store the fitted `inner` reducer, for analysis only.
-
-`n_transforms > 1` on a [`UMAPReducer`](@ref) smooths the training outputs.
-"""
-struct SurrogateReducer{R <: AbstractReducer} <: AbstractReducer
-    inner::R
-    n_neighbors::Int
-    save_inner::Bool
-end
-function SurrogateReducer(inner::AbstractReducer; n_neighbors::Int = 15,
-        save_inner::Bool = false)
-    inner isa SurrogateReducer &&
-        throw(ArgumentError("SurrogateReducer cannot wrap another SurrogateReducer"))
-    n_neighbors ≥ 1 || throw(ArgumentError("n_neighbors must be ≥ 1, got $n_neighbors"))
-    SurrogateReducer(inner, n_neighbors, save_inner)
+        predict, min_components, kwargs)
 end
 
 # PCA keyword bundle: `maxoutdim = n_components` with `pratio = 1.0` (`fit(PCA, ...)` applies
@@ -369,42 +358,32 @@ function _nn_kw(spec::AbstractReducer)
 end
 
 function _fit_one_reducer(spec::UMAPReducer, B)
-    MultivariateStats.fit(ConsensusUMAP, B, _reducer_nc(spec, B);
-        _nn_kw(spec)..., n_embeddings = spec.n_embeddings, n_transforms = spec.n_transforms,
-        spec.kwargs...)
+    model = fit(UMAP, B; n_components = _reducer_nc(spec, B),
+        n_embeddings = spec.n_embeddings, _nn_kw(spec)..., spec.kwargs...)
+    return _with_predict(model, spec.predict)
 end
 function _fit_one_reducer(spec::DiffusionMapReducer, B)
-    MultivariateStats.fit(
+    model = MultivariateStats.fit(
         DiffusionMap, B, _reducer_nc(spec, B); bandwidth = spec.bandwidth,
         _nn_kw(spec)..., spec.kwargs...)
+    return _with_predict(model, spec.predict)
 end
 function _fit_one_reducer(spec::PaCMAPReducer, B)
-    fit(PaCMAP, B; n_components = _reducer_nc(spec, B), n_embeddings = spec.n_embeddings,
-        _nn_kw(spec)..., spec.kwargs...)
-end
-function _fit_one_reducer(spec::SurrogateReducer, B::AbstractMatrix{T}) where {T}
-    inner = _fit_one_reducer(spec.inner, B)
-    X = Matrix{T}(B)
-    Z = Matrix{T}(MultivariateStats.predict(inner, X))
-    n = size(X, 2)
-    n ≥ 2 ||
-        throw(ArgumentError("SurrogateReducer needs at least 2 training windows, got $n"))
-    k = min(spec.n_neighbors, n - 1)
-    k < spec.n_neighbors &&
-        @warn "SurrogateReducer: n_neighbors=$(spec.n_neighbors) ≥ $n training windows; using $k"
-    # KDTree up to D = 50, BallTree above, as in ManifoldApproximations' `_build_tree`
-    tree = size(X, 1) ≤ 50 ? KDTree(X) : BallTree(X)
-    # `allknn` excludes self by index, robust to exact duplicates (NearestNeighbors ≥ 0.4.27)
-    _, dists = allknn(tree, k)
-    d_all = reduce(vcat, dists)
-    d_pos = filter(>(0), d_all)
-    isempty(d_pos) && throw(ArgumentError(
-        "SurrogateReducer: every training window has identical neighbours (zero distances)"))
-    # Repeated windows (e.g. constant runs) can make the plain median 0
-    bandwidth = T(median(d_all) > 0 ? median(d_all) : median(d_pos))
-    return NadarayaWatson(tree, Z, bandwidth, k, spec.save_inner ? inner : nothing)
+    model = fit(PaCMAP, B; n_components = _reducer_nc(spec, B),
+        n_embeddings = spec.n_embeddings, _nn_kw(spec)..., spec.kwargs...)
+    return _with_predict(model, spec.predict)
 end
 
+# A reducer spec's `predict` keyword: `nothing` keeps the model's own out-of-sample map; a
+# `NadarayaWatson` gets its bandwidth computed once here, from the training points.
+_with_predict(model, ::Nothing) = model
+function _with_predict(model, alg::NadarayaWatson)
+    Y = predict(model)    # the training embedding
+    k = ManifoldApproximations._clamp_neighbors(alg.n_neighbors, size(Y, 2))
+    h = something(alg.bandwidth,
+        ManifoldApproximations._median_knn_distance(_kernel_mean_tree(model), k))
+    return _KernelMeanReducer(model, NadarayaWatson(; n_neighbors = k, bandwidth = h), Y)
+end
 ## NaN-aware reducer fitting ##
 
 # Restrict `block` (dims × n) to its NaN-free columns before fitting a reducer on it, via

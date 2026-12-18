@@ -21,7 +21,7 @@ A per-variable dimensionality reducer applied after delay embedding. Variable `i
 reducer per entry; the rest pass through as raw `d[i]`-row blocks (see
 [`apply_delay_reducer!`](@ref)).
 
-`R` is typically `PCA{T}`, `DiffusionMap{T}`, `UMAP.UMAPResult`, `ManifoldApproximation` or (for a `d = 1` clock row)
+`R` is typically `PCA{T}`, `DiffusionMap{T}`, `ManifoldApproximation` or (for a `d = 1` clock row)
 [`SeasonalFeatures{T}`](@ref), or a wider type when variables use different reducers.
 """
 struct DelayReducer{T <: AbstractFloat, R}
@@ -92,51 +92,45 @@ end
 # Shared by DelayReducer and PhaseReducer layout math.
 _reducer_outdim(model::PCA) = size(model, 2)
 _reducer_outdim(model::DiffusionMap) = MultivariateStats.outdim(model)
-_reducer_outdim(model::UMAP.UMAPResult) = size(model.embedding, 1)
 _reducer_outdim(model::ManifoldApproximation) = size(model, 2)
 
-## NadarayaWatson ##
+## Kernel-mean predict ##
 
-"""
-    NadarayaWatson{T, K, I}
-
-A fitted [`SurrogateReducer`](@ref). `predict` returns the Nadaraya–Watson estimate at a
-query: the Gaussian-weighted mean of the targets `Z` of its `n_neighbors` nearest training
-inputs (bandwidth `bandwidth`), so every output is a convex combination of training
-outputs. `inner` is the fitted inner reducer (`save_inner = true`) or `nothing`; `predict`
-never calls it.
-"""
-struct NadarayaWatson{T <: AbstractFloat, K <: NNTree, I}
-    tree::K
-    Z::Matrix{T}
-    bandwidth::T
-    n_neighbors::Int
-    inner::I
+# A fitted reducer whose `predict` on new points is the `NadarayaWatson` kernel mean, set by
+# a reducer spec's `predict` keyword. `Y` holds the training outputs; the bandwidth in `alg`
+# is computed once at fit.
+struct _KernelMeanReducer{R, T <: AbstractFloat}
+    reducer::R
+    alg::NadarayaWatson
+    Y::Matrix{T}
 end
 
-MultivariateStats.indim(s::NadarayaWatson) = length(first(s.tree.data))
-MultivariateStats.outdim(s::NadarayaWatson) = size(s.Z, 1)
-_reducer_outdim(s::NadarayaWatson) = outdim(s)
+_reducer_outdim(r::_KernelMeanReducer) = size(r.Y, 1)
 
-# Weights are shifted by the nearest squared distance before `exp`: the normalized weights
-# are unchanged, and a query far from every training input cannot underflow to 0/0.
-function _nw_mean(s::NadarayaWatson{T}, idx::AbstractVector{Int}, dist::AbstractVector) where {T}
-    d²_min = minimum(dist)^2
-    w = [exp(-(d^2 - d²_min) / (2 * s.bandwidth^2)) for d in dist]
-    return view(s.Z, :, idx) * (w ./ sum(w))
+# The k-NN tree over the training points, and new points mapped into its space: a
+# `ManifoldApproximation` searches where its method built its graph, a `DiffusionMap` in
+# the raw input space.
+function _kernel_mean_tree(m::ManifoldApproximation)
+    ManifoldApproximations._neighbor_tree(m.method, m.prepared)
+end
+_kernel_mean_tree(dm::DiffusionMap) = dm.tree
+
+function _kernel_mean_query(m::ManifoldApproximation, X::AbstractMatrix)
+    ManifoldApproximations._check_new_points(m, X)
+    return ManifoldApproximations._neighbor_query(m.method, m.prepared, X)
+end
+function _kernel_mean_query(dm::DiffusionMap{T}, X::AbstractMatrix) where {T}
+    size(X, 1) == size(dm.X, 1) || throw(DimensionMismatch(
+        "X has $(size(X, 1)) rows, expected $(size(dm.X, 1))"))
+    return X isa Matrix{T} ? X : Matrix{T}(X)
 end
 
-function MultivariateStats.predict(s::NadarayaWatson, x::AbstractVector{<:Real})
-    idx, dist = knn(s.tree, x, s.n_neighbors)
-    return _nw_mean(s, idx, dist)
+function MultivariateStats.predict(r::_KernelMeanReducer, X::AbstractMatrix{<:Real})
+    Q = _kernel_mean_query(r.reducer, X)
+    return ManifoldApproximations._nadaraya_watson(_kernel_mean_tree(r.reducer), Q, r.Y, r.alg)
 end
-function MultivariateStats.predict(s::NadarayaWatson{T}, X::AbstractMatrix{<:Real}) where {T}
-    idxs, dists = knn(s.tree, X, s.n_neighbors)
-    out = Matrix{T}(undef, outdim(s), size(X, 2))
-    for j in axes(X, 2)
-        out[:, j] = _nw_mean(s, idxs[j], dists[j])
-    end
-    return out
+function MultivariateStats.predict(r::_KernelMeanReducer, x::AbstractVector{<:Real})
+    return vec(predict(r, reshape(x, :, 1)))
 end
 
 ## Encoder ##
@@ -360,32 +354,3 @@ function _clock_increments(::Type{T}, dr::DelayReducer) where {T}
                   for (v, r) in zip(dr.idxs_reduced_delay, dr.reducers)
                   if r isa SeasonalFeatures]
 end
-
-## UMAP usage detection ##
-
-# UMAP.jl's `transform` runs NearestNeighborDescent's `@threads :static` search for 4096 or
-# more training points, which Base forbids nested or concurrent. A `NadarayaWatson` never calls
-# its inner reducer.
-_stage_uses_umap(::NoStage) = false
-# Runtime check, not type-parameter dispatch: `DelayReducer{T,R}`'s `R` can be a small
-# Union across mixed reducer specs, where a parametric check would miss a UMAP reducer.
-function _stage_uses_umap(dr::DelayReducer)
-    any(r -> r isa UMAP.UMAPResult || r isa ConsensusUMAP, dr.reducers)
-end
-function _stage_uses_umap(pr::PhaseReducer)
-    any(r -> r isa UMAP.UMAPResult || r isa ConsensusUMAP, pr.reducers)
-end
-
-"""
-    uses_umap(enc::Encoder) -> Bool
-
-True if any pipeline stage calls UMAP at predict time (a [`SurrogateReducer`](@ref) over
-UMAP does not). Callers that thread the encoder must disable parallelism in that case.
-"""
-function uses_umap(enc::Encoder)
-    _stage_uses_umap(enc.reducer_delay) || _stage_uses_umap(enc.reducer_phase)
-end
-
-## ConsensusUMAP reducer extension ##
-# Defined here, not above, since these types live in a submodule loaded later.
-_reducer_outdim(model::ConsensusUMAP) = outdim(model)

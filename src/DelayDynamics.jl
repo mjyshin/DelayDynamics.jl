@@ -34,8 +34,6 @@ using InverseFunctions: setinverse
 using Statistics: Statistics
 using StatsBase: StatsBase, ZScoreTransform, cov, mean, mean_and_std, mean_and_var, median,
                  mode, quantile, std, var
-using UMAP: UMAP
-using NearestNeighbors: NearestNeighbors, BallTree, KDTree, NNTree, allknn, knn
 
 ## Input preprocessing ##
 # These load before every submodule and depend on none, so ingestion/masking code cannot
@@ -56,10 +54,6 @@ using .ManifoldApproximations
 # ManifoldApproximations uses StatsAPI only and has no `indim`/`outdim`.
 indim(model::ManifoldApproximation) = size(model, 1)
 outdim(model::ManifoldApproximation) = size(model, 2)
-
-# Must load after ManifoldApproximations: it uses `procrustes`.
-include("ConsensusMAPs/ConsensusMAPs.jl")
-using .ConsensusMAPs
 
 include("HeteroscedasticGPs/HeteroscedasticGPs.jl")
 using .HeteroscedasticGPs
@@ -132,7 +126,7 @@ export with_lengthscale
 
 # Embedding, propagation, decoding, dynamics
 export Embedding, Seasonal, PCAReducer, UMAPReducer, DiffusionMapReducer, PaCMAPReducer,
-       SurrogateReducer
+       NadarayaWatson
 export Propagator, DeltaMode, ValueMode, JointMode, DataSpace, PhaseSpace
 export Mixture, MomentMatching, Wasserstein
 export RandomSample, SobolSample, OwenScramble     # QuasiMonteCarlo.jl samplers for `sampler`
@@ -153,8 +147,8 @@ export latent, save_gp, load_gp
 export Homoscedastic, MLHGP, ImprovedMLHGP, Independent, ResidualCopula, ResidualPCA
 export GaussianCopula, TCopula
 export DiffusionMap, FixedBandwidth, VariableBandwidth
-export PaCMAP, PCAInit, RandomInit, GivenInit, ReferenceInit
-export Consensus, ConsensusUMAP, GeometricMedian, ArithmeticMean
+export UMAP, PaCMAP, PCAInit, RandomInit, GivenInit, ReferenceInit
+export Consensus, GeometricMedian, ArithmeticMean
 
 # Evaluation and utilities
 export wis, quietly, @quietly, setinverse
@@ -163,11 +157,11 @@ export wis, quietly, @quietly, setinverse
 AbstractPropSpace, AbstractPropagator, AbstractDecoder, AbstractDynamics,
 AbstractDelaySolution, AbstractPredictiveGP, AbstractNoiseModel, AbstractMultiOutput,
 AbstractBandwidth, AbstractInit, AbstractGradientBackend, AbstractConsensusStatistic
-@public Encoder, NadarayaWatson,
+@public Encoder,
 JointPropagator, TransformedPropagator, FinitePropagator, TransformedDecoder,
 FiniteDecoder, FiniteMOGP, Predictor, PhaseInput, ExtendedInput, DataOutput,
 PhaseOutput, DelayDynamicalSystem, EnsembleDelaySummary
-@public predict_step, predict_step!, make_step_cache, delay_window, uses_umap, PaCMAPPairs,
+@public predict_step, predict_step!, make_step_cache, delay_window, PaCMAPPairs,
 sample_pairs, SerialBackend, spatial_median, ManifoldApproximation,
 PaCMAPGraph, build_prior, build_post, build_het_post
 

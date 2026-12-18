@@ -54,15 +54,23 @@ end
 
 The [`NadarayaWatson`](@ref) estimate at each column of `X_new` (a vector gives a vector).
 """
-function predict(model::ManifoldApproximation{T}, X_new::AbstractMatrix{<:Real},
-        alg::NadarayaWatson) where {T}
+function predict(model::ManifoldApproximation, X_new::AbstractMatrix{<:Real},
+        alg::NadarayaWatson)
     _check_new_points(model, X_new)
     tree = _neighbor_tree(model.method, model.prepared)
     Q = _neighbor_query(model.method, model.prepared, X_new)
-    k = _clamp_neighbors(alg.n_neighbors, size(model.Y, 2))
+    return _nadaraya_watson(tree, Q, model.Y, alg)
+end
+
+# The kernel mean of the columns of `Y` (one per training point of `tree`) at each column of
+# `Q`, which is already in the space of `tree`. Also used by the main package for reducers
+# that are not a `ManifoldApproximation`.
+function _nadaraya_watson(tree, Q::AbstractMatrix, Y::AbstractMatrix{T},
+        alg::NadarayaWatson) where {T}
+    k = _clamp_neighbors(alg.n_neighbors, size(Y, 2))
     h = something(alg.bandwidth, _median_knn_distance(tree, k))
     idxs, dists = knn(tree, Q, k)
-    Y_new = Matrix{T}(undef, size(model.Y, 1), size(Q, 2))
+    Y_new = Matrix{T}(undef, size(Y, 1), size(Q, 2))
     w = Vector{Float64}(undef, k)
     @inbounds for j in axes(Q, 2)
         # Shifted by the nearest squared distance: the normalized weights are unchanged, and
@@ -75,7 +83,7 @@ function predict(model::ManifoldApproximation{T}, X_new::AbstractMatrix{<:Real},
         for t in axes(Y_new, 1)
             s = 0.0
             for r in 1:k
-                s += w[r] * model.Y[t, idxs[j][r]]
+                s += w[r] * Y[t, idxs[j][r]]
             end
             Y_new[t, j] = T(s)
         end

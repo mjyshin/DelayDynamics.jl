@@ -51,7 +51,7 @@ include("nadaraya_watson.jl")
 include("deprecated.jl")
 
 export ManifoldApproximation, Consensus
-export PaCMAP, LocalMAP
+export PaCMAP, LocalMAP, UMAP, NadarayaWatson
 export PaCMAPPairs, PaCMAPGraph
 @public UMAPGraph
 export AbstractInit, PCAInit, RandomInit, GivenInit, ReferenceInit, SpectralInit
@@ -61,11 +61,6 @@ export procrustes, spatial_median
 export AbstractConsensusStatistic, GeometricMedian, ArithmeticMean
 
 @public AbstractMethod, AbstractPaCMAP, prepare, embed
-
-# Not exported until the main package drops UMAP.jl (its `UMAP` module would clash).
-@public UMAP
-# Not exported until the main package drops its own `NadarayaWatson` (they would clash).
-@public NadarayaWatson
 
 # `_randint1` gets one more method in
 # test/subpkg/ManifoldApproximations/pacmap/support/pacmap_python_parity_rng.jl.

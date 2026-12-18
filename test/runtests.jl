@@ -33,8 +33,8 @@ const GROUPS = [
         "subpkg/ManifoldApproximations/umap/test_fit.jl",
         "subpkg/ManifoldApproximations/test_nadaraya_watson.jl",
         "subpkg/ManifoldApproximations/consensus/test_procrustes.jl",
+        "subpkg/ManifoldApproximations/consensus/test_spatial_median.jl",
         "subpkg/ManifoldApproximations/consensus/test_consensus.jl"],
-    "ConsensusMAPs" => ["subpkg/test_consensus_umap.jl"],
     "Core" => [
         "encoding/test_encoder.jl", "decoding/test_decoder.jl",
         "propagation/test_propagator.jl", "propagation/test_propagator_correlate.jl",

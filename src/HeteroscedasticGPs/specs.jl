@@ -119,7 +119,7 @@ per-output GPs. See [`ResidualCopulaGP`](@ref).
 
 !!! note
     Under Copulas 0.1.33 (the newest release compatible with this package's Optim 1
-    dependency, which UMAP.jl pins), fitting a `TCopula` takes tens of seconds for three
+    dependency), fitting a `TCopula` takes tens of seconds for three
     or more outputs, and each fitted `ν` is a new type that recompiles prediction once.
     The default `GaussianCopula` has neither cost.
 """

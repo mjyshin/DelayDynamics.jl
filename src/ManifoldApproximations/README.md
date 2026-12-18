@@ -8,13 +8,13 @@ become its own package later.
 
 ```julia
 model = fit(PaCMAP, X; n_neighbors = 10, rng)               # one fit
-model = fit(UMAP, X; n_neighbors = 15, min_dist = 0.1, rng) # UMAP (not yet exported)
+model = fit(UMAP, X; n_neighbors = 15, min_dist = 0.1, rng) # UMAP
 model = fit(LocalMAP, X; low_dist_thres = 10, rng)          # LocalMAP
 model = fit(PaCMAP, X; n_neighbors = 10, n_embeddings = 5, rng)  # consensus of 5 fits
 model = fit(Consensus(PaCMAP(; n_neighbors = 10), 5), X; rng)    # the same, explicitly
 Y = predict(model)              # training embedding
 Y_new = predict(model, X_new)   # new points, by the method's own transform
-Y_new = predict(model, X_new, NadarayaWatson(; n_neighbors = 15))  # fast kernel mean (not yet exported)
+Y_new = predict(model, X_new, NadarayaWatson(; n_neighbors = 15))  # fast kernel mean
 model.stability                 # per-point spread of the consensus members
 ```
 
@@ -87,8 +87,11 @@ submodule.
 
 ## Plan
 
-The `NadarayaWatson` predict algorithm is done. Next is the
-switch of the main package's reducers to this UMAP. In the same step, replace the main
-package's `SurrogateReducer` and `NadarayaWatson` with this `NadarayaWatson`, then export it
-from this submodule. Before that switch, decide the default
-`rng` of UMAP's `predict`: the reference uses a fixed seed, so its transform is deterministic.
+The main package's reducers use this submodule: `UMAPReducer`, `PaCMAPReducer` and
+`DiffusionMapReducer` take `predict = NadarayaWatson(...)`. UMAP.jl, ConsensusMAPs and
+`SurrogateReducer` are gone. Open items:
+
+- The default `rng` of UMAP's `predict`: the reference uses a fixed seed, so its transform
+  is deterministic. Ours reads `Random.default_rng()`.
+- The main package calls the internal `_nadaraya_watson` for `DiffusionMap`. Before this
+  submodule becomes its own package, make that entry point public.

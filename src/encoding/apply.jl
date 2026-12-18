@@ -7,7 +7,7 @@
 
 # Like `MultivariateStats.predict(reducer, X)`, but a NaN column gets an all-NaN output
 # column instead — out-of-sample extension (e.g. a `KDTree` query) is undefined for NaN
-# input. Uses `_reducer_outdim`, not `outdim`: the latter has no method for `UMAPResult`.
+# input. Uses `_reducer_outdim`, which covers every fitted reducer type.
 function _predict_masked(reducer, X::AbstractMatrix{T}) where {T}
     keep = _finite_cols(X)
     all(keep) && return MultivariateStats.predict(reducer, X)

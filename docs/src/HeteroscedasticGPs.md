@@ -1,5 +1,0 @@
-# HeteroscedasticGPs
-
-```@autodocs
-Modules = [HeteroscedasticGPs]
-```

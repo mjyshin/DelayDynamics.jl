@@ -1,0 +1,9 @@
+[deps]
+Documenter = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
+HeteroscedasticGPs = "03570223-312f-4df1-9bac-8e83cf7fae3d"
+
+[sources]
+HeteroscedasticGPs = {path = ".."}
+
+[compat]
+Documenter = "1"

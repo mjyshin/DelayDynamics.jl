@@ -1,5 +1,0 @@
-# DiffusionMaps
-
-```@autodocs
-Modules = [DiffusionMaps]
-```

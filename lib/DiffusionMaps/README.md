@@ -1,23 +1,35 @@
-# DiffusionMaps
+# DiffusionMaps.jl
+
+> [!WARNING]
+> This package is experimental: the defaults and API may change between releases.
 
 Diffusion maps with a fixed (`FixedBandwidth`) or variable (`VariableBandwidth`) bandwidth
-kernel, and Nyström out-of-sample `predict`. It is a package in the `lib/` folder of the
-DelayDynamics repository, which depends on it. It does not depend on DelayDynamics.
+kernel, and the Nyström extension to new points. The package is in the `lib/` folder of the
+[DelayDynamics.jl](https://github.com/mjyshin/DelayDynamics.jl) repository. It does not depend
+on DelayDynamics.
 
-```julia
-using DiffusionMaps
-model = fit(DiffusionMap(; n_components = 3), X)   # X: variables × samples
-Z = predict(model)            # the training embedding, 3 × samples
-Z_new = predict(model, Xnew)  # the Nyström extension to new points
-eigvals(model), eigvecs(model)
-model.method                  # the spec, with epsilon, alpha, d and n_neighbors resolved
+## Installation
+
+```julia-repl
+pkg> add https://github.com/mjyshin/DelayDynamics.jl:lib/DiffusionMaps
 ```
 
-## Dependencies
+## Usage
 
-Arpack, LinearAlgebra, NearestNeighbors, SciMLPublic, SparseArrays, Statistics and StatsAPI.
+```julia
+using DiffusionMaps, Random
 
-## Tests
+# A noisy helix in 3-D, one point per column
+rng = Xoshiro(1)
+s = 4π .* rand(rng, 500)
+X = vcat(cos.(s)', sin.(s)', 0.2 .* s') .+ 0.02 .* randn(rng, 3, 500)
 
-Run them from this folder with `julia --project -e 'using Pkg; Pkg.test()'`. The parity
-fixtures and how they were made are in `test/fixtures/README.md`.
+model = fit(DiffusionMap(; n_components = 2), X[:, 1:400])
+Φ = predict(model)                      # diffusion coordinates, 2 × 400
+Φ_new = predict(model, X[:, 401:end])   # the Nyström extension to new points
+eigvals(model)
+```
+
+## License
+
+[MIT](../../LICENSE)

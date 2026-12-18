@@ -14,6 +14,8 @@
   removed. A part trains only on a trained `Embedding`.
 - `Propagator`, `Decoder` and `train` throw `DimensionMismatch` when `y` is neither the
   data the embedding was trained on nor its last `length(emb.z)` samples.
+  Either form trains without a warning: the samples that only fill the first delay
+  window are dropped silently.
 
 ### DelayMap replaces Dynamics
 

@@ -1,92 +1,38 @@
-# ManifoldApproximations
+# ManifoldApproximations.jl
 
-Stochastic manifold approximation and projection methods, with Procrustes consensus over
-repeated fits. It is a package in the `lib/` folder of the DelayDynamics repository, which
-depends on it. It does not depend on DelayDynamics.
+> [!WARNING]
+> This package is experimental: the defaults and API may change between releases.
+
+Stochastic manifold approximation and projection methods (`UMAP`, `PaCMAP` and `LocalMAP`),
+a `Consensus` of repeated fits by Procrustes alignment, and Nadaraya–Watson kernel regression
+(`NadarayaWatson`) to map new points into any embedding. The package is in the `lib/` folder
+of the [DelayDynamics.jl](https://github.com/mjyshin/DelayDynamics.jl) repository. It does not
+depend on DelayDynamics.
+
+## Installation
+
+```julia-repl
+pkg> add https://github.com/mjyshin/DelayDynamics.jl:lib/ManifoldApproximations
+```
 
 ## Usage
 
 ```julia
-model = fit(PaCMAP, X; n_neighbors = 10, rng)               # one fit
-model = fit(UMAP, X; n_neighbors = 15, min_dist = 0.1, rng) # UMAP
-model = fit(LocalMAP, X; low_dist_thres = 10, rng)          # LocalMAP
-model = fit(Consensus(PaCMAP(; n_neighbors = 10), 5), X; rng)    # consensus of 5 fits
-Y = predict(model)              # training embedding
-Y_new = predict(model, X_new)   # new points, by the method's own transform
-nw = fit(NadarayaWatson(; n_neighbors = 15), X, Y)  # fast kernel mean of the embedding
-Y_new = predict(nw, X_new)
-model.stability                 # per-point spread of the consensus members
+using ManifoldApproximations, Random
+
+# A noisy Swiss roll in 3-D, one point per column
+rng = Xoshiro(1)
+s = 1.5π .* (1 .+ 2 .* rand(rng, 600))
+X = vcat((s .* cos.(s))', 20 .* rand(rng, 1, 600), (s .* sin.(s))') .+ 0.1 .* randn(rng, 3, 600)
+
+model = fit(UMAP(; n_neighbors = 15), X[:, 1:500]; rng = Xoshiro(42))
+E = predict(model)                      # the embedding, 2 × 500
+E_new = predict(model, X[:, 501:end])   # new points against the fixed embedding
+
+consensus = fit(Consensus(PaCMAP(; n_neighbors = 10), 5), X[:, 1:500]; rng = Xoshiro(42))
+consensus.stability                     # per-point spread of the 5 fits
 ```
 
-`fit` and `predict` are the StatsAPI functions. The data has one point per column. Every
-fit returns a `ManifoldApproximation`.
+## License
 
-## Design
-
-Each method splits into two stages:
-
-- `prepare(method, X)`: the deterministic part (preprocessing, k-NN graph, affinities).
-- `embed(method, prepared, rng)`: the random part (initialisation, optimisation).
-
-`Consensus` runs `prepare` once and `embed` once per member, then aligns the members by
-generalised Procrustes analysis. So the graph is built once for all members.
-
-## Layout
-
-The code is grouped by method. Code that all methods share is at the top level.
-
-```
-ManifoldApproximations.jl   module, imports, includes and exports
-interface.jl                AbstractMethod, prepare/embed, ManifoldApproximation, fit, predict
-init.jl                     start layout specs: SpectralInit, PCAInit, RandomInit, GivenInit, ReferenceInit
-neighbors.jl                exact k-NN (KDTree or BallTree)
-nadaraya_watson.jl          NadarayaWatson, NadarayaWatsonModel: kernel regression for any embedding
-pacmap/                     the PaCMAP family: PaCMAP and LocalMAP
-  types.jl                  AbstractPaCMAP, PaCMAP, LocalMAP, PaCMAPGraph, PaCMAPPairs
-  preprocess.jl             scaling and PCA, as the reference does
-  pairs.jl                  neighbor, mid-near and further-point pairs
-  localmap.jl               LocalMAP's further pairs sampled again near each point
-  gradient.jl               loss and gradient kernel
-  optimizer.jl              three-phase weight schedule and Adam
-  prepare.jl                prepare(::AbstractPaCMAP, X)
-  embed.jl                  initialisation, the Adam loop, embed(::AbstractPaCMAP, …)
-  fit.jl                    fit(::AbstractPaCMAP, X; pairs, snapshots)
-  predict.jl                new points against the frozen embedding
-umap/                       UMAP, a port of umap-learn
-  types.jl                  UMAP (the method), UMAPGraph
-  curve.jl                  the a, b fit of the output kernel
-  graph.jl                  σ and ρ, memberships, fuzzy union, epochs per sample
-  init.jl                   spectral, PCA and random start layouts
-  optimizer.jl              the per-edge SGD with negative sampling
-  prepare.jl                prepare(::UMAP, X)
-  embed.jl                  embed(::UMAP, …)
-  predict.jl                transform of new points against the frozen embedding
-consensus/                  consensus over repeated fits
-  statistics.jl             AbstractConsensusStatistic, GeometricMedian, ArithmeticMean, medians
-  procrustes.jl             generalised Procrustes alignment
-  consensus.jl              Consensus(method, n_embeddings)
-```
-
-A new method gets its own folder. Code that two methods use moves to the
-top level.
-
-## Dependencies
-
-Arpack, LinearAlgebra, NearestNeighbors, Optimisers, Random, SciMLPublic, SparseArrays,
-Statistics and StatsAPI only.
-
-## Tests
-
-The tests are in `test/`, in the same folders as the code. Each method folder has its own
-`fixtures/` (numbers from the Python reference) and `support/`. Run them from this folder
-with `julia --project -e 'using Pkg; Pkg.test()'`.
-
-## Plan
-
-DelayDynamics' reducers use this package: `UMAPReducer`, `PaCMAPReducer` and
-`DiffusionMapReducer` take `predict = NadarayaWatson(...)`. UMAP.jl, ConsensusMAPs and
-`SurrogateReducer` are gone. Open items:
-
-- The default `rng` of UMAP's `predict`: the reference uses a fixed seed, so its transform
-  is deterministic. Ours reads `Random.default_rng()`.
-- DelayDynamics uses only public names of this package.
+[MIT](../../LICENSE)

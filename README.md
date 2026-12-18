@@ -4,6 +4,9 @@
 [![CI](https://github.com/mjyshin/DelayDynamics.jl/actions/workflows/CI.yml/badge.svg?branch=main)](https://github.com/mjyshin/DelayDynamics.jl/actions/workflows/CI.yml?query=branch%3Amain)
 [![Coverage](https://codecov.io/gh/mjyshin/DelayDynamics.jl/branch/main/graph/badge.svg)](https://codecov.io/gh/mjyshin/DelayDynamics.jl)
 
+> [!WARNING]
+> This package is experimental: the defaults and API may change between releases.
+
 Probabilistic forecasts from time-series data. The package embeds the data with delay
 coordinates, can reduce the result to a low-dimensional phase space, and learns a
 stochastic step map with Gaussian processes. It then generates an ensemble of forecast
@@ -13,7 +16,10 @@ The package works with the [DynamicalSystems.jl](https://github.com/JuliaDynamic
 (`DynamicalSystem`, `trajectory`) and [SciML](https://sciml.ai) (`DiscreteProblem`,
 `EnsembleProblem`, `solve`) interfaces.
 
-This is a beta release. The API can change.
+Three packages in the `lib/` folder do the numerical work. They do not depend on
+DelayDynamics: [DiffusionMaps](lib/DiffusionMaps),
+[HeteroscedasticGPs](lib/HeteroscedasticGPs) and
+[ManifoldApproximations](lib/ManifoldApproximations).
 
 ## Installation
 
@@ -24,20 +30,27 @@ pkg> add DelayDynamics
 ## Usage
 
 ```julia
-using DelayDynamics
-using Random
+using DelayDynamics, DynamicalSystemsBase
 
-Random.seed!(42)
-t = 1:300
-y = StateSpaceSet(sin.(2π * t / 25) .+ 0.1randn(300))    # one variable, 300 samples
+# The Lorenz system, observed in x only
+function lorenz!(du, u, p, t)
+    du[1] = 10(u[2] - u[1])
+    du[2] = u[1] * (28 - u[3]) - u[2]
+    du[3] = u[1] * u[2] - 8 / 3 * u[3]
+    return nothing
+end
+X, t = trajectory(CoupledODEs(lorenz!, [1.0, 1.0, 1.0]), 25; Δt = 0.05, Ttr = 20)
+y = X[:, [1]]   # 501 samples of x
 
-rule = train(DelayMap(Embedding(3), Propagator()), y)   # delay dimension 3
-prob = DiscreteProblem(rule, y, 50)                # 50 steps from the end of y
+# Train on the first 400 samples, then forecast 50 steps
+rule = train(DelayMap(Embedding(3; τ = 3), Propagator()), y[1:400])
+prob = DiscreteProblem(rule, y[1:400], 50)
 sol = solve(EnsembleProblem(prob); trajectories = 256)
 
-median(sol)
-lo, hi = quantile(sol, 0.05), quantile(sol, 0.95)  # 90% interval
-plot(sol)                                          # needs Plots.jl
+median(sol).y                                         # median forecast
+lo, hi = quantile(sol, 0.05).y, quantile(sol, 0.95).y # 90% interval
+wis(sol, y[401:450])                                  # weighted interval score per step
+plot(sol)                                             # needs Plots.jl
 ```
 
 ## License

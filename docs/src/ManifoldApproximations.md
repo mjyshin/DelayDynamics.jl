@@ -1,5 +1,0 @@
-# ManifoldApproximations
-
-```@autodocs
-Modules = [ManifoldApproximations]
-```

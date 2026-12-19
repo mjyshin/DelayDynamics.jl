@@ -49,7 +49,8 @@ sol = solve(EnsembleProblem(prob); trajectories = 256)
 
 median(sol).y                                         # median forecast
 lo, hi = quantile(sol, 0.05).y, quantile(sol, 0.95).y # 90% interval
-wis(sol, y[401:450])                                  # weighted interval score per step
+crps(sol(1:50), y[401:450])                           # CRPS of steps 1–50 (t0 is not scored)
+wis(sol(1:50), y[401:450])                            # weighted interval score of steps 1–50
 plot(sol)                                             # needs Plots.jl
 ```
 

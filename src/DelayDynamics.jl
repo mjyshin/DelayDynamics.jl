@@ -128,7 +128,7 @@ include("dynamics/plotting.jl")
 
 ## Stage 5: evaluation ##
 
-include("evaluation/wis.jl")
+include("evaluation/scores.jl")
 
 ## Public API ##
 
@@ -168,7 +168,7 @@ export UMAP, PaCMAP, PCAInit, RandomInit, GivenInit, ReferenceInit
 export Consensus, GeometricMedian, ArithmeticMean
 
 # Evaluation and utilities
-export wis, quietly, @quietly, setinverse
+export wis, crps, interval_score, decompose, quietly, @quietly, setinverse
 
 # Public, not exported: the supertypes a new reducer, aggregator, mode, space, noise model or
 # initializer subtypes; the DynamicalSystem wrapper type; the window length; the fitted type

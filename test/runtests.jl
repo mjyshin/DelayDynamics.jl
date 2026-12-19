@@ -11,7 +11,7 @@ using Test
 #
 # Test arguments select files by path substring, in any group:
 #
-#     julia --project -e 'using Pkg; Pkg.test(; test_args = ["test_wis", "test_plotting"])'
+#     julia --project -e 'using Pkg; Pkg.test(; test_args = ["test_scores", "test_plotting"])'
 const GROUPS = [
     "Quality" => ["test_quality.jl"],
     "Core" => [
@@ -20,7 +20,7 @@ const GROUPS = [
         "propagation/test_point_cache.jl", "dynamics/test_dynsys.jl",
         "dynamics/test_sciml.jl", "dynamics/test_exogenous_yt.jl",
         "dynamics/test_plotting.jl", "dynamics/test_sampler.jl",
-        "dynamics/test_predictive.jl", "evaluation/test_wis.jl"],
+        "dynamics/test_predictive.jl", "evaluation/test_scores.jl"],
     "Integration" => [
         "crosscutting/test_transform.jl", "crosscutting/test_seasonal.jl",
         "crosscutting/test_float32.jl", "crosscutting/test_missing_data.jl",

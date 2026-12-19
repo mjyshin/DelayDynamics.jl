@@ -46,6 +46,10 @@ RB.is_key_supported(::Symbol) = true
         @test Matrix(wis(sf, X; transform = x -> 2x + 1)) ≈ 2 .* w
         @test Matrix(wis(sf, X; transform = -)) ≈ w
         @test_throws ArgumentError wis(sf, X; transform = x -> (x - 0.12)^2)
+        # coverage takes its intervals from the predictive, also for unsorted levels
+        cv = coverage(sf, X; intervals = [0.9, 0.5])
+        lo, hi = q(sf, 0.25), q(sf, 0.75)
+        @test Matrix(last(cv[2])) == Float64.(lo .<= 0 .<= hi)
 
         rd = RB.apply_recipe(Dict{Symbol, Any}(), s, :y)
         band90 = rd[1]

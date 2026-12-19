@@ -160,6 +160,42 @@ function crps(samples::AbstractVector{<:Real}, y::Real)
     return mean(abs(xi - y) for xi in x) - spread / 2
 end
 
+## Calibration ##
+
+"""
+    pit(samples::AbstractVector{<:Real}, y::Real; rng=Random.default_rng()) -> Real
+
+Probability integral transform of the outcome `y` under the empirical distribution of
+`samples`: the fraction of samples below `y`, plus a uniform random part of the fraction
+equal to `y` (`rng` draws it only when there are ties). Over many forecasts, the values of a
+calibrated forecast are uniform on `[0, 1]`: a U-shaped histogram shows a forecast that is
+too narrow, a hump a forecast that is too wide, and a slope a bias.
+"""
+function pit(samples::AbstractVector{<:Real}, y::Real;
+        rng::Random.AbstractRNG = Random.default_rng())
+    isempty(samples) && throw(ArgumentError("no samples to compare with"))
+    (isfinite(y) && all(isfinite, samples)) ||
+        throw(ArgumentError("samples and outcome must be finite"))
+    T = float(promote_type(eltype(samples), typeof(y)))
+    below, ties = count(<(y), samples), count(==(y), samples)
+    u = ties > 0 ? rand(rng, T) : zero(T)
+    return (below + u * ties) / T(length(samples))
+end
+
+"""
+    coverage(lower::Real, upper::Real, y::Real) -> Bool
+
+Whether the outcome `y` is in the interval `[lower, upper]`. Over many forecasts, a
+calibrated central interval with coverage level `c` holds a fraction `c` of the outcomes.
+"""
+function coverage(lower::Real, upper::Real, y::Real)
+    (isnan(lower) || isnan(upper)) && throw(ArgumentError("an interval end is NaN"))
+    lower <= upper ||
+        throw(ArgumentError("interval [$lower, $upper] has its ends in the wrong order"))
+    isnan(y) && throw(ArgumentError("the outcome is NaN"))
+    return lower <= y <= upper
+end
+
 ## Scores of an ensemble forecast ##
 
 # Truth as a StateSpaceSet (times × variables); a raw matrix is read as times × variables
@@ -214,19 +250,21 @@ function wis(sol::EnsembleDelaySolution, y_true, var::Symbol = :y;
     _check_var(var)
     c = Float64[intervals...]
     p = sort!([(1 .- c) ./ 2; 0.5; (1 .+ c) ./ 2])
-    # Quantiles of the transformed trajectories, or the transformed quantiles of a recorded
-    # predictive (a monotone transform maps quantiles to quantiles)
-    Q = if var === :y && sol.predictive !== nothing
-        _map_quantiles(transform, _y_quantiles(sol, p))
-    else
-        _sample_quantiles(transform.(var === :y ? _ydata(sol) : _zdata(sol)), p)
-    end
+    Q = _forecast_quantiles(sol, var, p, transform)
     x = _truth_for(sol, y_true, size(Q, 1))
     # `p` is sorted: the k-th level from each end bounds the k-th widest interval
     K, levels = length(c), sort(c; rev = true)
     score(q, y) = wis(q[K + 1], [levels[k] => (q[k], q[end + 1 - k]) for k in 1:K], y)
     return StateSpaceSet([score(view(Q, v, t, :), transform(x[t][v]))
                           for t in eachindex(x), v in axes(Q, 1)])
+end
+
+# Quantiles (rows × times × levels `p`) of the transformed trajectories, or the transformed
+# quantiles of a recorded predictive (a monotone transform maps quantiles to quantiles)
+function _forecast_quantiles(sol::EnsembleDelaySolution, var::Symbol, p, transform)
+    var === :y && sol.predictive !== nothing &&
+        return _map_quantiles(transform, _y_quantiles(sol, p))
+    return _sample_quantiles(transform.(var === :y ? _ydata(sol) : _zdata(sol)), p)
 end
 
 # Quantiles at the levels `p` of each row and time over the trajectories (rows × times × p)
@@ -253,4 +291,46 @@ function crps(sol::EnsembleDelaySolution, y_true, var::Symbol = :y; transform = 
     x = _truth_for(sol, y_true, size(A, 1))
     return StateSpaceSet([crps(transform.(view(A, v, t, :)), transform(x[t][v]))
                           for t in eachindex(x), v in axes(A, 1)])
+end
+
+"""
+    pit(sol::EnsembleDelaySolution, y_true[, var]; rng=Random.default_rng()) -> StateSpaceSet
+
+PIT of each outcome (rows: saved times; columns: variables) under the empirical distribution
+of the trajectories of `sol`; see [`pit(samples, y)`](@ref pit). `y_true` and `var` are as
+for [`wis(sol, y_true)`](@ref wis): pass `sol(1:h)` to use the forecast steps 1 to `h`. The
+values of one forecast are few; pool them over many forecasts before reading the histogram.
+A recorded predictive is not used; the trajectories are draws from it.
+"""
+function pit(sol::EnsembleDelaySolution, y_true, var::Symbol = :y;
+        rng::Random.AbstractRNG = Random.default_rng())
+    _check_var(var)
+    A = var === :y ? _ydata(sol) : _zdata(sol)
+    x = _truth_for(sol, y_true, size(A, 1))
+    return StateSpaceSet([pit(view(A, v, t, :), x[t][v]; rng)
+                          for t in eachindex(x), v in axes(A, 1)])
+end
+
+"""
+    coverage(sol::EnsembleDelaySolution, y_true[, var]; intervals) -> Vector{Pair}
+
+For each coverage level `c` in `intervals` (default `$(DEFAULT_INTERVALS)`), the pair
+`c => S`, where `S` holds `1.0` where the outcome is in the central interval of `sol` with
+coverage `c`, and `0.0` where it is not (rows: saved times; columns: variables). The intervals
+come from the same quantiles as for [`wis(sol, y_true)`](@ref wis); `y_true` and `var` are as
+there. Pool the values over many forecasts: their mean at level `c` should be near `c`.
+"""
+function coverage(sol::EnsembleDelaySolution, y_true, var::Symbol = :y;
+        intervals = DEFAULT_INTERVALS)
+    _check_var(var)
+    c = Float64[intervals...]
+    all(l -> 0 < l < 1, c) ||
+        throw(ArgumentError("coverage levels $c are not all in (0, 1)"))
+    allunique(c) || throw(ArgumentError("coverage levels $c are not unique"))
+    K = length(c)
+    Q = _forecast_quantiles(sol, var, [(1 .- c) ./ 2; (1 .+ c) ./ 2], identity)
+    x = _truth_for(sol, y_true, size(Q, 1))
+    return [c[k] => StateSpaceSet([Float64(coverage(Q[v, t, k], Q[v, t, K + k], x[t][v]))
+                           for t in eachindex(x), v in axes(Q, 1)])
+            for k in 1:K]
 end

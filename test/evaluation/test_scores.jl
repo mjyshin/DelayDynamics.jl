@@ -62,6 +62,24 @@ include("../helpers.jl")
         @test isapprox(wis(p, quantile(x, p), 0.8), crps(x, 0.8); rtol = 0.02)
     end
 
+    @testset "pit and coverage" begin
+        @test pit([1.0, 2.0, 3.0, 4.0], 2.5) == 0.5
+        @test pit([1.0, 2.0, 3.0], 0.0) == 0.0 && pit([1.0, 2.0, 3.0], 5.0) == 1.0
+        # ties take a uniform part of their mass; the rng draws only then
+        u = pit([1.0, 2.0, 2.0, 3.0], 2.0; rng = Xoshiro(1))
+        @test 0.25 <= u <= 0.75 && u == pit([1.0, 2.0, 2.0, 3.0], 2.0; rng = Xoshiro(1))
+        @test pit(Float32[1, 2], 1.5f0) isa Float32
+        @test_throws ArgumentError pit(Float64[], 0.0)
+        @test_throws ArgumentError pit([1.0, NaN], 0.0)
+        # a calibrated forecast gives uniform PIT values
+        rng = Xoshiro(3)
+        v = [pit(randn(rng, 100), randn(rng)) for _ in 1:2000]
+        @test isapprox(mean(v), 0.5; atol = 0.02) && isapprox(var(v), 1 / 12; atol = 0.01)
+        @test coverage(1.0, 2.0, 1.5) && coverage(1.0, 2.0, 2.0) && !coverage(1.0, 2.0, 3.0)
+        @test_throws ArgumentError coverage(2.0, 1.0, 1.5)
+        @test_throws ArgumentError coverage(NaN, 1.0, 0.5)
+    end
+
     Random.seed!(9)
     N = 80
     t = range(0, 4π, length = N)
@@ -102,6 +120,25 @@ include("../helpers.jl")
         @test_throws DimensionMismatch crps(fc, zeros(4))     # a vector is one variable
         @test_throws ArgumentError wis(fc, truth, :x)
         @test_throws ArgumentError crps(fc, truth, :x)
+    end
+
+    @testset "pit and coverage of a solution" begin
+        Y = Array(fc; var = :y)
+        P = Matrix(pit(fc, truth))
+        @test size(P) == (4, 2) && all(x -> 0 <= x <= 1, P)
+        @test P[3, 2] == pit(Y[2, 3, :], 0.0)
+        cov = coverage(fc, truth; intervals = [0.9, 0.5])
+        @test first.(cov) == [0.9, 0.5]
+        q = quantile(Y[1, 2, :], [0.05, 0.95])
+        @test Matrix(last(cov[1]))[2, 1] == (q[1] <= 0.0 <= q[2])
+        @test all(Matrix(last(cov[1])) .>= Matrix(last(cov[2])))   # nested intervals
+        Dz = size(Array(fc; var = :z), 1)
+        @test size(Matrix(last(only(coverage(fc, StateSpaceSet(zeros(4, Dz)), :z;
+            intervals = [0.5]))))) == (4, Dz)
+        @test_throws ArgumentError coverage(fc, truth; intervals = [0.8, 0.8])
+        @test_throws ArgumentError coverage(fc, truth; intervals = [1.0])
+        @test_throws DimensionMismatch pit(sol, truth)
+        @test_throws DimensionMismatch coverage(sol, truth)
     end
 
     @testset "the outcomes must match the scored times" begin

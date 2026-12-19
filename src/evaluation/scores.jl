@@ -9,6 +9,9 @@
 
 const DEFAULT_INTERVALS = (0.1:0.1:0.9..., 0.95, 0.98)
 
+# Central intervals as pairs `level => (lower, upper)`
+const _IntervalPairs = Union{AbstractVector{<:Pair}, Tuple{Vararg{Pair}}}
+
 function _valid_interval(l, u, level)
     0 < level < 1 || throw(ArgumentError("coverage level $level is outside (0, 1)"))
     l <= u || throw(ArgumentError("interval [$l, $u] has its ends in the wrong order"))
@@ -30,12 +33,15 @@ function interval_score(lower::Real, upper::Real, y::Real, level::Real)
 end
 
 """
+    wis(median, intervals, y) -> Real
     wis(lower, upper, median, y, levels) -> Real
     wis(q_levels, q_forecasts, y) -> Real
 
 Weighted interval score [1] at the outcome `y` of a forecast given as a `median` and central
-intervals `[lower[k], upper[k]]` with coverages `levels[k]`, or as quantiles `q_forecasts` at
-the levels `q_levels` (which must contain 0.5 and, for each other level `p`, also `1 - p`).
+intervals: as pairs `level => (lower, upper)`, for example
+`[0.5 => (4.0, 6.5), 0.8 => (2.0, 8.0)]`, or as ends `[lower[k], upper[k]]` with coverages
+`levels[k]`. Or the forecast is given as quantiles `q_forecasts` at the levels `q_levels`
+(which must contain 0.5 and, for each other level `p`, also `1 - p`).
 The weights are `w₀ = 1/2` on the median and `(1 - level) / 2` on each interval (Eqs. 1–2).
 With no intervals the score is the absolute error of the median.
 
@@ -49,9 +55,13 @@ end
 function wis(q_levels::AbstractVector, q_forecasts::AbstractVector, y::Real)
     sum(decompose(wis, q_levels, q_forecasts, y))
 end
+function wis(median::Real, intervals::_IntervalPairs, y::Real)
+    sum(decompose(wis, median, intervals, y))
+end
 
 """
     decompose(interval_score, lower, upper, y, level) -> NamedTuple
+    decompose(wis, median, intervals, y) -> NamedTuple
     decompose(wis, lower, upper, median, y, levels) -> NamedTuple
     decompose(wis, q_levels, q_forecasts, y) -> NamedTuple
 
@@ -95,6 +105,20 @@ end
 function decompose(::typeof(wis), q_levels::AbstractVector, q_forecasts::AbstractVector,
         y::Real)
     lower, upper, median, levels = _central_intervals(q_levels, q_forecasts)
+    return decompose(wis, lower, upper, median, y, levels)
+end
+
+function decompose(::typeof(wis), median::Real, intervals::_IntervalPairs, y::Real)
+    if isempty(intervals)
+        T = float(promote_type(typeof(median), typeof(y)))
+        return decompose(wis, T[], T[], median, y, T[])
+    end
+    all(c -> length(last(c)) == 2, intervals) ||
+        throw(ArgumentError("each interval must be `level => (lower, upper)`"))
+    levels = [first(c) for c in intervals]
+    allunique(levels) || throw(ArgumentError("coverage levels $levels are not unique"))
+    lower = [first(last(c)) for c in intervals]
+    upper = [last(last(c)) for c in intervals]
     return decompose(wis, lower, upper, median, y, levels)
 end
 
@@ -173,7 +197,8 @@ end
 
 WIS of the ensemble forecast `sol` at each of its saved times (rows) and variables (columns),
 from its median and central intervals with coverages `intervals` (default
-`$(DEFAULT_INTERVALS)`; `()` scores the median alone, as the absolute error).
+`$(DEFAULT_INTERVALS)`; `()` scores the median alone, as the absolute error). It gives
+the pairs `level => (lower, upper)` to [`wis(median, intervals, y)`](@ref wis).
 
 `y_true` holds one outcome per saved time of `sol`: a `StateSpaceSet` (times × variables) or,
 for one variable, a vector. `sol` includes its start time, which is known and must not be
@@ -197,7 +222,10 @@ function wis(sol::EnsembleDelaySolution, y_true, var::Symbol = :y;
         _sample_quantiles(transform.(var === :y ? _ydata(sol) : _zdata(sol)), p)
     end
     x = _truth_for(sol, y_true, size(Q, 1))
-    return StateSpaceSet([wis(p, view(Q, v, t, :), transform(x[t][v]))
+    # `p` is sorted: the k-th level from each end bounds the k-th widest interval
+    K, levels = length(c), sort(c; rev = true)
+    score(q, y) = wis(q[K + 1], [levels[k] => (q[k], q[end + 1 - k]) for k in 1:K], y)
+    return StateSpaceSet([score(view(Q, v, t, :), transform(x[t][v]))
                           for t in eachindex(x), v in axes(Q, 1)])
 end
 

@@ -8,6 +8,9 @@
   `wis(q_levels, q_forecasts, y)`, `decompose(score, …)` (dispersion, overprediction,
   underprediction) and `crps(samples, y)` take the arguments of the ScoringRules.jl functions
   of the same name and give the same values, so that package can replace them later.
+- `wis(median, intervals, y)` and `decompose(wis, median, intervals, y)` take the intervals
+  as pairs `level => (lower, upper)`. ScoringRules.jl does not have this form yet.
+  `wis(sol, y_true; intervals)` scores through it.
 - `crps(sol, y_true)` is new. `wis(sol, y_true)` and `crps(sol, y_true)` need one outcome per
   saved time of `sol` and throw `DimensionMismatch` otherwise. `sol` includes its start time,
   which must not be scored: pass `sol(1:h)` for the forecast steps 1 to `h`. Before, shorter

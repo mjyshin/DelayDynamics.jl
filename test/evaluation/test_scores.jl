@@ -22,6 +22,17 @@ include("../helpers.jl")
         @test wis([0.1, 0.25, 0.5, 0.75, 0.9], [2.0, 4.0, 5.0, 6.5, 8.0], 9.0) ≈ 2.69
         @test wis([0.9, 0.1, 0.5, 0.25, 0.75], [8.0, 2.0, 5.0, 4.0, 6.5], 5.7) ≈ 0.63
         @test wis(Float64[], Float64[], 3.0, 1.0, Float64[]) == 2.0   # absolute error
+        # Pairs `level => (lower, upper)`, in any order, as a vector or a tuple
+        iv = [0.8 => (2.0, 8.0), 0.5 => (4.0, 6.5)]
+        @test wis(5.0, iv, 9.0) ≈ 2.69
+        @test wis(5.0, Tuple(iv), 9.0) ≈ 2.69
+        @test decompose(wis, 5.0, iv, 1.0) ==
+              decompose(wis, [2.0, 4.0], [8.0, 6.5], 5.0, 1.0, [0.8, 0.5])
+        @test wis(3.0, Pair[], 1.0) == 2.0
+        @test wis(1.0f0, [0.5f0 => (0.5f0, 1.5f0)], 2.0f0) isa Float32
+        @test_throws ArgumentError wis(0.0, [0.5 => (1.0, -1.0)], 0.0)
+        @test_throws ArgumentError wis(0.0, [0.5 => (-1.0, 0.0, 1.0)], 0.0)
+        @test_throws ArgumentError wis(0.0, [0.5 => (-1.0, 1.0), 0.5 => (-1.0, 1.0)], 0.0)
         @test wis(Float32[0.25, 0.5, 0.75], Float32[-1, 0, 1], 2.0f0) ≈ 5 / 3
         # Section 3.2 of Bracher et al. (2021), with discrete quantiles
         α = [0.02, 0.05, 0.1:0.1:0.9...]
@@ -73,6 +84,11 @@ include("../helpers.jl")
         @test Matrix(wis(fc, truth; intervals = ())) ≈
               permutedims(abs.(median(Y; dims = 3)[:, :, 1]))
         @test Matrix(wis(fc, truth, :y)) == Matrix(wis(fc, truth))
+        # Unordered levels pair each interval with its own quantiles
+        q = quantile(Y[1, 2, :], [0.05, 0.25, 0.5, 0.75, 0.95])
+        @test Matrix(wis(fc, truth; intervals = [0.5, 0.9]))[2, 1] ≈
+              wis(q[3], [0.9 => (q[1], q[5]), 0.5 => (q[2], q[4])], truth[2][1])
+        @test_throws ArgumentError wis(fc, truth; intervals = [0.8, 0.8])
         Zt = StateSpaceSet(zeros(4, size(Array(fc; var = :z), 1)))
         @test all(isfinite, Matrix(wis(fc, Zt, :z))) &&
               all(isfinite, Matrix(crps(fc, Zt, :z)))

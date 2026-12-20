@@ -30,28 +30,39 @@ pkg> add DelayDynamics
 ## Usage
 
 ```julia
-using DelayDynamics, DynamicalSystemsBase
+using DelayDynamics
+using DynamicalSystemsBase, Plots, Random
+Random.seed!(42)
 
-# The Lorenz system, observed in x only
+# Lorenz system
 function lorenz!(du, u, p, t)
-    du[1] = 10(u[2] - u[1])
-    du[2] = u[1] * (28 - u[3]) - u[2]
-    du[3] = u[1] * u[2] - 8 / 3 * u[3]
-    return nothing
+    x, y, z = u
+    σ, ρ, β = p.σ, p.ρ, p.β
+
+    du[1] = σ * (y - x)
+    du[2] = x * (ρ - z) - y
+    du[3] = x * y - β * z
 end
-X, t = trajectory(CoupledODEs(lorenz!, [1.0, 1.0, 1.0]), 25; Δt = 0.05, Ttr = 20)
-y = X[:, [1]]   # 501 samples of x
+p = (σ = 10, ρ = 28, β = 8/3)
+X, t = trajectory(CoupledODEs(lorenz!, [1.0, 1.0, 1.0], p), 25; Δt = 0.05, Ttr = 20)
+y = X[:, 1]  # observe x only
+noise = 0  # measurement noise
+y = StateSpaceSet(y .+ noise * randn(length(y)))
 
-# Train on the first 400 samples, then forecast 50 steps
-rule = train(DelayMap(Embedding(3; τ = 3), Propagator()), y[1:400])
-prob = DiscreteProblem(rule, y[1:400], 50)
-sol = solve(EnsembleProblem(prob); trajectories = 256)
+# Train dynamics and forecast
+n_train = 400  # train on 400 samples
+f = train(DelayMap(Embedding(10), Propagator()), y[1:n_train])
+h = 50  # forecast 50 steps
+prob = EnsembleProblem(DiscreteProblem(f, y[1:n_train], h))
+sol = solve(prob; trajectories=256)
 
-median(sol).y                                         # median forecast
-lo, hi = quantile(sol, 0.05).y, quantile(sol, 0.95).y # 90% interval
-crps(sol(1:50), y[401:450])                           # CRPS of steps 1–50 (t0 is not scored)
-wis(sol(1:50), y[401:450])                            # weighted interval score of steps 1–50
-plot(sol)                                             # needs Plots.jl
+median(sol).y  # median forecast
+lo, hi = quantile(sol, 0.05).y, quantile(sol, 0.95).y  # 90% interval
+crps(sol(1:h), y[n_train .+ (1:h)])  # CRPS per step (t0 is not scored)
+p1 = plot(sol, :z; samples=10, ylims=(-2.8, 2.8))
+p2 = plot(sol; samples=10, ylims=(-20, 20))
+plot!(0:h, y[n_train:n_train+h, 1]; c=:black, lab="Truth")
+plot(p1, p2; size=(800, 300))
 ```
 
 ## License

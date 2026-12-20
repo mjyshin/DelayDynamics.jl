@@ -16,12 +16,13 @@ include("../helpers.jl")
     dt = [1]
     # Shared fits: Delta propagators with one lag and with two lags
     pd1 = fit_prop(
-        z_sss, y_sss; mode = DeltaMode(), dt, noise = hom(iterations = 5))
+        z_sss, y_sss; mode = DeltaMode(), dt, correlate = nothing,
+        noise = hom(iterations = 5))
     pd2 = fit_prop(
-        z_sss, y_sss; mode = DeltaMode(), dt = [1, 2],
+        z_sss, y_sss; mode = DeltaMode(), dt = [1, 2], correlate = nothing,
         noise = hom(iterations = 5))
 
-    @testset "data DeltaMode Propagator — pure indep (default)" begin
+    @testset "data DeltaMode Propagator — pure indep" begin
         pd = pd1
         @test pd.core isa ModePropagator{
             <:Any, DeltaMode, DelayDynamics.DataOutput, DelayDynamics.PhaseInput}
@@ -72,7 +73,7 @@ include("../helpers.jl")
     end
 
     @testset "data ValueMode Propagator — pure indep" begin
-        pv = fit_prop(z_sss, y_sss; mode = ValueMode(), dt,
+        pv = fit_prop(z_sss, y_sss; mode = ValueMode(), dt, correlate = nothing,
             noise = hom(iterations = 5))
         @test pv.core isa ModePropagator{
             <:Any, ValueMode, DelayDynamics.DataOutput, DelayDynamics.PhaseInput}
@@ -441,8 +442,8 @@ include("../helpers.jl")
         # way: idxs_predicted is always re-derived as sort(union(idxs_independent, idxs_correlated)) before it
         # gets there, so it can never be unsorted/mismatched at that point.)
         pd_c1 = fit_prop(
-            z_sss, y_sss; mode = DeltaMode(), dt = [1], correlate = ResidualCopula(),
-            noise = hom(iterations = 5))
+            z_sss, y_sss; mode = DeltaMode(), dt = [1], noise = hom(iterations = 5))
+        @test pd_c1.core.predictor.idxs_correlated == collect(1:D)    # the default couples
         gi1, gc1 = pd1.core.predictor.gps_independent, pd_c1.core.predictor.gps_correlated   # length-1 (K=1)
         gi2 = pd2.core.predictor.gps_independent                        # length-2 (K=2)
 

@@ -31,11 +31,12 @@
   with the exact linear map. Forecasts of such models change, as the decoder adds no noise. `save_predictive = true` throws for
   them, since the decoder then has no uncertainty of its own.
 
-### Phase-space propagators couple their outputs
+### Propagators couple their outputs
 
-- The default `correlate` of `Propagator(; space = PhaseSpace())` is `ResidualCopula()`, not
-  `nothing`: one new data value moves every phase coordinate at once, and independent draws
-  made the forecast of `y` too narrow. Set `correlate = nothing` for independent GPs.
+- The default `correlate` of `Propagator` is `ResidualCopula()`, not `nothing`. In phase space
+  one new data value moves every phase coordinate at once, and independent draws made the
+  forecast of `y` too narrow. Seeded forecasts of several data rows change. Set
+  `correlate = nothing` for independent GPs. The default of `Decoder` is still `nothing`.
 
 ### Describe, then train
 

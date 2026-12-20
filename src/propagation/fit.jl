@@ -56,8 +56,7 @@ end
 
 """
     Propagator(; space=DataSpace(), mode=JointMode(), aggregator=Mixture(), dt=1,
-               extend_phase=nothing, predict=nothing,
-               correlate=space isa PhaseSpace ? ResidualCopula() : nothing,
+               extend_phase=nothing, predict=nothing, correlate=ResidualCopula(),
                noise=ImprovedMLHGP(; kernel = Matern52Kernel())) -> Propagator
     train(prop::Propagator, emb::Embedding, y) -> Propagator
     train(prop::Propagator, emb::Embedding) -> Propagator
@@ -90,12 +89,11 @@ propagator that reads no data. `train` never changes `prop`.
 
 - `predict`: the rows of `y` a data propagator forecasts (`Int` or vector). Default
   `nothing`: all rows except the Seasonal clock rows. A PhaseSpace propagator takes none.
-- `correlate`: which outputs to couple, and how. Default: `ResidualCopula()` in
-  `PhaseSpace()`, where one new data value moves every phase coordinate at once, so
-  independent draws make the forecast of `y` too narrow; `nothing` in `DataSpace()`.
-  Only the [`Mixture`](@ref) aggregator draws the coupled rows jointly:
-  [`MomentMatching`](@ref) and [`Wasserstein`](@ref) draw each row on its own.
-  `nothing` trains independent GPs. A
+- `correlate`: which outputs to couple, and how. The default couples every output: in
+  `PhaseSpace()` one new data value moves every phase coordinate at once, so independent
+  draws make the forecast of `y` too narrow. It has no effect on a single output. Only the
+  [`Mixture`](@ref) aggregator draws the coupled rows jointly: [`MomentMatching`](@ref) and
+  [`Wasserstein`](@ref) draw each row on its own. `nothing` trains independent GPs. A
   [`AbstractMultiOutput`](@ref) spec ([`ResidualCopula`](@ref)`()`, [`ResidualPCA`](@ref)`()`)
   couples every output; rows (at least 2) couple those rows with `ResidualCopula()`;
   `rows => spec` couples those rows with `spec`. The other outputs use independent GPs.
@@ -120,7 +118,7 @@ function Propagator(;
         dt::Union{Int, AbstractVector{Int}} = 1,
         extend_phase::Union{Nothing, Bool} = nothing,
         predict::Union{Nothing, _Rows} = nothing,
-        correlate = space isa PhaseSpace ? ResidualCopula() : nothing,
+        correlate = ResidualCopula(),
         noise::AbstractNoiseModel = _DEFAULT_NOISE
 )
     return Propagator(

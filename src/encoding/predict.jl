@@ -148,9 +148,6 @@ function _predict!(Z::AbstractMatrix{T}, enc::Encoder{T}, Y::AbstractMatrix,
     # (3) reducer_delay
     apply_delay_reducer!(Z_delay, enc.reducer_delay, X, enc.d)
 
-    # (3b) std_delay (in-place; NoStage → no-op)
-    apply!(Z_delay, enc.std_delay, Z_delay)
-
     # (4) reducer_phase → caller's Z
     apply_phase_reducer!(Z, enc.reducer_phase, Z_delay, Z_gather)
 
@@ -244,9 +241,6 @@ function _predict_step!(z::AbstractVector{T}, enc::Encoder{T}, Y_window::Abstrac
 
     # (3) reducer_delay
     apply_delay_reducer_step!(cache.z_delay, enc.reducer_delay, cache.x, enc.d)
-
-    # (3b) std_delay (in-place; NoStage → no-op)
-    apply_step!(cache.z_delay, enc.std_delay, cache.z_delay)
 
     # (4) reducer_phase → caller's z
     apply_phase_reducer_step!(z, enc.reducer_phase, cache.z_delay, cache.z_gather)

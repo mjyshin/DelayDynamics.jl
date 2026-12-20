@@ -223,19 +223,19 @@ end
 ## Clock coordinates in phase space ##
 
 """
-    _clock_phase_rows(enc) -> Vector{Tuple{Int, UnitRange{Int}, UnitRange{Int}}}
+    _clock_phase_rows(enc) -> Vector{Tuple{Int, UnitRange{Int}}}
 
-For each Seasonal clock row `v` of `enc`, return `(v, delay_rows, phase_rows)`: its feature
-rows after the delay stage and in the phase output `z`.
+For each Seasonal clock row `v` of `enc`, return `(v, rows_phase)`: its feature rows in the
+phase output `z`.
 """
 function _clock_phase_rows(enc::Encoder)
     idxs = _idxs_seasonal(enc)
-    out = Tuple{Int, UnitRange{Int}, UnitRange{Int}}[]
+    out = Tuple{Int, UnitRange{Int}}[]
     isempty(idxs) && return out
     dr = enc.reducer_delay
     spans = _var_row_spans(dr.idxs_reduced_delay, dr.outdims, enc.d)
     for v in idxs
-        push!(out, (v, spans[v], _passthrough_rows(enc.reducer_phase, spans[v])))
+        push!(out, (v, _passthrough_rows(enc.reducer_phase, spans[v])))
     end
     return out
 end
@@ -253,7 +253,7 @@ function _passthrough_rows(pr::PhaseReducer, span::UnitRange{Int})
 end
 
 function _clock_phase_coords(enc::Encoder)
-    reduce(vcat, (collect(p) for (_, _, p) in _clock_phase_rows(enc)); init = Int[])
+    reduce(vcat, (collect(p) for (_, p) in _clock_phase_rows(enc)); init = Int[])
 end
 
 """
@@ -264,13 +264,10 @@ ambient rows; only clock rows are read) into `z`, through the encoder's own stag
 """
 function _clock_phase!(z::AbstractVector, enc::Encoder, t::AbstractVector)
     dr = enc.reducer_delay
-    for (v, rows_delay, rows_phase) in _clock_phase_rows(enc)
+    for (v, rows_phase) in _clock_phase_rows(enc)
         f = predict(dr.reducers[searchsortedfirst(dr.idxs_reduced_delay, v)], t[v:v])
-        f = _zscore_rows(enc.std_delay, f, rows_delay)
-        z[rows_phase] .= _zscore_rows(enc.std_phase, f, rows_phase)
+        z[rows_phase] .= (f .- enc.std_phase.mean[rows_phase]) ./
+                         enc.std_phase.scale[rows_phase]
     end
     return z
 end
-
-_zscore_rows(::NoStage, x, rows) = x
-_zscore_rows(s::ZScoreTransform, x, rows) = (x .- s.mean[rows]) ./ s.scale[rows]

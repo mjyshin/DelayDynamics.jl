@@ -105,7 +105,7 @@ const DD = DelayDynamics
         # reduce_phase: one reducer for every row skips the clock; a named group throws
         y3 = StateSpaceSet(hcat(x, x .^ 2, t))
         e6 = fit_emb(y3, 3; transform = 3 => sea, reduce_phase = PCAReducer())
-        @test DD._clock_phase_rows(e6.encoder) == [(3, 5:6, outdim(e6.encoder) .+ (-1:0))]
+        @test DD._clock_phase_rows(e6.encoder) == [(3, outdim(e6.encoder) .+ (-1:0))]
         @test predict(e6, y3) == e6.z
         @test_throws "cannot be pooled" fit_emb(y3, 3; transform = 3 => sea,
             reduce_phase = [1, 3])
@@ -177,14 +177,14 @@ const DD = DelayDynamics
     # Exact clock coordinates of z at clock values `ts`
     function clock_z(emb, ts)
         P = outdim(emb.encoder)
-        rows = only(DD._clock_phase_rows(emb.encoder))[3]
+        rows = only(DD._clock_phase_rows(emb.encoder))[2]
         reduce(hcat, (DD._clock_phase!(zeros(P), emb.encoder, [NaN, tc])[rows]
         for tc in ts))
     end
 
     @testset "phase models compute the clock" begin
         emb = fit_emb(y, 3; transform = 2 => sea)
-        rows = only(DD._clock_phase_rows(emb.encoder))[3]
+        rows = only(DD._clock_phase_rows(emb.encoder))[2]
         @test clock_z(emb, [160.0]) ≈ reshape(Vector(emb.z[end])[rows], :, 1)
         dec = fit_dec(emb, y; gp_kw...)
         y0 = y[(end - 9):end]

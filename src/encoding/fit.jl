@@ -761,10 +761,11 @@ The pipeline:
 2. `std_data` — z-score each input variable.
 3. Delay-embed row `i` into a `d[i]`-step window with lag `τ[i]`.
 4. `reduce_delay` — per-variable reduction across the delay window.
-5. `std_delay` (conditional) — z-score between the two reducers, only when
-   `reduce_delay` actually reduced something *and* `reduce_phase` follows.
-6. `reduce_phase` — reduction of pooled row groups to the final phase space.
-7. `std_phase` — z-score the final phase coordinates.
+5. `reduce_phase` — reduction of pooled row groups to the final phase space. It reads the
+   output of step 4 unscaled. After a PCA in step 4, distances are those of the delay
+   windows, so a row with more delays weighs more. UMAP and PaCMAP outputs have arbitrary
+   units, which set the weight of each row in a pooled group.
+6. `std_phase` — z-score the final phase coordinates.
 
 ## Delay arguments
 
@@ -885,12 +886,6 @@ function _fit_embedding(
 
     r0, Z_delay = _fit_delay_reducer(X, idxs_reduced_delay, d_vec, specs_delay, features)
 
-    # Standardize between the two reducers only when it earns its keep: a real delay
-    # reduction happened AND a phase reducer follows. Otherwise the mandatory std_phase
-    # below already standardizes this data.
-    s1, Z_delay = (r0 isa DelayReducer && !isnothing(specs_phase)) ?
-                  _fit_std(Z_delay) : (_NO, Z_delay)
-
     r1, Z_phase = if isnothing(specs_phase)
         (_NO, copy(Z_delay))
     else
@@ -899,10 +894,10 @@ function _fit_embedding(
         _fit_phase_reducer(Z_delay, specs_phase, idxs_reduced_phase, spans, dim_data)
     end
 
-    s2, Z_final = _fit_std(Z_phase)
+    s1, Z_final = _fit_std(Z_phase)
 
     dim_phase = size(Z_final, 1)
-    enc = Encoder{T}(d_vec, τ_vec, dim_data, dim_phase, a0, s0, r0, s1, r1, s2)
+    enc = Encoder{T}(d_vec, τ_vec, dim_data, dim_phase, a0, s0, r0, r1, s1)
 
     return enc, StateSpaceSet(Matrix{T}(transpose(Z_final)))
 end

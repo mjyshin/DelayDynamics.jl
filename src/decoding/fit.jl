@@ -110,7 +110,6 @@ function _encode_delay(enc::Encoder{T}, X::Matrix{T}) where {T}
     n = size(X, 2)
     Z_delay = Matrix{T}(undef, _n_z_delay(enc), n)
     apply_delay_reducer!(Z_delay, enc.reducer_delay, X, enc.d)
-    apply!(Z_delay, enc.std_delay, Z_delay)
     Z = Matrix{T}(undef, outdim(enc), n)
     gather = Matrix{T}(undef, _phase_gather_width(enc.reducer_phase), n)
     apply_phase_reducer!(Z, enc.reducer_phase, Z_delay, gather)

@@ -31,6 +31,17 @@
   with the exact linear map. Forecasts of such models change, as the decoder adds no noise. `save_predictive = true` throws for
   them, since the decoder then has no uncertainty of its own.
 
+### No standardization between the two reducers
+
+- `reduce_phase` now reads the output of `reduce_delay` unscaled. Before, each reduced
+  coordinate was first given unit variance, which gave the weak PCA components of a delay
+  window the same weight as the strong ones. This also ran for `reduce_delay = nothing` when
+  the data had a `Seasonal` row. Models with both reducers, or with `reduce_phase` and a
+  `Seasonal` row, change; all others are the same. With both reducers, a row with more delays
+  now weighs more in the pooled group, the units of UMAP and PaCMAP outputs set their weight
+  there, and a `NadarayaWatson` `bandwidth` given to `reduce_phase` is a distance in those
+  units. `Encoder` has no `std_delay` field any more.
+
 ### Propagators couple their outputs
 
 - The default `correlate` of `Propagator` is `ResidualCopula()`, not `nothing`. In phase space

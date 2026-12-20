@@ -53,24 +53,41 @@ include("../helpers.jl")
         @test z ≈ Vector(Z[end]) atol = 1.0e-10
     end
 
-    @testset "conditional std_delay stage" begin
-        # Fit only when a delay reducer applied AND a phase reducer follows.
-        emb_both = fit_emb(StateSpaceSet(y), 3, 1;
-            reduce_delay = PCAReducer(), reduce_phase = PCAReducer(pratio = 0.95))
-        @test emb_both.encoder.std_delay isa StatsBase.ZScoreTransform
-        # fit/predict symmetry must hold with the extra stage
-        Zb = predict(emb_both.encoder, StateSpaceSet(y))
-        @test maximum(abs.(Matrix(Zb) .- Matrix(emb_both.z))) < 1.0e-10
+    @testset "nothing rescales the delay stage before the phase stage" begin
+        # Largest gap between phase coordinates (unit variance), with the signs matched
+        function gap(a, b)
+            A, B = Matrix(a.z), Matrix(b.z)
+            @assert size(A) == size(B)
+            return maximum(abs, A .- B .* sign.(sum(A .* B; dims = 1)))
+        end
+        pca(k) = PCAReducer(n_components = k)
+        x = cumsum(randn(Xoshiro(1), 200))
 
-        # No phase reducer → std_phase already covers it → std_delay is NoStage.
-        emb_nophase = fit_emb(StateSpaceSet(y), 3, 1;
-            reduce_delay = PCAReducer(), reduce_phase = nothing)
-        @test emb_nophase.encoder.std_delay isa DelayDynamics.NoStage
+        # One variable and a clock: either stage reduces the same block, and a second
+        # reduction to the same size changes nothing
+        ys = StateSpaceSet(hcat(x, 1.0:200))
+        t = 2 => Seasonal(52)
+        for k in (2, 3)
+            delay = fit_emb(ys, 6, 1; transform = t, reduce_delay = pca(k))
+            phase = fit_emb(ys, 6, 1;
+                transform = t, reduce_delay = nothing, reduce_phase = pca(k))
+            both = fit_emb(ys, 6, 1;
+                transform = t, reduce_delay = pca(k), reduce_phase = pca(k))
+            @test gap(delay, phase) < 1.0e-8
+            @test gap(delay, both) < 1.0e-8
+            Zb = predict(both.encoder, ys)
+            @test Matrix(Zb) ≈ Matrix(both.z)
+            @test predict_step(both.encoder, Matrix(Matrix(ys)')) ≈ Vector(both.z[end])
+        end
 
-        # No delay reducer → nothing to standardize between stages → NoStage.
-        emb_nodelay = fit_emb(StateSpaceSet(y), 3, 1;
-            reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.95))
-        @test emb_nodelay.encoder.std_delay isa DelayDynamics.NoStage
+        # Two variables: a delay PCA that keeps every component is a rotation, so pooling
+        # after it equals pooling the delay windows themselves
+        y2 = StateSpaceSet(hcat(x, 5 .* sin.((1:200) ./ 8) .+ randn(Xoshiro(2), 200)))
+        for m in (2, 4)
+            pooled = fit_emb(y2, 6, 1; reduce_delay = nothing, reduce_phase = pca(m))
+            both = fit_emb(y2, 6, 1; reduce_delay = pca(6), reduce_phase = pca(m))
+            @test gap(pooled, both) < 1.0e-8
+        end
     end
 end
 

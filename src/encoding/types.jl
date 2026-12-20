@@ -96,7 +96,7 @@ _reducer_outdim(model) = size(model, 2)    # PCA, DiffusionMapModel, ManifoldApp
 ## Encoder ##
 
 """
-    Encoder{T, A0, R0, S1, R1}
+    Encoder{T, A0, R0, R1}
 
 A typed pipeline of encoding stages, from `dim_data`-dimensional raw data to
 a phase-space representation:
@@ -110,7 +110,6 @@ absent, so `predict!` specializes to the exact pipeline at compile time.
 - `T`: element type (e.g. `Float32`, `Float64`)
 - `A0`: per-variable data transform ([`RowTransform`](@ref) or `NoStage`)
 - `R0`: per-variable reducer (`DelayReducer{T,R}` or `NoStage`)
-- `S1`: z-score between the two reducers (`ZScoreTransform` or `NoStage`)
 - `R1`: phase reducer (`PhaseReducer{T,R}` or `NoStage`)
 
 # Fields
@@ -118,11 +117,9 @@ absent, so `predict!` specializes to the exact pipeline at compile time.
   (`τ[i] = 1` there)
 - `dim_data`: ambient input dimension (rows of `Y`)
 - `dim_phase`: cached output dimension of `predict`
-- `transform`, `std_data`, `reducer_delay`, `std_delay`, `reducer_phase`,
-  `std_phase`: the stages. `std_delay` is fit only when a `reducer_delay` ran
-  *and* a `reducer_phase` follows.
+- `transform`, `std_data`, `reducer_delay`, `reducer_phase`, `std_phase`: the stages
 """
-struct Encoder{T <: AbstractFloat, A0, R0, S1, R1}
+struct Encoder{T <: AbstractFloat, A0, R0, R1}
     d::Vector{Int}
     τ::Vector{Int}
     dim_data::Int
@@ -131,7 +128,6 @@ struct Encoder{T <: AbstractFloat, A0, R0, S1, R1}
     transform::A0
     std_data::ZScoreTransform{T, Vector{T}}
     reducer_delay::R0
-    std_delay::S1
     reducer_phase::R1
     std_phase::ZScoreTransform{T, Vector{T}}
 
@@ -143,10 +139,9 @@ struct Encoder{T <: AbstractFloat, A0, R0, S1, R1}
             transform::A0,
             std_data::ZScoreTransform{T, Vector{T}},
             reducer_delay::R0,
-            std_delay::S1,
             reducer_phase::R1,
             std_phase::ZScoreTransform{T, Vector{T}}
-    ) where {T <: AbstractFloat, A0, R0, S1, R1}
+    ) where {T <: AbstractFloat, A0, R0, R1}
         dim_data > 0 || throw(ArgumentError("dim_data must be positive, got $dim_data"))
         dim_phase > 0 || throw(ArgumentError("dim_phase must be positive, got $dim_phase"))
         length(d) == dim_data || throw(DimensionMismatch(
@@ -156,9 +151,9 @@ struct Encoder{T <: AbstractFloat, A0, R0, S1, R1}
         all(>(0), d) || throw(ArgumentError("every entry of d must be positive, got $d"))
         all(>(0), τ) || throw(ArgumentError("every entry of τ must be positive, got $τ"))
 
-        return new{T, A0, R0, S1, R1}(
+        return new{T, A0, R0, R1}(
             d, τ, dim_data, dim_phase,
-            transform, std_data, reducer_delay, std_delay, reducer_phase, std_phase
+            transform, std_data, reducer_delay, reducer_phase, std_phase
         )
     end
 end

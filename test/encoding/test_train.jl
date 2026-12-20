@@ -102,6 +102,10 @@ end
         @test p.dt == [1, 2]    # sorted and unique
         @test p.correlate == ResidualCopula()
         @test Propagator().extend_phase === nothing
+        # Phase coordinates are coupled by default, data rows are not
+        @test Propagator().correlate === nothing
+        @test Propagator(; space = PhaseSpace()).correlate == ResidualCopula()
+        @test Propagator(; space = PhaseSpace(), correlate = nothing).correlate === nothing
         d = Decoder(; predict = 1, gp...)
         @test d isa Decoder{Nothing}
         @test d.predictor === nothing && d.predict == 1 && d.noise.options.iterations == 5

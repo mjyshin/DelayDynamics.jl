@@ -401,7 +401,8 @@ end
         @test isempty(dyn_p.decoder.predictor.idxs_correlated)
         @test P ≥ 2
         @test dyn_p.propagator.core.predictor.idxs_correlated == collect(1:P)
-        dyn_c = fit_map(y, 3, 1; space = PhaseSpace(), kw..., propagator = po(),
+        dyn_c = fit_map(y, 3, 1; space = PhaseSpace(), kw...,
+            propagator = po(; correlate = nothing),
             decoder = (; correlate = ResidualCopula(), gp...))
         @test dyn_c.decoder.predictor.idxs_correlated == [1, 2]
         @test isempty(dyn_c.propagator.core.predictor.idxs_correlated)

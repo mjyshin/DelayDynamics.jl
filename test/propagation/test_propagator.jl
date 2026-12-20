@@ -318,8 +318,8 @@ include("../helpers.jl")
     end
 
     @testset "phase DeltaMode Propagator — pure indep" begin
-        pp = fit_prop(
-            z_sss; mode = DeltaMode(), dt, noise = hom(iterations = 5))
+        pp = fit_prop(z_sss; mode = DeltaMode(), dt, correlate = nothing,
+            noise = hom(iterations = 5))
         @test pp.core isa ModePropagator{<:Any, DeltaMode, DelayDynamics.PhaseOutput}
         @test pp isa AbstractPropagator
         @test isempty(pp.core.predictor.idxs_correlated)

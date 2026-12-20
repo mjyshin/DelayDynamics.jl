@@ -185,3 +185,20 @@ end
     @test_throws "cannot give some rows their own noise spec" fit_prop(
         z, y; kw..., correlate = [1, 2] => Independent(; noise = hom()))
 end
+
+@testset "coupled phase draws keep the width of the data forecast" begin
+    # A random walk: the one-step sd of `y` is 1. Independent draws of the three phase
+    # coordinates of the window narrow it by sqrt(Σ vₖ⁴), vₖ the newest lag's PCA loadings.
+    y = StateSpaceSet(cumsum(randn(Xoshiro(4), 300)))
+    emb = Embedding(3; reduce_delay = PCAReducer(n_components = 3))
+    noise = hom()
+    function width(; kw...)
+        rule = train(
+            DelayMap(emb, Propagator(; space = PhaseSpace(), mode = DeltaMode(), noise, kw...)), y)
+        return std(Array(rollout(rule, y, 1; trajectories = 4096, rng = Xoshiro(1)); var = :y)[1, 2, :])
+    end
+    data = train(DelayMap(emb, Propagator(; mode = DeltaMode(), noise)), y)
+    σ = std(Array(rollout(data, y, 1; trajectories = 4096, rng = Xoshiro(1)); var = :y)[1, 2, :])
+    @test 0.85 < width() / σ < 1.15
+    @test width(; correlate = nothing) / σ < 0.8
+end

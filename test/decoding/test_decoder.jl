@@ -98,3 +98,137 @@ include("../helpers.jl")
             z, Yt; predict = 5, noise = hom(iterations = 5))
     end
 end
+
+@testset "exact decoder" begin
+    gp = (; noise = hom(iterations = 5))
+    exact(dec) = dec.predictor isa DelayDynamics.ExactPredictor
+    n = 150
+    Y = cumsum(randn(Xoshiro(3), n, 2); dims = 1) .* [1 30] .+ [5 -200]
+    y = StateSpaceSet(Y)
+    newest(y, emb) = Matrix(y)[(end - length(emb.z) + 1):end, :]
+
+    @testset "it returns the newest value: $name" for (name, emb) in [
+        "no reduction" => Embedding(4; reduce_delay = nothing),
+        "lags and unequal d" => Embedding([4, 2]; τ = [2, 3], reduce_delay = nothing),
+        "no delay" => Embedding(1),
+        "all components, per row" =>
+            Embedding(4; reduce_delay = PCAReducer(n_components = 4)),
+        "all components, pooled" => Embedding(
+            3; reduce_delay = nothing, reduce_phase = PCAReducer(n_components = 6)),
+        "both reducers" => Embedding(3; reduce_delay = PCAReducer(n_components = 3),
+            reduce_phase = PCAReducer(n_components = 6)),
+        "one row passes through" => Embedding(
+            3; reduce_delay = 1 => PCAReducer(n_components = 3))]
+        for T in (Float64, Float32)
+            yT = StateSpaceSet(T.(Y))
+            e = train(emb, yT)
+            dec = @test_logs min_level=Base.CoreLogging.Info train(Decoder(), e, yT)
+            @test exact(dec) && eltype(dec) === T && size(dec) == (outdim(e.encoder), 2)
+            fd = dec(e.z)
+            @test Matrix(mean(fd))≈newest(yT, e) rtol=(T === Float64 ? 1e-9 : 1e-3)
+            @test rand(Xoshiro(1), fd) == mean(fd)
+            @test all(iszero, Matrix(var(fd))) && all(iszero, Matrix(std(fd)))
+            @test mean_and_var(fd) == (mean(fd), var(fd)) == mean_and_std(fd)
+            # A new window, not a training one
+            y_new = StateSpaceSet(T.(Y .+ 3 .* randn(Xoshiro(5), n, 2)))
+            @test Matrix(mean(dec(predict(e, y_new))))≈newest(y_new, e) rtol=1e-3
+        end
+    end
+
+    @testset "near-collinear lags, both reducers" begin
+        tt = range(0, 12; length = 300)
+        smooth = hcat(sin.(tt), cos.(0.7 .* tt))
+        noise = randn(Xoshiro(8), 300, 2)
+        spec = Embedding(6; reduce_delay = PCAReducer(n_components = 6),
+            reduce_phase = PCAReducer(n_components = 12))
+        for (T, σ, rtol) in ((Float64, 1e-3, 1e-7), (Float32, 1e-2, 1e-2))
+            ys = StateSpaceSet(T.(smooth .+ σ .* noise))
+            e = train(spec, ys)
+            dec = train(Decoder(), e, ys)
+            @test exact(dec)
+            @test Matrix(mean(dec(e.z)))≈newest(ys, e) rtol=rtol
+            # An error in `z` (unit variance) is not amplified
+            A = dec.predictor.A ./ vec(std(Matrix(ys); dims = 1))
+            @test maximum(sum(abs2, A; dims = 2)) < 4
+        end
+        # Below Float32's rank the PCA drops a component, so the decoder is a GP
+        ys = StateSpaceSet(Float32.(smooth .+ 1e-3 .* noise))
+        e = train(spec, ys)
+        @test outdim(e.encoder) < 12
+        @test !exact(train(Decoder(; gp...), e, ys))
+    end
+
+    @testset "a GP where the newest value is lost" begin
+        for emb in (Embedding(4; reduce_delay = PCAReducer(n_components = 3)),
+        # row 1 is kept, row 2 is not
+            Embedding(4; reduce_delay = 2 => PCAReducer(n_components = 2)),
+            Embedding(3; reduce_delay = nothing, reduce_phase = PCAReducer(n_components = 5)),
+            Embedding(4; reduce_delay = DiffusionMapReducer(n_components = 4)))
+            e = train(emb, y)
+            @test !exact(train(Decoder(; gp...), e, y))
+        end
+        # Only the decoded rows count
+        e = train(Embedding(4; reduce_delay = 2 => PCAReducer(n_components = 2)), y)
+        dec = train(Decoder(; predict = 1), e, y)
+        @test exact(dec) && idxs_predicted(dec) == [1]
+        @test Matrix(mean(dec(e.z))) ≈ newest(y, e)[:, 1:1]
+        @test !exact(train(Decoder(; predict = 2, gp...), e, y))
+    end
+
+    @testset "transform and Seasonal clock" begin
+        yc = StateSpaceSet(hcat(exp.(Y[:, 1] ./ 10), 1:n))
+        for rd in (nothing, PCAReducer(n_components = 3))
+            e = train(Embedding(3; transform = [1 => log, 2 => Seasonal(20)], reduce_delay = rd), yc)
+            dec = train(Decoder(), e, yc)
+            @test exact(dec) && idxs_predicted(dec) == [1]
+            u = DelayDynamics._forward(e.encoder.transform, permutedims(Matrix(yc)))[1, :]
+            @test Matrix(mean(dec(e.z)))[:, 1] ≈ u[(end - length(e.z) + 1):end]
+        end
+    end
+
+    @testset "clock with reduce_phase" begin
+        yc = StateSpaceSet(hcat(Y[:, 1], 1:n, Y[:, 2]))    # the clock between the data rows
+        e = train(
+            Embedding(3; transform = 2 => Seasonal(20), reduce_delay = nothing,
+                reduce_phase = PCAReducer(n_components = 6)), yc)
+        dec = train(Decoder(), e, yc)
+        @test exact(dec) && idxs_predicted(dec) == [1, 3]
+        @test all(iszero, dec.predictor.A[:, DelayDynamics._clock_phase_coords(e.encoder)])
+        @test Matrix(mean(dec(e.z))) ≈ newest(yc, e)[:, [1, 3]]
+    end
+
+    @testset "settings" begin
+        e = train(Embedding(3; reduce_delay = nothing), y)
+        for dec in (Decoder(; gp...), Decoder(; correlate = ResidualCopula()))
+            t = @test_logs (:info, r"its `noise` and `correlate` are not used") train(dec, e, y)
+            @test exact(t) && t.noise === dec.noise && t.correlate == dec.correlate
+            @test exact(train(t, e, y))
+        end
+        @test_throws "not among the decoder rows" train(Decoder(; correlate = [1, 9]), e, y)
+        @test_throws "predict must be a subset" train(Decoder(; predict = 5), e, y)
+    end
+
+    @testset "in a DelayMap" begin
+        p = Propagator(; space = PhaseSpace(), gp...)
+        rule = DelayMap(Embedding(3; reduce_delay = nothing), p)
+        @test rule.decoder isa Decoder{Nothing}
+        t = train(rule, y)
+        @test exact(t.decoder)
+        sol = rollout(t, y, 4; trajectories = 8, rng = Xoshiro(1))
+        A = Array(sol; var = :y)
+        @test all(isfinite, A) && all(std(A[:, 2, :]; dims = 2) .> 0)
+        # The decoded value re-encodes to the newest entry of the phase point
+        z = Array(sol; var = :z)
+        s = t.embedding.encoder
+        for v in 1:2
+            @test A[v, 2:end, :] ≈
+                  (z[3v, 2:end, :] .* s.std_phase.scale[3v] .+
+                   s.std_phase.mean[3v]) .* s.std_data.scale[v] .+ s.std_data.mean[v]
+        end
+        @test_throws "needs a GP decoder" rollout(
+            t, y, 4; trajectories = 8, save_predictive = true)
+        # Unfiltered: `y` is read off the proposed phase point
+        ds = DiscreteProblem(t, nothing, 3; z0 = t.embedding.z[end], filter_phase = false)
+        @test all(isfinite, Array(solve(EnsembleProblem(ds); trajectories = 4); var = :y))
+    end
+end

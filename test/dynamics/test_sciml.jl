@@ -193,7 +193,7 @@ end
         noise = hom(iterations = 5))
     @test DelayMap(emb, plain_prop).decoder === nothing
     phase_prop = fit_prop(emb; mode = DeltaMode(), noise = hom(iterations = 5))
-    @test_throws "needs a decoder" DelayMap(emb, phase_prop)
+    @test_throws "needs a trained decoder" DelayMap(emb, phase_prop)
     emb_wide = fit_emb(y, 4; reduce_delay = nothing)
     @test_throws DimensionMismatch DelayMap(emb_wide, plain_prop)
 end

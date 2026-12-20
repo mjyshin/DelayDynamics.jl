@@ -23,6 +23,14 @@
 - Until DelayDynamics uses ScoringRules, loading both makes these names ambiguous: call
   `ScoringRules.wis` or `DelayDynamics.wis` by its full name.
 
+### The decoder is optional, and exact where it can be
+
+- `DelayMap(emb, Propagator(; space = PhaseSpace()))` uses `Decoder()`. Before, it threw.
+- `train(Decoder(), emb, y)` fits no GP when the phase point keeps the newest value of every
+  decoded row (for example with no reduction, or PCA that keeps every component): it decodes
+  with the exact linear map. Forecasts of such models change, as the decoder adds no noise. `save_predictive = true` throws for
+  them, since the decoder then has no uncertainty of its own.
+
 ### Describe, then train
 
 - `Embedding(d; τ, transform, bound, reduce_delay, reduce_phase)`,

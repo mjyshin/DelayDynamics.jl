@@ -772,7 +772,14 @@ function _predictive_layout(dyn::_DataMap)
     prop = dyn.propagator.core
     return idxs_predicted(prop), _n_components(prop, _aggregator(dyn))
 end
-_predictive_layout(dyn::_PhaseMap) = (idxs_predicted(dyn.decoder), 1)
+function _predictive_layout(dyn::_PhaseMap)
+    dyn.decoder isa Decoder && dyn.decoder.predictor isa ExactPredictor &&
+        throw(ArgumentError(
+            "save_predictive = true needs a GP decoder: this one is exact, so its predictive " *
+            "has no width, and all the spread is in the trajectories; use " *
+            "save_predictive = false"))
+    return idxs_predicted(dyn.decoder), 1
+end
 
 function _enable_predictive!(sys::_DelayEnsemble)
     rows, C = _predictive_layout(sys.f)

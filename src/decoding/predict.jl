@@ -74,6 +74,22 @@ function _dec_assemble_ms(fd)
     end
 end
 
+# An exact predictor: the mean is the value, and a draw uses no random numbers
+const _ExactFiniteDecoder{T, P, D} = FiniteDecoder{
+    T, P, D, <:Decoder{T, P, D, <:ExactPredictor}}
+
+function _dec_assemble_mean(fd::_ExactFiniteDecoder)
+    pr = fd.decoder.predictor
+    return pr.A * fd.Z .+ pr.b
+end
+function _dec_assemble_var(fd::_ExactFiniteDecoder{T}) where {T}
+    zeros(T, outdim(fd), size(fd.Z, 2))
+end
+_dec_assemble_std(fd::_ExactFiniteDecoder) = _dec_assemble_var(fd)
+_dec_assemble_rand(rng, fd::_ExactFiniteDecoder) = _dec_assemble_mean(fd)
+_dec_assemble_mv(fd::_ExactFiniteDecoder) = (_dec_assemble_mean(fd), _dec_assemble_var(fd))
+_dec_assemble_ms(fd::_ExactFiniteDecoder) = _dec_assemble_mv(fd)
+
 function Statistics.mean(fd::_PlainFiniteDecoder{T}; idxs = idxs_predicted(fd.decoder)) where {T}
     _dec_sss(_dec_assemble_mean(fd), _dec_pos(fd, idxs))
 end

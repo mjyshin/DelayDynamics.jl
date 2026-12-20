@@ -2,11 +2,12 @@
 
 """
     DelayMap{F, E, P, D}
-    DelayMap(embedding, propagator)            # data space
+    DelayMap(embedding, propagator)            # data space, or phase space with `Decoder()`
     DelayMap(embedding, propagator, decoder)   # phase space
 
 A forecast model: an [`Embedding`](@ref), a [`Propagator`](@ref), and, in phase space, a
-[`Decoder`](@ref) (`decoder` is `nothing` in data space). Build it from descriptions and
+[`Decoder`](@ref) (`decoder` is `nothing` in data space). A description with a
+`PhaseSpace()` propagator and no decoder gets `Decoder()`. Build it from descriptions and
 train it in one call, `train(DelayMap(Embedding(d), Propagator(; …)), y)`, or from parts
 trained on one embedding. All parts are descriptions, or all are trained.
 
@@ -44,9 +45,10 @@ struct DelayMap{
 end
 
 function DelayMap(embedding::Embedding, propagator::AbstractPropagator)
-    DelayMap(
-        embedding, propagator, nothing)
+    DelayMap(embedding, propagator, _default_decoder(propagator))
 end
+_default_decoder(::AbstractPropagator) = nothing
+_default_decoder(p::Propagator{Nothing}) = p.space isa PhaseSpace ? Decoder() : nothing
 # Reached when the parts' element types differ: descriptions mixed with trained parts, or
 # mixed precision
 function DelayMap(embedding::Embedding, propagator::AbstractPropagator,
@@ -125,7 +127,8 @@ Base.size(dyn::DelayMap, i::Int) = size(dyn)[i]
 function _check_parts(embedding::Embedding, propagator, ::Nothing)
     _check_trained(embedding, "DelayMap")
     _output(propagator) isa DataOutput || throw(ArgumentError(
-        "a phase propagator needs a decoder: use DelayMap(embedding, propagator, decoder)"))
+        "a trained phase propagator needs a trained decoder: use " *
+        "DelayMap(embedding, propagator, train(Decoder(), embedding, y))"))
     all(idxs_predicted(propagator) .≤ indim(embedding.encoder)) || throw(ArgumentError(
         "the propagator's rows $(idxs_predicted(propagator)) exceed " *
         "indim(embedding.encoder) = $(indim(embedding.encoder))"))
@@ -177,10 +180,4 @@ function _check_part_values(emb::Embedding, prop::Propagator, dec::AbstractDecod
     _parse_correlate(coords, prop.correlate, "phase propagator coordinates")
     _parse_correlate(_predict_rows(emb, dec.predict), dec.correlate, "decoder rows")
     return nothing
-end
-
-function _predict_rows(emb::Embedding, predict)
-    enc = emb.encoder
-    rows = _rows_without_seasonal(predict, _idxs_seasonal(enc), indim(enc), "predict")
-    return _parse_idxs(rows, collect(1:indim(enc)), "predict", "the rows of y")
 end

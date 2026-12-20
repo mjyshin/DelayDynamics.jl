@@ -185,7 +185,8 @@ end
         @test eltype(r) === Nothing && r.decoder === nothing
         @test_throws "DynamicalSystem needs a trained DelayMap: use train(rule, y) first" DynamicalSystem(r, y)
         @test_throws "DiscreteProblem needs a trained DelayMap" DiscreteProblem(r, y, 3)
-        @test_throws "needs a decoder" DelayMap(e, Propagator(; space = PhaseSpace()))
+        @test DelayMap(e, Propagator(; space = PhaseSpace())).decoder isa Decoder{Nothing}
+        @test_throws "needs a decoder" DelayMap(e, Propagator(; space = PhaseSpace()), nothing)
         @test_throws "takes no decoder" DelayMap(e, Propagator(), Decoder())
         # train(DelayMap) is train of each part on the trained embedding
         rt = train(r, y)

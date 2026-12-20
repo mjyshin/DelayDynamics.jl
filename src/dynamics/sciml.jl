@@ -368,7 +368,8 @@ from `rng`. Raw-bit draws, and draws past the point, come from the trajectory's 
 
 `save_predictive = true` saves each trajectory's one-step predictive at each saved time
 after the start: the Normals that it draws its forecast rows of `y` from (the `Mixture`
-candidates, one aggregate Normal, or the decoder's Normal in phase space). `quantile`,
+candidates, one aggregate Normal, or the decoder's Normal in phase space; an exact
+[`Decoder`](@ref) has none, and throws). `quantile`,
 `median`, `wis` and `plot` then take the bands of `y` from the mixture of these over
 trajectories (conditional Monte Carlo) instead of from the drawn values. It needs fewer
 trajectories for a given accuracy, and is exact at the first step when all trajectories

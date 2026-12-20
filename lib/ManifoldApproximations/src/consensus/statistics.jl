@@ -41,6 +41,7 @@ function _geometric_median(Xs::AbstractVector{<:AbstractArray{T, N}};
         init::AbstractArray{T, N} = mean(Xs), maxiter::Int = 200,
         tol::Real = 1.0e-9) where {T <: Real, N}
     isempty(Xs) && throw(ArgumentError("Xs must be non-empty"))
+    length(Xs) == 2 && return Array{T, N}(mean(Xs))    # every point between two is a median
     M = Array{T, N}(init)    # concrete, so the loop variable infers
     for _ in 1:maxiter
         ws = [one(T) / max(sqrt(sum(abs2, X .- M)), eps(T)) for X in Xs]

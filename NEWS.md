@@ -42,6 +42,13 @@
   there, and a `NadarayaWatson` `bandwidth` given to `reduce_phase` is a distance in those
   units. `Encoder` has no `std_delay` field any more.
 
+### A consensus of two embeddings is symmetric
+
+- `procrustes` and `Consensus` of exactly two embeddings use the joint method for three or
+  more. Before, the second was fitted to the first, so the result took the size of the first
+  and changed with their order, and it shrank more when the two disagreed. A member that is a
+  single point now throws a `DomainError`, as for three or more.
+
 ### Propagators couple their outputs
 
 - The default `correlate` of `Propagator` is `ResidualCopula()`, not `nothing`. In phase space

@@ -29,29 +29,6 @@ function align(X_src::AbstractMatrix{T}, X_tgt::AbstractMatrix{T}) where {T <: R
 end
 
 """
-    _rotation_and_scale(X_src, X_tgt) -> (R, s)
-
-Classical two-configuration orthogonal Procrustes solution *with scale*: the orthogonal
-`R` and scalar `s ≥ 0` minimising `‖X_tgt - s·R·X_src‖_F` (Schönemann & Carroll 1970;
-Gower 1975 eq. 13). Both `X_src` and `X_tgt` must already be centered.
-
-`R` is the unconstrained solution (reflection permitted, see `align`). `s` is the
-sum of the singular values of `X_tgt·X_src'`, normalised by ‖X_src‖_F² (a standard
-regression-through-the-origin scale, Gower 1975 eq. 12/(7.7)). This is the piece the
-naïve rotation-only fit is missing: fitting *only* a rotation between two independently
-unit-normalised configurations is provably (Cauchy–Schwarz) never better, and generically
-strictly worse, than additionally allowing this scalar correction — see the derivation
-in `test_procrustes.jl`'s docstring-adjacent comments.
-"""
-function _rotation_and_scale(X_src::AbstractMatrix{T}, X_tgt::AbstractMatrix{T}) where {T <:
-                                                                                        Real}
-    F = svd(X_tgt * X_src')
-    R = F.U * F.V'
-    s = sum(F.S) / sum(abs2, X_src)
-    return R, s
-end
-
-"""
     _ten_berge_scale(A) -> Union{Vector, Nothing}
 
 Closed-form joint scaling step for ≥2 already-rotated configurations `A` (Ten Berge 1977;
@@ -103,12 +80,10 @@ each embedding onto the running consensus (reflection permitted, see `align`),
 rescaling all embeddings simultaneously via the exact `_ten_berge_scale` closed
 form, and recomputing the consensus, to convergence.
 
-For exactly two embeddings this constrained joint estimate coincides with the classical
-(unconstrained, one-fixed) two-set Procrustes fit (Gower 1975 p. 44: "with two groups...
-the iterative form of computation... is unnecessary"), so `length(X) == 2` is solved
-directly via `_rotation_and_scale` — no iteration, and bit-for-bit agreement with
-scipy's `scipy.spatial.procrustes` and MATLAB's `procrustes` (verified in
-`test_procrustes.jl`). `length(X) >= 3` uses the iterative scheme above.
+The result does not depend on the order of the embeddings; with exactly two, only its
+orientation does. Two embeddings get equal size, and their consensus is the midpoint. This
+differs from the classical two-set fit of scipy's and MATLAB's `procrustes`, which holds one
+embedding fixed as the target.
 
 - `statistic = GeometricMedian()` (default, recommended): the running/final consensus is the
   Frobenius geometric median of the aligned embeddings. Robust to a single fit that is a
@@ -152,30 +127,13 @@ function procrustes(
         return X[1], zeros(T, n)
     end
 
-    if L == 2
-        # Exact classical solution (Gower 1975 p. 44) — no iteration needed for m=2.
-        R, s = _rotation_and_scale(Xc[2], Xc[1])
-        A2 = (s .* R) * Xc[2]
-        Y = (Xc[1] .+ A2) ./ 2
-        Y_consensus = Y .+ mean(μ)
-        stability = Vector{T}(undef, n)
-        @inbounds for j in 1:n
-            r1 = zero(T)
-            r2 = zero(T)
-            for i in 1:d
-                r1 += (Xc[1][i, j] - Y[i, j])^2
-                r2 += (A2[i, j] - Y[i, j])^2
-            end
-            stability[j] = sqrt((r1 + r2) / 2)
-        end
-        return Y_consensus, stability
-    end
-
-    # L ≥ 3: iterative GPA, globally scaled so Σ tr(XᵢXᵢ') = L (Gower)
+    # Globally scaled so Σ tr(XᵢXᵢ') = L (Gower)
     λ = sqrt(L / ss)
     Xλ = [λ .* x for x in Xc]
 
-    Y = _consensus(statistic, Xλ)
+    # The mean of two unaligned embeddings loses the directions in which they are mirrored,
+    # and the iteration can stay there. From one of them, the first pass is already optimal.
+    Y = L == 2 ? Xλ[1] : _consensus(statistic, Xλ)
     A = Xλ
     converged = false
     warned_fallback = false

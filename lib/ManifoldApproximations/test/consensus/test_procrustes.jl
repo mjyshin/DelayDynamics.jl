@@ -1,7 +1,6 @@
 using ManifoldApproximations
 using ManifoldApproximations: fit, predict
-using ManifoldApproximations: align, procrustes, _rotation_and_scale,
-                              _ten_berge_scale,
+using ManifoldApproximations: align, procrustes, _ten_berge_scale,
                               GeometricMedian, ArithmeticMean
 using LinearAlgebra
 using Random
@@ -96,15 +95,20 @@ const _OCTAVE_Z_2 = permutedims([2.641520187702214 -3.307953261803222
                                  3.582739562740604 -2.646979331519395
                                  2.149227346823223 -3.52378267034601])
 
+# The classical two-set fit of scipy and MATLAB from `align`: rotation and scale of the
+# centered `X` onto the centered, fixed `Y`
+function _classical_fit(X, Y)
+    A = align(X, Y)
+    return (dot(A, Y) / sum(abs2, X)) .* A
+end
+
 @testset "ManifoldApproximations Procrustes: MATLAB/scipy parity" begin
-    @testset "proper rotation: _rotation_and_scale matches scipy and Octave `procrustes`" begin
+    @testset "proper rotation: align matches scipy and Octave `procrustes`" begin
         X1c = _X1 .- mean(_X1, dims = 2)
         X2c = _X2 .- mean(_X2, dims = 2)
-        R, s = _rotation_and_scale(X2c, X1c)
+        @test sign(det(align(X2c, X1c) / X2c)) == 1    # a proper rotation is 1, a reflection -1
 
-        @test det(R)≈1 atol=1e-8   # this fixture's ground truth has no reflection
-
-        Z = (s .* R) * X2c .+ mean(_X1, dims = 2)
+        Z = _classical_fit(X2c, X1c) .+ mean(_X1, dims = 2)
         @test Z≈_OCTAVE_Z_1 atol=1e-8
 
         X1n = X1c ./ norm(X1c)
@@ -120,14 +124,12 @@ const _OCTAVE_Z_2 = permutedims([2.641520187702214 -3.307953261803222
         @test disparity_no_scale > disparity
     end
 
-    @testset "genuine reflection: _rotation_and_scale matches scipy and Octave `procrustes`" begin
+    @testset "genuine reflection: align matches scipy and Octave `procrustes`" begin
         X1c = _X1B .- mean(_X1B, dims = 2)
         X2c = _X2B .- mean(_X2B, dims = 2)
-        R, s = _rotation_and_scale(X2c, X1c)
+        @test sign(det(align(X2c, X1c) / X2c)) == -1    # a proper rotation is 1, a reflection -1
 
-        @test det(R)≈-1 atol=1e-8   # this fixture's ground truth is a genuine reflection
-
-        Z = (s .* R) * X2c .+ mean(_X1B, dims = 2)
+        Z = _classical_fit(X2c, X1c) .+ mean(_X1B, dims = 2)
         @test Z≈_OCTAVE_Z_2 atol=1e-8
 
         X1n = X1c ./ norm(X1c)
@@ -136,25 +138,29 @@ const _OCTAVE_Z_2 = permutedims([2.641520187702214 -3.307953261803222
         @test disparity≈_SCIPY_DISPARITY_2 rtol=1e-6
     end
 
-    @testset "procrustes() on L=2 uses the exact classical solution" begin
-        # For exactly two configurations, `procrustes` must reduce to the same closed form
-        # validated above (Gower 1975 p. 44), not the general iterative scheme.
-        consensus, stability = procrustes([_X1, _X2])
-        @test size(consensus) == size(_X1)
-        @test length(stability) == size(_X1, 2)
-        @test all(>=(0), stability)
-        @test all(isfinite, stability)
+    @testset "procrustes() of two embeddings treats them alike" begin
+        for statistic in (GeometricMedian(), ArithmeticMean())
+            Y12, s12 = procrustes([_X1, _X2]; statistic)
+            Y21, s21 = procrustes([_X2, _X1]; statistic)
+            c12, c21 = Y12 .- mean(Y12; dims = 2), Y21 .- mean(Y21; dims = 2)
+            @test align(c21, c12)≈c12 rtol=1e-8    # the same layout up to orientation
+            @test s12≈s21 rtol=1e-8
+            # The midpoint of the two aligned embeddings, at the same size
+            X1c, X2c = _X1 .- mean(_X1; dims = 2), _X2 .- mean(_X2; dims = 2)
+            c = sqrt((norm(X1c)^2 + norm(X2c)^2) / 2)
+            mid = c .* (X1c ./ norm(X1c) .+ align(X2c, X1c) ./ norm(X2c)) ./ 2
+            @test align(c12, mid)≈mid rtol=1e-8
+        end
+    end
 
-        # The midpoint-consensus criterion for L=2 is half the classical (X1-fixed) disparity's
-        # un-normalized analogue; check self-consistency rather than re-deriving that identity.
-        X1c = _X1 .- mean(_X1, dims = 2)
-        X2c = _X2 .- mean(_X2, dims = 2)
-        R, s = _rotation_and_scale(X2c, X1c)
-        A2 = (s .* R) * X2c
-        # GPA translates every configuration to their *common* centroid (Gower 1975's
-        # symmetric convention), not to X1's own original location.
-        Y = (X1c .+ A2) ./ 2 .+ (mean(_X1, dims = 2) .+ mean(_X2, dims = 2)) ./ 2
-        @test consensus≈Y atol=1e-8
+    @testset "two mirrored embeddings align exactly" begin
+        # Their mean is flat (or zero) in the mirrored directions, so it is no start
+        X = _X1 .- mean(_X1; dims = 2)
+        for flip in ([-1, 1, 1], [-1, -1, -1])
+            Y, stability = procrustes([X, flip .* X])
+            @test Y≈X rtol=1e-8
+            @test maximum(stability) < 1e-8 * norm(X)
+        end
     end
 
     @testset "align recovers a known reflection exactly" begin
@@ -224,13 +230,14 @@ const _OCTAVE_Z_2 = permutedims([2.641520187702214 -3.307953261803222
         A = [align(base .+ 0.05 .* randn(3, 15), base) for _ in 1:2]
         push!(A, zeros(3, 15))    # a collapsed (zero-norm) third configuration
         @test_throws DomainError _ten_berge_scale(A)
-        # And the L≥3 GPA loop itself must let this propagate, not fall back and continue:
+        # And the GPA loop itself must let this propagate, not fall back and continue:
         # one genuinely-finite embedding plus one that collapses only after its own
         # per-embedding centering (unlike the all-zero `[z,z,z]` case above, whose global
-        # `ss>0` check already catches it before the L≥3 loop even starts).
+        # `ss>0` check already catches it before the loop even starts).
         Xs = [base .+ 0.05 .* randn(3, 15) for _ in 1:2]
         push!(Xs, fill(3.0, 3, 15))    # constant columns -> exactly zero after centering
         @test_throws DomainError procrustes(Xs)
+        @test_throws DomainError procrustes(Xs[2:3])    # two embeddings, one collapsed
     end
 
     @testset "Gower (1975) Table 2/5 worked example: beef-carcass judges (L=3)" begin

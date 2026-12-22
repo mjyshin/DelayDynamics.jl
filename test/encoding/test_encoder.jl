@@ -156,6 +156,19 @@ end
         @test all(isfinite, z_step)
     end
 
+    @testset "LocalMAPReducer (predict = $p)" for p in (NadarayaWatson(), nothing)
+        emb = fit_emb(StateSpaceSet(y3), 3, 1; reduce_delay = nothing,
+            reduce_phase = LocalMAPReducer(n_components = 2, n_neighbors = 8, predict = p))
+        @test outdim(emb.encoder) == 2
+        @test dimension(emb.z) == 2
+        Z = predict(emb.encoder, StateSpaceSet(y3))
+        @test length(Z) == length(emb.z)
+        @test all(isfinite, Matrix(Z))
+        z_step = predict_step(emb.encoder, Matrix(y3'))
+        @test length(z_step) == outdim(emb.encoder)
+        @test all(isfinite, z_step)
+    end
+
     @testset "PaCMAPReducer on a >100-row block (PaCMAP's D>100 branch) predicts" begin
         y1 = randn(MersenneTwister(7), 200, 1)
         emb = fit_emb(StateSpaceSet(y1), 110, 1; reduce_delay = nothing,
@@ -419,6 +432,26 @@ end
         @test_throws ArgumentError PaCMAPReducer(
             n_embeddings = 3, kwargs = (; n_embeddings = 99))
         @test PaCMAPReducer(n_embeddings = 5).n_embeddings == 5
+    end
+
+    @testset "LocalMAPReducer" begin
+        @test_throws ArgumentError LocalMAPReducer(
+            n_neighbors = 8, kwargs = (; n_neighbors = 99))
+        r = LocalMAPReducer(n_embeddings = 5, kwargs = (; low_dist_thres = 5))
+        @test r.n_embeddings == 5
+        B = randn(MersenneTwister(1), 3, 60)
+        r1 = DelayDynamics._fit_one_reducer(
+            LocalMAPReducer(n_components = 2, n_neighbors = 8,
+                predict = nothing, kwargs = (; low_dist_thres = 5)),
+            B)
+        @test r1.method isa LocalMAP
+        @test r1.method.low_dist_thres == 5
+        r2 = DelayDynamics._fit_one_reducer(
+            LocalMAPReducer(n_components = 2, n_neighbors = 8,
+                n_embeddings = 2, predict = nothing),
+            B)
+        @test r2.method isa Consensus{<:LocalMAP}
+        @test_throws MethodError LocalMAPReducer(foo = 1)
     end
 end
 

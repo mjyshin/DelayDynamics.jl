@@ -172,8 +172,8 @@ Base.length(emb::Embedding) = length(_check_trained(emb, "length").z)
     AbstractReducer
 
 Supertype for dimensionality-reduction specs: [`PCAReducer`](@ref),
-[`UMAPReducer`](@ref), [`DiffusionMapReducer`](@ref) and [`PaCMAPReducer`](@ref). `nothing`
-skips the reduction stage.
+[`UMAPReducer`](@ref), [`DiffusionMapReducer`](@ref), [`PaCMAPReducer`](@ref) and
+[`LocalMAPReducer`](@ref). `nothing` skips the reduction stage.
 """
 abstract type AbstractReducer end
 
@@ -385,6 +385,37 @@ function PaCMAPReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Re
         predict, min_components, kwargs)
 end
 
+"""
+    LocalMAPReducer(; n_components=nothing, pratio=0.9, n_neighbors=nothing, n_embeddings=1,
+                    predict=NadarayaWatson(), min_components=2, kwargs=NamedTuple())
+
+LocalMAP reduction: `fit(Consensus(LocalMAP(; …), n_embeddings), B; rng)` (see
+[`LocalMAP`](@ref) and [`Consensus`](@ref)). LocalMAP is PaCMAP with a local graph adjustment
+in its last phase, so every keyword is as in [`PaCMAPReducer`](@ref).
+
+- `kwargs`: `LocalMAP` keywords (those of `PaCMAP`, plus `low_dist_thres`), and `statistic`,
+  `threaded` and `rng` as in [`PaCMAPReducer`](@ref).
+"""
+struct LocalMAPReducer <: AbstractReducer
+    n_components::Union{Nothing, Int}
+    pratio::Float64
+    n_neighbors::Union{Nothing, Int}
+    n_embeddings::Int
+    predict::Union{Nothing, NadarayaWatson}
+    min_components::Int
+    kwargs::NamedTuple
+end
+function LocalMAPReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Real = 0.9,
+        n_neighbors::Union{Nothing, Int} = nothing,
+        n_embeddings::Union{Nothing, Int} = nothing,
+        predict::Union{Nothing, NadarayaWatson} = NadarayaWatson(),
+        min_components::Int = 2, kwargs::NamedTuple = NamedTuple())
+    p = PaCMAPReducer(; n_components, pratio, n_neighbors, n_embeddings, predict,
+        min_components, kwargs)
+    LocalMAPReducer(p.n_components, p.pratio, p.n_neighbors, p.n_embeddings, p.predict,
+        p.min_components, p.kwargs)
+end
+
 # PCA keyword bundle: `maxoutdim = n_components` with `pratio = 1.0` (`fit(PCA, ...)` applies
 # 0.99 otherwise), else `pratio`. `pratio = 1.0` still stops at the numerical rank;
 # `_fit_one_reducer` warns when that is below `n_components`.
@@ -460,6 +491,9 @@ function _fit_one_reducer(spec::DiffusionMapReducer, B)
 end
 function _fit_one_reducer(spec::PaCMAPReducer, B)
     return _with_predict(_fit_method(PaCMAP, spec, B), spec.predict, B)
+end
+function _fit_one_reducer(spec::LocalMAPReducer, B)
+    return _with_predict(_fit_method(LocalMAP, spec, B), spec.predict, B)
 end
 
 # Fit a ManifoldApproximations method `M`, or a `Consensus` of `spec.n_embeddings` of them.
@@ -777,7 +811,8 @@ delay embedding entirely (`n′ = N`).
 ## Reduction keywords
 
 `reduce_delay` and `reduce_phase` each take `nothing` (stage off), a reducer spec
-([`PCAReducer`](@ref)/[`UMAPReducer`](@ref)/[`DiffusionMapReducer`](@ref)/[`PaCMAPReducer`](@ref)),
+([`PCAReducer`](@ref)/[`UMAPReducer`](@ref)/[`DiffusionMapReducer`](@ref)/[`PaCMAPReducer`](@ref)/
+[`LocalMAPReducer`](@ref)),
 rows, or `rows => reducer` pairs. Rows given without a reducer use `PCAReducer()`.
 
 | Value | `reduce_delay` | `reduce_phase` |

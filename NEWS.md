@@ -2,6 +2,10 @@
 
 ## 0.2.0 (unreleased, breaking)
 
+- `LocalMAPReducer` is new: LocalMAP (PaCMAP with a local graph adjustment, from
+  ManifoldApproximations) as a reducer, with the keywords of `PaCMAPReducer`. `LocalMAP` is
+  exported.
+
 ### Scores follow ScoringRules.jl
 
 - `interval_score(lower, upper, y, level)`, `wis(lower, upper, median, y, levels)`,

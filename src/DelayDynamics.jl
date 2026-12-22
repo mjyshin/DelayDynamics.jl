@@ -55,7 +55,7 @@ using DiffusionMaps: DiffusionMaps, AbstractBandwidth, DiffusionMap, FixedBandwi
 using ManifoldApproximations: ManifoldApproximations, AbstractConsensusStatistic,
                               AbstractInit, ArithmeticMean,
                               Consensus, GeometricMedian, GivenInit, ManifoldApproximation,
-                              NadarayaWatson, PCAInit, PaCMAP,
+                              LocalMAP, NadarayaWatson, PCAInit, PaCMAP,
                               RandomInit, ReferenceInit,
                               UMAP
 
@@ -143,7 +143,7 @@ export with_lengthscale
 # Embedding, propagation, decoding, dynamics
 export train
 export Embedding, Seasonal, PCAReducer, UMAPReducer, DiffusionMapReducer, PaCMAPReducer,
-       NadarayaWatson
+       LocalMAPReducer, NadarayaWatson
 export Propagator, DeltaMode, ValueMode, JointMode, DataSpace, PhaseSpace
 export Mixture, MomentMatching, Wasserstein
 export RandomSample, SobolSample, OwenScramble     # QuasiMonteCarlo.jl samplers for `sampler`
@@ -164,7 +164,7 @@ export latent, save_gp, load_gp
 export Homoscedastic, MLHGP, ImprovedMLHGP, Independent, ResidualCopula, ResidualPCA
 export GaussianCopula, TCopula
 export DiffusionMap, FixedBandwidth, VariableBandwidth
-export UMAP, PaCMAP, PCAInit, RandomInit, GivenInit, ReferenceInit
+export UMAP, PaCMAP, LocalMAP, PCAInit, RandomInit, GivenInit, ReferenceInit
 export Consensus, GeometricMedian, ArithmeticMean
 
 # Evaluation and utilities

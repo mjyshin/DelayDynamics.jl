@@ -16,6 +16,8 @@ jobs:
     name: Julia ${{ matrix.version }} - ${{ matrix.group }} - ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
+    # a prerelease Julia can change allocations and such: report, do not block
+    continue-on-error: ${{ matrix.version == 'pre' }}
     permissions: # needed to allow julia-actions/cache to proactively delete old caches that it has created
       actions: write
       contents: read
@@ -34,6 +36,10 @@ jobs:
         with:
           version: ${{ matrix.version }}
       - uses: julia-actions/cache@v2
+      # Julia 1.10 ignores [sources]: develop the lib packages until they are registered
+      - name: Develop the lib packages
+        shell: bash
+        run: julia --project=. -e 'using Pkg; Pkg.develop([PackageSpec(path = "lib/$p") for p in ("ManifoldApproximations", "DiffusionMaps", "HeteroscedasticGPs")])'
       - uses: julia-actions/julia-buildpkg@v1
       - uses: julia-actions/julia-runtest@v1
         env:

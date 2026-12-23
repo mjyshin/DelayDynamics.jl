@@ -15,7 +15,8 @@ using Test
 const GROUPS = [
     "Quality" => ["test_quality.jl"],
     "Core" => [
-        "encoding/test_encoder.jl", "encoding/test_estimate.jl", "encoding/test_train.jl",
+        "encoding/test_encoder.jl", "encoding/test_estimate.jl",
+        "encoding/test_signal_count.jl", "encoding/test_train.jl",
         "decoding/test_decoder.jl",
         "propagation/test_propagator.jl", "propagation/test_propagator_correlate.jl",
         "propagation/test_point_cache.jl", "dynamics/test_dynsys.jl",

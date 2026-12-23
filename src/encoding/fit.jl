@@ -191,50 +191,50 @@ function _check_no_kwargs_overlap(
 end
 
 """
-    PCAReducer(; n_components=nothing, pratio=0.9, min_components=2, kwargs=NamedTuple())
+    PCAReducer(; n_components=nothing, pratio=nothing, kwargs=NamedTuple())
 
 PCA reduction.
 
-- `n_components`: output dimension (`maxoutdim`). If `nothing`, `pratio`
-  selects it. On smooth, autocorrelated data (near-collinear delay lags)
-  this routinely returns fewer components than expected before flooring —
-  expected, not a bug. If the block's numerical rank is below an explicit
-  `n_components`, returns as many as the rank supports instead (`@warn`).
+- `n_components`: output dimension (`maxoutdim`). If `nothing`, `pratio` selects it, or,
+  if that is `nothing` too, the signal count: the number of singular values of the centred
+  input above Gavish and Donoho's optimal hard threshold for an unknown noise level
+  (ω(β)·median singular value; "The optimal hard threshold for singular values is 4/√3",
+  IEEE Trans. Inf. Theory, 2014). It counts the linear directions where the signal stands
+  above white noise; a curved set can need more components in a nonlinear reducer. A count
+  of 0 (no signal found) keeps 1 component, with a warning. It can come out low when the
+  signal fills half or more of the input dimensions, or for a group of rows with very different noise levels. If the block's
+  numerical rank is below an explicit `n_components`, returns as many as the rank
+  supports instead (`@warn`).
 - `pratio`: explained-variance ratio, used when `n_components` is `nothing`.
-- `min_components`: floor on the output dimension (`@warn`'d if it kicks in);
-  pass `1` to allow a lower-dimensional output.
 - `kwargs`: forwarded to `MultivariateStats.fit(PCA, …)`.
 """
 struct PCAReducer <: AbstractReducer
     n_components::Union{Nothing, Int}
-    pratio::Float64
-    min_components::Int
+    pratio::Union{Nothing, Float64}
     kwargs::NamedTuple
 end
 function PCAReducer(; n_components::Union{Nothing, Int} = nothing,
         pratio::Union{Nothing, Real} = nothing,
-        min_components::Int = 2, kwargs::NamedTuple = NamedTuple())
-    min_components ≥ 1 ||
-        throw(ArgumentError("min_components must be ≥ 1, got $min_components"))
+        kwargs::NamedTuple = NamedTuple())
     # Flag an overlap only for a field the caller actually named, not merely because it
     # has a default.
     guards = Union{Symbol, Pair{Symbol, Symbol}}[]
     n_components !== nothing && push!(guards, :n_components => :maxoutdim)
     pratio !== nothing && push!(guards, :pratio)
     _check_no_kwargs_overlap(kwargs, guards...)
-    PCAReducer(n_components, Float64(something(pratio, 0.9)), min_components, kwargs)
+    PCAReducer(n_components, _pratio(pratio), kwargs)
 end
 
 """
-    UMAPReducer(; n_components=nothing, pratio=0.9, n_neighbors=nothing, n_embeddings=1,
-                predict=NadarayaWatson(), min_components=2, kwargs=NamedTuple())
+    UMAPReducer(; n_components=nothing, pratio=nothing, n_neighbors=nothing, n_embeddings=1,
+                predict=NadarayaWatson(), kwargs=NamedTuple())
 
 UMAP reduction: `fit(UMAP(; n_components, n_neighbors, kwargs...), B)`, or a
 `Consensus` of `n_embeddings` such fits (see [`UMAP`](@ref) and [`Consensus`](@ref)).
 
-- `n_components`, `pratio`, `min_components`: as in [`PCAReducer`](@ref) — if
-  `n_components` is `nothing`, it's estimated from a preliminary PCA at
-  variance ratio `pratio`.
+- `n_components`, `pratio`: as in [`PCAReducer`](@ref): if
+  `n_components` is `nothing`, the count of a preliminary PCA at variance ratio `pratio`,
+  or the signal count if `pratio` is `nothing` too.
 - `n_neighbors`: k-NN graph size. `nothing` (default) keeps `UMAP`'s default (`15`), a
   fixed structure dial, not one that scales with sample size (unlike
   [`DiffusionMapReducer`](@ref)'s).
@@ -252,36 +252,34 @@ UMAP reduction: `fit(UMAP(; n_components, n_neighbors, kwargs...), B)`, or a
 """
 struct UMAPReducer <: AbstractReducer
     n_components::Union{Nothing, Int}
-    pratio::Float64
+    pratio::Union{Nothing, Float64}
     n_neighbors::Union{Nothing, Int}
     n_embeddings::Int
     predict::Union{Nothing, NadarayaWatson}
-    min_components::Int
     kwargs::NamedTuple
 end
-function UMAPReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Real = 0.9,
+function UMAPReducer(; n_components::Union{Nothing, Int} = nothing,
+        pratio::Union{Nothing, Real} = nothing,
         n_neighbors::Union{Nothing, Int} = nothing,
         n_embeddings::Union{Nothing, Int} = nothing,
         predict::Union{Nothing, NadarayaWatson} = NadarayaWatson(),
-        min_components::Int = 2, kwargs::NamedTuple = NamedTuple())
-    min_components ≥ 1 ||
-        throw(ArgumentError("min_components must be ≥ 1, got $min_components"))
+        kwargs::NamedTuple = NamedTuple())
     explicit = Tuple(n
     for (n, v) in ((:n_neighbors, n_neighbors), (:n_embeddings, n_embeddings))
     if v !== nothing)
     _check_no_kwargs_overlap(kwargs, explicit...)
-    UMAPReducer(n_components, Float64(pratio), n_neighbors, something(n_embeddings, 1),
-        predict, min_components, kwargs)
+    UMAPReducer(n_components, _pratio(pratio), n_neighbors, something(n_embeddings, 1),
+        predict, kwargs)
 end
 
 """
-    DiffusionMapReducer(; n_components=nothing, pratio=0.9, n_neighbors=nothing,
-                bandwidth=VariableBandwidth(), predict=NadarayaWatson(), min_components=2,
+    DiffusionMapReducer(; n_components=nothing, pratio=nothing, n_neighbors=nothing,
+                bandwidth=VariableBandwidth(), predict=NadarayaWatson(),
                 kwargs=NamedTuple())
 
 Diffusion-map reduction.
 
-- `n_components`, `pratio`, `min_components`: as in [`PCAReducer`](@ref).
+- `n_components`, `pratio`: as in [`PCAReducer`](@ref).
 - `bandwidth`: the kernel spec ([`AbstractBandwidth`](@ref)), which also holds `epsilon`.
 - `n_neighbors`: k-NN graph size. `nothing` (default) defers to
   `DiffusionMaps.fit`'s own `ceil(√n)` default.
@@ -304,39 +302,35 @@ normal for forecasting.
 """
 struct DiffusionMapReducer{B <: AbstractBandwidth} <: AbstractReducer
     n_components::Union{Nothing, Int}
-    pratio::Float64
+    pratio::Union{Nothing, Float64}
     n_neighbors::Union{Nothing, Int}
     bandwidth::B
     predict::Union{Nothing, NadarayaWatson}
-    min_components::Int
     kwargs::NamedTuple
 end
 function DiffusionMapReducer(;
-        n_components::Union{Nothing, Int} = nothing, pratio::Real = 0.9,
+        n_components::Union{Nothing, Int} = nothing, pratio::Union{Nothing, Real} = nothing,
         n_neighbors::Union{Nothing, Int} = nothing,
         bandwidth::Union{Nothing, AbstractBandwidth} = nothing,
         predict::Union{Nothing, NadarayaWatson} = NadarayaWatson(),
-        min_components::Int = 2, kwargs::NamedTuple = NamedTuple())
-    min_components ≥ 1 ||
-        throw(ArgumentError("min_components must be ≥ 1, got $min_components"))
+        kwargs::NamedTuple = NamedTuple())
     explicit = Tuple(n
     for (n, v) in ((:n_neighbors, n_neighbors), (:bandwidth, bandwidth))
     if v !== nothing)
     _check_no_kwargs_overlap(kwargs, explicit...)
-    DiffusionMapReducer(n_components, Float64(pratio), n_neighbors,
-        something(bandwidth, VariableBandwidth()), predict, min_components, kwargs)
+    DiffusionMapReducer(n_components, _pratio(pratio), n_neighbors,
+        something(bandwidth, VariableBandwidth()), predict, kwargs)
 end
 
 """
-    PaCMAPReducer(; n_components=nothing, pratio=0.9, n_neighbors=nothing, n_embeddings=1,
-                  predict=NadarayaWatson(), min_components=2, kwargs=NamedTuple())
+    PaCMAPReducer(; n_components=nothing, pratio=nothing, n_neighbors=nothing, n_embeddings=1,
+                  predict=NadarayaWatson(), kwargs=NamedTuple())
 
 PaCMAP reduction: `fit(Consensus(PaCMAP(; …), n_embeddings), B; rng)` (see
 [`PaCMAP`](@ref) and [`Consensus`](@ref)).
 
-- `n_components`, `pratio`, `min_components`: as in [`PCAReducer`](@ref). If
-  `n_components` is `nothing`, it is estimated from a preliminary PCA at variance ratio
-  `pratio`, as for [`UMAPReducer`](@ref) and [`DiffusionMapReducer`](@ref).
+- `n_components`, `pratio`: as in [`PCAReducer`](@ref) and
+  [`UMAPReducer`](@ref).
 - `n_neighbors`: neighbor pairs per point. `nothing` (default) keeps `PaCMAP`'s default
   (`10`). To use the reference's size-adaptive rule, pass `n_neighbors=nothing` inside
   `kwargs`.
@@ -360,31 +354,29 @@ training set size. It is deterministic and allocates fresh state per call.
 """
 struct PaCMAPReducer <: AbstractReducer
     n_components::Union{Nothing, Int}
-    pratio::Float64
+    pratio::Union{Nothing, Float64}
     n_neighbors::Union{Nothing, Int}
     n_embeddings::Int
     predict::Union{Nothing, NadarayaWatson}
-    min_components::Int
     kwargs::NamedTuple
 end
-function PaCMAPReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Real = 0.9,
+function PaCMAPReducer(; n_components::Union{Nothing, Int} = nothing,
+        pratio::Union{Nothing, Real} = nothing,
         n_neighbors::Union{Nothing, Int} = nothing,
         n_embeddings::Union{Nothing, Int} = nothing,
         predict::Union{Nothing, NadarayaWatson} = NadarayaWatson(),
-        min_components::Int = 2, kwargs::NamedTuple = NamedTuple())
-    min_components ≥ 1 ||
-        throw(ArgumentError("min_components must be ≥ 1, got $min_components"))
+        kwargs::NamedTuple = NamedTuple())
     explicit = Tuple(n
     for (n, v) in ((:n_neighbors, n_neighbors), (:n_embeddings, n_embeddings))
     if v !== nothing)
     _check_no_kwargs_overlap(kwargs, explicit...)
-    PaCMAPReducer(n_components, Float64(pratio), n_neighbors, something(n_embeddings, 1),
-        predict, min_components, kwargs)
+    PaCMAPReducer(n_components, _pratio(pratio), n_neighbors, something(n_embeddings, 1),
+        predict, kwargs)
 end
 
 """
-    LocalMAPReducer(; n_components=nothing, pratio=0.9, n_neighbors=nothing, n_embeddings=1,
-                    predict=NadarayaWatson(), min_components=2, kwargs=NamedTuple())
+    LocalMAPReducer(; n_components=nothing, pratio=nothing, n_neighbors=nothing, n_embeddings=1,
+                    predict=NadarayaWatson(), kwargs=NamedTuple())
 
 LocalMAP reduction: `fit(Consensus(LocalMAP(; …), n_embeddings), B; rng)` (see
 [`LocalMAP`](@ref) and [`Consensus`](@ref)). LocalMAP is PaCMAP with a local graph adjustment
@@ -395,23 +387,24 @@ in its last phase, so every keyword is as in [`PaCMAPReducer`](@ref).
 """
 struct LocalMAPReducer <: AbstractReducer
     n_components::Union{Nothing, Int}
-    pratio::Float64
+    pratio::Union{Nothing, Float64}
     n_neighbors::Union{Nothing, Int}
     n_embeddings::Int
     predict::Union{Nothing, NadarayaWatson}
-    min_components::Int
     kwargs::NamedTuple
 end
-function LocalMAPReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Real = 0.9,
+function LocalMAPReducer(; n_components::Union{Nothing, Int} = nothing,
+        pratio::Union{Nothing, Real} = nothing,
         n_neighbors::Union{Nothing, Int} = nothing,
         n_embeddings::Union{Nothing, Int} = nothing,
         predict::Union{Nothing, NadarayaWatson} = NadarayaWatson(),
-        min_components::Int = 2, kwargs::NamedTuple = NamedTuple())
-    p = PaCMAPReducer(; n_components, pratio, n_neighbors, n_embeddings, predict,
-        min_components, kwargs)
+        kwargs::NamedTuple = NamedTuple())
+    p = PaCMAPReducer(; n_components, pratio, n_neighbors, n_embeddings, predict, kwargs)
     LocalMAPReducer(p.n_components, p.pratio, p.n_neighbors, p.n_embeddings, p.predict,
-        p.min_components, p.kwargs)
+        p.kwargs)
 end
+
+_pratio(p) = p === nothing ? nothing : Float64(p)
 
 # PCA keyword bundle: `maxoutdim = n_components` with `pratio = 1.0` (`fit(PCA, ...)` applies
 # 0.99 otherwise), else `pratio`. `pratio = 1.0` still stops at the numerical rank;
@@ -427,44 +420,37 @@ function _pca_kw(spec::AbstractReducer)
     return kw
 end
 
-# Floor a selected component count to `spec.min_components`, `@warn`ing when it kicks
-# in. Shared by `_reducer_nc` (UMAP/DiffusionMap) and `_fit_one_reducer(::PCAReducer)`.
-function _floor_nc(spec::AbstractReducer, nc::Int, available::Int)
-    nc ≥ spec.min_components && return nc
-    cap = min(spec.min_components, available)
-    @warn "$(nameof(typeof(spec))) selected $nc component(s) " *
-          "(min_components=$(spec.min_components)); flooring to $cap" *
-          (cap < spec.min_components ?
-           " — the requested min_components exceeds the available $available input " *
-           "dimension(s)." :
-           " — pass min_components=1 to allow a lower-dimensional (even 1-D) output.")
-    return cap
+# The signal count of `B`, at least 1: a reducer needs an output. `B` has at least 2 rows
+# (a delayed row alone needs d > 1; a group, 2 rows).
+function _signal_nc(spec::AbstractReducer, B)
+    nc = _signal_count(B)
+    nc ≥ 1 && return nc
+    @warn "$(nameof(typeof(spec))): no direction of its input stands above the noise " *
+          "(signal count 0); keeping 1 component. Set `n_components` to keep more."
+    return 1
 end
 
-# Output dimension for UMAP/DiffusionMap: explicit n_components, else a preliminary PCA estimate,
-# floored to spec.min_components.
+# Output dimension for UMAP/DiffusionMap: explicit n_components, else the `pratio` count of a
+# preliminary PCA, else the signal count (`_signal_nc`).
 #
 # Do not replace `fit(PCA, ...)` below with a hand-rolled eigvals-only cutoff — tried and
 # reverted (no speedup at this domain's block sizes; re-derived an unexported
 # MultivariateStats cutoff that could drift from a future release).
 function _reducer_nc(spec::AbstractReducer, B)
-    nc = spec.n_components === nothing ?
-         size(MultivariateStats.fit(MultivariateStats.PCA, B; pratio = spec.pratio), 2) :
-         spec.n_components
-    return _floor_nc(spec, nc, size(B, 1))
+    spec.n_components !== nothing && return spec.n_components
+    spec.pratio === nothing && return _signal_nc(spec, B)
+    return size(MultivariateStats.fit(MultivariateStats.PCA, B; pratio = spec.pratio), 2)
 end
 
-# `fit(PCA; maxoutdim=k, pratio=p)` caps at min(k, pratio-selected-count) — a ceiling, not
-# a floor, so min_components needs a second fit when the first undershoots it.
 function _fit_one_reducer(spec::PCAReducer, B)
+    if spec.n_components === nothing && spec.pratio === nothing &&
+       !haskey(spec.kwargs, :pratio)
+        # a `maxoutdim` in kwargs stays a ceiling, as with `pratio`
+        nc = min(_signal_nc(spec, B), get(spec.kwargs, :maxoutdim, typemax(Int)))
+        return MultivariateStats.fit(PCA, B; spec.kwargs..., maxoutdim = nc, pratio = 1.0)
+    end
     M = MultivariateStats.fit(PCA, B; _pca_kw(spec)...)
     p = size(M, 2)
-    cap = _floor_nc(spec, p, size(B, 1))
-    if cap != p
-        kw = NamedTuple(k => v for (k, v) in pairs(spec.kwargs) if k !== :pratio)
-        M = MultivariateStats.fit(PCA, B; kw..., maxoutdim = cap, pratio = 1.0)
-        p = size(M, 2)
-    end
     # p can still fall short of an explicit n_components only if the block's numerical
     # rank can't support it — no refit fixes that.
     if spec.n_components !== nothing && p < spec.n_components

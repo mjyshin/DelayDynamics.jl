@@ -66,12 +66,13 @@ const DD = DelayDynamics
     end
 
     @testset "Embedding" begin
-        emb = fit_emb(y, 3; transform = 2 => sea)
+        emb = fit_emb(y, 3; transform = 2 => sea, reduce = 1 =>
+            PCAReducer(n_components = 2))
         @test emb.encoder.d == [3, 1]
         @test DD._idxs_seasonal(emb.encoder) == [2]
         @test emb.encoder.transform isa DD.NoStage
         @test predict(emb, y) == emb.z
-        @test outdim(emb.encoder) == 2 + 2    # PCA floor 2, plus cos/sin
+        @test outdim(emb.encoder) == 2 + 2    # 2 PCA components, plus cos/sin
 
         # Seasonal without any delay reducer
         e2 = fit_emb(y, 1; transform = 2 => sea)

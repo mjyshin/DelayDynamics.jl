@@ -271,98 +271,36 @@ end
     end
 end
 
-@testset "min_components floor" begin
+@testset "n_components: the signal count, pratio, or as given" begin
     Random.seed!(17)
     n_vars4, N4 = 4, 60
     y4 = randn(N4, n_vars4)
-
-    # Two near-collinear columns: the first PC explains ~100% of the variance, so an
-    # aggressive pratio picks exactly 1 component without the floor — this is the exact
-    # real-world trigger path for the P=1 GP dispatch bug this feature guards against.
     y_corr = randn(N4)
     y_corr2 = hcat(y_corr, y_corr .+ 1.0e-9 .* randn(N4))
+    tt = range(0, 8π, length = 200)
+    y_sine = StateSpaceSet(reshape(collect(sin.(tt) .+ 0.05 .* randn(200)), :, 1))
 
-    # Unrelated dependencies (MultivariateStats' `outdim`, NearestNeighborDescent's `top`)
-    # emit their own @depwarn Warn-level logs with maxlog=1 — whether those fire here is an
-    # accident of what ran earlier in the same process, not something this feature controls.
-    # So: check our own @warn is PRESENT among the logs (match_mode=:any) rather than the
-    # only log, and check it's ABSENT by capturing the structured log records with
-    # `Test.collect_test_logs` (the public primitive `@test_logs` is built on) and scanning
-    # their messages for ours — rather than asserting zero Warn-level logs at all.
-    _captured_records(f) = ((logs, result) = Test.collect_test_logs(f); (result, logs))
-    _warned_min_components(logs) = any(l -> occursin("min_components", string(l.message)), logs)
-
-    @testset "PCAReducer: pratio collapse floored" begin
-        emb = @test_logs (:warn, r"min_components") match_mode=:any fit_emb(
-            StateSpaceSet(y_corr2), 3, 1;
-            reduce = 1:2 => PCAReducer(pratio = 0.01))
-        @test outdim(emb.encoder) == 2
-    end
-
-    @testset "PCAReducer: explicit n_components=1 floored" begin
-        emb = @test_logs (:warn, r"min_components") match_mode=:any fit_emb(
-            StateSpaceSet(y4), 3, 1;
-            reduce = 1:4 => PCAReducer(n_components = 1))
-        @test outdim(emb.encoder) == 2
-    end
-
-    @testset "PCAReducer: min_components=1 opt-out, no warning" begin
-        emb, logs = _captured_records() do
-            fit_emb(StateSpaceSet(y4), 3, 1; reduce = 1:4 =>
-                PCAReducer(n_components = 1, min_components = 1))
+    @testset "the signal count: a sine is 2, white noise keeps 1 with a warning" begin
+        for r in (PCAReducer(), UMAPReducer(n_neighbors = 8), DiffusionMapReducer(n_neighbors = 8))
+            @test outdim(fit_emb(y_sine, 6, 1; reduce = r).encoder) == 2
         end
+        emb = @test_logs (:warn, r"no direction") match_mode=:any fit_emb(
+            StateSpaceSet(y4), 3, 1; reduce = 1:4 => PCAReducer())
         @test outdim(emb.encoder) == 1
-        @test !_warned_min_components(logs)
+        # kwargs.maxoutdim stays a ceiling on the count
+        @test outdim(fit_emb(y_sine, 6, 1;
+            reduce = PCAReducer(kwargs = (; maxoutdim = 1))).encoder) == 1
     end
 
-    @testset "PCAReducer: user kwargs.pratio doesn't defeat the floor" begin
-        # Regression guard: the degenerate-refit must not re-inject a caller-supplied
-        # `pratio` (which would re-cap the output below the floor). Fails against the
-        # pre-fix `merge(spec.kwargs, ...)` refit, passes once `pratio` is filtered out.
-        emb = @test_logs (:warn, r"min_components") match_mode=:any fit_emb(
-            StateSpaceSet(y_corr2), 3, 1; reduce = 1:2 =>
-                PCAReducer(kwargs = (; pratio = 0.01)))
-        @test outdim(emb.encoder) == 2
-    end
-
-    @testset "UMAPReducer floor + opt-out" begin
-        emb = @test_logs (:warn, r"min_components") match_mode=:any fit_emb(
-            StateSpaceSet(y4), 3, 1; reduce = 1:4 =>
-                UMAPReducer(n_components = 1, n_neighbors = 8))
-        @test outdim(emb.encoder) == 2
-
-        emb2, logs = _captured_records() do
-            fit_emb(StateSpaceSet(y4),
-                3,
-                1;
-                reduce = 1:4 => UMAPReducer(
-                    n_components = 1, min_components = 1, n_neighbors = 8))
+    @testset "pratio and n_components are used as given" begin
+        @test outdim(fit_emb(StateSpaceSet(y_corr2), 3, 1;
+            reduce = 1:2 => PCAReducer(pratio = 0.01)).encoder) == 1
+        @test outdim(fit_emb(StateSpaceSet(y_corr2), 3, 1;
+            reduce = 1:2 => PCAReducer(kwargs = (; pratio = 0.01))).encoder) == 1
+        for r in (PCAReducer(n_components = 1), UMAPReducer(n_components = 1, n_neighbors = 8),
+            DiffusionMapReducer(n_components = 1, n_neighbors = 8))
+            @test outdim(fit_emb(StateSpaceSet(y4), 3, 1; reduce = 1:4 => r).encoder) == 1
         end
-        @test outdim(emb2.encoder) == 1
-        @test !_warned_min_components(logs)
-    end
-
-    @testset "DiffusionMapReducer floor + opt-out" begin
-        emb = @test_logs (:warn, r"min_components") match_mode=:any fit_emb(
-            StateSpaceSet(y4), 3, 1; reduce = 1:4 =>
-                DiffusionMapReducer(n_components = 1, n_neighbors = 8))
-        @test outdim(emb.encoder) == 2
-
-        emb2, logs = _captured_records() do
-            fit_emb(StateSpaceSet(y4),
-                3,
-                1;
-                reduce = 1:4 => DiffusionMapReducer(
-                    n_components = 1, min_components = 1, n_neighbors = 8))
-        end
-        @test outdim(emb2.encoder) == 1
-        @test !_warned_min_components(logs)
-    end
-
-    @testset "min_components constructor validation" begin
-        @test_throws ArgumentError PCAReducer(min_components = 0)
-        @test_throws ArgumentError UMAPReducer(min_components = 0)
-        @test_throws ArgumentError DiffusionMapReducer(min_components = 0)
     end
 end
 
@@ -460,7 +398,7 @@ end
     n_vars2, N2 = 5, 150
     y2 = randn(N2, n_vars2)   # N2×n_vars2, samples × features
     d2 = 4
-    pca1 = PCAReducer(n_components = 1, min_components = 1)
+    pca1 = PCAReducer(n_components = 1)
 
     @testset "rows named alone" begin
         # delay-embed vars 1:3, but only reduce var 1 and 3 — var 2 stays as d2 raw rows
@@ -603,8 +541,7 @@ end
         @test emb.encoder.d == ones(Int, n_vars2)
         # a group of undelayed rows still has one row each to reduce
         g = fit_emb(StateSpaceSet(y2), 1, 1;
-            reduce = [4, 5] => PCAReducer(n_components = 1,
-                min_components = 1))
+            reduce = [4, 5] => PCAReducer(n_components = 1))
         @test length(only(g.encoder.reducer_phase.pos_reduced_phase)) == 1
         @test outdim(g.encoder) == 4
     end
@@ -631,22 +568,23 @@ end
             @test deepeq(a.encoder, b.encoder)
             @test Matrix(predict(a, ys[1:40])) ≈ Matrix(predict(b, ys[1:40]))
         end
-        pca = PCAReducer(pratio = 0.9)
+        pca = PCAReducer(pratio = 0.9)    # white noise: the signal count would be 0
 
-        a = quiet(() -> train(Embedding([1 => 3, 3 => 3]), ys))
-        b = quiet(() -> train(Embedding([3, 1, 3]), ys))
+        a = quiet(() -> train(Embedding([1 => 3, 3 => 3]; reduce = pca), ys))
+        b = quiet(() -> train(Embedding([3, 1, 3]; reduce = pca), ys))
         @test a.encoder.d == [3, 1, 3]
         same(a, b)
 
-        same(quiet(() -> train(Embedding(2:3 => 3), ys)),
-            quiet(() -> train(Embedding([1, 3, 3]), ys)))
-        @test quiet(() -> train(Embedding(2 => 3), ys)).encoder.d == [1, 3, 1]
-        @test quiet(() -> train(Embedding(Any[3, 1, 3]), ys)).encoder.d == [3, 1, 3]
+        same(quiet(() -> train(Embedding(2:3 => 3; reduce = pca), ys)),
+            quiet(() -> train(Embedding([1, 3, 3]; reduce = pca), ys)))
+        @test quiet(() -> train(Embedding(2 => 3; reduce = pca), ys)).encoder.d == [1, 3, 1]
+        @test quiet(() -> train(Embedding(Any[3, 1, 3]; reduce = pca), ys)).encoder.d ==
+              [3, 1, 3]
         @test_throws ArgumentError Embedding([true, true, true])
         # τ is 1 wherever d is 1
-        c = quiet(() -> train(Embedding([1 => 3, 3 => 4]; τ = [1 => 2]), ys))
+        c = quiet(() -> train(Embedding([1 => 3, 3 => 4]; τ = [1 => 2], reduce = pca), ys))
         @test c.encoder.τ == [2, 1, 1]
-        same(c, quiet(() -> train(Embedding([3, 1, 4]; τ = [2, 7, 1]), ys)))
+        same(c, quiet(() -> train(Embedding([3, 1, 4]; τ = [2, 7, 1], reduce = pca), ys)))
         same(quiet(() -> train(Embedding([1 => 3, 3 => 3]; reduce = 1:3 => pca), ys)),
             quiet(() -> train(Embedding([3, 1, 3]; reduce = 1:3 => pca), ys)))
         same(quiet(() -> train(Embedding([1 => 3, 3 => 3]; reduce = 3 => pca), ys)),
@@ -753,8 +691,9 @@ end
     t6 = range(0, 8π, length = N6)
     y_smooth = reshape(collect(sin.(t6) .+ 0.05 .* randn(N6)), :, 1)
 
-    emb = @test_logs (:warn, r"min_components") match_mode=:any fit_emb(
-        StateSpaceSet(y_smooth), 3, 1)
+    # d = 6: with d = 3 the loop fills 2 of 3 singular values and the median is signal
+    emb = fit_emb(StateSpaceSet(y_smooth), 6, 1)
+    @test outdim(emb.encoder) == 2    # a sine is a loop: the signal count is 2
     @test emb.encoder.reducer_delay isa DelayDynamics.DelayReducer
     @test emb.encoder.reducer_phase isa DelayDynamics.NoStage
     @test Embedding(3).reduce == PCAReducer()

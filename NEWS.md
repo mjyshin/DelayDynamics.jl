@@ -35,6 +35,17 @@
   with the exact linear map. Forecasts of such models change, as the decoder adds no noise. `save_predictive = true` throws for
   them, since the decoder then has no uncertainty of its own.
 
+### The signal count sets `n_components`
+
+- With `n_components` and `pratio` both unset (the new default), every reducer keeps as
+  many components as its input has singular values above Gavish and Donoho's optimal hard
+  threshold for an unknown noise level (IEEE Trans. Inf. Theory 60, 2014): the number of
+  linear directions where the signal stands above white noise. Before, `pratio = 0.9` chose them.
+  Pass `pratio = 0.9` for the old rule. Models that relied on the default change.
+- `min_components` is removed. A signal count of 0 keeps 1 component, with a warning; set
+  `n_components` to keep more.
+- QuadGK is a new dependency (it was already loaded through Distributions).
+
 ### Estimated delays
 
 - `Embedding(nothing; τ = nothing)` estimates `d` and `τ` for each row in `train`, with

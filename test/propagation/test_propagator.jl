@@ -241,8 +241,7 @@ include("../helpers.jl")
         # are PCA-reduced (1 dim each), var 2 stays as d3 raw rows (delayed, unreduced),
         # vars 4/5 are never delayed at all (1 raw row each) — unreduced = [2,4,5].
         emb_partial = fit_emb(StateSpaceSet(y3), [1:3 => d3], 1;
-            reduce = [1 => PCAReducer(n_components = 1, min_components = 1),
-                3 => PCAReducer(n_components = 1, min_components = 1)])
+            reduce = [1 => PCAReducer(n_components = 1), 3 => PCAReducer(n_components = 1)])
 
         @testset "_idxs_unreduced / _idxs_reduced — a group leaves other rows as they are" begin
             # One group of vars 1 and 3 — var 2 (d > 1 but unreduced) and vars 4/5 (never

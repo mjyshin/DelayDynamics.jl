@@ -15,7 +15,7 @@ example with no reduction, or PCA that keeps every component), the decoder is th
 linear map back to it: no GP is fit, only the length of `y` is used, and the decoder adds no
 uncertainty, so `save_predictive = true` throws in an ensemble `solve`. Else it is a GP. A
 nonlinear reducer (UMAP, diffusion maps, PaCMAP, LocalMAP) always gives a GP. With
-`PCAReducer(; pratio)` the data decide how many components are kept, and so the method.
+`PCAReducer()` the data decide how many components are kept, and so the method.
 
 - `predict`: the rows of `y` to predict (`Int` or vector). Default `nothing`: all rows
   except the [`Seasonal`](@ref) clock rows; naming a clock row throws.

@@ -34,6 +34,7 @@ using SciMLBase: SciMLBase, DiscreteProblem, EnsembleProblem, EnsembleSerial,
 using SciMLPublic: @public
 import BracketingNonlinearSolve          # ITP root finder for `transform`'s numerical inverse
 import InverseFunctions                  # `inverse`/`setinverse` for `transform`
+import QuadGK                            # the Marchenko–Pastur median of the signal count
 using InverseFunctions: setinverse
 using Statistics: Statistics
 using StatsBase: StatsBase, ZScoreTransform, cov, mean, mean_and_std, mean_and_var, median,
@@ -92,6 +93,7 @@ include("preproc/seasonal.jl")
 
 include("encoding/apply.jl")     # shared stage-application primitives (used by both fit and predict below)
 include("encoding/predict.jl")
+include("encoding/signal_count.jl")
 include("encoding/fit.jl")
 
 ## Stage 2: propagation ##

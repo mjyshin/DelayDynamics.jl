@@ -11,7 +11,8 @@ pipeline. It holds no data. [`train`](@ref) fits it to data `y` and returns a tr
 
 `d` (required) and `τ` each take an `Int` for every variable, one `Int` per variable, or
 `rows => k` pairs, where the rows left out get 1: `d = [1:2 => 2, 4 => 5]` is
-`d = [2, 2, 1, 5]` for 4 variables. A variable with `d = 1` is not delayed. A vector of
+`d = [2, 2, 1, 5]` for 4 variables. A variable with `d = 1` is not delayed. `d = nothing`
+or `τ = nothing` estimates it in `train` with DelayEmbeddings.jl. A vector of
 `Int`s as the only argument is always `d`, never data. See [`_fit_embedding`](@ref) for the
 other keywords.
 
@@ -89,6 +90,7 @@ _own(x) = x
 # `d` and `τ`: the checks of `_parse_delay` that need no data, with its messages. The
 # variable count is chosen to fit `x`; `train` checks it against the data.
 function _check_delay_spec(x, name::String)
+    x === nothing && return nothing    # estimated in `train`
     n = if x isa Integer
         1
     elseif x isa AbstractVector && !isempty(x) && all(e -> e isa Int, x)
@@ -638,6 +640,60 @@ function _parse_delay(x, dim_data::Int, name::String)
     return v
 end
 
+# `d = nothing` and `τ = nothing`: DelayEmbeddings.jl estimates the 0 entries of `d_vec`
+# and `τ_vec` for each row of the transformed data `Y_tr`. `τ` is the first minimum of the
+# self mutual information (`estimate_delay(s, "mi_min")`); `d` is the dimension that
+# Kennel's false nearest neighbours select at that `τ` (`delay_fnn` over 1:10, then
+# DelayEmbeddings' own selection with thresholds 0.05). With both estimated, this is
+# `optimal_separated_de(s, "fnn", "mi_min")` for each row.
+function _estimate_delay!(d_vec::Vector{Int}, τ_vec::Vector{Int}, Y_tr::AbstractMatrix)
+    for i in eachindex(d_vec)
+        d_vec[i] > 0 && (τ_vec[i] > 0 || d_vec[i] == 1) && continue
+        s = Vector(view(Y_tr, i, :))
+        all(isfinite, s) || throw(ArgumentError(
+            "d = nothing or τ = nothing: row $i has missing or non-finite values; splice " *
+            "the gaps, or set d and τ"))
+        τ_vec[i] > 0 || (τ_vec[i] = _from_delay_embeddings(i, "τ = nothing") do
+            DelayEmbeddings.estimate_delay(s, "mi_min")
+        end)
+        d_vec[i] > 0 && continue
+        τi = τ_vec[i]
+        E = _from_delay_embeddings(() -> DelayEmbeddings.delay_fnn(s, τi, 1:10), i,
+            "d = nothing (τ = $τi)")
+        # `find_fnn_optimal` prints its verdict; it becomes a warning unless it is a success.
+        # `redirect_stdout` is global to the process: the lock keeps two tasks that train at
+        # the same time from swapping each other's stdout.
+        msg = lock(_STDOUT_LOCK) do
+            mktemp() do _, io
+                Y = redirect_stdout(io) do
+                    DelayEmbeddings.find_fnn_optimal(s, τi, E, 0.05, 0.05)
+                end[1]
+                d_vec[i] = dimension(Y)
+                flush(io)
+                seekstart(io)
+                strip(read(io, String))
+            end
+        end
+        occursin("✓", msg) ||
+            @warn "d = nothing: row $i (τ = $τi, d = $(d_vec[i])): DelayEmbeddings says \"$msg\""
+    end
+    return d_vec, τ_vec
+end
+
+const _STDOUT_LOCK = ReentrantLock()
+
+# A failure inside DelayEmbeddings (a short series, delay windows that repeat exactly),
+# with the row it was on
+function _from_delay_embeddings(f, i::Int, what::String)
+    try
+        return f()
+    catch e
+        e isa Union{ArgumentError, BoundsError} || rethrow()
+        throw(ArgumentError("$what: DelayEmbeddings failed on row $i " *
+                            "($(sprint(showerror, e))); set d and τ, or give a longer series"))
+    end
+end
+
 ## Reduction keyword parsing ##
 # `_split_reduce` (below) turns `reduce` into the two internal stages; these pair one
 # reducer with each row of the per-row stage, and with each group of the group stage.
@@ -721,6 +777,15 @@ or a vector of such pairs (e.g. `d = [1:2 => 2, 4 => 5]`). Rows the pairs leave 
 get 1. A row with `d[i] = 1` is one row with no delay (its `τ` is set to 1). `d = 1` skips
 delay embedding entirely (`n′ = N`).
 
+`d = nothing` or `τ = nothing` estimates it for each row from the transformed data, with
+DelayEmbeddings.jl: `τ` is the first minimum of the self mutual information
+(`estimate_delay(s, "mi_min")`), and `d` is the dimension that Kennel's false nearest
+neighbours give at that `τ` (`delay_fnn` over `1:10`, thresholds 0.05). With both
+`nothing`, this is `optimal_separated_de(s, "fnn", "mi_min")`. A `Seasonal` clock row gets
+`d = 1`. The rows to estimate must have no gaps. When DelayEmbeddings does not report a
+valid embedding, a warning gives its message. The fitted values are `emb.encoder.d` and
+`emb.encoder.τ`; `emb.d` and `emb.τ` stay `nothing`.
+
 ## Reduction
 
 `reduce` takes `nothing` (no reduction), a reducer spec ([`PCAReducer`](@ref),
@@ -766,8 +831,8 @@ naming a clock row throws.
 """
 function _fit_embedding(
         Y::AbstractMatrix{T},
-        d::_Delay,
-        τ::_Delay = 1;
+        d::Union{Nothing, _Delay},
+        τ::Union{Nothing, _Delay} = 1;
         transform = nothing,
         bound = nothing,
         reduce = PCAReducer()
@@ -787,14 +852,19 @@ function _fit_embedding(
             "coordinates must stay known"))
     end
 
-    d_vec = _parse_delay(d, dim_data, "d")
-    τ_vec = _parse_delay(τ, dim_data, "τ")
-    if d isa Integer
+    a0 = _fit_transf(Y, transform; bound)
+    Y_tr = _forward(a0, Y)
+
+    d_vec = d === nothing ? zeros(Int, dim_data) : _parse_delay(d, dim_data, "d")
+    τ_vec = τ === nothing ? zeros(Int, dim_data) : _parse_delay(τ, dim_data, "τ")
+    if d isa Integer || d === nothing
         d_vec[idxs_seasonal] .= 1
     elseif any(>(1), d_vec[idxs_seasonal])
         throw(ArgumentError("d: Seasonal clock row(s) $idxs_seasonal take no delay: the " *
                             "delayed cos/sin pair is a rotation of the current one"))
     end
+    τ_vec[idxs_seasonal] .= 1
+    _estimate_delay!(d_vec, τ_vec, Y_tr)
     τ_vec[d_vec .== 1] .= 1
 
     n = N - (delay_window(d_vec, τ_vec) - 1)
@@ -808,8 +878,7 @@ function _fit_embedding(
     specs_delay, idxs_reduced_delay = _parse_reduce_delay(reduce_delay, d_vec)
     isnothing(specs_delay) && (specs_delay = AbstractReducer[])
 
-    a0 = _fit_transf(Y, transform; bound)
-    s0, Y_std = _fit_std(_forward(a0, Y))
+    s0, Y_std = _fit_std(Y_tr)
     s0.mean[idxs_seasonal] .= 0    # the features read the raw clock
     s0.scale[idxs_seasonal] .= 1
     Y_std[idxs_seasonal, :] .= view(Y, idxs_seasonal, :)

@@ -35,6 +35,17 @@
   with the exact linear map. Forecasts of such models change, as the decoder adds no noise. `save_predictive = true` throws for
   them, since the decoder then has no uncertainty of its own.
 
+### Estimated delays
+
+- `Embedding(nothing; τ = nothing)` estimates `d` and `τ` for each row in `train`, with
+  DelayEmbeddings.jl: `τ` from the first minimum of the self mutual information, `d` from
+  Kennel's false nearest neighbours at that `τ`. Either one alone can be `nothing`; the
+  other is then given. With both `nothing` the values are those of DelayEmbeddings'
+  `optimal_separated_de(s, "fnn", "mi_min")`. `τ = 1` stays the default. The fitted values
+  are in `emb.encoder.d` and `emb.encoder.τ`.
+- DelayEmbeddings.jl 2.9 is a new dependency. The delay windows of DelayDynamics are tested
+  bit-identical to its `genembed`.
+
 ### One `reduce` keyword
 
 - `Embedding(d; reduce)` replaces `reduce_delay` and `reduce_phase`. A bare reducer reduces

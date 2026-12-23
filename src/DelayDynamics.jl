@@ -5,6 +5,7 @@ module DelayDynamics
 using ComponentArrays: ComponentArrays, ComponentArray
 using ConstructionBase: setproperties
 using Distributions: Distributions, MixtureModel, Normal
+using DelayEmbeddings: DelayEmbeddings    # `d = nothing`, `τ = nothing`
 import DynamicalSystemsBase: StateSpaceSet    # extended in preproc/types.jl
 using DynamicalSystemsBase: DynamicalSystemsBase, DynamicalSystem, StateSpaceSets
 # `import` (not `using`) lets us add methods to these without shadowing.

@@ -4,7 +4,7 @@
     AbstractPropSpace
 
 Supertype of the space tags passed as `space=…` to [`Propagator`](@ref) and
-[`Dynamics`](@ref): [`DataSpace`](@ref) (the default) and [`PhaseSpace`](@ref).
+[`DelayMap`](@ref): [`DataSpace`](@ref) (the default) and [`PhaseSpace`](@ref).
 """
 abstract type AbstractPropSpace end
 
@@ -19,7 +19,7 @@ struct DataSpace <: AbstractPropSpace end
 """
     PhaseSpace()
 
-A propagator in phase space forecasts the phase coordinates `z`; in a [`Dynamics`](@ref), a
+A propagator in phase space forecasts the phase coordinates `z`; in a [`DelayMap`](@ref), a
 [`Decoder`](@ref) maps them to the data rows.
 """
 struct PhaseSpace <: AbstractPropSpace end
@@ -87,22 +87,20 @@ Input of a propagator that reads the phase point `z` at each lag.
 struct PhaseInput end
 
 """
-    ExtendedInput{T, Tr}
+    ExtendedInput{T}
 
 Input of a propagator that reads `vcat(std_extend(u[idxs_extended]), z)` at each lag:
 the transformed data rows `idxs_extended`, standardized by the propagator's own fitted
-`std_extend`, above the phase point `z`. `transform` is the data transform `u = f(y / s)`
-those rows were fit in (`NoStage()` if none).
+`std_extend`, above the phase point `z`. The rows are in the transformed units `u` of the
+embedding the propagator was trained on.
 """
-struct ExtendedInput{T <: AbstractFloat, Tr <: Union{NoStage, RowTransform{T}}}
+struct ExtendedInput{T <: AbstractFloat}
     idxs_extended::Vector{Int}
     std_extend::ZScoreTransform{T, Vector{T}}
-    transform::Tr
 
     function ExtendedInput(
-            idxs_extended::AbstractVector{Int}, std_extend::ZScoreTransform{T, Vector{T}},
-            transform::Tr = _NO
-    ) where {T, Tr <: Union{NoStage, RowTransform{T}}}
+            idxs_extended::AbstractVector{Int}, std_extend::ZScoreTransform{T, Vector{T}}
+    ) where {T}
         isempty(idxs_extended) && throw(ArgumentError(
             "idxs_extended must be non-empty; use extend_phase=false for a plain propagator"))
         issorted(idxs_extended) && allunique(idxs_extended) && all(idxs_extended .> 0) ||
@@ -110,18 +108,17 @@ struct ExtendedInput{T <: AbstractFloat, Tr <: Union{NoStage, RowTransform{T}}}
         length(idxs_extended) == length(std_extend.mean) || throw(DimensionMismatch(
             "idxs_extended has length $(length(idxs_extended)) but std_extend is fit to " *
             "$(length(std_extend.mean)) rows"))
-        return new{T, Tr}(Vector{Int}(idxs_extended), std_extend, transform)
+        return new{T}(Vector{Int}(idxs_extended), std_extend)
     end
 end
 
 function Base.:(==)(a::ExtendedInput, b::ExtendedInput)
     a.idxs_extended == b.idxs_extended && a.std_extend.mean == b.std_extend.mean &&
-        a.std_extend.scale == b.std_extend.scale && a.transform == b.transform
+        a.std_extend.scale == b.std_extend.scale
 end
 
 function Base.hash(a::ExtendedInput, h::UInt)
-    hash(a.transform,
-        hash(a.std_extend.scale, hash(a.std_extend.mean, hash(a.idxs_extended, h))))
+    hash(a.std_extend.scale, hash(a.std_extend.mean, hash(a.idxs_extended, h)))
 end
 
 _n_extended(::PhaseInput) = 0
@@ -177,7 +174,7 @@ end
 
 _check_gp_outdim(::Nothing, idxs, name) = nothing
 function _check_gp_outdim(gps, idxs, name)
-    all(gp -> HeteroscedasticGPs.outdim(gp) == length(idxs), gps) ||
+    all(gp -> size(gp, 2) == length(idxs), gps) ||
         throw(DimensionMismatch(
             "$name has length $(length(idxs)), but a GP predicts a different number of outputs"))
     return nothing
@@ -195,22 +192,22 @@ Base.eltype(pr::Predictor) = eltype(_first_gp(pr))
 """
     AbstractPropagator{T}
 
-Supertype of every propagator: [`Propagator`](@ref), [`JointPropagator`](@ref) and
-[`TransformedPropagator`](@ref).
+Supertype of every propagator: the public [`Propagator`](@ref) and its fitted cores
+([`ModePropagator`](@ref), [`JointPropagator`](@ref)).
+`T` is the element type, or `Nothing` for a `Propagator` description.
 """
-abstract type AbstractPropagator{T <: AbstractFloat} end
+abstract type AbstractPropagator{T} end
 
 """
-    Propagator{T, M, O, I, Pr} <: AbstractPropagator{T}
+    ModePropagator{T, M, O, I, Pr} <: AbstractPropagator{T}
 
-Forecast `dt[k]` steps ahead from the input column at each lag `k`, with the rollout rule
-`M` ([`DeltaMode`](@ref) or [`ValueMode`](@ref)). `O` is the output kind
+Internal. Forecast `dt[k]` steps ahead from the input column at each lag `k`, with the
+rollout rule `M` ([`DeltaMode`](@ref) or [`ValueMode`](@ref)). `O` is the output kind
 ([`DataOutput`](@ref) or [`PhaseOutput`](@ref)), `I` the input ([`PhaseInput`](@ref) or
-[`ExtendedInput`](@ref)), and `predictor` the per-lag GPs ([`Predictor`](@ref)). Fit one
-with the `Propagator(z, y; …)`, `Propagator(z; …)`, `Propagator(embedding, y; …)` or
-`Propagator(embedding; …)` constructors.
+[`ExtendedInput`](@ref)), and `predictor` the per-lag GPs ([`Predictor`](@ref)). It is the
+fitted core of a [`Propagator`](@ref), or one part of a [`JointPropagator`](@ref).
 """
-struct Propagator{
+struct ModePropagator{
     T, M <: Union{DeltaMode, ValueMode}, O <: Union{DataOutput, PhaseOutput},
     I <: Union{PhaseInput, ExtendedInput{T}}, Pr <: Predictor
 } <: AbstractPropagator{T}
@@ -220,7 +217,7 @@ struct Propagator{
     predictor::Pr
     dt::Vector{Int}
 
-    function Propagator(
+    function ModePropagator(
             mode::M, output::O, input::I, predictor::Pr,
             dt::AbstractVector{Int}
     ) where {M, O, I, Pr}
@@ -238,12 +235,12 @@ end
 """
     JointPropagator{T, D, V} <: AbstractPropagator{T}
 
-A [`DeltaMode`](@ref) and a [`ValueMode`](@ref) [`Propagator`](@ref) over the same input
+Internal. A [`DeltaMode`](@ref) and a [`ValueMode`](@ref) [`ModePropagator`](@ref) over the same input
 and output rows, whose per-lag forecasts are combined together. `dt` is the union of the
 two parts' lags; `lags_delta`/`lags_value` are the positions of each part's lags in `dt`.
 """
 struct JointPropagator{
-    T, D <: Propagator{T, DeltaMode}, V <: Propagator{T, ValueMode}
+    T, D <: ModePropagator{T, DeltaMode}, V <: ModePropagator{T, ValueMode}
 } <: AbstractPropagator{T}
     delta::D
     value::V
@@ -253,7 +250,7 @@ struct JointPropagator{
 
     function JointPropagator(delta::D,
             value::V) where {
-            T, D <: Propagator{T, DeltaMode}, V <: Propagator{T, ValueMode}}
+            T, D <: ModePropagator{T, DeltaMode}, V <: ModePropagator{T, ValueMode}}
         delta.output == value.output ||
             throw(ArgumentError("the delta and value parts must have the same output kind"))
         delta.input == value.input ||
@@ -270,30 +267,6 @@ struct JointPropagator{
     end
 end
 
-"""
-    TransformedPropagator{T, P, Tr} <: AbstractPropagator{T}
-
-A data propagator fit on transformed data `u = f(y / s)` (`Propagator(...; transform=…)`,
-or `Propagator(embedding, y)` for an `embedding` with a `transform`). `propagator` works in
-`u`; `transform` is the fitted [`RowTransform`](@ref), so the public methods take a raw `y`
-history and report predictions in raw `y` units. A `Dynamics` rolls out the unwrapped
-`propagator`.
-"""
-struct TransformedPropagator{
-    T, P <: AbstractPropagator{T}, Tr <: RowTransform{T}
-} <: AbstractPropagator{T}
-    propagator::P
-    transform::Tr
-
-    function TransformedPropagator(propagator::P,
-            transform::Tr) where {
-            T, P <: AbstractPropagator{T}, Tr <: RowTransform{T}}
-        _output(propagator) isa DataOutput ||
-            throw(ArgumentError("only a data propagator takes a transform"))
-        return new{T, P, Tr}(propagator, transform)
-    end
-end
-
 function _check_dt(dt::AbstractVector{Int})
     isempty(dt) && throw(ArgumentError("dt must have at least one lag"))
     issorted(dt) && allunique(dt) || throw(ArgumentError("dt must be sorted and unique"))
@@ -301,25 +274,121 @@ function _check_dt(dt::AbstractVector{Int})
     return nothing
 end
 
+"""
+    Propagator{T, S, M, C} <: AbstractPropagator{T}
+
+The transition map of a delay model: its settings and, once trained, its fitted `core`.
+Build a description with `Propagator(; …)` and fit it with
+[`train`](@ref): `train(prop, emb, y)`, or `train(prop, emb)` for a phase propagator that
+reads no data. `train` never changes `prop`.
+
+The first type parameter is the element type `T` of a trained propagator, and `Nothing`
+for a description. `S` is the space ([`DataSpace`](@ref) or [`PhaseSpace`](@ref)), `M` the
+mode, `A` the aggregator, and `C` the type of `core` (`Nothing` for a description).
+
+# Fields
+- `space`, `mode`, `aggregator`, `dt`, `extend_phase`, `predict`, `correlate`, `noise`: the
+  settings (see `Propagator(; …)`).
+- `core`: the fitted GPs, or `nothing` before `train`. Internal.
+
+The settings of a trained propagator are the recipe `train` used. Changing them (for
+example with `ConstructionBase.setproperties`) does not refit `core`; call `train` again.
+The one exception is `aggregator`: it only combines the fitted per-lag forecasts, so
+`setproperties(prop; aggregator = MomentMatching())` (or `Accessors.@set
+prop.aggregator = MomentMatching()`) gives a valid trained propagator.
+"""
+struct Propagator{T, S <: AbstractPropSpace, M <: AbstractPropMode,
+    A <: AbstractAggregator, C} <: AbstractPropagator{T}
+    space::S
+    mode::M
+    aggregator::A
+    dt::Vector{Int}
+    extend_phase::Union{Nothing, Bool}
+    predict::Union{Nothing, Int, Vector{Int}}
+    correlate::Any
+    noise::AbstractNoiseModel
+    core::C
+
+    function Propagator(space::S, mode::M, aggregator::A,
+            dt::Union{Int, AbstractVector{Int}},
+            extend_phase::Union{Nothing, Bool}, predict::Union{Nothing, _Rows}, correlate,
+            noise::AbstractNoiseModel, core::C
+    ) where {S <: AbstractPropSpace, M <: AbstractPropMode, A <: AbstractAggregator, C}
+        dt = _dt_vector(dt)
+        _check_dt(dt)
+        space isa PhaseSpace && !isnothing(predict) &&
+            throw(ArgumentError(
+                "`predict` selects the rows of `y` a data propagator forecasts; a PhaseSpace " *
+                "propagator forecasts every phase coordinate, and its `Decoder` predicts the rows of `y`"))
+        isnothing(core) || _check_core(space, mode, dt, core)
+        T = core === nothing ? Nothing : eltype(core)
+        return new{T, S, M, A, C}(
+            space, mode, aggregator, dt, extend_phase, _rows_vector(predict),
+            _own(correlate), noise, core)
+    end
+end
+
+# A `predict` setting: `nothing`, an `Int`, or a new `Vector{Int}` (a range or the caller's
+# vector is copied, so a later change to it leaves the setting as is)
+_rows_vector(rows::Union{Nothing, Int}) = rows
+_rows_vector(rows::AbstractVector{Int}) = collect(Int, rows)
+
+# `dt` as the sorted, unique lags
+_dt_vector(dt::Int) = [dt]
+_dt_vector(dt::AbstractVector{Int}) = sort(unique(dt))
+
+# The settings of `prop` with the fitted `core` (`nothing` gives the description)
+function _with_core(prop::Propagator, core)
+    return Propagator(
+        prop.space, prop.mode, prop.aggregator, prop.dt, prop.extend_phase, prop.predict,
+        prop.correlate, prop.noise, core)
+end
+
+# The rollout rule of a fitted core
+_mode_of(p::ModePropagator) = p.mode
+_mode_of(::JointPropagator) = JointMode()
+
+function _check_core(space::AbstractPropSpace, mode::AbstractPropMode, dt::Vector{Int}, core)
+    core isa Union{ModePropagator, JointPropagator} ||
+        throw(ArgumentError("core must be a fitted propagator, got $(typeof(core))"))
+    out = space isa DataSpace ? DataOutput : PhaseOutput
+    _output(core) isa out || throw(ArgumentError("core does not forecast in $space"))
+    _mode_of(core) == mode ||
+        throw(ArgumentError("core was fit with $(_mode_of(core)), not $mode"))
+    _dt(core) == dt || throw(ArgumentError("core has lags $(_dt(core)), not dt = $dt"))
+    return nothing
+end
+
+_istrained(prop::Propagator) = !isnothing(prop.core)
+_istrained(::AbstractPropagator) = true
+_train_hint(::Propagator) = "train(prop, emb, y)"
+
+# The fitted core, or an error for a description
+_trained_core(prop::Propagator, what::String) = _check_trained(prop, what).core
+
+# The size accessors of a description name themselves in the error
+Base.size(prop::Propagator{Nothing}) = _check_trained(prop, "size")
+MultivariateStats.indim(prop::Propagator{Nothing}) = _check_trained(prop, "indim")
+MultivariateStats.outdim(prop::Propagator{Nothing}) = _check_trained(prop, "outdim")
+idxs_predicted(prop::Propagator{Nothing}) = _check_trained(prop, "idxs_predicted")
+idxs_extended(prop::Propagator{Nothing}) = _check_trained(prop, "idxs_extended")
+
 ## Propagator interface ##
 
-_untransformed(p::AbstractPropagator) = p
-_untransformed(p::TransformedPropagator) = p.propagator
-
-_core(p::Propagator) = p
+_core(p::ModePropagator) = p
 _core(p::JointPropagator) = p.delta
-_core(p::TransformedPropagator) = _core(p.propagator)
+_core(p::Propagator) = _core(_trained_core(p, "this Propagator method"))
 
 _output(p::AbstractPropagator) = _core(p).output
 _input(p::AbstractPropagator) = _core(p).input
-_dt(p::Union{Propagator, JointPropagator}) = p.dt
-_dt(p::TransformedPropagator) = _dt(p.propagator)
+_dt(p::Union{ModePropagator, JointPropagator}) = p.dt
+_dt(p::Propagator) = _dt(_trained_core(p, "this Propagator method"))
 
 """
     idxs_predicted(model) -> Vector{Int}
 
 The output indices that `model` predicts: rows of `y` for a data propagator, a
-[`Decoder`](@ref) or a [`Dynamics`](@ref), and phase coordinates for a phase propagator.
+[`Decoder`](@ref) or a [`DelayMap`](@ref), and phase coordinates for a phase propagator.
 """
 idxs_predicted(p::AbstractPropagator) = _core(p).predictor.idxs_predicted
 
@@ -334,7 +403,7 @@ idxs_extended(input::ExtendedInput) = input.idxs_extended
 
 Base.eltype(::AbstractPropagator{T}) where {T} = T
 function MultivariateStats.indim(p::AbstractPropagator)
-    HeteroscedasticGPs.indim(_first_gp(_core(p).predictor))
+    size(_first_gp(_core(p).predictor), 1)
 end
 MultivariateStats.outdim(p::AbstractPropagator) = length(idxs_predicted(p))
 Base.size(p::AbstractPropagator) = (indim(p), outdim(p), length(_dt(p)))
@@ -356,10 +425,12 @@ end
 ## Finite propagators ##
 
 """
-    FinitePropagator{T, P}
+    FinitePropagator{T, P, A}
 
 A propagator pinned at the input history `Z` (`indim × K`, one column per lag), the
-analogue of AbstractGPs' `FiniteGP`. Created by calling a propagator: `prop(Z)`.
+analogue of AbstractGPs' `FiniteGP`. Created by calling a trained [`Propagator`](@ref):
+`prop(Z)`. `aggregator` is the propagator's, and the default of the `aggregator` keyword
+of `rand`/`mean`/`var`.
 
 !!! warning
     A NaN lag in `Z` (from missing data) is dropped from `mean`/`var`/`rand`'s
@@ -369,16 +440,18 @@ analogue of AbstractGPs' `FiniteGP`. Created by calling a propagator: `prop(Z)`.
     the gap is in `y` rather than `Z`; use [`mean_and_var`](@ref) for a mutually
     consistent pair.
 """
-struct FinitePropagator{T, P <: AbstractPropagator{T}}
+struct FinitePropagator{T, P <: AbstractPropagator{T}, A <: AbstractAggregator}
     propagator::P
     Z::Matrix{T}
+    aggregator::A
 
-    function FinitePropagator(prop::P, Z::AbstractMatrix{<:Real}) where {
-            T, P <: AbstractPropagator{T}}
+    function FinitePropagator(prop::P, Z::AbstractMatrix{<:Real},
+            aggregator::A) where {
+            T, P <: AbstractPropagator{T}, A <: AbstractAggregator}
         size(Z) == (indim(prop), length(_dt(prop))) || throw(DimensionMismatch(
             "Z has size $(size(Z)) but the propagator expects " *
             "($(indim(prop)), $(length(_dt(prop))))"))
-        return new{T, P}(prop, Matrix{T}(Z))
+        return new{T, P, A}(prop, Matrix{T}(Z), aggregator)
     end
 end
 
@@ -390,18 +463,25 @@ MultivariateStats.outdim(fp::FinitePropagator) = outdim(fp.propagator)
 
 ## Callable: propagator → finite type ##
 
-function (prop::AbstractPropagator)(z::_Input)
+# Pin the fitted core `core` at the input history `z`, with the aggregator `agg`
+function _pin(core::AbstractPropagator, z::_Input, agg::AbstractAggregator)
     Z = _to_colmajor(z)
-    size(Z, 1) == indim(prop) || throw(DimensionMismatch(
-        "z is $(size(Z, 1))-dimensional but the propagator expects $(indim(prop))"))
-    size(Z, 2) == length(_dt(prop)) || throw(DimensionMismatch(
-        "z has $(size(Z, 2)) columns but the propagator has $(length(_dt(prop))) lags"))
-    return FinitePropagator(prop, Z)
+    size(Z, 1) == indim(core) || throw(DimensionMismatch(
+        "z is $(size(Z, 1))-dimensional but the propagator expects $(indim(core))"))
+    size(Z, 2) == length(_dt(core)) || throw(DimensionMismatch(
+        "z has $(size(Z, 2)) columns but the propagator has $(length(_dt(core))) lags"))
+    return FinitePropagator(core, Z, agg)
 end
 
 # `z` is an already-encoded point: a missing-data gap already arrives as `NaN`
-function (prop::AbstractPropagator{T})(z::AbstractVector{<:Real}) where {T}
-    length(z) == indim(prop) || throw(DimensionMismatch(
-        "z has length $(length(z)) but the propagator expects $(indim(prop))"))
-    return FinitePropagator(prop, repeat(convert(Vector{T}, z), 1, length(_dt(prop))))
+function _pin(core::AbstractPropagator{T}, z::AbstractVector{<:Real},
+        agg::AbstractAggregator) where {T}
+    length(z) == indim(core) || throw(DimensionMismatch(
+        "z has length $(length(z)) but the propagator expects $(indim(core))"))
+    return FinitePropagator(core, repeat(convert(Vector{T}, z), 1, length(_dt(core))), agg)
+end
+
+# A trained `Propagator` pins its core, with its own aggregator
+function (prop::Propagator)(z::Union{_Input, AbstractVector{<:Real}})
+    return _pin(_trained_core(prop, "calling a Propagator"), z, prop.aggregator)
 end

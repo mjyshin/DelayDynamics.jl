@@ -16,6 +16,8 @@ jobs:
     name: Julia ${{ matrix.version }} - ${{ matrix.group }} - ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
+    # a prerelease Julia can change allocations and such: report, do not block
+    continue-on-error: ${{ matrix.version == 'pre' }}
     permissions: # needed to allow julia-actions/cache to proactively delete old caches that it has created
       actions: write
       contents: read
@@ -46,3 +48,29 @@ jobs:
           files: lcov.info
           token: ${{ secrets.CODECOV_TOKEN }}
           fail_ci_if_error: false
+  lib:
+    # Each package in lib/ alone, with its own tests, on the oldest supported version and
+    # the current release.
+    name: ${{ matrix.package }} - Julia ${{ matrix.version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      actions: write
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [ManifoldApproximations, DiffusionMaps, HeteroscedasticGPs]
+        version: ['1', 'min']
+    steps:
+      - uses: actions/checkout@v6
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: ${{ matrix.version }}
+      - uses: julia-actions/cache@v2
+      - uses: julia-actions/julia-buildpkg@v1
+        with:
+          project: lib/${{ matrix.package }}
+      - uses: julia-actions/julia-runtest@v1
+        with:
+          project: lib/${{ matrix.package }}

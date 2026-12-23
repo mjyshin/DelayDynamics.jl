@@ -3,38 +3,26 @@ using Test
 
 # Groups: `GROUP=Core` (the default) tests the DelayDynamics pipeline stage by stage;
 # `Integration` runs one concern (a transform, a numeric type, missing data) through the
-# whole pipeline; `Quality` runs Aqua and ExplicitImports; each submodule has its own group;
-# `All` runs every group:
+# whole pipeline; `Quality` runs Aqua and ExplicitImports; `All` runs every group. The
+# packages in lib/ (HeteroscedasticGPs, DiffusionMaps, ManifoldApproximations) run their own
+# tests:
 #
 #     GROUP=All julia --project -e 'using Pkg; Pkg.test()'
 #
 # Test arguments select files by path substring, in any group:
 #
-#     julia --project -e 'using Pkg; Pkg.test(; test_args = ["test_wis", "test_plotting"])'
+#     julia --project -e 'using Pkg; Pkg.test(; test_args = ["test_scores", "test_plotting"])'
 const GROUPS = [
     "Quality" => ["test_quality.jl"],
-    "HeteroscedasticGPs" => [
-        "subpkg/test_heteroscedastic_gps.jl", "subpkg/test_loo_correction.jl",
-        "subpkg/test_residual_copula_gp.jl", "subpkg/test_residual_pca_gp.jl",
-        "subpkg/test_gaussian_process.jl"],
-    "DiffusionMaps" => [
-        "subpkg/test_diffusion_maps.jl", "subpkg/test_diffusion_maps_analytic.jl",
-        "subpkg/test_diffusion_maps_vbdm_parity.jl",
-        "subpkg/test_diffusion_maps_swissroll_parity.jl"],
-    "PaCMAPs" => [
-        "subpkg/test_pacmap.jl", "subpkg/test_pacmap_rng_parity.jl",
-        "subpkg/test_pacmap_optimizer_parity.jl", "subpkg/test_pacmap_pairs_parity.jl",
-        "subpkg/test_pacmap_predict.jl"],
-    "ConsensusMAPs" => [
-        "subpkg/test_consensus_umap.jl", "subpkg/test_consensus_pacmap.jl",
-        "subpkg/test_consensus_maps_procrustes.jl"],
     "Core" => [
-        "encoding/test_encoder.jl", "decoding/test_decoder.jl",
+        "encoding/test_encoder.jl", "encoding/test_estimate.jl",
+        "encoding/test_signal_count.jl", "encoding/test_train.jl",
+        "decoding/test_decoder.jl",
         "propagation/test_propagator.jl", "propagation/test_propagator_correlate.jl",
         "propagation/test_point_cache.jl", "dynamics/test_dynsys.jl",
         "dynamics/test_sciml.jl", "dynamics/test_exogenous_yt.jl",
         "dynamics/test_plotting.jl", "dynamics/test_sampler.jl",
-        "dynamics/test_predictive.jl", "evaluation/test_wis.jl"],
+        "dynamics/test_predictive.jl", "evaluation/test_scores.jl"],
     "Integration" => [
         "crosscutting/test_transform.jl", "crosscutting/test_seasonal.jl",
         "crosscutting/test_float32.jl", "crosscutting/test_missing_data.jl",

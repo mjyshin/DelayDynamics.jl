@@ -1,0 +1,53 @@
+module HeteroscedasticGPs
+
+using AbstractGPs: AbstractGPs, GP, marginals, posterior
+using KernelFunctions: KernelFunctions, ColVecs, Kernel, RowVecs, SEKernel, with_lengthscale
+using Copulas: Copulas, GaussianCopula, TCopula
+using DifferentiationInterface: DifferentiationInterface, AutoZygote
+using Distributions: Distributions, Continuous, Multivariate, MvNormal, Normal, Sampleable,
+                     logpdf, params
+using LinearAlgebra: LinearAlgebra, Diagonal, I, Symmetric, diag, eigen, norm
+using Optim: Optim, LBFGS, optimize
+using NLSolversBase: only_fg!
+using ParameterHandling: ParameterHandling, fixed, positive
+using QuadGK: quadgk
+using Random: Random
+using SpecialFunctions: SpecialFunctions, gamma
+using Statistics: Statistics
+using StatsBase: StatsBase, cor, mean, mean_and_var, quantile,
+                 std, var
+using Zygote: Zygote
+
+import StatsAPI: fit
+
+include("core.jl")              # AbstractPredictiveGP, input handling, GP primitives, LBFGS
+include("heteroscedastic.jl")   # shared heteroscedastic-noise primitives
+include("specs.jl")             # AbstractNoiseModel / AbstractMultiOutput algorithm specs
+
+include("single/types.jl")      # HomoscedasticGP, HeteroscedasticGP, latent
+include("single/fit.jl")        # fit(noise_spec, X, y), _fit per noise spec
+
+include("multi/types.jl")       # FiniteMOGP, IndependentMOGP, ResidualCopulaGP, ResidualPCAGP
+include("multi/fit.jl")         # fit(coupling_spec, X, Y)
+include("multi/predict.jl")     # multi-output statistics
+
+include("io.jl")                # save_gp, load_gp (methods in the JLD2 extension)
+
+export fit
+
+## GP types ##
+export AbstractPredictiveGP
+export HomoscedasticGP, HeteroscedasticGP
+export IndependentMOGP, ResidualCopulaGP, ResidualPCAGP, FiniteMOGP
+export latent, marginals
+
+## Algorithm specs (noise + output coupling) ##
+export AbstractNoiseModel, Homoscedastic, MLHGP, ImprovedMLHGP
+export AbstractMultiOutput, Independent, ResidualPCA, ResidualCopula
+# Copula families accepted by `ResidualCopula(; family)`
+export GaussianCopula, TCopula
+
+## I/O ##
+export save_gp, load_gp
+
+end  # module HeteroscedasticGPs

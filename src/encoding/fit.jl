@@ -1,79 +1,157 @@
 ## Embedding ##
 
 """
-    Embedding{T<:AbstractFloat, Di, P, E, Z}
+    Embedding(d; τ=1, transform=nothing, bound=nothing, reduce=PCAReducer()) -> Embedding
+    train(emb::Embedding, y) -> Embedding
 
-A fitted encoder paired with its phase-space representation
-`z = predict(encoder, y)`.
+An embedding description: the delay `d` and lag `τ`, and the stages of the encoding
+pipeline. It holds no data. [`train`](@ref) fits it to data `y` and returns a trained
+`Embedding` with the same settings, a fitted encoder and its phase-space representation
+`z = predict(encoder, y)`. `train` never changes `emb`.
 
-`z` is a `StateSpaceSet`: index `embedding.z[t]` for an `SVector{P, T}`, or
-`embedding.z[:, j]` for the `j`-th phase coordinate's time series.
+`d` (required) and `τ` each take an `Int` for every variable, one `Int` per variable, or
+`rows => k` pairs, where the rows left out get 1: `d = [1:2 => 2, 4 => 5]` is
+`d = [2, 2, 1, 5]` for 4 variables. A variable with `d = 1` is not delayed. `d = nothing`
+or `τ = nothing` estimates it in `train` with DelayEmbeddings.jl. A vector of
+`Int`s as the only argument is always `d`, never data. See [`_fit_embedding`](@ref) for the
+other keywords.
 
-# Type parameters
-- `T`: floating-point element type.
-- `Di`: input (ambient) dimension — `indim(encoder)`.
-- `P`: phase-space dimension — `outdim(encoder)`.
-- `E`, `Z`: the concrete [`Encoder`](@ref) and `StateSpaceSet` types.
+Preferred data inputs for `train`: `StateSpaceSet`, `ColVecs`, `RowVecs`, or
+`AbstractVector{<:AbstractVector}`. A plain `AbstractMatrix` is accepted too (as
+`dims × samples`, with a warning).
 
 # Fields
-- `encoder::Encoder{T}` — the fitted encoder pipeline
-- `z::StateSpaceSet{P, T}` — phase-space embedding (`n′` time samples in `P` dims)
+- `d`, `τ`, `transform`, `bound`, `reduce`: the settings.
+- `encoder`: the fitted [`Encoder`](@ref), or `nothing` before `train`.
+- `z::StateSpaceSet{P, T}`: the phase-space embedding (`n′` time samples in `P` dims),
+  or `nothing` before `train`. Index `emb.z[t]` for an `SVector{P, T}`, or `emb.z[:, j]`
+  for the `j`-th phase coordinate's time series.
+
+The first type parameter is the element type `T` of a trained embedding, and `Nothing`
+for a description.
 
 `plot(emb; idxs, t0, tgrad, talpha)` draws `z` against time or as a 2D/3D phase-space path
 (needs Plots.jl; see `?RecipesBase.apply_recipe`).
 
 !!! warning
     A `NaN`-containing delay point (from `missing`/`NaN` in the input) is excluded from
-    `reduce_delay`/`reduce_phase` fitting, and comes out as a `NaN` phase coordinate in
+    `reduce` fitting, and comes out as a `NaN` phase coordinate in
     `z` — no out-of-sample extension is attempted on incomplete input.
 """
-struct Embedding{T <: AbstractFloat, Di, P, E <: Encoder{T}, Z <: StateSpaceSet{P, T}}
+struct Embedding{T, E <: Union{Nothing, Encoder}, Z <: Union{Nothing, StateSpaceSet},
+    D, Tau, Tr, B, R}
+    d::D
+    τ::Tau
+    transform::Tr
+    bound::B
+    reduce::R
     encoder::E
     z::Z
 
-    function Embedding(
-            encoder::Encoder{T},
-            z::StateSpaceSet{P, T}
-    ) where {T <: AbstractFloat, P}
-        Di = indim(encoder)
-        outdim(encoder) == P || throw(
-            DimensionMismatch(
-            "z has dim $P but outdim(encoder) = $(outdim(encoder))"
-        )
-        )
-        return new{T, Di, P, typeof(encoder), typeof(z)}(encoder, z)
+    # A description: settings only
+    function Embedding(d::D, τ::Tau, transform::Tr, bound::B,
+            reduce::R) where {D, Tau, Tr, B, R}
+        _check_delay_spec(d, "d")
+        _check_delay_spec(τ, "τ")
+        _split_reduce(reduce)    # checks the grammar; rows are checked against the data in `train`
+        d, τ = _own(d), _own(τ)    # a later change to the caller's vector leaves this as is
+        return new{Nothing, Nothing, Nothing, D, Tau, Tr, B, R}(
+            d, τ, transform, bound, reduce, nothing, nothing)
+    end
+
+    # A trained embedding: the settings of `spec`, a fitted encoder and its `z`
+    function Embedding(spec::Embedding{Nothing}, encoder::Encoder{T},
+            z::StateSpaceSet{P, T}) where {T <: AbstractFloat, P}
+        outdim(encoder) == P || throw(DimensionMismatch(
+            "z has dim $P but outdim(encoder) = $(outdim(encoder))"))
+        return new{T, typeof(encoder), typeof(z), typeof(spec.d), typeof(spec.τ),
+            typeof(spec.transform), typeof(spec.bound), typeof(spec.reduce)}(
+            spec.d, spec.τ, spec.transform, spec.bound, spec.reduce, encoder, z)
     end
 end
 
-Base.eltype(::Embedding{T}) where {T} = T
-Base.size(emb::Embedding) = size(emb.encoder)
-Base.size(emb::Embedding, i::Int) = size(emb)[i]
-Base.length(emb::Embedding) = length(emb.z)
-
-## Embedding constructor ##
-
-"""
-    Embedding(y, d, τ=1; …) -> Embedding
-
-Fit the encoding pipeline on training data `y` and return an [`Embedding`](@ref).
-
-Preferred inputs: `StateSpaceSet`, `ColVecs`, `RowVecs`, or
-`AbstractVector{<:AbstractVector}`. A plain `AbstractMatrix` is accepted too
-(as `dims × samples`, with a warning).
-
-`d` (required) and `τ` each take an `Int` for every variable, one `Int` per variable, or
-`rows => k` pairs, where the rows left out get 1: `d = [1:2 => 2, 4 => 5]` is
-`d = [2, 2, 1, 5]` for 4 variables. A variable with `d = 1` is not delayed. See
-[`_fit_embedding`](@ref) for the full keyword reference.
-"""
-function Embedding(y::_Input, d::_Delay, τ::_Delay = 1; kwargs...)
-    _fit_embedding(_to_colmajor(y), d, τ; kwargs...)
+function Embedding(d; τ = 1, transform = nothing, bound = nothing, reduce = PCAReducer())
+    return Embedding(d, τ, transform, bound, reduce)
 end
 
+# Data in place of `d`: say how to train instead
 function Embedding(
-        y::AbstractVector{<:Union{Missing, Real}}, d::_Delay, τ::_Delay = 1; kwargs...)
-    _fit_embedding(_targets_to_colmajor(y), d, τ; kwargs...)
+        y::Union{AbstractMatrix, StateSpaceSet, ColVecs, RowVecs,
+            AbstractVector{<:AbstractVector}, AbstractVector{<:Union{
+                Missing, AbstractFloat}}};
+        kwargs...)
+    throw(ArgumentError("Embedding(d; …) takes the delay, not data: build " *
+                        "Embedding(d; τ, …), then train(emb, y)"))
 end
+
+_own(x::AbstractVector) = copy(x)
+_own(x) = x
+
+# `d` and `τ`: the checks of `_parse_delay` that need no data, with its messages. The
+# variable count is chosen to fit `x`; `train` checks it against the data.
+function _check_delay_spec(x, name::String)
+    x === nothing && return nothing    # estimated in `train`
+    n = if x isa Integer
+        1
+    elseif x isa AbstractVector && !isempty(x) && all(e -> e isa Int, x)
+        length(x)
+    else
+        _, rows = _parse_rowspec(x, Int, name, "value", nothing,
+            "$name takes `rows => value` pairs, not nested rows")
+        rows === nothing ? 1 : max(1, maximum(vcat(rows)))
+    end
+    _parse_delay(x, n, name)
+    return nothing
+end
+
+"""
+    train(emb::Embedding, y) -> Embedding
+
+Fit the embedding description `emb` to data `y` and return a trained [`Embedding`](@ref).
+`emb` is not changed. A trained `emb` is fitted again from its settings.
+"""
+function train(emb::Embedding, y::_Input)
+    return _train_embedding(emb, _to_colmajor(y))
+end
+function train(emb::Embedding, y::AbstractVector{<:Union{Missing, Real}})
+    return _train_embedding(emb, _targets_to_colmajor(y))
+end
+
+function _train_embedding(emb::Embedding, Y::AbstractMatrix)
+    spec = Embedding(emb.d, emb.τ, emb.transform, emb.bound, emb.reduce)
+    encoder, z = _fit_embedding(Y, emb.d, emb.τ; emb.transform, emb.bound, emb.reduce)
+    return Embedding(spec, encoder, z)
+end
+
+_istrained(::Embedding{Nothing}) = false
+_istrained(::Embedding) = true
+_train_hint(::Embedding) = "train(emb, y)"
+
+# Every use of the fitted parts of an `Embedding`, `Propagator` or `Decoder` goes through
+# this check
+function _check_trained(x, what::String)
+    _istrained(x) || throw(ArgumentError(
+        "$what needs a trained $(nameof(typeof(x))): use $(_train_hint(x)) first"))
+    return x
+end
+
+# `y` for a part fitted on `emb`: the training data (`n + w - 1` samples for a window of `w`)
+# or its last `n`, aligned with `z`. Any other length is a different data set.
+function _check_y_length(emb::Embedding, y)
+    n = length(emb.z)
+    N = y isa AbstractMatrix ? size(y, 2) : length(y)    # a Matrix is dims × samples
+    w = delay_window(emb.encoder.d, emb.encoder.τ)
+    N == n || N == n + w - 1 ||
+        throw(DimensionMismatch(
+            "y has $N samples; the Embedding was trained on $(n + w - 1) (its z has $n). " *
+            "Pass the training data, or its last $n samples"))
+    return nothing
+end
+
+Base.eltype(::Embedding{T}) where {T} = T
+Base.size(emb::Embedding) = size(_check_trained(emb, "size").encoder)
+Base.size(emb::Embedding, i::Int) = size(emb)[i]
+Base.length(emb::Embedding) = length(_check_trained(emb, "length").z)
 
 ## Fitting helpers ##
 # Each returns `(stage, out)`: a fitted stage or `NoStage()`, and the data after applying
@@ -82,7 +160,7 @@ end
 
 ## AbstractReducer specs ##
 # SciML/MLJ-style spec objects selecting the dimensionality-reduction stage. Pass as
-# reduce_delay=…/reduce_phase=…; `nothing` skips the stage.
+# `reduce = …`; `nothing` skips the stage.
 #
 # If a named field below (or its downstream spelling, e.g. n_components -> maxoutdim) is
 # also set inside `kwargs`, construction throws `ArgumentError`.
@@ -91,8 +169,8 @@ end
     AbstractReducer
 
 Supertype for dimensionality-reduction specs: [`PCAReducer`](@ref),
-[`UMAPReducer`](@ref), [`DiffusionMapReducer`](@ref), [`PaCMAPReducer`](@ref), and the wrapper
-[`SurrogateReducer`](@ref). `nothing` skips the reduction stage.
+[`UMAPReducer`](@ref), [`DiffusionMapReducer`](@ref), [`PaCMAPReducer`](@ref) and
+[`LocalMAPReducer`](@ref). `nothing` skips the reduction stage.
 """
 abstract type AbstractReducer end
 
@@ -113,92 +191,107 @@ function _check_no_kwargs_overlap(
 end
 
 """
-    PCAReducer(; n_components=nothing, pratio=0.9, min_components=2, kwargs=NamedTuple())
+    PCAReducer(; n_components=nothing, pratio=nothing, kwargs=NamedTuple())
 
 PCA reduction.
 
-- `n_components`: output dimension (`maxoutdim`). If `nothing`, `pratio`
-  selects it. On smooth, autocorrelated data (near-collinear delay lags)
-  this routinely returns fewer components than expected before flooring —
-  expected, not a bug. If the block's numerical rank is below an explicit
-  `n_components`, returns as many as the rank supports instead (`@warn`).
+- `n_components`: output dimension (`maxoutdim`). If `nothing`, `pratio` selects it, or,
+  if that is `nothing` too, the signal count: the number of singular values of the centred
+  input above Gavish and Donoho's optimal hard threshold for an unknown noise level
+  (ω(β)·median singular value; "The optimal hard threshold for singular values is 4/√3",
+  IEEE Trans. Inf. Theory, 2014). It counts the linear directions where the signal stands
+  above white noise; a curved set can need more components in a nonlinear reducer. A count
+  of 0 (no signal found) keeps 1 component, with a warning. It can come out low when the
+  signal fills half or more of the input dimensions, or for a group of rows with very different noise levels. If the block's
+  numerical rank is below an explicit `n_components`, returns as many as the rank
+  supports instead (`@warn`).
 - `pratio`: explained-variance ratio, used when `n_components` is `nothing`.
-- `min_components`: floor on the output dimension (`@warn`'d if it kicks in);
-  pass `1` to allow a lower-dimensional output.
 - `kwargs`: forwarded to `MultivariateStats.fit(PCA, …)`.
 """
 struct PCAReducer <: AbstractReducer
     n_components::Union{Nothing, Int}
-    pratio::Float64
-    min_components::Int
+    pratio::Union{Nothing, Float64}
     kwargs::NamedTuple
 end
 function PCAReducer(; n_components::Union{Nothing, Int} = nothing,
         pratio::Union{Nothing, Real} = nothing,
-        min_components::Int = 2, kwargs::NamedTuple = NamedTuple())
-    min_components ≥ 1 ||
-        throw(ArgumentError("min_components must be ≥ 1, got $min_components"))
+        kwargs::NamedTuple = NamedTuple())
     # Flag an overlap only for a field the caller actually named, not merely because it
     # has a default.
     guards = Union{Symbol, Pair{Symbol, Symbol}}[]
     n_components !== nothing && push!(guards, :n_components => :maxoutdim)
     pratio !== nothing && push!(guards, :pratio)
     _check_no_kwargs_overlap(kwargs, guards...)
-    PCAReducer(n_components, Float64(something(pratio, 0.9)), min_components, kwargs)
+    PCAReducer(n_components, _pratio(pratio), kwargs)
 end
 
 """
-    UMAPReducer(; n_components=nothing, pratio=0.9, n_neighbors=nothing, n_embeddings=1,
-                n_transforms=1, min_components=2, kwargs=NamedTuple())
+    UMAPReducer(; n_components=nothing, pratio=nothing, n_neighbors=nothing, n_embeddings=1,
+                predict=NadarayaWatson(), kwargs=NamedTuple())
 
-Consensus-UMAP reduction.
+UMAP reduction: `fit(UMAP(; n_components, n_neighbors, kwargs...), B)`, or a
+`Consensus` of `n_embeddings` such fits (see [`UMAP`](@ref) and [`Consensus`](@ref)).
 
-- `n_components`, `pratio`, `min_components`: as in [`PCAReducer`](@ref) — if
-  `n_components` is `nothing`, it's estimated from a preliminary PCA at
-  variance ratio `pratio`.
-- `n_neighbors`: k-NN graph size. `nothing` (default) defers to `UMAP.jl`'s
-  own default (currently 15) — a fixed structure dial, not one that scales
-  with sample size (unlike [`DiffusionMapReducer`](@ref)'s).
-- `n_embeddings`/`n_transforms`: stochasticity controls forwarded to
-  `fit(ConsensusUMAP, …)` (independent UMAP fits consensused, and
-  `transform` calls medianed per `predict`; see that docstring).
-- `kwargs`: forwarded to `fit(ConsensusUMAP, …)` (e.g. `consensus`, or UMAP's distance `metric`).
+- `n_components`, `pratio`: as in [`PCAReducer`](@ref): if
+  `n_components` is `nothing`, the count of a preliminary PCA at variance ratio `pratio`,
+  or the signal count if `pratio` is `nothing` too.
+- `n_neighbors`: k-NN graph size. `nothing` (default) keeps `UMAP`'s default (`15`), a
+  fixed structure dial, not one that scales with sample size (unlike
+  [`DiffusionMapReducer`](@ref)'s).
+- `n_embeddings::Int=1`: number of UMAP fits combined by Procrustes consensus. The members
+  share one fuzzy graph.
+- `predict`: how new points are embedded. A [`NadarayaWatson`](@ref) (default) fits a
+  kernel mean of the training embedding over the reducer's input `B` (the standardized delay
+  window of one row, or the stacked windows of a group). It is fast and
+  deterministic, and its output stays inside the range of the training embedding. Its
+  bandwidth is computed once at fit; a given `bandwidth` is a distance in `B`. The training
+  `z` is also this kernel mean, so it is a smoothed form of the method's own embedding.
+  `nothing` uses UMAP's own transform, a short stochastic optimization.
+- `kwargs`: `UMAP` keywords (e.g. `min_dist`, `spread`, `n_epochs`), plus `statistic`
+  (an [`AbstractConsensusStatistic`](@ref)), `threaded` and `rng`.
 """
 struct UMAPReducer <: AbstractReducer
     n_components::Union{Nothing, Int}
-    pratio::Float64
+    pratio::Union{Nothing, Float64}
     n_neighbors::Union{Nothing, Int}
     n_embeddings::Int
-    n_transforms::Int
-    min_components::Int
+    predict::Union{Nothing, NadarayaWatson}
     kwargs::NamedTuple
 end
-function UMAPReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Real = 0.9,
+function UMAPReducer(; n_components::Union{Nothing, Int} = nothing,
+        pratio::Union{Nothing, Real} = nothing,
         n_neighbors::Union{Nothing, Int} = nothing,
         n_embeddings::Union{Nothing, Int} = nothing,
-        n_transforms::Union{Nothing, Int} = nothing,
-        min_components::Int = 2, kwargs::NamedTuple = NamedTuple())
-    min_components ≥ 1 ||
-        throw(ArgumentError("min_components must be ≥ 1, got $min_components"))
+        predict::Union{Nothing, NadarayaWatson} = NadarayaWatson(),
+        kwargs::NamedTuple = NamedTuple())
     explicit = Tuple(n
-    for (n, v) in ((:n_neighbors, n_neighbors), (:n_embeddings, n_embeddings),
-            (:n_transforms, n_transforms)) if v !== nothing)
+    for (n, v) in ((:n_neighbors, n_neighbors), (:n_embeddings, n_embeddings))
+    if v !== nothing)
     _check_no_kwargs_overlap(kwargs, explicit...)
-    UMAPReducer(n_components, Float64(pratio), n_neighbors,
-        something(n_embeddings, 1), something(n_transforms, 1), min_components, kwargs)
+    UMAPReducer(n_components, _pratio(pratio), n_neighbors, something(n_embeddings, 1),
+        predict, kwargs)
 end
 
 """
-    DiffusionMapReducer(; n_components=nothing, pratio=0.9, n_neighbors=nothing,
-                bandwidth=VariableBandwidth(), min_components=2, kwargs=NamedTuple())
+    DiffusionMapReducer(; n_components=nothing, pratio=nothing, n_neighbors=nothing,
+                bandwidth=VariableBandwidth(), predict=NadarayaWatson(),
+                kwargs=NamedTuple())
 
 Diffusion-map reduction.
 
-- `n_components`, `pratio`, `min_components`: as in [`PCAReducer`](@ref).
-- `bandwidth`: the kernel spec ([`AbstractBandwidth`](@ref)).
+- `n_components`, `pratio`: as in [`PCAReducer`](@ref).
+- `bandwidth`: the kernel spec ([`AbstractBandwidth`](@ref)), which also holds `epsilon`.
 - `n_neighbors`: k-NN graph size. `nothing` (default) defers to
   `DiffusionMaps.fit`'s own `ceil(√n)` default.
-- `kwargs`: forwarded to `fit(DiffusionMap, …)`.
+- `predict`: how new points are embedded. A [`NadarayaWatson`](@ref) (default) fits a
+  kernel mean of the training embedding over the reducer's input `B` (the standardized delay
+  window of one row, or the stacked windows of a group). It is fast and
+  deterministic, and its output stays inside the range of the training embedding. Its
+  bandwidth is computed once at fit; a given `bandwidth` is a distance in `B`. The training
+  `z` is also this kernel mean, so it is a smoothed form of the method's own embedding.
+  `nothing` uses the Nyström extension, which is unreliable far from the training data.
+- `kwargs`: other fields of [`DiffusionMap`](@ref) (`alpha`, `t`, `maxiter`, `tol`,
+  `sigma`).
 
 `n_components`/`pratio` is not the same thing as [`VariableBandwidth`](@ref)'s
 `d`. `d` is a *local* intrinsic-dimension estimate
@@ -209,105 +302,109 @@ normal for forecasting.
 """
 struct DiffusionMapReducer{B <: AbstractBandwidth} <: AbstractReducer
     n_components::Union{Nothing, Int}
-    pratio::Float64
+    pratio::Union{Nothing, Float64}
     n_neighbors::Union{Nothing, Int}
     bandwidth::B
-    min_components::Int
+    predict::Union{Nothing, NadarayaWatson}
     kwargs::NamedTuple
 end
 function DiffusionMapReducer(;
-        n_components::Union{Nothing, Int} = nothing, pratio::Real = 0.9,
+        n_components::Union{Nothing, Int} = nothing, pratio::Union{Nothing, Real} = nothing,
         n_neighbors::Union{Nothing, Int} = nothing,
         bandwidth::Union{Nothing, AbstractBandwidth} = nothing,
-        min_components::Int = 2, kwargs::NamedTuple = NamedTuple())
-    min_components ≥ 1 ||
-        throw(ArgumentError("min_components must be ≥ 1, got $min_components"))
+        predict::Union{Nothing, NadarayaWatson} = NadarayaWatson(),
+        kwargs::NamedTuple = NamedTuple())
     explicit = Tuple(n
     for (n, v) in ((:n_neighbors, n_neighbors), (:bandwidth, bandwidth))
     if v !== nothing)
     _check_no_kwargs_overlap(kwargs, explicit...)
-    DiffusionMapReducer(n_components, Float64(pratio), n_neighbors,
-        something(bandwidth, VariableBandwidth()), min_components, kwargs)
+    DiffusionMapReducer(n_components, _pratio(pratio), n_neighbors,
+        something(bandwidth, VariableBandwidth()), predict, kwargs)
 end
 
 """
-    PaCMAPReducer(; n_components=nothing, pratio=0.9, n_neighbors=nothing, n_embeddings=1,
-                  min_components=2, kwargs=NamedTuple())
+    PaCMAPReducer(; n_components=nothing, pratio=nothing, n_neighbors=nothing, n_embeddings=1,
+                  predict=NadarayaWatson(), kwargs=NamedTuple())
 
-Consensus-PaCMAP reduction (`fit(ConsensusPaCMAP, …)`).
+PaCMAP reduction: `fit(Consensus(PaCMAP(; …), n_embeddings), B; rng)` (see
+[`PaCMAP`](@ref) and [`Consensus`](@ref)).
 
-- `n_components`, `pratio`, `min_components`: as in [`PCAReducer`](@ref) — if
-  `n_components` is `nothing`, it's estimated from a preliminary PCA at variance ratio
-  `pratio`, same as [`UMAPReducer`](@ref)/[`DiffusionMapReducer`](@ref) (`PaCMAPs.fit`'s own
-  `n_components=2` default is not used here).
-- `n_neighbors`: k-NN pair count. `nothing` (default) defers to `PaCMAPs.fit`'s own default
-  (`10`, unconditionally — *not* the size-adaptive rule `PaCMAPs.fit(...; n_neighbors=
-  nothing)` opts into; pass `n_neighbors=nothing` inside `kwargs` to get that instead, since
-  this field's own `nothing` means "let PaCMAPs pick its ordinary default").
-- `n_embeddings::Int=1`: number of independent PaCMAP fits combined via Procrustes consensus
-  (see `fit(ConsensusPaCMAP, …)`). Each fit's diversity comes from its mid-near/further-point
-  pair sampling; there is no `n_transforms`-style predict-time smoothing here (unlike
-  [`UMAPReducer`](@ref)) since `PaCMAPs.predict` is deterministic — see `ConsensusPaCMAP`'s
-  docstring.
-- `kwargs`: forwarded to `fit(ConsensusPaCMAP, …)` (e.g. `MN_ratio`, `FP_ratio`, `lr`,
-  `num_iters`, `apply_pca`, `consensus`).
+- `n_components`, `pratio`: as in [`PCAReducer`](@ref) and
+  [`UMAPReducer`](@ref).
+- `n_neighbors`: neighbor pairs per point. `nothing` (default) keeps `PaCMAP`'s default
+  (`10`). To use the reference's size-adaptive rule, pass `n_neighbors=nothing` inside
+  `kwargs`.
+- `n_embeddings::Int=1`: number of PaCMAP fits combined by Procrustes consensus. The members
+  share one neighbor graph; each draws its own mid-near and further pairs.
+- `predict`: how new points are embedded. A [`NadarayaWatson`](@ref) (default) fits a
+  kernel mean of the training embedding over the reducer's input `B` (the standardized delay
+  window of one row, or the stacked windows of a group). It is fast and
+  deterministic, and its output stays inside the range of the training embedding. Its
+  bandwidth is computed once at fit; a given `bandwidth` is a distance in `B`. The training
+  `z` is also this kernel mean, so it is a smoothed form of the method's own embedding.
+  `nothing` uses PaCMAP's own `predict` (below).
+- `kwargs`: `PaCMAP` keywords (e.g. `MN_ratio`, `FP_ratio`, `lr`, `num_iters`,
+  `apply_pca`), plus `statistic` (an [`AbstractConsensusStatistic`](@ref)), `threaded` and
+  `rng`.
 
-PaCMAP has no closed-form out-of-sample map — `predict` on new points re-optimizes a small
-Adam loop against the frozen training embedding (see `PaCMAPs.predict`'s docstring). This is
-markedly more expensive per call than [`PCAReducer`](@ref)'s, though its cost scales with the
-number of *new* points only, not the training set size, and it carries none of
-[`UMAPReducer`](@ref)'s spectral-init thread-safety hazard (`fit(PaCMAP, ...)`/`predict`
-allocate fresh state per call, so `uses_umap` does not need to, and does not, cover this
-reducer — see that function's docstring).
+PaCMAP has no closed-form out-of-sample map: its own `predict` on new points re-optimizes
+a small Adam loop against the frozen training embedding. This costs more per call than
+[`PCAReducer`](@ref), but the cost scales with the number of new points only, not the
+training set size. It is deterministic and allocates fresh state per call.
 """
 struct PaCMAPReducer <: AbstractReducer
     n_components::Union{Nothing, Int}
-    pratio::Float64
+    pratio::Union{Nothing, Float64}
     n_neighbors::Union{Nothing, Int}
     n_embeddings::Int
-    min_components::Int
+    predict::Union{Nothing, NadarayaWatson}
     kwargs::NamedTuple
 end
-function PaCMAPReducer(; n_components::Union{Nothing, Int} = nothing, pratio::Real = 0.9,
+function PaCMAPReducer(; n_components::Union{Nothing, Int} = nothing,
+        pratio::Union{Nothing, Real} = nothing,
         n_neighbors::Union{Nothing, Int} = nothing,
         n_embeddings::Union{Nothing, Int} = nothing,
-        min_components::Int = 2, kwargs::NamedTuple = NamedTuple())
-    min_components ≥ 1 ||
-        throw(ArgumentError("min_components must be ≥ 1, got $min_components"))
+        predict::Union{Nothing, NadarayaWatson} = NadarayaWatson(),
+        kwargs::NamedTuple = NamedTuple())
     explicit = Tuple(n
     for (n, v) in ((:n_neighbors, n_neighbors), (:n_embeddings, n_embeddings))
     if v !== nothing)
     _check_no_kwargs_overlap(kwargs, explicit...)
-    PaCMAPReducer(n_components, Float64(pratio), n_neighbors, something(n_embeddings, 1),
-        min_components, kwargs)
+    PaCMAPReducer(n_components, _pratio(pratio), n_neighbors, something(n_embeddings, 1),
+        predict, kwargs)
 end
 
 """
-    SurrogateReducer(inner::AbstractReducer; n_neighbors=15, save_inner=false)
+    LocalMAPReducer(; n_components=nothing, pratio=nothing, n_neighbors=nothing, n_embeddings=1,
+                    predict=NadarayaWatson(), kwargs=NamedTuple())
 
-Fit `inner`, then replace its out-of-sample `predict` with a Nadaraya–Watson estimate over
-the training windows and their outputs `predict(inner, windows)` ([`NadarayaWatson`](@ref)). This
-replaces a slow `predict` (UMAP, PaCMAP), and [`uses_umap`](@ref) is `false` for it.
+LocalMAP reduction: `fit(Consensus(LocalMAP(; …), n_embeddings), B; rng)` (see
+[`LocalMAP`](@ref) and [`Consensus`](@ref)). LocalMAP is PaCMAP with a local graph adjustment
+in its last phase, so every keyword is as in [`PaCMAPReducer`](@ref).
 
-- `n_neighbors`: number of nearest training windows averaged per query (separate from the
-  `inner` spec's own `n_neighbors`). The Gaussian bandwidth is the median distance from a
-  training window to its `n_neighbors` nearest others.
-- `save_inner`: store the fitted `inner` reducer, for analysis only.
-
-`n_transforms > 1` on a [`UMAPReducer`](@ref) smooths the training outputs.
+- `kwargs`: `LocalMAP` keywords (those of `PaCMAP`, plus `low_dist_thres`), and `statistic`,
+  `threaded` and `rng` as in [`PaCMAPReducer`](@ref).
 """
-struct SurrogateReducer{R <: AbstractReducer} <: AbstractReducer
-    inner::R
-    n_neighbors::Int
-    save_inner::Bool
+struct LocalMAPReducer <: AbstractReducer
+    n_components::Union{Nothing, Int}
+    pratio::Union{Nothing, Float64}
+    n_neighbors::Union{Nothing, Int}
+    n_embeddings::Int
+    predict::Union{Nothing, NadarayaWatson}
+    kwargs::NamedTuple
 end
-function SurrogateReducer(inner::AbstractReducer; n_neighbors::Int = 15,
-        save_inner::Bool = false)
-    inner isa SurrogateReducer &&
-        throw(ArgumentError("SurrogateReducer cannot wrap another SurrogateReducer"))
-    n_neighbors ≥ 1 || throw(ArgumentError("n_neighbors must be ≥ 1, got $n_neighbors"))
-    SurrogateReducer(inner, n_neighbors, save_inner)
+function LocalMAPReducer(; n_components::Union{Nothing, Int} = nothing,
+        pratio::Union{Nothing, Real} = nothing,
+        n_neighbors::Union{Nothing, Int} = nothing,
+        n_embeddings::Union{Nothing, Int} = nothing,
+        predict::Union{Nothing, NadarayaWatson} = NadarayaWatson(),
+        kwargs::NamedTuple = NamedTuple())
+    p = PaCMAPReducer(; n_components, pratio, n_neighbors, n_embeddings, predict, kwargs)
+    LocalMAPReducer(p.n_components, p.pratio, p.n_neighbors, p.n_embeddings, p.predict,
+        p.kwargs)
 end
+
+_pratio(p) = p === nothing ? nothing : Float64(p)
 
 # PCA keyword bundle: `maxoutdim = n_components` with `pratio = 1.0` (`fit(PCA, ...)` applies
 # 0.99 otherwise), else `pratio`. `pratio = 1.0` still stops at the numerical rank;
@@ -323,44 +420,37 @@ function _pca_kw(spec::AbstractReducer)
     return kw
 end
 
-# Floor a selected component count to `spec.min_components`, `@warn`ing when it kicks
-# in. Shared by `_reducer_nc` (UMAP/DiffusionMap) and `_fit_one_reducer(::PCAReducer)`.
-function _floor_nc(spec::AbstractReducer, nc::Int, available::Int)
-    nc ≥ spec.min_components && return nc
-    cap = min(spec.min_components, available)
-    @warn "$(nameof(typeof(spec))) selected $nc component(s) " *
-          "(min_components=$(spec.min_components)); flooring to $cap" *
-          (cap < spec.min_components ?
-           " — the requested min_components exceeds the available $available input " *
-           "dimension(s)." :
-           " — pass min_components=1 to allow a lower-dimensional (even 1-D) output.")
-    return cap
+# The signal count of `B`, at least 1: a reducer needs an output. `B` has at least 2 rows
+# (a delayed row alone needs d > 1; a group, 2 rows).
+function _signal_nc(spec::AbstractReducer, B)
+    nc = _signal_count(B)
+    nc ≥ 1 && return nc
+    @warn "$(nameof(typeof(spec))): no direction of its input stands above the noise " *
+          "(signal count 0); keeping 1 component. Set `n_components` to keep more."
+    return 1
 end
 
-# Output dimension for UMAP/DiffusionMap: explicit n_components, else a preliminary PCA estimate,
-# floored to spec.min_components.
+# Output dimension for UMAP/DiffusionMap: explicit n_components, else the `pratio` count of a
+# preliminary PCA, else the signal count (`_signal_nc`).
 #
 # Do not replace `fit(PCA, ...)` below with a hand-rolled eigvals-only cutoff — tried and
 # reverted (no speedup at this domain's block sizes; re-derived an unexported
 # MultivariateStats cutoff that could drift from a future release).
 function _reducer_nc(spec::AbstractReducer, B)
-    nc = spec.n_components === nothing ?
-         size(MultivariateStats.fit(MultivariateStats.PCA, B; pratio = spec.pratio), 2) :
-         spec.n_components
-    return _floor_nc(spec, nc, size(B, 1))
+    spec.n_components !== nothing && return spec.n_components
+    spec.pratio === nothing && return _signal_nc(spec, B)
+    return size(MultivariateStats.fit(MultivariateStats.PCA, B; pratio = spec.pratio), 2)
 end
 
-# `fit(PCA; maxoutdim=k, pratio=p)` caps at min(k, pratio-selected-count) — a ceiling, not
-# a floor, so min_components needs a second fit when the first undershoots it.
 function _fit_one_reducer(spec::PCAReducer, B)
+    if spec.n_components === nothing && spec.pratio === nothing &&
+       !haskey(spec.kwargs, :pratio)
+        # a `maxoutdim` in kwargs stays a ceiling, as with `pratio`
+        nc = min(_signal_nc(spec, B), get(spec.kwargs, :maxoutdim, typemax(Int)))
+        return MultivariateStats.fit(PCA, B; spec.kwargs..., maxoutdim = nc, pratio = 1.0)
+    end
     M = MultivariateStats.fit(PCA, B; _pca_kw(spec)...)
     p = size(M, 2)
-    cap = _floor_nc(spec, p, size(B, 1))
-    if cap != p
-        kw = NamedTuple(k => v for (k, v) in pairs(spec.kwargs) if k !== :pratio)
-        M = MultivariateStats.fit(PCA, B; kw..., maxoutdim = cap, pratio = 1.0)
-        p = size(M, 2)
-    end
     # p can still fall short of an explicit n_components only if the block's numerical
     # rank can't support it — no refit fixes that.
     if spec.n_components !== nothing && p < spec.n_components
@@ -374,42 +464,38 @@ function _nn_kw(spec::AbstractReducer)
 end
 
 function _fit_one_reducer(spec::UMAPReducer, B)
-    MultivariateStats.fit(ConsensusUMAP, B, _reducer_nc(spec, B);
-        _nn_kw(spec)..., n_embeddings = spec.n_embeddings, n_transforms = spec.n_transforms,
-        spec.kwargs...)
+    return _with_predict(_fit_method(UMAP, spec, B), spec.predict, B)
 end
 function _fit_one_reducer(spec::DiffusionMapReducer, B)
-    MultivariateStats.fit(
-        DiffusionMap, B, _reducer_nc(spec, B); bandwidth = spec.bandwidth,
+    dm = DiffusionMap(; n_components = _reducer_nc(spec, B), bandwidth = spec.bandwidth,
         _nn_kw(spec)..., spec.kwargs...)
+    model = fit(dm, B)
+    return _with_predict(model, spec.predict, B)
 end
 function _fit_one_reducer(spec::PaCMAPReducer, B)
-    MultivariateStats.fit(ConsensusPaCMAP, B, _reducer_nc(spec, B);
-        _nn_kw(spec)..., n_embeddings = spec.n_embeddings, spec.kwargs...)
+    return _with_predict(_fit_method(PaCMAP, spec, B), spec.predict, B)
 end
-function _fit_one_reducer(spec::SurrogateReducer, B::AbstractMatrix{T}) where {T}
-    inner = _fit_one_reducer(spec.inner, B)
-    X = Matrix{T}(B)
-    Z = Matrix{T}(MultivariateStats.predict(inner, X))
-    n = size(X, 2)
-    n ≥ 2 ||
-        throw(ArgumentError("SurrogateReducer needs at least 2 training windows, got $n"))
-    k = min(spec.n_neighbors, n - 1)
-    k < spec.n_neighbors &&
-        @warn "SurrogateReducer: n_neighbors=$(spec.n_neighbors) ≥ $n training windows; using $k"
-    # KDTree up to D = 50, BallTree above, as in PaCMAPs' `_build_tree`
-    tree = size(X, 1) ≤ 50 ? KDTree(X) : BallTree(X)
-    # `allknn` excludes self by index, robust to exact duplicates (NearestNeighbors ≥ 0.4.27)
-    _, dists = allknn(tree, k)
-    d_all = reduce(vcat, dists)
-    d_pos = filter(>(0), d_all)
-    isempty(d_pos) && throw(ArgumentError(
-        "SurrogateReducer: every training window has identical neighbours (zero distances)"))
-    # Repeated windows (e.g. constant runs) can make the plain median 0
-    bandwidth = T(median(d_all) > 0 ? median(d_all) : median(d_pos))
-    return NadarayaWatson(tree, Z, bandwidth, k, spec.save_inner ? inner : nothing)
+function _fit_one_reducer(spec::LocalMAPReducer, B)
+    return _with_predict(_fit_method(LocalMAP, spec, B), spec.predict, B)
 end
 
+# Fit a ManifoldApproximations method `M`, or a `Consensus` of `spec.n_embeddings` of them.
+# `spec.kwargs` holds fields of `M`, plus `statistic` and `threaded` for the consensus and
+# `rng` for `fit`.
+function _fit_method(M, spec, B)
+    kw = spec.kwargs
+    method = M(; n_components = _reducer_nc(spec, B), _nn_kw(spec)...,
+        Base.structdiff(kw, NamedTuple{(:statistic, :threaded, :rng)})...)
+    consensus_kw = NamedTuple(k => kw[k] for k in (:statistic, :threaded) if haskey(kw, k))
+    fit_kw = NamedTuple(k => kw[k] for k in (:rng,) if haskey(kw, k))
+    n = spec.n_embeddings
+    return fit(n == 1 ? method : Consensus(method, n; consensus_kw...), B; fit_kw...)
+end
+
+# A reducer spec's `predict` keyword: `nothing` keeps the model's own out-of-sample map; a
+# `NadarayaWatson` is fitted from the training block `B` to its embedding.
+_with_predict(model, ::Nothing, B) = model
+_with_predict(model, alg::NadarayaWatson, B) = fit(alg, B, predict(model))
 ## NaN-aware reducer fitting ##
 
 # Restrict `block` (dims × n) to its NaN-free columns before fitting a reducer on it, via
@@ -455,10 +541,9 @@ end
     _fit_phase_reducer(Z_in, specs, idxs_reduced_phase, spans, dim_data) -> (PhaseReducer or NoStage, Z)
 
 Fit `specs[k]` independently on the pooled rows of `Z_in` named by
-`idxs_reduced_phase[k]`. An empty group is dropped silently; a 1-row group is
-dropped with a `@warn` (reducing one row is meaningless) — either way its
-variables fall through to `pos_passthrough`. Returns `NoStage`/`Z_in` unchanged
-if every group degenerates.
+`idxs_reduced_phase[k]`. Every group has two or more rows (`_split_reduce` sends a
+one-row group to the per-row stage), so it pools two or more coordinates. Variables in
+no group fall through to `pos_passthrough`.
 """
 function _fit_phase_reducer(
         Z_in::AbstractMatrix{T}, specs::Vector{<:AbstractReducer},
@@ -471,14 +556,6 @@ function _fit_phase_reducer(
     claimed = Int[]
     for (k, g) in enumerate(idxs_reduced_phase)
         pos = _merge_var_ranges(spans, g)
-        n_pos = sum(length, pos; init = 0)
-        if n_pos == 0
-            continue
-        elseif n_pos == 1
-            @warn "reduce_phase group $k (variables $g) needs more than 1 pooled row to " *
-                  "reduce (got 1); skipping — kept at raw (unreduced) value."
-            continue
-        end
         push!(kept_pos, pos)
         push!(kept_idxs, g)
         push!(kept_specs, specs[k])
@@ -495,7 +572,7 @@ function _fit_phase_reducer(
     end
     reducers = [_fit_one_reducer(kept_specs[i],
                     _finite_columns(Z_groups[i],
-                        "reduce_phase group $i (see `Embedding`'s docstring)"))
+                        "reduce group $i (see `Embedding`'s docstring)"))
                 for i in eachindex(kept_pos)]
     pr = PhaseReducer(T, kept_idxs, kept_pos, reducers, pos_passthrough)
 
@@ -549,153 +626,135 @@ function _parse_delay(x, dim_data::Int, name::String)
     return v
 end
 
-"""
-    _is_multi_group(rows) -> Bool
-
-The parsed `reduce_phase` rows specify multiple independent groups when it's a vector
-containing at least one `AbstractVector` element (e.g. `[[1,2],[3,4]]`, or
-the mixed shorthand `[1:2, 3:4, 5, 6]`). A flat vector/range/`Int` is always
-one group.
-"""
-# Content-based, not eltype-based: eltype([1:2, 3:4, 5, 6]) == Any once scalars and
-# ranges mix, so an `eltype <: AbstractVector` check would misclassify that case.
-_is_multi_group(::Any) = false
-_is_multi_group(v::AbstractVector) = !isempty(v) && any(x -> x isa AbstractVector, v)
-
-"""
-    _normalise_phase_groups(rows, dim_data) -> Vector{Vector{Int}}
-
-Normalize the parsed `reduce_phase` rows into ≥1 disjoint, sorted, deduped groups. A vector
-containing any `AbstractVector` element becomes multiple independent
-groups; bare integers among them become singleton groups (`5` → `[5]`).
-"""
-function _normalise_phase_groups(rows, dim_data::Int)
-    if !_is_multi_group(rows)
-        return [_parse_idxs(rows, 1:dim_data, "reduce_phase", "1:dim_data")]
+# `d = nothing` and `τ = nothing`: DelayEmbeddings.jl estimates the 0 entries of `d_vec`
+# and `τ_vec` for each row of the transformed data `Y_tr`. `τ` is the first minimum of the
+# self mutual information (`estimate_delay(s, "mi_min")`); `d` is the dimension that
+# Kennel's false nearest neighbours select at that `τ` (`delay_fnn` over 1:10, then
+# DelayEmbeddings' own selection with thresholds 0.05). With both estimated, this is
+# `optimal_separated_de(s, "fnn", "mi_min")` for each row.
+function _estimate_delay!(d_vec::Vector{Int}, τ_vec::Vector{Int}, Y_tr::AbstractMatrix)
+    for i in eachindex(d_vec)
+        d_vec[i] > 0 && (τ_vec[i] > 0 || d_vec[i] == 1) && continue
+        s = Vector(view(Y_tr, i, :))
+        all(isfinite, s) || throw(ArgumentError(
+            "d = nothing or τ = nothing: row $i has missing or non-finite values; splice " *
+            "the gaps, or set d and τ"))
+        τ_vec[i] > 0 || (τ_vec[i] = _from_delay_embeddings(i, "τ = nothing") do
+            DelayEmbeddings.estimate_delay(s, "mi_min")
+        end)
+        d_vec[i] > 0 && continue
+        τi = τ_vec[i]
+        E = _from_delay_embeddings(() -> DelayEmbeddings.delay_fnn(s, τi, 1:10), i,
+            "d = nothing (τ = $τi)")
+        # `find_fnn_optimal` prints its verdict; it becomes a warning unless it is a success.
+        # `redirect_stdout` is global to the process: the lock keeps two tasks that train at
+        # the same time from swapping each other's stdout.
+        msg = lock(_STDOUT_LOCK) do
+            mktemp() do _, io
+                Y = redirect_stdout(io) do
+                    DelayEmbeddings.find_fnn_optimal(s, τi, E, 0.05, 0.05)
+                end[1]
+                d_vec[i] = dimension(Y)
+                flush(io)
+                seekstart(io)
+                strip(read(io, String))
+            end
+        end
+        occursin("✓", msg) ||
+            @warn "d = nothing: row $i (τ = $τi, d = $(d_vec[i])): DelayEmbeddings says \"$msg\""
     end
-    groups = Vector{Int}[]
-    for g in rows
-        gv = g isa Integer ? [Int(g)] : sort(unique(Int.(g)))
-        push!(groups, gv)
-    end
-    all(g -> issubset(g, 1:dim_data), groups) ||
-        throw(ArgumentError("every reduce_phase group must be a subset of 1:$dim_data"))
-    seen = Int[]
-    for (k, g) in enumerate(groups)
-        overlap = intersect(g, seen)
-        isempty(overlap) || throw(ArgumentError(
-            "reduce_phase groups must be disjoint — variable(s) $overlap claimed by " *
-            "group $k and an earlier group"))
-        append!(seen, g)
-    end
-    return groups
+    return d_vec, τ_vec
 end
 
-"""
-    _normalise_phase_reducers(reducer, n_groups) -> Vector{<:AbstractReducer}
+const _STDOUT_LOCK = ReentrantLock()
 
-Pair the parsed `reduce_phase` reducer(s) with `n_groups` groups. A scalar `AbstractReducer` broadcasts
-to every group; a `Vector{<:AbstractReducer}` must match `n_groups` and pairs
-positionally.
-"""
-_normalise_phase_reducers(spec::AbstractReducer, n_groups::Int) = fill(spec, n_groups)
-function _normalise_phase_reducers(specs::AbstractVector{<:AbstractReducer}, n_groups::Int)
-    length(specs) == n_groups || throw(DimensionMismatch(
-        "reduce_phase has $(length(specs)) reducers but specifies " *
-        "$n_groups group(s)"))
-    return collect(specs)
-end
-
-"""
-    _normalise_delay_reducers(reducer, n) -> Vector{<:AbstractReducer}
-
-Pair the parsed `reduce_delay` reducer(s) with `n` rows (no grouping, unlike
-[`_normalise_phase_reducers`](@ref)). A scalar broadcasts; a `Vector` (sorted by row by
-`_split_reduce_delay`) must match `n` and pairs positionally.
-"""
-_normalise_delay_reducers(spec::AbstractReducer, n::Int) = fill(spec, n)
-function _normalise_delay_reducers(specs::AbstractVector{<:AbstractReducer}, n::Int)
-    length(specs) == n || throw(DimensionMismatch(
-        "reduce_delay has $(length(specs)) reducers but specifies " *
-        "$n variable(s)"))
-    return collect(specs)
+# A failure inside DelayEmbeddings (a short series, delay windows that repeat exactly),
+# with the row it was on
+function _from_delay_embeddings(f, i::Int, what::String)
+    try
+        return f()
+    catch e
+        e isa Union{ArgumentError, BoundsError} || rethrow()
+        throw(ArgumentError("$what: DelayEmbeddings failed on row $i " *
+                            "($(sprint(showerror, e))); set d and τ, or give a longer series"))
+    end
 end
 
 ## Reduction keyword parsing ##
-# `_split_*` splits a keyword into `(reducer, rows)` as written; `_parse_*` also checks the
-# rows and pairs one reducer with each variable (delay) or group (phase).
+# `_split_reduce` (below) turns `reduce` into the two internal stages; these pair one
+# reducer with each row of the per-row stage, and with each group of the group stage.
 
-function _split_reduce_delay(x)
-    _parse_rowspec(x, AbstractReducer, "reduce_delay", "reducer", PCAReducer(),
-        "reduce_delay reduces each delayed row on its own, so it takes a flat list of " *
-        "rows; to pool rows, use `reduce_phase`")
+# The per-row stage: a bare reducer for every row with `d > 1`, or `i => r` pairs
+function _parse_reduce_delay(reduce_delay, d::Vector{Int})
+    reduce_delay === nothing && return (nothing, Int[])
+    rows = reduce_delay isa AbstractReducer ? nothing : first.(reduce_delay)
+    idxs = _parse_idxs(rows, findall(>(1), d), "reduce rows named alone", "the data rows with d > 1")
+    isempty(idxs) && return (nothing, Int[])
+    reduce_delay isa AbstractReducer && return (fill(reduce_delay, length(idxs)), idxs)
+    return (AbstractReducer[last(p) for p in sort(reduce_delay; by = first)], idxs)
 end
 
-_split_reduce_phase(::Nothing) = (nothing, nothing)
-_split_reduce_phase(r::AbstractReducer) = (r, nothing)
-_split_reduce_phase(rows::_Rows) = isempty(rows) ? (nothing, nothing) : (PCAReducer(), rows)
-_split_reduce_phase(p::Pair{<:AbstractVector, <:AbstractReducer}) = (p.second, p.first)
-_split_reduce_phase(p::Pair{Int, <:AbstractReducer}) = (p.second, p.first)
-function _split_reduce_phase(v::AbstractVector)
-    isempty(v) && return (nothing, nothing)
-    groups, reducers = Vector{Int}[], AbstractReducer[]
+# The group stage: `group => r` pairs, in the order given
+function _parse_reduce_phase(reduce_phase, dim_data::Int)
+    reduce_phase === nothing && return (nothing, Vector{Int}[])
+    groups = [first(p) for p in reduce_phase]
+    all(g -> issubset(g, 1:dim_data), groups) ||
+        throw(ArgumentError("every `reduce` group must be a subset of 1:$dim_data"))
+    return (AbstractReducer[last(p) for p in reduce_phase], groups)
+end
+
+"""
+    _split_reduce(reduce) -> (reduce_delay, reduce_phase)
+
+Split the `reduce` keyword into the two internal stages. A bare reducer, and a row named
+alone (`i => r`), reduce that row's own delay window (the per-row stage, `DelayReducer`).
+A group of two or more rows (`rows => r`) reduces the stacked windows of its rows (the
+group stage, `PhaseReducer`). A row is in one stage at most.
+"""
+_split_reduce(::Nothing) = (nothing, nothing)
+_split_reduce(r::AbstractReducer) = (r, nothing)
+_split_reduce(p::Pair) = _split_reduce([p])
+function _split_reduce(v::AbstractVector)
+    alone = Pair{Int, AbstractReducer}[]
+    groups = Pair{Vector{Int}, AbstractReducer}[]
+    seen = Int[]
     for e in v
-        if e isa _Rows
-            push!(groups, e isa Int ? [e] : collect(e))
-            push!(reducers, PCAReducer())
-        elseif e isa Pair{<:_Rows, <:AbstractReducer}
-            push!(groups, e.first isa Int ? [e.first] : collect(e.first))
-            push!(reducers, e.second)
-        elseif e isa Pair
-            throw(ArgumentError("a `group => reducer` pair inside a reduce_phase list " *
-                                "takes one flat group, got $(repr(e.first))"))
-        else
-            throw(ArgumentError("a reduce_phase entry must be a group of rows or a " *
-                                "`group => reducer` pair, got $(repr(e))"))
+        e isa Pair && e.first isa _Rows && e.second isa AbstractReducer ||
+            throw(ArgumentError("a `reduce` entry must be a `rows => reducer` pair with " *
+                                "flat rows, got $(repr(e))"))
+        rows = e.first isa Int ? [e.first] : collect(Int, e.first)
+        allunique(rows) && isdisjoint(rows, seen) ||
+            throw(ArgumentError("`reduce` names a row twice: $(e.first)"))
+        append!(seen, rows)
+        if length(rows) == 1
+            push!(alone, only(rows) => e.second)
+        elseif length(rows) > 1
+            push!(groups, sort(rows) => e.second)
         end
     end
-    return (reducers, groups)
+    return (isempty(alone) ? nothing : alone, isempty(groups) ? nothing : groups)
 end
-function _split_reduce_phase(x)
-    throw(ArgumentError("reduce_phase takes `nothing`, a reducer, rows, groups, a " *
-                        "`groups => reducer` pair, or a vector of groups and pairs; got $(repr(x))"))
-end
-
-function _parse_reduce_delay(reduce_delay, d::Vector{Int})
-    reducer, rows = _split_reduce_delay(reduce_delay)
-    isnothing(reducer) && return (nothing, Int[])
-    idxs = _parse_idxs(
-        rows, findall(>(1), d), "reduce_delay rows", "the rows with d > 1")
-    isempty(idxs) && return (nothing, Int[])
-    return (_normalise_delay_reducers(reducer, length(idxs)), idxs)
-end
-
-function _parse_reduce_phase(reduce_phase, dim_data::Int)
-    reducer, rows = _split_reduce_phase(reduce_phase)
-    isnothing(reducer) && return (nothing, Vector{Int}[])
-    groups = _normalise_phase_groups(rows, dim_data)
-    return (_normalise_phase_reducers(reducer, length(groups)), groups)
+function _split_reduce(x)
+    throw(ArgumentError("`reduce` takes `nothing`, a reducer, a `rows => reducer` pair, " *
+                        "or a vector of such pairs; got $(repr(x))"))
 end
 
 ## Core fit entry point ##
 
 """
-    _fit_embedding(Y, d, τ=1; transform=nothing, bound=nothing,
-                   reduce_delay=PCAReducer(), reduce_phase=nothing) -> Embedding{T}
+    _fit_embedding(Y, d, τ=1; transform=nothing, bound=nothing, reduce=PCAReducer())
+        -> (encoder, z)
 
-Fit the encoding pipeline on training data `Y` (`dim_data × N`) and return an
-[`Embedding`](@ref) holding the fitted [`Encoder`](@ref) and its phase-space
-representation `z`.
+Fit the encoding pipeline on training data `Y` (`dim_data × N`) and return the fitted
+[`Encoder`](@ref) and its phase-space representation `z`. [`train`](@ref) calls it for an
+[`Embedding`](@ref).
 
 The pipeline:
 1. `transform` (optional) — the per-variable data transform, `y ↦ f(y / s)`.
 2. `std_data` — z-score each input variable.
 3. Delay-embed row `i` into a `d[i]`-step window with lag `τ[i]`.
-4. `reduce_delay` — per-variable reduction across the delay window.
-5. `std_delay` (conditional) — z-score between the two reducers, only when
-   `reduce_delay` actually reduced something *and* `reduce_phase` follows.
-6. `reduce_phase` — reduction of pooled row groups to the final phase space.
-7. `std_phase` — z-score the final phase coordinates.
+4. `reduce` — reduce each row's window alone, or the stacked windows of a group of rows.
+5. `std_phase` — z-score the final phase coordinates.
 
 ## Delay arguments
 
@@ -704,51 +763,52 @@ or a vector of such pairs (e.g. `d = [1:2 => 2, 4 => 5]`). Rows the pairs leave 
 get 1. A row with `d[i] = 1` is one row with no delay (its `τ` is set to 1). `d = 1` skips
 delay embedding entirely (`n′ = N`).
 
-## Reduction keywords
+`d = nothing` or `τ = nothing` estimates it for each row from the transformed data, with
+DelayEmbeddings.jl: `τ` is the first minimum of the self mutual information
+(`estimate_delay(s, "mi_min")`), and `d` is the dimension that Kennel's false nearest
+neighbours give at that `τ` (`delay_fnn` over `1:10`, thresholds 0.05). With both
+`nothing`, this is `optimal_separated_de(s, "fnn", "mi_min")`. A `Seasonal` clock row gets
+`d = 1`. The rows to estimate must have no gaps. When DelayEmbeddings does not report a
+valid embedding, a warning gives its message. The fitted values are `emb.encoder.d` and
+`emb.encoder.τ`; `emb.d` and `emb.τ` stay `nothing`.
 
-`reduce_delay` and `reduce_phase` each take `nothing` (stage off), a reducer spec
-([`PCAReducer`](@ref)/[`UMAPReducer`](@ref)/[`DiffusionMapReducer`](@ref)/[`PaCMAPReducer`](@ref)),
-rows, or `rows => reducer` pairs. Rows given without a reducer use `PCAReducer()`.
+## Reduction
 
-| Value | `reduce_delay` | `reduce_phase` |
-|---|---|---|
-| `r::AbstractReducer` | every delayed row, each with `r` | every row, one group, with `r` |
-| `rows` (flat `Int`s) | those rows, each with `PCAReducer()` | one group, `PCAReducer()` |
-| `rows => r` | those rows, each with `r` | one group (flat `rows`) or several groups sharing `r` (nested `rows`) |
-| a vector of entries | each `Int` or `rows => r` entry, per row | each entry is a group (`Int`, rows, or `group => r`) |
+`reduce` takes `nothing` (no reduction), a reducer spec ([`PCAReducer`](@ref),
+[`UMAPReducer`](@ref), [`DiffusionMapReducer`](@ref), [`PaCMAPReducer`](@ref),
+[`LocalMAPReducer`](@ref)), a `rows => reducer` pair, or a vector of such pairs.
 
-!!! warning
-    `reduce_delay = [1, 2] => r` reduces row 1 and row 2 separately, each with `r`.
-    `reduce_phase = [1, 2] => r` pools rows 1 and 2 into one group. A flat
-    `reduce_phase` vector is always one group: `reduce_phase = [5, 6]` is one group of
-    two, and `reduce_phase = [[5], [6]]` is two groups.
+| Value | Reduces |
+|---|---|
+| `r::AbstractReducer` | every delayed row alone, each fitted separately with `r` |
+| `i => r` (one row) | the window of row `i` alone |
+| `rows => r` (two or more rows) | the stacked windows of `rows`, as one group |
+| `[1:2 => r, 3 => s]` | rows 1 and 2 as one group with `r`, row 3 alone with `s` |
 
-Rows in `reduce_delay` must have `d > 1`, and `reduce_delay` takes no nested groups.
-`reduce_phase` groups must be disjoint. Variables in no group pass through unchanged. A group with 0 pooled rows is dropped silently; a group with exactly 1 is
-dropped with a `@warn`.
+A row is named at most once. Rows named nowhere in a vector are not reduced. A row named
+alone must have `d > 1`. A bare reducer skips rows with `d = 1` and `Seasonal` clock rows;
+naming a clock row throws.
 
 ## Keywords
 
-- `transform=nothing`: per-variable data transform, with the grammar of `reduce_delay`:
+- `transform=nothing`: per-variable data transform, with the row grammar of `d`:
   one function for every row, `rows => f`, or a vector of such pairs (e.g.
   `[[1, 3] => asinh, 2 => log]`). Row `i` becomes `f(y / sᵢ)`, `sᵢ` the standard deviation
   of its training data; `f` must be finite and monotone there (use `asinh`, not
   `log`, for data with zeros). [`Propagator`](@ref)`(emb, y)`, [`Decoder`](@ref)`(emb, y)`
-  and every `Dynamics` inherit it (`emb.encoder.transform`) and return raw units. The
+  and every `DelayMap` inherit it (`emb.encoder.transform`) and return raw units. The
   inverse comes from `InverseFunctions.inverse` (or `setinverse(f, finv)`), else it is
   numerical (see the warning below). `rows => Seasonal(...)` ([`Seasonal`](@ref)) marks a
   clock row instead: it becomes cos/sin covariates, takes no delay and no `bound`, and is
-  never forecast. A `reduce_phase` reducer for every row leaves clock rows out; a group
-  that names one throws. A fitted `emb.encoder.transform` passed back here carries no
-  Seasonal rows.
+  never forecast. A fitted `emb.encoder.transform` passed back here carries no Seasonal
+  rows.
 - `bound=nothing`: per-variable bounds on the data, with the grammar of `transform`: a
   number is a lower bound, `(lo, hi)` both, e.g. `bound = [1:3 => 0, 4 => (0, 1)]`. Every
   forecast sample is clamped to them inside the rollout (censoring: a point mass at the
   bound, not truncation), and training data, `y0` and `yt` outside them throw. Works with
   or without `transform`. A `transform` also clamps at the edge of its own monotone domain
   (e.g. `sqrt` at 0), so a forecast never leaves the range where it can be inverted.
-- `reduce_delay=PCAReducer()`: per-variable reduction of each delay block.
-- `reduce_phase=nothing`: pooled reduction into phase space.
+- `reduce=PCAReducer()`: see Reduction above.
 
 !!! warning
     A forecast value outside the image of a `transform` function where that image has no
@@ -757,13 +817,13 @@ dropped with a `@warn`.
 """
 function _fit_embedding(
         Y::AbstractMatrix{T},
-        d::_Delay,
-        τ::_Delay = 1;
+        d::Union{Nothing, _Delay},
+        τ::Union{Nothing, _Delay} = 1;
         transform = nothing,
         bound = nothing,
-        reduce_delay = PCAReducer(),
-        reduce_phase = nothing
+        reduce = PCAReducer()
 ) where {T <: AbstractFloat}
+    reduce_delay, reduce_phase = _split_reduce(reduce)
     dim_data = size(Y, 1)
     N = size(Y, 2)
     specs_phase, idxs_reduced_phase = _parse_reduce_phase(reduce_phase, dim_data)
@@ -772,39 +832,39 @@ function _fit_embedding(
     idxs_seasonal = sort!(collect(keys(seasonal)))
     bound = _bound_without(bound, idxs_seasonal, dim_data)
     if !isempty(idxs_seasonal) && !isnothing(specs_phase)
-        if _split_reduce_phase(reduce_phase)[2] === nothing   # one reducer for every row
-            idxs_reduced_phase = [setdiff(g, idxs_seasonal) for g in idxs_reduced_phase]
-        else
-            pooled = intersect(reduce(vcat, idxs_reduced_phase), idxs_seasonal)
-            isempty(pooled) || throw(ArgumentError(
-                "reduce_phase: Seasonal clock row(s) $pooled cannot be pooled; their phase " *
-                "coordinates must stay known"))
-        end
+        pooled = intersect(Base.reduce(vcat, idxs_reduced_phase), idxs_seasonal)
+        isempty(pooled) || throw(ArgumentError(
+            "reduce: Seasonal clock row(s) $pooled cannot be in a group; their phase " *
+            "coordinates must stay known"))
     end
 
-    d_vec = _parse_delay(d, dim_data, "d")
-    τ_vec = _parse_delay(τ, dim_data, "τ")
-    if d isa Integer
+    a0 = _fit_transf(Y, transform; bound)
+    Y_tr = _forward(a0, Y)
+
+    d_vec = d === nothing ? zeros(Int, dim_data) : _parse_delay(d, dim_data, "d")
+    τ_vec = τ === nothing ? zeros(Int, dim_data) : _parse_delay(τ, dim_data, "τ")
+    if d isa Integer || d === nothing
         d_vec[idxs_seasonal] .= 1
     elseif any(>(1), d_vec[idxs_seasonal])
         throw(ArgumentError("d: Seasonal clock row(s) $idxs_seasonal take no delay: the " *
                             "delayed cos/sin pair is a rotation of the current one"))
     end
+    τ_vec[idxs_seasonal] .= 1
+    _estimate_delay!(d_vec, τ_vec, Y_tr)
     τ_vec[d_vec .== 1] .= 1
 
     n = N - (delay_window(d_vec, τ_vec) - 1)
     n > 0 || throw(ArgumentError("Y must have more than delay_window(d,τ)-1 = " *
                         "$(delay_window(d_vec, τ_vec) - 1) columns"))
 
-    _, rows_delay = _split_reduce_delay(reduce_delay)
+    rows_delay = reduce_delay isa AbstractVector ? first.(reduce_delay) : nothing
     rows_delay === nothing || isdisjoint(rows_delay, idxs_seasonal) ||
-        throw(ArgumentError("reduce_delay: Seasonal clock row(s) " *
-                            "$(intersect(rows_delay, idxs_seasonal)) take no delay reducer"))
+        throw(ArgumentError("reduce: Seasonal clock row(s) " *
+                            "$(intersect(rows_delay, idxs_seasonal)) take no reducer"))
     specs_delay, idxs_reduced_delay = _parse_reduce_delay(reduce_delay, d_vec)
     isnothing(specs_delay) && (specs_delay = AbstractReducer[])
 
-    a0 = _fit_transf(Y, transform; bound)
-    s0, Y_std = _fit_std(_forward(a0, Y))
+    s0, Y_std = _fit_std(Y_tr)
     s0.mean[idxs_seasonal] .= 0    # the features read the raw clock
     s0.scale[idxs_seasonal] .= 1
     Y_std[idxs_seasonal, :] .= view(Y, idxs_seasonal, :)
@@ -816,12 +876,6 @@ function _fit_embedding(
 
     r0, Z_delay = _fit_delay_reducer(X, idxs_reduced_delay, d_vec, specs_delay, features)
 
-    # Standardize between the two reducers only when it earns its keep: a real delay
-    # reduction happened AND a phase reducer follows. Otherwise the mandatory std_phase
-    # below already standardizes this data.
-    s1, Z_delay = (r0 isa DelayReducer && !isnothing(specs_phase)) ?
-                  _fit_std(Z_delay) : (_NO, Z_delay)
-
     r1, Z_phase = if isnothing(specs_phase)
         (_NO, copy(Z_delay))
     else
@@ -830,15 +884,15 @@ function _fit_embedding(
         _fit_phase_reducer(Z_delay, specs_phase, idxs_reduced_phase, spans, dim_data)
     end
 
-    s2, Z_final = _fit_std(Z_phase)
+    s1, Z_final = _fit_std(Z_phase)
 
     dim_phase = size(Z_final, 1)
-    enc = Encoder{T}(d_vec, τ_vec, dim_data, dim_phase, a0, s0, r0, s1, r1, s2)
+    enc = Encoder{T}(d_vec, τ_vec, dim_data, dim_phase, a0, s0, r0, r1, s1)
 
-    return Embedding(enc, StateSpaceSet(Matrix{T}(transpose(Z_final))))
+    return enc, StateSpaceSet(Matrix{T}(transpose(Z_final)))
 end
 
-predict(emb::Embedding, y::_Input) = predict(emb.encoder, y)
+predict(emb::Embedding, y::_Input) = predict(_check_trained(emb, "predict").encoder, y)
 function predict(emb::Embedding, y::AbstractVector{<:Union{Missing, Real}})
-    predict(emb.encoder, y)
+    predict(_check_trained(emb, "predict").encoder, y)
 end

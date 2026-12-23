@@ -2,6 +2,7 @@ using DelayDynamics
 using Random
 using Statistics
 using Test
+include("../helpers.jl")
 
 const RB = DelayDynamics.RecipesBase
 RB.is_key_supported(::Symbol) = true
@@ -9,12 +10,13 @@ RB.is_key_supported(::Symbol) = true
 @testset "save_predictive" begin
     t = range(0, 4π, length = 100)
     y = StateSpaceSet(hcat(sin.(t), cos.(t)) .+ 0.05 .* randn(Xoshiro(1), 100, 2))
-    gp = (; noise = Homoscedastic(), iterations = 5)
-    dyn = Dynamics(y, 3, 1; embedding = (; reduce_phase = PCAReducer(pratio = 0.99)),
+    gp = (; noise = hom(iterations = 5))
+    dyn = fit_map(y, 3, 1; embedding = (; reduce = 1:2 => PCAReducer(pratio = 0.99)),
         propagator = (; dt = 1, gp...))
-    run(n, seed; kw...) = trajectory(
-        DynamicalSystem(dyn, y; trajectories = n, rng = Xoshiro(seed), kw...), 3;
-        save_predictive = true)
+    with_agg(d, agg) = DelayMap(d.embedding,
+        DelayDynamics.setproperties(d.propagator; aggregator = agg), d.decoder)
+    run(n, seed; dyn = dyn, kw...) = rollout(dyn, y, 3; trajectories = n,
+        rng = Xoshiro(seed), save_predictive = true, kw...)
     q(sol, p) = Matrix(quantile(sol, p).y)              # times × rows
 
     @testset "exact at the first step; agrees with many values later" begin
@@ -22,11 +24,10 @@ RB.is_key_supported(::Symbol) = true
         @test q(a, 0.05)[2, :] ≈ q(b, 0.05)[2, :]       # one shared state at step 0
         @test size(a.predictive.μ) == (2, 2, 4, 16)     # value and delta candidates
         @test all(isnan, a.predictive.μ[:, :, 1, :])    # nothing recorded at time 0
-        @test trajectory(DynamicalSystem(dyn, y; trajectories = 4), 3).predictive ===
-              nothing
+        @test rollout(dyn, y, 3; trajectories = 4).predictive === nothing
 
         s = run(1024, 3)
-        big = trajectory(DynamicalSystem(dyn, y; trajectories = 50_000, rng = Xoshiro(4)), 3)
+        big = rollout(dyn, y, 3; trajectories = 50_000, rng = Xoshiro(4))
         sd = Matrix(std(big).y)
         for p in (0.05, 0.5, 0.95)
             @test all(abs.(q(s, p) .- q(big, p))[2:end, :] .< 0.2 .* sd[2:end, :])
@@ -36,17 +37,19 @@ RB.is_key_supported(::Symbol) = true
 
     @testset "wis, transforms and plot" begin
         s = run(256, 5)
-        X = zeros(4, 2)
-        w = Matrix(wis(s, StateSpaceSet(X)))
+        sf = s(1:3)                                     # forecast steps, without t0
+        X = StateSpaceSet(zeros(3, 2))
+        w = Matrix(wis(sf, X))
         @test all(isfinite, w)
         # `transform` scales forecast and observation alike: an affine map scales the WIS,
         # and a decreasing one reverses the levels
-        @test Matrix(wis(s, StateSpaceSet(X); transform = x -> 2x + 1)) ≈ 2 .* w
-        @test Matrix(wis(s, StateSpaceSet(X); transform = -)) ≈ w
-        A = Array(s; var = :y)
-        @test Matrix(wis(A, StateSpaceSet(X); transform = x -> 2x + 1)) ≈
-              2 .* Matrix(wis(A, StateSpaceSet(X)))
-        @test_throws ArgumentError wis(s, StateSpaceSet(X); transform = x -> (x - 0.12)^2)
+        @test Matrix(wis(sf, X; transform = x -> 2x + 1)) ≈ 2 .* w
+        @test Matrix(wis(sf, X; transform = -)) ≈ w
+        @test_throws ArgumentError wis(sf, X; transform = x -> (x - 0.12)^2)
+        # coverage takes its intervals from the predictive, also for unsorted levels
+        cv = coverage(sf, X; intervals = [0.9, 0.5])
+        lo, hi = q(sf, 0.25), q(sf, 0.75)
+        @test Matrix(last(cv[2])) == Float64.(lo .<= 0 .<= hi)
 
         rd = RB.apply_recipe(Dict{Symbol, Any}(), s, :y)
         band90 = rd[1]
@@ -62,13 +65,13 @@ RB.is_key_supported(::Symbol) = true
     end
 
     @testset "aggregators, phase space, solve, sampler" begin
-        s = run(16, 6; aggregator = MomentMatching())
+        s = run(16, 6; dyn = with_agg(dyn, MomentMatching()))
         @test size(s.predictive.μ, 1) == 1
         @test all(isfinite, s.predictive.μ[:, :, 2:end, :])
 
-        dyn_p = Dynamics(y, 3, 1; embedding = (; reduce_phase = PCAReducer(pratio = 0.99)),
+        dyn_p = fit_map(y, 3, 1; embedding = (; reduce = 1:2 => PCAReducer(pratio = 0.99)),
             space = PhaseSpace(), propagator = (; dt = 1, gp...), decoder = gp)
-        sp = trajectory(DynamicalSystem(dyn_p, y; trajectories = 16), 3; save_predictive = true)
+        sp = rollout(dyn_p, y, 3; trajectories = 16, save_predictive = true)
         @test size(sp.predictive.μ) == (1, 2, 4, 16)
         @test all(isfinite, Matrix(median(sp).y))
 
@@ -83,22 +86,18 @@ RB.is_key_supported(::Symbol) = true
 
     @testset "values unchanged; transforms; yt; weights" begin
         vals(save) = Array(
-            trajectory(
-                DynamicalSystem(dyn, y; trajectories = 8,
-                    rng = Xoshiro(9)), 3; save_predictive = save);
+            rollout(dyn, y, 3; trajectories = 8, rng = Xoshiro(9), save_predictive = save);
             var = :y)
         @test vals(true) == vals(false)
 
         yp = StateSpaceSet(exp.(Matrix(y)))
         for f in (log, -)
-            dyn_f = Dynamics(yp, 3, 1; transform = f,
-                embedding = (; reduce_phase = PCAReducer(pratio = 0.99)),
+            dyn_f = fit_map(yp, 3, 1; transform = f,
+                embedding = (; reduce = 1:2 => PCAReducer(pratio = 0.99)),
                 propagator = (; dt = 1, gp...))
-            s = trajectory(
-                DynamicalSystem(dyn_f, yp; trajectories = 1024, rng = Xoshiro(1)),
-                3; save_predictive = true)
-            big = trajectory(
-                DynamicalSystem(dyn_f, yp; trajectories = 50_000, rng = Xoshiro(2)), 3)
+            s = rollout(dyn_f, yp, 3; trajectories = 1024, rng = Xoshiro(1),
+                save_predictive = true)
+            big = rollout(dyn_f, yp, 3; trajectories = 50_000, rng = Xoshiro(2))
             sd = Matrix(std(big).y)
             for p in (0.05, 0.95)
                 @test all(abs.(q(s, p) .- q(big, p))[2:end, :] .< 0.2 .* sd[2:end, :])
@@ -107,8 +106,7 @@ RB.is_key_supported(::Symbol) = true
 
         Yt = fill(NaN, 2, 3)
         Yt[1, 2] = 0.3
-        s = trajectory(DynamicalSystem(dyn, y; trajectories = 8, yt = Yt), 3;
-            save_predictive = true)
+        s = rollout(dyn, y, 3; trajectories = 8, yt = Yt, save_predictive = true)
         @test all(isnan, s.predictive.μ[:, 1, 3, :])
         @test q(s, 0.05)[3, 1] ≈ 0.3
 

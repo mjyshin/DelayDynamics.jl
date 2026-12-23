@@ -5,6 +5,7 @@ using Logging
 using Random
 using Statistics
 using Test
+include("../helpers.jl")
 
 @testset "sampler" begin
     @testset "_QMCStream" begin
@@ -29,88 +30,80 @@ using Test
 
     t = range(0, 4π, length = 100)
     y = StateSpaceSet(hcat(sin.(t), cos.(t)) .+ 0.05 .* randn(Xoshiro(1), 100, 2))
-    gp = (; noise = Homoscedastic(), iterations = 5)
-    dyn = Dynamics(y, 3, 1; embedding = (; reduce_phase = PCAReducer(pratio = 0.99)),
+    gp = (; noise = hom(iterations = 5))
+    dyn = fit_map(y, 3, 1; embedding = (; reduce = 1:2 => PCAReducer(pratio = 0.99)),
         propagator = (; dt = 1, gp...))
     sobol(seed) = SobolSample(R = OwenScramble(base = 2, pad = 32, rng = Xoshiro(seed)))
 
-    @testset "rollout" begin
-        run(seed) = trajectory(
-            DynamicalSystem(dyn, y; trajectories = 64,
-                sampler = sobol(seed), rng = Xoshiro(2)),
-            3)
-        @test Array(run(3); var = :y) == Array(run(3); var = :y)
-        @test Array(run(3); var = :y) != Array(run(4); var = :y)
+    DD = DelayDynamics
+    # The internal engine, for checks of the per-trajectory streams
+    engine(rule = dyn, y0 = y; sampler = DD._default_sampler(), rng = Xoshiro(2)) = DD._engine(
+        DiscreteProblem(rule, y0, 3), rng, DD.SciMLBase.EnsembleSerial(), sampler)
+    roll(n, h = 3; kw...) = Array(rollout(dyn, y, h; trajectories = n, kw...); var = :y)
 
-        sys = DynamicalSystem(dyn, y; trajectories = 64, sampler = sobol(3))
-        trajectory(sys, 3)
+    @testset "rollout" begin
+        run(seed) = roll(64; sampler = sobol(seed), rng = Xoshiro(2))
+        @test run(3) == run(3)
+        @test run(3) != run(4)
+
+        sys = engine(; sampler = sobol(3))
+        DD._trajectory!(sys, 3; trajectories = 64)
         @test all(q -> q.rng isa _QMCStream && 0 < q.rng.pos ≤ length(q.rng.u), sys.p)
         @test any(q -> q.rng.pos == length(q.rng.u), sys.p)
-        @test Array(trajectory(sys, 3); var = :y) != Array(trajectory(sys, 3); var = :y)
+        @test Array(DD._trajectory!(sys, 3); var = :y) !=
+              Array(DD._trajectory!(sys, 3); var = :y)
 
         y32 = StateSpaceSet(Float32.(Matrix(y)))
-        dyn32 = Dynamics(
-            y32, 3, 1; embedding = (; reduce_phase = PCAReducer(pratio = 0.99)),
+        dyn32 = fit_map(
+            y32, 3, 1; embedding = (; reduce = 1:2 => PCAReducer(pratio = 0.99)),
             propagator = (; dt = 1, gp...))
-        Y32 = Array(
-            trajectory(
-                DynamicalSystem(dyn32, y32; trajectories = 32, sampler = sobol(3)), 3); var = :y)
+        Y32 = Array(rollout(dyn32, y32, 3; trajectories = 32, sampler = sobol(3)); var = :y)
         @test eltype(Y32) == Float32 && all(isfinite, Y32)
 
-        @test_logs min_level=Logging.Warn trajectory(
-            DynamicalSystem(dyn, y; trajectories = 48, sampler = sobol(3)), 1)
-        @test_logs min_level=Logging.Warn trajectory(
-            DynamicalSystem(dyn, y; trajectories = 48, sampler = LatinHypercubeSample()), 1)
-        @test_throws ArgumentError DynamicalSystem(dyn, y; sampler = SobolSample())
-        @test_throws ArgumentError DynamicalSystem(dyn, y; sampler = GridSample())
-        @test_throws ArgumentError DynamicalSystem(
-            dyn, y; sampler = RandomSample(rng = Xoshiro(1)))
-        @test_throws TypeError DynamicalSystem(dyn, y; sampler = 3)
+        @test_logs min_level=Logging.Warn roll(48, 1; sampler = sobol(3))
+        @test_logs min_level=Logging.Warn roll(48, 1; sampler = LatinHypercubeSample())
+        @test_throws ArgumentError roll(2; sampler = SobolSample())
+        @test_throws ArgumentError roll(2; sampler = GridSample())
+        @test_throws ArgumentError roll(2; sampler = RandomSample(rng = Xoshiro(1)))
+        @test_throws TypeError roll(2; sampler = 3)
     end
 
     @testset "defaults, one rng, per-call sampler" begin
-        roll(n = 16; kw...) = Array(
-            trajectory(
-                DynamicalSystem(dyn, y; trajectories = n, rng = Xoshiro(2), kw...), 3);
-            var = :y)
+        roll16(n = 16; kw...) = roll(n; rng = Xoshiro(2), kw...)
         free = SobolSample(R = OwenScramble(base = 2, pad = 32))
-        @test DynamicalSystem(dyn, y).sampler == free
-        @test roll() == roll(; sampler = free)
+        @test DD._default_sampler() == free
+        @test roll16() == roll16(; sampler = free)
 
         # A randomization at its default rng takes its seed from `rng`
-        @test roll() == roll()
-        @test roll() != roll(; sampler = RandomSample())
-        @test roll(1) == roll(1; sampler = RandomSample())     # one point: i.i.d. law
+        @test roll16() == roll16()
+        @test roll16() != roll16(; sampler = RandomSample())
+        @test roll16(1) == roll16(1; sampler = RandomSample())     # one point: i.i.d. law
 
         # The point set stops at 2^18 entries and at Sobol.jl's 21201 dimensions
-        @test DelayDynamics._max_dimension(free, 2^14) == 16
-        @test DelayDynamics._max_dimension(free, 2) == 21201
-        @test DelayDynamics._max_dimension(LatinHypercubeSample(), 2^20) == 1
-        sys_c = DynamicalSystem(dyn, y; trajectories = 2^15, rng = Xoshiro(2))
-        @test DelayDynamics._sampler_dimension(sys_c, 6) > 8
-        DelayDynamics._apply_sampler!(sys_c, free, 6)
+        @test DD._max_dimension(free, 2^14) == 16
+        @test DD._max_dimension(free, 2) == 21201
+        @test DD._max_dimension(LatinHypercubeSample(), 2^20) == 1
+        sys_c = DD._reinit!(engine(); trajectories = 2^15)
+        @test DD._sampler_dimension(sys_c, 6) > 8
+        DD._apply_sampler!(sys_c, free, 6)
         @test all(q -> length(q.rng.u) == 8, sys_c.p)
-        lhs = DynamicalSystem(dyn, y; trajectories = 16, sampler = LatinHypercubeSample())
-        @test all(isfinite, Array(trajectory(lhs, 0); var = :y))   # no draws: no point set
-        sys_f = DynamicalSystem(dyn, y; trajectories = 16, sampler = free)
-        @test Array(trajectory(sys_f, 3); var = :y) != Array(trajectory(sys_f, 3); var = :y)
+        lhs = engine(; sampler = LatinHypercubeSample())
+        @test all(isfinite, Array(DD._trajectory!(lhs, 0; trajectories = 16); var = :y))  # no draws
+        sys_f = engine(; sampler = free)
+        @test Array(DD._trajectory!(sys_f, 3; trajectories = 16); var = :y) !=
+              Array(DD._trajectory!(sys_f, 3); var = :y)
 
-        sys = DynamicalSystem(dyn, y; trajectories = 64, rng = Xoshiro(2))
-        sys_q = DynamicalSystem(
-            dyn, y; trajectories = 64, sampler = sobol(3), rng = Xoshiro(2))
-        @test Array(trajectory(sys, 3; sampler = sobol(3)); var = :y) ==
-              Array(trajectory(sys_q, 3); var = :y)
+        sys = engine()
+        sys_q = engine(; sampler = sobol(3))
+        @test Array(DD._trajectory!(sys, 3; trajectories = 64, sampler = sobol(3)); var = :y) ==
+              Array(DD._trajectory!(sys_q, 3; trajectories = 64); var = :y)
         @test sys.sampler == free
     end
 
     @testset "fewer trajectories for one accuracy" begin
         # The one-step forecast mean over randomizations: RQMC agrees with i.i.d. (no bias)
         # and spreads far less
-        m(sampler, seed) = mean(Array(
-            trajectory(
-                DynamicalSystem(dyn, y; trajectories = 256,
-                    sampler, rng = Xoshiro(seed)), 1);
-            var = :y)[1, 2, :])
+        m(sampler, seed) = mean(roll(256, 1; sampler, rng = Xoshiro(seed))[1, 2, :])
         m_qmc = [m(sobol(r), r) for r in 1:8]
         m_iid = [m(RandomSample(), r) for r in 1:8]
         @test abs(mean(m_qmc) - mean(m_iid)) < 4 * sqrt((var(m_qmc) + var(m_iid)) / 8)
@@ -122,10 +115,10 @@ using Test
         run(seed) = solve(prob; trajectories = 32, sampler = sobol(seed), rng = Xoshiro(5))
         @test Array(run(1); var = :y) == Array(run(1); var = :y)
 
-        dyn_p = Dynamics(y, 3, 1; embedding = (; reduce_phase = PCAReducer(pratio = 0.99)),
+        dyn_p = fit_map(y, 3, 1; embedding = (; reduce = 1:2 => PCAReducer(pratio = 0.99)),
             space = PhaseSpace(), propagator = (; dt = 1, gp...), decoder = gp)
-        sys = DynamicalSystem(dyn_p, y; trajectories = 32, sampler = sobol(1))
-        @test all(isfinite, Array(trajectory(sys, 3); var = :y))
+        sys = engine(dyn_p; sampler = sobol(1))
+        @test all(isfinite, Array(DD._trajectory!(sys, 3; trajectories = 32); var = :y))
         @test all(q -> q.rng.pos ≤ length(q.rng.u), sys.p)
     end
 end

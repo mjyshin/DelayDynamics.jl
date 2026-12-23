@@ -1,0 +1,9 @@
+[deps]
+Documenter = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
+DiffusionMaps = "c443853f-ba0b-4354-91e9-54e3bfac443c"
+
+[sources]
+DiffusionMaps = {path = ".."}
+
+[compat]
+Documenter = "1"

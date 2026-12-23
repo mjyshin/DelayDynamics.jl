@@ -1,0 +1,127 @@
+# Tests for ResidualCopulaGP (multi=ResidualCopula()).
+#
+# Synthetic 2-output data: noise correlation 0.8 everywhere, but output 2's noise sd grows
+# with x while output 1's is constant. Fixed-basis PCA coupling cannot represent this
+# (its noise eigenvectors rotate with x); a constant copula over the noise shocks can.
+
+using HeteroscedasticGPs
+using JLD2: JLD2
+using KernelFunctions
+using Statistics: mean, var, std, cov
+using HeteroscedasticGPs: AbstractPredictiveGP
+using Test
+using LinearAlgebra
+using Random
+using Statistics
+
+@testset "ResidualCopulaGP" begin
+    rng = MersenneTwister(11)
+    ρ_true = 0.8
+    ϵ_true(x) = [0.1, 0.02 + 0.3x]
+    L = cholesky([1 ρ_true; ρ_true 1]).L
+    xs = sort(rand(rng, 400))
+    Y = reduce(hcat, [[sin(2π * x), cos(2π * x)] .+ ϵ_true(x) .* (L * randn(rng, 2))
+                      for x in xs])
+    X = ColVecs(reshape(xs, 1, :))
+    xt = [0.1, 0.5, 0.9]
+
+    gp = fit(ResidualCopula(), X, ColVecs(Y))
+    @test_throws MethodError fit(true, X, ColVecs(Y))
+
+    # t-copula data: constant-scale t₃ shocks with correlation 0.3, so Homoscedastic is the
+    # exact noise model. One t fit (`gpt`) and its Gaussian twin share these data.
+    rng_t = MersenneTwister(12)
+    L3 = cholesky([1 0.3; 0.3 1]).L
+    shock() = 0.1 .* (L3 * randn(rng_t, 2)) ./ sqrt(sum(abs2, randn(rng_t, 3)) / 3)
+    Yt = reduce(hcat, [[sin(2π * x), cos(2π * x)] .+ shock() for x in xs])
+    gpt = fit(ResidualCopula(family = TCopula, noise = Homoscedastic()), X, ColVecs(Yt))
+
+    @testset "fit: type, recovered correlation, diagnostic" begin
+        @test gp isa ResidualCopulaGP
+        @test gp isa AbstractPredictiveGP{Float64}
+        @test gp.base isa IndependentMOGP
+        @test first(gp.base.models).spec == ImprovedMLHGP()
+        @test gp.copula isa GaussianCopula
+        @test gpt.copula isa TCopula
+        @test gp.R_ns[1, 2] ≈ ρ_true atol = 0.1
+        @test gpt.R_ns[1, 2] ≈ 0.3 atol = 0.15
+        @test diag(gp.R_ns) ≈ ones(2)
+        @test 0 < gp.mean_a ≤ 1
+    end
+
+    @testset "marginals equal the base GP's; diag(cov) == var" begin
+        f = gp(xt)
+        fb = gp.base(xt)
+        @test mean(f) == mean(fb)
+        @test var(f) == var(fb)
+        ds = marginals(f)
+        @test stack(mean.(ds)) ≈ mean(f) && stack(std.(ds)) ≈ std(f)
+        Σs = cov.(ds)
+        @test stack(diag.(Σs)) ≈ var(f) rtol = 1e-8
+        @test all(Σ -> isposdef(Symmetric(Σ)), Σs)
+    end
+
+    @testset "noise sd and correlation match the truth" begin
+        for (x, d) in zip(xt, marginals(gp(xt)))
+            Σ = cov(d)
+            @test sqrt.(diag(Σ)) ≈ ϵ_true(x) rtol = 0.2
+            @test Σ[1, 2] / sqrt(Σ[1, 1] * Σ[2, 2]) ≈ ρ_true atol = 0.1
+        end
+    end
+
+    @testset "rand and the point law match its mean and cov" begin
+        S = 4_000
+        for g in (gp, gpt)
+            d = only(marginals(g([0.3])))
+            μ, Σ = mean(d), cov(d)
+            A = reduce(hcat, [vec(rand(rng, g([0.3]))) for _ in 1:S])
+            B = reduce(hcat, [rand(rng, d) for _ in 1:S])
+            for M in (A, B)
+                @test vec(mean(M; dims = 2)) ≈ μ atol = 0.01
+                @test cov(M; dims = 2) ≈ Σ rtol = 0.1
+            end
+        end
+        @test size(rand(rng, gp(xt))) == (2, length(xt))
+    end
+
+    @testset "t copula reproduces joint extremes a Gaussian copula cannot" begin
+        joint_q99(g) = begin
+            d = only(marginals(g([0.5])))
+            Z = reduce(hcat, [rand(rng_t, d) for _ in 1:40_000])
+            c = [quantile(Z[d, :], 0.99) for d in 1:2]
+            mean((Z[1, :] .> c[1]) .& (Z[2, :] .> c[2]))
+        end
+        gpg = fit(ResidualCopula(; noise = Homoscedastic()), X, ColVecs(Yt))
+        @test joint_q99(gpt) > 2joint_q99(gpg)
+    end
+
+    @testset "ResidualCopula spec accepts only copula types" begin
+        @test ResidualCopula().family === GaussianCopula
+        @test ResidualCopula(family = TCopula).family === TCopula
+        @test_throws TypeError ResidualCopula(family = :gauss)
+    end
+
+    @testset "the point law matches rand for the independent base" begin
+        # The ResidualPCAGP cases are in test_residual_pca_gp.jl
+        S = 3_000
+        g = gp.base
+        A = reduce(hcat, [vec(rand(rng, g([0.3]))) for _ in 1:S])
+        d = only(marginals(g([0.3])))
+        B = reduce(hcat, [rand(rng, d) for _ in 1:S])
+        @test vec(mean(A; dims = 2)) ≈ vec(mean(B; dims = 2)) atol = 0.02
+        @test cov(A; dims = 2) ≈ cov(B; dims = 2) rtol = 0.15
+    end
+
+    @testset "save_gp / load_gp round trip" begin
+        for g in (gp, gpt)
+            path = tempname() * ".jld2"
+            save_gp(path, g)
+            g2 = load_gp(path)
+            @test g2 isa ResidualCopulaGP
+            @test typeof(g2.copula) == typeof(g.copula)
+            @test g2.R_ns == g.R_ns
+            @test mean(g2(xt)) ≈ mean(g(xt))
+            @test cov.(marginals(g2(xt))) ≈ cov.(marginals(g(xt)))
+        end
+    end
+end

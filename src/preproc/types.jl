@@ -64,15 +64,8 @@ function _normalize_yt(yt::AbstractMatrix, F::Type)
     return Matrix{F}(_coalesce_nan(yt))
 end
 
-"""
-    _align_yz(Z, Y) -> Y
-
-Align `Y` (`dims × N`) to `Z` (`dims × n`).
-
-!!! warning
-    If `N > n`, this drops `Y`'s first `N - n` columns and warns. If `N < n`,
-    it throws.
-"""
+# Align `Y` (`dims × N`) to `Z` (`dims × n`): drop `Y`'s first `N - n` columns, the samples
+# that only fill the first delay window. Every caller has checked `N` with `_check_y_length`.
 function _align_yz(Z::AbstractMatrix, Y::AbstractMatrix)
     n = size(Z, 2)   # post-embedding phase count
     N = size(Y, 2)   # raw data sample count
@@ -82,6 +75,5 @@ function _align_yz(Z::AbstractMatrix, Y::AbstractMatrix)
         "y has $N samples but z has $n; need at least as many y samples as phase points"
     )
     )
-    @warn "y has $N samples but z has $n; using the last $n y samples."
     return Y[:, (end - n + 1):end]
 end

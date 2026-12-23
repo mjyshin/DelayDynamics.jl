@@ -7,7 +7,7 @@
 
 # Like `MultivariateStats.predict(reducer, X)`, but a NaN column gets an all-NaN output
 # column instead — out-of-sample extension (e.g. a `KDTree` query) is undefined for NaN
-# input. Uses `_reducer_outdim`, not `outdim`: the latter has no method for `UMAPResult`.
+# input. Uses `_reducer_outdim`, which covers every fitted reducer type.
 function _predict_masked(reducer, X::AbstractMatrix{T}) where {T}
     keep = _finite_cols(X)
     all(keep) && return MultivariateStats.predict(reducer, X)
@@ -55,7 +55,7 @@ function apply_step!(out::AbstractVector{T}, std::ZScoreTransform, src::Abstract
     return out
 end
 
-# NoStage in a standardization slot is a no-op. AbstractReducer slots have their own NoStage
+# NoStage in the transform slot is a plain copy. AbstractReducer slots have their own NoStage
 # methods below (apply_delay_reducer!/apply_phase_reducer!).
 function apply!(out::AbstractMatrix, ::NoStage, src::AbstractMatrix)
     (out === src || copyto!(out, src); out)

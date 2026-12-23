@@ -21,7 +21,8 @@ A per-variable dimensionality reducer applied after delay embedding. Variable `i
 reducer per entry; the rest pass through as raw `d[i]`-row blocks (see
 [`apply_delay_reducer!`](@ref)).
 
-`R` is typically `PCA{T}`, `DiffusionMap{T}`, `UMAP.UMAPResult` or (for a `d = 1` clock row)
+`R` is typically `PCA{T}`, `NadarayaWatsonModel`, `DiffusionMapModel{T}`, `ManifoldApproximation` or
+(for a `d = 1` clock row)
 [`SeasonalFeatures{T}`](@ref), or a wider type when variables use different reducers.
 """
 struct DelayReducer{T <: AbstractFloat, R}
@@ -90,59 +91,12 @@ end
 ## AbstractReducer outdim ##
 
 # Shared by DelayReducer and PhaseReducer layout math.
-_reducer_outdim(model::PCA) = size(model, 2)
-_reducer_outdim(model::DiffusionMap) = MultivariateStats.outdim(model)
-_reducer_outdim(model::UMAP.UMAPResult) = size(model.embedding, 1)
-_reducer_outdim(model::PaCMAP) = outdim(model)
-
-## NadarayaWatson ##
-
-"""
-    NadarayaWatson{T, K, I}
-
-A fitted [`SurrogateReducer`](@ref). `predict` returns the Nadaraya–Watson estimate at a
-query: the Gaussian-weighted mean of the targets `Z` of its `n_neighbors` nearest training
-inputs (bandwidth `bandwidth`), so every output is a convex combination of training
-outputs. `inner` is the fitted inner reducer (`save_inner = true`) or `nothing`; `predict`
-never calls it.
-"""
-struct NadarayaWatson{T <: AbstractFloat, K <: NNTree, I}
-    tree::K
-    Z::Matrix{T}
-    bandwidth::T
-    n_neighbors::Int
-    inner::I
-end
-
-MultivariateStats.indim(s::NadarayaWatson) = length(first(s.tree.data))
-MultivariateStats.outdim(s::NadarayaWatson) = size(s.Z, 1)
-_reducer_outdim(s::NadarayaWatson) = outdim(s)
-
-# Weights are shifted by the nearest squared distance before `exp`: the normalized weights
-# are unchanged, and a query far from every training input cannot underflow to 0/0.
-function _nw_mean(s::NadarayaWatson{T}, idx::AbstractVector{Int}, dist::AbstractVector) where {T}
-    d²_min = minimum(dist)^2
-    w = [exp(-(d^2 - d²_min) / (2 * s.bandwidth^2)) for d in dist]
-    return view(s.Z, :, idx) * (w ./ sum(w))
-end
-
-function MultivariateStats.predict(s::NadarayaWatson, x::AbstractVector{<:Real})
-    idx, dist = knn(s.tree, x, s.n_neighbors)
-    return _nw_mean(s, idx, dist)
-end
-function MultivariateStats.predict(s::NadarayaWatson{T}, X::AbstractMatrix{<:Real}) where {T}
-    idxs, dists = knn(s.tree, X, s.n_neighbors)
-    out = Matrix{T}(undef, outdim(s), size(X, 2))
-    for j in axes(X, 2)
-        out[:, j] = _nw_mean(s, idxs[j], dists[j])
-    end
-    return out
-end
+_reducer_outdim(model) = size(model, 2)    # PCA, DiffusionMapModel, ManifoldApproximation, NadarayaWatsonModel
 
 ## Encoder ##
 
 """
-    Encoder{T, A0, R0, S1, R1}
+    Encoder{T, A0, R0, R1}
 
 A typed pipeline of encoding stages, from `dim_data`-dimensional raw data to
 a phase-space representation:
@@ -156,7 +110,6 @@ absent, so `predict!` specializes to the exact pipeline at compile time.
 - `T`: element type (e.g. `Float32`, `Float64`)
 - `A0`: per-variable data transform ([`RowTransform`](@ref) or `NoStage`)
 - `R0`: per-variable reducer (`DelayReducer{T,R}` or `NoStage`)
-- `S1`: z-score between the two reducers (`ZScoreTransform` or `NoStage`)
 - `R1`: phase reducer (`PhaseReducer{T,R}` or `NoStage`)
 
 # Fields
@@ -164,11 +117,9 @@ absent, so `predict!` specializes to the exact pipeline at compile time.
   (`τ[i] = 1` there)
 - `dim_data`: ambient input dimension (rows of `Y`)
 - `dim_phase`: cached output dimension of `predict`
-- `transform`, `std_data`, `reducer_delay`, `std_delay`, `reducer_phase`,
-  `std_phase`: the stages. `std_delay` is fit only when a `reducer_delay` ran
-  *and* a `reducer_phase` follows.
+- `transform`, `std_data`, `reducer_delay`, `reducer_phase`, `std_phase`: the stages
 """
-struct Encoder{T <: AbstractFloat, A0, R0, S1, R1}
+struct Encoder{T <: AbstractFloat, A0, R0, R1}
     d::Vector{Int}
     τ::Vector{Int}
     dim_data::Int
@@ -177,7 +128,6 @@ struct Encoder{T <: AbstractFloat, A0, R0, S1, R1}
     transform::A0
     std_data::ZScoreTransform{T, Vector{T}}
     reducer_delay::R0
-    std_delay::S1
     reducer_phase::R1
     std_phase::ZScoreTransform{T, Vector{T}}
 
@@ -189,10 +139,9 @@ struct Encoder{T <: AbstractFloat, A0, R0, S1, R1}
             transform::A0,
             std_data::ZScoreTransform{T, Vector{T}},
             reducer_delay::R0,
-            std_delay::S1,
             reducer_phase::R1,
             std_phase::ZScoreTransform{T, Vector{T}}
-    ) where {T <: AbstractFloat, A0, R0, S1, R1}
+    ) where {T <: AbstractFloat, A0, R0, R1}
         dim_data > 0 || throw(ArgumentError("dim_data must be positive, got $dim_data"))
         dim_phase > 0 || throw(ArgumentError("dim_phase must be positive, got $dim_phase"))
         length(d) == dim_data || throw(DimensionMismatch(
@@ -202,18 +151,11 @@ struct Encoder{T <: AbstractFloat, A0, R0, S1, R1}
         all(>(0), d) || throw(ArgumentError("every entry of d must be positive, got $d"))
         all(>(0), τ) || throw(ArgumentError("every entry of τ must be positive, got $τ"))
 
-        return new{T, A0, R0, S1, R1}(
+        return new{T, A0, R0, R1}(
             d, τ, dim_data, dim_phase,
-            transform, std_data, reducer_delay, std_delay, reducer_phase, std_phase
+            transform, std_data, reducer_delay, reducer_phase, std_phase
         )
     end
-end
-
-# `enc` with its data transform removed: it encodes data that is already in transformed
-# units (`u`), as the rollout's buffers are. See `Dynamics`.
-function _untransformed(enc::Encoder{T}) where {T}
-    Encoder{T}(enc.d, enc.τ, enc.dim_data, enc.dim_phase, _NO,
-        enc.std_data, enc.reducer_delay, enc.std_delay, enc.reducer_phase, enc.std_phase)
 end
 
 ## Query interface ##
@@ -324,7 +266,7 @@ end
     _idxs_unreduced(enc::Encoder) -> Vector{Int}
 
 Original variable indices whose contribution to `enc`'s phase output `Z` is
-entirely raw/passthrough. Used by `Propagator(emb, y; extend_phase=true)`
+entirely raw/passthrough. Used by `train(Propagator(; extend_phase = true), emb, y)`
 (see [`_idxs_reduced`](@ref), `propagation/types.jl`) to avoid prepending a
 variable that already appears raw inside `emb.z`.
 """
@@ -340,7 +282,7 @@ end
     _idxs_reduced(enc::Encoder) -> Vector{Int}
 
 The variables reduced by either reducer: the complement of [`_idxs_unreduced`](@ref), the subset
-`Propagator(emb, y; extend_phase=true)` prepends alongside `emb.z`.
+`train(Propagator(; extend_phase = true), emb, y)` prepends alongside `emb.z`.
 """
 _idxs_reduced(enc::Encoder) = sort(setdiff(1:enc.dim_data, _idxs_unreduced(enc)))
 
@@ -360,33 +302,3 @@ function _clock_increments(::Type{T}, dr::DelayReducer) where {T}
                   for (v, r) in zip(dr.idxs_reduced_delay, dr.reducers)
                   if r isa SeasonalFeatures]
 end
-
-## UMAP usage detection ##
-
-# UMAP.jl's `transform` runs NearestNeighborDescent's `@threads :static` search for 4096 or
-# more training points, which Base forbids nested or concurrent. A `NadarayaWatson` never calls
-# its inner reducer.
-_stage_uses_umap(::NoStage) = false
-# Runtime check, not type-parameter dispatch: `DelayReducer{T,R}`'s `R` can be a small
-# Union across mixed reducer specs, where a parametric check would miss a UMAP reducer.
-function _stage_uses_umap(dr::DelayReducer)
-    any(r -> r isa UMAP.UMAPResult || r isa ConsensusUMAP, dr.reducers)
-end
-function _stage_uses_umap(pr::PhaseReducer)
-    any(r -> r isa UMAP.UMAPResult || r isa ConsensusUMAP, pr.reducers)
-end
-
-"""
-    uses_umap(enc::Encoder) -> Bool
-
-True if any pipeline stage calls UMAP at predict time (a [`SurrogateReducer`](@ref) over
-UMAP does not). Callers that thread the encoder must disable parallelism in that case.
-"""
-function uses_umap(enc::Encoder)
-    _stage_uses_umap(enc.reducer_delay) || _stage_uses_umap(enc.reducer_phase)
-end
-
-## ConsensusUMAP / ConsensusPaCMAP reducer extension ##
-# Defined here, not above, since these types live in a submodule loaded later.
-_reducer_outdim(model::ConsensusUMAP) = outdim(model)
-_reducer_outdim(model::ConsensusPaCMAP) = outdim(model)

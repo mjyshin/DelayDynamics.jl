@@ -1,18 +1,18 @@
 using DelayDynamics
-using DelayDynamics: TransformedPropagator
 using Random
 using Statistics
 using StatsBase
 using Test
+include("../helpers.jl")
 
 const DD = DelayDynamics
 
 @testset "transform" begin
     Random.seed!(42)
-    gp_kw = (; noise = Homoscedastic(), iterations = 5)
+    gp_kw = (; noise = hom(iterations = 5))
     data_kw = (; propagator = (; gp_kw...))
     phase_kw = (; data_kw..., decoder = (; gp_kw...))
-    emb_kw = (; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
+    emb_kw = (; reduce = 1:2 => PCAReducer(pratio = 0.99))
 
     # Positive, seasonal, 2-variable data: valid for log and asinh alike
     N = 120
@@ -43,7 +43,7 @@ const DD = DelayDynamics
         @test_throws "flat list of rows" DD._fit_transf(D2, [[1 => log]])
         @test_throws "must be in 1:2" DD._fit_transf(D2, 3 => log)
         @test_throws "takes `nothing`" DD._fit_transf(D2, "log")
-        @test DD._fit_transf(D2, Int[]) isa DD.NoStage        # empty spec, like reduce_delay
+        @test DD._fit_transf(D2, Int[]) isa DD.NoStage        # empty spec
         @test_throws "got [3]" DD._fit_transf(D2, 3 => log)
     end
 
@@ -114,60 +114,44 @@ const DD = DelayDynamics
     end
 
     @testset "Embedding: unit-free, stored, predict symmetric" begin
-        emb = Embedding(y, 3; transform = asinh, emb_kw...)
+        emb = fit_emb(y, 3; transform = asinh, emb_kw...)
         @test emb.encoder.transform isa DD.RowTransform
         @test Matrix(predict(emb.encoder, y)) ≈ Matrix(emb.z) atol = 1.0e-10
         # dividing by s makes the result independent of the data's units
-        emb1000 = Embedding(StateSpaceSet(1000 .* Y), 3; transform = asinh, emb_kw...)
+        emb1000 = fit_emb(StateSpaceSet(1000 .* Y), 3; transform = asinh, emb_kw...)
         @test abs.(Matrix(emb1000.z)) ≈ abs.(Matrix(emb.z)) rtol = 1.0e-8   # PCA signs
         # and it is a real change, not a no-op
-        kw2 = (; reduce_delay = nothing, reduce_phase = PCAReducer(n_components = 2))
-        @test !(abs.(Matrix(Embedding(y, 3; kw2...).z)) ≈
-                abs.(Matrix(Embedding(y, 3; transform = asinh, kw2...).z)))
+        kw2 = (; reduce = 1:2 => PCAReducer(n_components = 2))
+        @test !(abs.(Matrix(fit_emb(y, 3; kw2...).z)) ≈
+                abs.(Matrix(fit_emb(y, 3; transform = asinh, kw2...).z)))
     end
 
-    @testset "inheritance and consistency checks" begin
-        emb = Embedding(y, 3; transform = log, emb_kw...)
-        prop_e = Propagator(emb, y; gp_kw...)
-        prop_z = Propagator(emb.z, y; transform = log, gp_kw...)
-        @test prop_e isa TransformedPropagator
-        @test prop_e.transform == prop_z.transform == emb.encoder.transform
-        @test_throws "inherits the embedding" Propagator(emb, y; transform = log, gp_kw...)
-        @test_throws "inherits the embedding" Decoder(emb, y; transform = log, gp_kw...)
-
-        # A Dynamics refuses components fit with different transforms...
-        prop_raw = Propagator(emb.z, y; gp_kw...)
-        @test_throws "different `transform`s" Dynamics(emb, prop_raw)
-        dec_raw = Decoder(emb.z, y; gp_kw...)
-        @test_throws "different `transform`s" Dynamics(emb, Propagator(emb; gp_kw...), dec_raw)
-        # ...and stores the one shared transform
-        dyn = Dynamics(emb, prop_e)
-        @test DelayDynamics._transform(dyn) == emb.encoder.transform
-        # ...and keeps the parts as given, in raw units; only the rollout runs in u
-        @test dyn.embedding === emb && dyn.propagator === prop_e
-        @test dyn.embedding.encoder.transform == emb.encoder.transform
-        @test dyn.rollout_encoder.transform isa DD.NoStage
-        @test Matrix(predict(dyn.embedding, y)) ≈ Matrix(dyn.embedding.z) atol = 1.0e-10
-        @test Dynamics(emb, prop_z).decoder === nothing      # same f and s: accepted
-
-        # A fitted transform is reused as is, never refit: a truncated y or a lambda
-        # embedding still gives a part that a Dynamics with `emb` accepts
+    @testset "parts are trained and predict in the embedding's units" begin
+        emb = fit_emb(y, 3; transform = log, emb_kw...)
         n = length(emb.z)
-        y_al = StateSpaceSet(Y[(end - n + 1):end, :])
-        prop_f = Propagator(emb.z, y_al; transform = emb.encoder.transform, gp_kw...)
-        @test prop_f.transform === emb.encoder.transform
-        @test Dynamics(emb, prop_f).decoder === nothing
-        @test_throws "different `transform`s" Dynamics(
-            emb, Propagator(emb.z, y_al; transform = log, gp_kw...))   # refit on fewer points
-        emb_l = Embedding(y, 3; transform = x -> log(x), emb_kw...)
-        dec_f = Decoder(emb_l.z, y; transform = emb_l.encoder.transform, gp_kw...)
-        @test Dynamics(emb_l, Propagator(emb_l; gp_kw...), dec_f).decoder !== nothing
-        # no transform (`NoStage`) passes through as no transform
-        emb_0 = Embedding(y, 3; emb_kw...)
-        @test !(Propagator(emb_0.z, y; transform = emb_0.encoder.transform, gp_kw...) isa
-                TransformedPropagator)
-        @test_throws "only 1 rows" Decoder(emb.z, StateSpaceSet(Y[:, 1:1]);
-            transform = emb.encoder.transform, gp_kw...)
+        # `u = f(y / s)` by hand, aligned with `emb.z`
+        tr = emb.encoder.transform
+        yu = StateSpaceSet(permutedims(DD._forward(tr, permutedims(Y[(end - n + 1):end, :]))))
+        z_end = emb.z[end]
+        kw = (; mode = ValueMode(), extend_phase = false, gp_kw...)
+        prop_e = train(Propagator(; kw...), emb, y)
+        prop_u = fit_prop(emb.z, yu; kw...)    # the GP core on u by hand
+        @test Matrix(mean(prop_e(z_end))) ≈ Matrix(mean(prop_u(z_end)))
+        dec_e = train(Decoder(; gp_kw...), emb, y)
+        dec_u = fit_dec(emb.z, yu; gp_kw...)
+        @test Matrix(mean(dec_e(z_end))) ≈ Matrix(mean(dec_u(z_end)))
+        # The parts hold no transform: it is an Embedding setting
+        @test_throws MethodError Propagator(; transform = log)
+        # A DelayMap stores the parts as given and the one transform of the embedding
+        dyn = DelayMap(emb, prop_e)
+        @test DelayDynamics._transform(dyn) == emb.encoder.transform
+        @test dyn.embedding === emb && dyn.propagator === prop_e
+        @test Matrix(predict(dyn.embedding, y)) ≈ Matrix(dyn.embedding.z) atol = 1.0e-10
+        # A lambda transform works the same way
+        emb_l = fit_emb(y, 3; transform = x -> log(x), emb_kw...)
+        prop_l = train(Propagator(; space = PhaseSpace(), gp_kw...), emb_l)
+        @test DelayMap(emb_l, prop_l, train(Decoder(; gp_kw...), emb_l, y)).decoder !==
+              nothing
     end
 
     # A transformed rollout must equal the untransformed rollout of hand-transformed data,
@@ -177,23 +161,20 @@ const DD = DelayDynamics
     yu = StateSpaceSet(U)
     back(A) = exp.(A) .* s     # u → raw, rows = variables
 
-    @testset "Data-space Dynamics (extend_phase = $extend) rollout ≡ hand-transformed" for extend in (false, true)
+    @testset "Data-space DelayMap (extend_phase = $extend) rollout ≡ hand-transformed" for extend in (false, true)
         # `extend_phase` needs a delay reducer to have anything to prepend
-        kw = (; embedding = extend ? (; reduce_delay = PCAReducer()) : emb_kw)
+        kw = (; embedding = extend ? (; reduce = PCAReducer()) : emb_kw)
         opts = (; propagator = (; extend_phase = extend, gp_kw...))
-        dyn = Dynamics(y, 3; transform = log, kw..., opts...)
-        dyn_u = Dynamics(yu, 3; kw..., opts...)
+        dyn = fit_map(y, 3; transform = log, kw..., opts...)
+        dyn_u = fit_map(yu, 3; kw..., opts...)
         @test ((dyn.decoder === nothing &&
                 DelayDynamics._input(dyn.propagator) isa DelayDynamics.ExtendedInput)) ==
               extend
         # the user's case: the stored embedding keeps its transform and maps raw data
         @test dyn.embedding.encoder.transform isa DD.RowTransform
         @test Matrix(predict(dyn.embedding, y)) ≈ Matrix(dyn.embedding.z) atol = 1.0e-10
-        A = Array(trajectory(
-            DynamicalSystem(dyn, y; trajectories = 4,
-                rng = MersenneTwister(1)), 6))
-        sys_u = DynamicalSystem(dyn_u, yu; trajectories = 4, rng = MersenneTwister(1))
-        Au = Array(trajectory(sys_u, 6))
+        A = Array(rollout(dyn, y, 6; trajectories = 4, rng = MersenneTwister(1)))
+        Au = Array(rollout(dyn_u, yu, 6; trajectories = 4, rng = MersenneTwister(1)))
         @test A ≈ back(Au) rtol = 1.0e-6
         @test all(>(0), A)
         # the IC column is the raw data
@@ -202,47 +183,59 @@ const DD = DelayDynamics
         Y0 = copy(Y)
         Y0[end, 1] = 0.0
         @test_throws "not finite at y = 0.0" DynamicalSystem(dyn, StateSpaceSet(Y0))
-        # current_state reports raw units too
-        sys = DynamicalSystem(dyn, y; trajectories = 2, rng = MersenneTwister(2))
-        sol = trajectory(sys, 3)
-        @test current_state(sys).y[2] ≈ Array(sol; var = :y)[:, end, 2]
-        @test current_state(sys, 1).y ≈ Array(sol; var = :y)[:, end, 1]
-        # reinit! starts again from the same raw history
-        reinit!(sys)
-        @test current_state(sys).y[1] ≈ Y[end, :]
+        # a system started from raw data encodes it as the embedding does
+        ds = DynamicalSystem(dyn, y; rng = MersenneTwister(2))
+        @test initial_state(ds) ≈ Vector(dyn.embedding.z[end])
+        sol = rollout(dyn, y, 3; trajectories = 2, rng = MersenneTwister(2))
         # ensemble statistics of the raw solution are those of the inverted samples
         @test Matrix(quantile(sol, 0.5).y) ≈
               permutedims(median(Array(sol; var = :y); dims = 3)[:, :, 1])
     end
 
-    @testset "Phase-space Dynamics rollouts in raw units" begin
-        dyn = Dynamics(
+    @testset "one-step ensemble moments ≡ inverted draws of the pinned propagator" begin
+        # Raw-unit forecast moments come from an ensemble solve, not from the parts
+        rule = fit_map(y, 3; transform = log, embedding = emb_kw,
+            propagator = (; mode = ValueMode(), extend_phase = false, gp_kw...))
+        n_traj = 4000
+        sol = solve(EnsembleProblem(DiscreteProblem(rule, y, 1)); trajectories = n_traj,
+            sampler = RandomSample(), rng = Xoshiro(3))
+        μ, σ² = Matrix(mean(sol).y)[end, :], Matrix(var(sol).y)[end, :]
+        fp = rule.propagator(rule.embedding.z[end])
+        tr, rows = rule.embedding.encoder.transform, idxs_predicted(rule.propagator)
+        rng = Xoshiro(4)
+        S = stack(DD._inverse!(Vector(rand(rng, fp)[1]), tr, rows) for _ in 1:n_traj)
+        μ_ref, σ²_ref = vec(mean(S; dims = 2)), vec(var(S; dims = 2))
+        @test all(abs.(μ .- μ_ref) .≤ 5 .* sqrt.(2 .* σ²_ref ./ n_traj))
+        @test σ² ≈ σ²_ref rtol = 0.2
+    end
+
+    @testset "Phase-space DelayMap rollouts in raw units" begin
+        dyn = fit_map(
             y, 3; space = PhaseSpace(), transform = log, embedding = emb_kw, phase_kw...)
         @test DelayDynamics._transform(dyn) ==
-              Embedding(y, 3; transform = log, emb_kw...).encoder.transform
-        A = Array(trajectory(DynamicalSystem(dyn, y; trajectories = 3), 5))
+              fit_emb(y, 3; transform = log, emb_kw...).encoder.transform
+        A = Array(rollout(dyn, y, 5; trajectories = 3))
         @test size(A, 1) == 2 && all(>(0), A)
-        dyn = Dynamics(y, 3; space = PhaseSpace(), transform = log, embedding = emb_kw,
+        dyn = fit_map(y, 3; space = PhaseSpace(), transform = log, embedding = emb_kw,
             data_kw..., predict = [2], decoder = gp_kw)
         # unfiltered: z0 drives, the reported rows are `predict = [2]`, raw
-        z0 = ColVecs(Matrix(Embedding(y, 3; transform = log, emb_kw...).z)[end:end, :]')
-        sys = DynamicalSystem(dyn; z0, filter_phase = false, trajectories = 3)
-        sol = trajectory(sys, 5)
+        z0 = ColVecs(Matrix(fit_emb(y, 3; transform = log, emb_kw...).z)[end:end, :]')
+        sol = rollout(dyn, nothing, 5; z0, filter_phase = false, trajectories = 3)
         @test sol.save_idxs == [2]
         @test all(x -> 1 < x < 6, Array(sol; var = :y))      # row 2 lives near 3 ± 1
         # a raw y0 override is reported as given
-        sys = DynamicalSystem(dyn, [3.5]; z0, filter_phase = false)
-        @test current_state(sys).y[1] ≈ [3.5]
+        sol1 = solve(DiscreteProblem(dyn, [3.5], 1; z0, filter_phase = false))
+        @test Matrix(sol1.y)[1, :] ≈ [3.5]
     end
 
     @testset "exogenous row with yt in raw units" begin
-        emb = Embedding(y, 3; transform = log, emb_kw...)
-        prop = Propagator(emb, y; predict = [1], extend_phase = false, gp_kw...)
-        dyn = Dynamics(emb, prop)
+        emb = fit_emb(y, 3; transform = log, emb_kw...)
+        prop = fit_prop(emb, y; predict = [1], extend_phase = false, gp_kw...)
+        dyn = DelayMap(emb, prop)
         h = 4
         yt = fill(NaN, 2, h)
         yt[2, :] = range(2.5, 3.5, length = h)
-        sol = trajectory(DynamicalSystem(dyn, y; yt = ColVecs(yt), trajectories = 2), h)
+        sol = rollout(dyn, y, h; yt = ColVecs(yt), trajectories = 2)
         @test Array(sol; var = :y)[2, 2:end, 1] ≈ yt[2, :]
     end
 
@@ -265,12 +258,9 @@ const DD = DelayDynamics
         t1 = DD._fit_transf(D2, nothing; bound = -0.0)
         @test t0 == t1 && hash(t0) == hash(t1)
         @test_throws "outside its bound" DD._fit_transf(D2, nothing; bound = 2 => (0, 1))
-        emb = Embedding(y, 3; transform = asinh, bound = 0, emb_kw...)
-        @test_throws "already carries its bounds" Propagator(
-            emb.z, y; transform = emb.encoder.transform, bound = 0, gp_kw...)
-        # parts must share the bounds too
-        @test_throws "different `transform`s" Dynamics(
-            emb, Propagator(emb.z, y; transform = asinh, gp_kw...))
+        @test_throws "already carries its bounds" DD._fit_transf(
+            D2, fit_emb(y, 3; transform = asinh, bound = 0, emb_kw...).encoder.transform;
+            bound = 0)
 
         # censoring inside the rollout: a series near 0 with no transform goes negative
         # unbounded, never with `bound = 0`
@@ -278,60 +268,19 @@ const DD = DelayDynamics
         Z0 = StateSpaceSet(hcat(max.(0, sin.(t)) .+ 0.02 .* rand(N), Y[:, 2]))
         kw = (; embedding = emb_kw,
             propagator = (; extend_phase = false, mode = DeltaMode(), gp_kw...))
-        A0 = Array(trajectory(
-            DynamicalSystem(Dynamics(Z0, 3; kw...), Z0;
-                trajectories = 50, rng = MersenneTwister(1)),
-            30))
-        A1 = Array(trajectory(
-            DynamicalSystem(Dynamics(Z0, 3; bound = 1 => 0, kw...),
-                Z0; trajectories = 50, rng = MersenneTwister(1)),
-            30))
+        A0 = Array(rollout(fit_map(Z0, 3; kw...), Z0, 30;
+            trajectories = 50, rng = MersenneTwister(1)))
+        A1 = Array(rollout(fit_map(Z0, 3; bound = 1 => 0, kw...), Z0, 30;
+            trajectories = 50, rng = MersenneTwister(1)))
         @test minimum(A0[1, :, :]) < 0
         @test minimum(A1[1, :, :]) == 0
         # observed data outside a bound throw
-        dyn = Dynamics(Z0, 3; bound = 1 => 0, kw...)
+        dyn = fit_map(Z0, 3; bound = 1 => 0, kw...)
         Zneg = Matrix(Z0)
         Zneg[end, 1] = -1.0
         @test_throws "y0 has a value of row 1" DynamicalSystem(dyn, StateSpaceSet(Zneg))
         yt = fill(NaN, 2, 3)
         yt[1, 2] = -1.0
         @test_throws "yt has a value of row 1" DynamicalSystem(dyn, Z0; yt = ColVecs(yt))
-    end
-
-    @testset "Monte Carlo mean/var in raw units are accurate in Float32" begin
-        # one-pass E[y²] - E[y]² cancelled here: a tiny variance on a mean near 1e4
-        Random.seed!(1)
-        n = 150
-        τ = range(0, 8π, length = n)
-        Y32 = Float32.(hcat(1.0e4 .+ 2 .* sin.(τ) .+ 0.5 .* randn(n), 50 .+ cos.(τ) .+
-                                                                      0.2 .* randn(n)))
-        y32 = StateSpaceSet(Y32)
-        emb = Embedding(y32, 3; transform = 2 => log)
-        fd = Decoder(emb, y32; gp_kw...)(emb.z[end:end])
-        _, v = mean_and_var(fd; rng = MersenneTwister(1), n_samples = 1000)
-        S = reduce(hcat, [Vector(rand(MersenneTwister(k), fd)[1]) for k in 1:1000])
-        @test Vector(v[1]) ≈ vec(var(Float64.(S); dims = 2)) rtol = 0.2
-        fp = Propagator(emb, y32; mode = ValueMode(), extend_phase = false, gp_kw...)(
-            emb.z[end:end])
-        _, vp = mean_and_var(fp, y32; rng = MersenneTwister(1), n_samples = 1000)
-        Sp = reduce(hcat, [Vector(rand(MersenneTwister(k), fp, y32)[1]) for k in 1:1000])
-        @test Vector(vp[1]) ≈ vec(var(Float64.(Sp); dims = 2)) rtol = 0.2
-    end
-
-    @testset "public propagator/decoder outputs are raw" begin
-        emb = Embedding(y, 3; transform = log, emb_kw...)
-        z = emb.z
-        n = length(z)
-        zs = ColVecs(Matrix(z)[end:end, :]')
-        for mode in (ValueMode(), DeltaMode(), JointMode())
-            fp = Propagator(emb, y; mode = mode, extend_phase = false, gp_kw...)(zs)
-            smp = mode isa ValueMode ? rand(fp) :
-                  rand(fp, ColVecs(permutedims(Y[end:end, :])))
-            @test all(>(0), smp[1])
-        end
-        fd = Decoder(emb, y; gp_kw...)(Vector(z[end]))
-        @test all(>(0), rand(fd)[1])
-        m, v = mean_and_var(fd; n_samples = 200)
-        @test all(>(0), Matrix(m)) && all(>=(0), Matrix(v))
     end
 end

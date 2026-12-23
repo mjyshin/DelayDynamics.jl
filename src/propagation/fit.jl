@@ -1,5 +1,3 @@
-## Propagator training constructors ##
-
 ## Shared GP fitting helpers ##
 
 # Build the target for one lag `l` under a rollout mode.
@@ -10,228 +8,191 @@ _lag_target(::ValueMode, A, idxs, l, n) = A[idxs, (1 + l):n]
 # for a data propagator, the phase point for a phase propagator)
 function _fit_lag_gps(
         mode::AbstractPropMode, Zin::AbstractMatrix, A::AbstractMatrix, idxs::Vector{Int},
-        dt::Vector{Int}; multi::AbstractMultiOutput, noise::AbstractNoiseModel, init_params::NamedTuple,
-        kernel::Kernel, jitter::Real, max_jitter::Real, optimizer, autodiff,
-        iterations::Int, g_tol::Union{Nothing, Real}, show_trace::Bool
-)
+        dt::Vector{Int}; multi::AbstractMultiOutput, noise::AbstractNoiseModel)
     n = size(A, 2)
-    fit_kw = (; init_params, kernel, jitter, max_jitter, iterations, g_tol, show_trace)
-    isnothing(optimizer) || (fit_kw = merge(fit_kw, (; optimizer)))
-    isnothing(autodiff) || (fit_kw = merge(fit_kw, (; autodiff)))
     return [begin
                 Z_in, A_out = _drop_nan_pairs(
                     Zin[:, 1:(n - l)], _lag_target(mode, A, idxs, l, n), "lag $l")
-                HeteroscedasticGPs._fit_gp(ColVecs(Z_in), ColVecs(A_out); noise, multi,
-                    fit_kw...)
+                _fit_gp(noise, multi, Z_in, A_out)
             end
             for l in dt]
 end
 
 function _fit_predictor(
         mode::AbstractPropMode, Zin, A, idxs::Vector{Int}; correlate, dt::Vector{Int},
-        what::String, gp_kw...)
+        what::String, noise)
     idxs_independent, idxs_correlated, coupling = _parse_correlate(idxs, correlate, what)
     gps_independent = isempty(idxs_independent) ? nothing :
                       _fit_lag_gps(mode, Zin, A, idxs_independent, dt;
-        multi = Independent(), gp_kw...)
+        multi = isempty(idxs_correlated) ? coupling : Independent(), noise)
     gps_correlated = isempty(idxs_correlated) ? nothing :
                      _fit_lag_gps(
-        mode, Zin, A, idxs_correlated, dt; multi = coupling, gp_kw...)
+        mode, Zin, A, idxs_correlated, dt; multi = coupling, noise)
     return Predictor(gps_independent, gps_correlated, idxs_independent, idxs_correlated)
 end
 
-# A `Propagator` for `DeltaMode`/`ValueMode`, a `JointPropagator` for `JointMode`
+# A `ModePropagator` for `DeltaMode`/`ValueMode`, a `JointPropagator` for `JointMode`
 function _fit_propagator(
         mode::AbstractPropMode, output, input, Zin, A, idxs::Vector{Int};
-        correlate, dt::Union{Int, AbstractVector{Int}}, gp_kw...)
+        correlate, dt::Union{Int, AbstractVector{Int}}, noise)
     dt_vec = dt isa Int ? [dt] : sort(unique(collect(Int, dt)))
     what = output isa DataOutput ? "data propagator rows" : "phase propagator coordinates"
-    fit_mode(m) = Propagator(m, output, input,
-        _fit_predictor(m, Zin, A, idxs; correlate, dt = dt_vec, what, gp_kw...), dt_vec)
+    fit_mode(m) = ModePropagator(m, output, input,
+        _fit_predictor(m, Zin, A, idxs; correlate, dt = dt_vec, what, noise), dt_vec)
     mode isa JointMode &&
         return JointPropagator(fit_mode(DeltaMode()), fit_mode(ValueMode()))
     return fit_mode(mode)
 end
 
-# Wrap a fitted propagator so its public outputs are in raw `y` units
-_wrap_transf(prop, ::NoStage) = prop
-_wrap_transf(prop, tr::RowTransform) = TransformedPropagator(prop, tr)
-
 # The propagator input: `z`, or `z` below the standardized transformed data rows
-# `idxs_extended` (fit in `tr`)
-_extended_input(Z, U, ::Nothing, tr) = PhaseInput(), Z
-function _extended_input(Z, U, idxs_extended::Vector{Int}, tr)
+# `idxs_extended`
+_extended_input(Z, U, ::Nothing) = PhaseInput(), Z
+function _extended_input(Z, U, idxs_extended::Vector{Int})
     std_extend, U_std = _fit_std(U[idxs_extended, :])
-    return ExtendedInput(idxs_extended, std_extend, tr), vcat(U_std, Z)
+    return ExtendedInput(idxs_extended, std_extend), vcat(U_std, Z)
 end
 
-## Shared GP kwarg bundler (avoids repetition across the Propagator methods) ##
-
-function _gp_kw(;
-        init_params, kernel, jitter, max_jitter, optimizer, autodiff, iterations, g_tol, show_trace)
-    (; init_params, kernel, jitter, max_jitter,
-        optimizer, autodiff, iterations, g_tol, show_trace)
-end
-
-## Public constructors ##
+## Description and train ##
 
 """
-    Propagator(z, y; space=DataSpace(), mode=JointMode(), predict=nothing,
-               correlate=nothing, extend_phase=false, transform=nothing, bound=nothing, dt=1, …)
-    Propagator(z; mode=JointMode(), correlate=nothing, dt=1, …)
-    Propagator(embedding, y; space=DataSpace(), extend_phase=nothing, …)
-    Propagator(embedding; …)
+    Propagator(; space=DataSpace(), mode=JointMode(), aggregator=Mixture(), dt=1,
+               extend_phase=nothing, predict=nothing, correlate=ResidualCopula(),
+               noise=ImprovedMLHGP(; kernel = Matern52Kernel())) -> Propagator
+    train(prop::Propagator, emb::Embedding, y) -> Propagator
+    train(prop::Propagator, emb::Embedding) -> Propagator
 
-Fit a propagator on the phase points `z` (or `embedding.z`) and the data `y`.
+A propagator description: the settings of the transition map. It holds no data.
+[`train`](@ref) fits it on the phase points `emb.z` of a trained [`Embedding`](@ref) and the
+raw data `y` (the data `emb` was trained on, or its last `length(emb.z)` samples), and
+returns a trained `Propagator` with the same settings. `train(prop, emb)` fits a phase
+propagator that reads no data. `train` never changes `prop`.
 
 - `space::`[`AbstractPropSpace`](@ref): [`DataSpace`](@ref)`()` forecasts rows of `y`;
-  [`PhaseSpace`](@ref)`()` forecasts the phase coordinates. `Propagator(z)` and
-  `Propagator(embedding)` are phase propagators without extended input.
-- `mode::`[`AbstractPropMode`](@ref): rollout rule ([`DeltaMode`](@ref) /
-  [`ValueMode`](@ref) give a [`Propagator`](@ref); [`JointMode`](@ref) gives a
-  [`JointPropagator`](@ref)).
+  [`PhaseSpace`](@ref)`()` forecasts the phase coordinates.
+- `mode::`[`AbstractPropMode`](@ref): the rollout rule: [`DeltaMode`](@ref),
+  [`ValueMode`](@ref), or [`JointMode`](@ref) (both, the default).
+- `aggregator::`[`AbstractAggregator`](@ref): how a forecast combines the per-lag
+  predictions: [`Mixture`](@ref) (the default), [`MomentMatching`](@ref) or
+  [`Wasserstein`](@ref). It is not used by `train`, so
+  `ConstructionBase.setproperties(prop; aggregator = …)` or
+  `Accessors.@set prop.aggregator = …` changes it on a trained propagator without a refit.
+- `dt`: the forecast lags (`Int` or vector of `Int`s): one set of GPs per lag.
+- `extend_phase`: train the GP(s) on `vcat(U_std, z)` instead of just `z`, where `U_std`
+  is the transformed data rows that `emb`'s encoder reduced (not the [`Seasonal`](@ref)
+  clock rows), standardized by a `ZScoreTransform` fit at `train`:
+
+  | `extend_phase` | `DataSpace()` | `PhaseSpace()` |
+  |---|---|---|
+  | `nothing` (default) | the reduced variables; none if there are none | none |
+  | `true` | the reduced variables (a `@warn` if there are none) | the reduced variables (a `@warn` if there are none) |
+  | `false` | none | none |
+
 - `predict`: the rows of `y` a data propagator forecasts (`Int` or vector). Default
-  `nothing`, all rows.
-- `correlate`: which outputs to couple, and how. `nothing` (default) trains independent GPs. A
+  `nothing`: all rows except the Seasonal clock rows. A PhaseSpace propagator takes none.
+- `correlate`: which outputs to couple, and how. The default couples every output: in
+  `PhaseSpace()` one new data value moves every phase coordinate at once, so independent
+  draws make the forecast of `y` too narrow. It has no effect on a single output. Only the
+  [`Mixture`](@ref) aggregator draws the coupled rows jointly: [`MomentMatching`](@ref) and
+  [`Wasserstein`](@ref) draw each row on its own. `nothing` trains independent GPs. A
   [`AbstractMultiOutput`](@ref) spec ([`ResidualCopula`](@ref)`()`, [`ResidualPCA`](@ref)`()`)
   couples every output; rows (at least 2) couple those rows with `ResidualCopula()`;
   `rows => spec` couples those rows with `spec`. The other outputs use independent GPs.
-- `extend_phase`: train the GP(s) on `vcat(U_std, z)` instead of just `z`, where `U_std` is
-  the transformed data rows standardized by a `ZScoreTransform` fit here; it travels in the
-  propagator's [`ExtendedInput`](@ref), so a rollout replays it. With `(z, y)`, `true`
-  extends with every row of `y` and `false` (default) with none. See the `embedding`
-  method below for the rows and defaults there.
-- `transform=nothing`: a per-variable data transform. A spec (as for [`Embedding`](@ref))
-  is fitted on `y`; a fitted one, e.g. `emb.encoder.transform`, is reused as is, so a
-  `Dynamics` built with `emb` accepts the result. The GP(s) are fit on `u = f(y / s)`. A
-  data propagator returns a [`TransformedPropagator`](@ref), with predictions in raw `y`
-  units.
-- `bound=nothing`: per-variable data bounds, as for `Embedding`, fitted with `transform`.
+- `noise::`[`AbstractNoiseModel`](@ref): the noise spec of every GP, which also holds the GP
+  fitting options (`kernel`, `iterations`, `optimizer`, …). Default
+  [`ImprovedMLHGP`](@ref)`(; kernel = Matern52Kernel())`. A `correlate` spec without its own
+  `noise` uses this one; a `correlate` spec with its own `noise` keeps it.
 
-GP training: `noise::`[`AbstractNoiseModel`](@ref) (default
-[`ImprovedMLHGP`](@ref)`()`), `init_params`, `kernel`, `jitter`, `max_jitter`,
-`optimizer`, `autodiff`, `iterations`, `g_tol`, `show_trace`.
-
-## `Propagator(embedding, y; ...)`
-
-Fits on `embedding.z`, inheriting `embedding`'s fitted `transform`
-(`embedding.encoder.transform`), so `y` is raw data, as for `Embedding`; passing a `transform`
-here throws `ArgumentError`. `extend_phase` extends with the variables `embedding.encoder`
-reduced, except [`Seasonal`](@ref) clock rows:
-
-| `extend_phase` | `DataSpace()` | `PhaseSpace()` |
-|---|---|---|
-| `nothing` (default) | the reduced variables; none if there are none | none |
-| `true` | the reduced variables (a `@warn` if there are none) | the reduced variables (a `@warn` if there are none) |
-| `false` | none | none |
-
-Seasonal clock rows are left out of the default `predict`, and a phase propagator fits no
-GP for their phase coordinates: they are known.
+The GPs are fit in the transformed units `u = f(y / s)` of `emb`'s `transform`, and a
+trained data propagator predicts in those units: its `y` history is in `u` too. A rollout of
+the whole model ([`DelayMap`](@ref)) takes and returns raw `y`. A phase propagator fits no
+GP for the Seasonal clock coordinates: they are known.
 
 !!! warning
     A `NaN`-contaminated training pair at a given lag (from `missing`/`NaN` in the input)
     is dropped before fitting that lag's GP, with a `@warn` naming the count.
 """
-function Propagator(
-        z::_Input,
-        y::_Target;
+function Propagator(;
         space::AbstractPropSpace = DataSpace(),
-        extend_phase::Union{Nothing, Bool} = false,
-        kwargs...
-)
-    isnothing(extend_phase) && throw(ArgumentError(
-        "extend_phase = nothing (the reduced variables) needs an Embedding; " *
-        "pass true or false to Propagator(z, y)"))
-    rows = extend_phase ? collect(axes(_targets_to_colmajor(y), 1)) : nothing
-    return _fit_from_data(space, z, y; idxs_extended = rows, kwargs...)
-end
-
-function Propagator(z::_Input; mode::AbstractPropMode = JointMode(), kwargs...)
-    _fit_from_data(PhaseSpace(), z, nothing; mode, idxs_extended = nothing, kwargs...)
-end
-
-function Propagator(
-        embedding::Embedding, y::_Target;
-        space::AbstractPropSpace = DataSpace(),
+        mode::AbstractPropMode = JointMode(),
+        aggregator::AbstractAggregator = Mixture(),
+        dt::Union{Int, AbstractVector{Int}} = 1,
         extend_phase::Union{Nothing, Bool} = nothing,
         predict::Union{Nothing, _Rows} = nothing,
-        transform = nothing,
-        kwargs...
+        correlate = ResidualCopula(),
+        noise::AbstractNoiseModel = _DEFAULT_NOISE
 )
-    _check_inherited_transform(transform, "Propagator")
-    enc = embedding.encoder
+    return Propagator(
+        space, mode, aggregator, dt, extend_phase, predict, correlate, noise, nothing)
+end
+
+function train(prop::Propagator, emb::Embedding, y::_Target)
+    _check_trained(emb, "train(prop, emb, y)")
+    _check_y_length(emb, y)
+    return _with_core(prop, _fit_core(prop, emb, y))
+end
+
+function train(prop::Propagator, emb::Embedding)
+    _check_trained(emb, "train(prop, emb)")
+    prop.space isa PhaseSpace || throw(ArgumentError(
+        "a DataSpace propagator forecasts rows of y: use train(prop, emb, y)"))
+    prop.extend_phase === true && throw(ArgumentError(
+        "extend_phase = true extends the input with rows of y: use train(prop, emb, y)"))
+    return _with_core(prop, _fit_core(prop, emb, nothing))
+end
+
+# The training settings `_fit_from_data` takes
+function _settings_kw(prop::Propagator)
+    return (; prop.mode, prop.predict, prop.correlate, prop.dt, prop.noise)
+end
+
+# Fit the core of `prop` on `emb.z` and the raw data `y` (`nothing`: no data rows)
+function _fit_core(prop::Propagator, emb::Embedding, y)
+    enc = emb.encoder
     idxs_seasonal = _idxs_seasonal(enc)
-    if space isa DataSpace
-        predict = _rows_without_seasonal(predict, idxs_seasonal, indim(enc), "predict")
-    end
+    predict = prop.space isa DataSpace ?
+              _rows_without_seasonal(prop.predict, idxs_seasonal, indim(enc), "predict") :
+              prop.predict
     idxs_reduced = setdiff(_idxs_reduced(enc), idxs_seasonal)
-    extend = something(extend_phase, space isa DataSpace)
+    extend = y !== nothing && something(prop.extend_phase, prop.space isa DataSpace)
     if extend && isempty(idxs_reduced)
-        extend_phase === true &&
+        prop.extend_phase === true &&
             @warn "extend_phase=true has no effect for this Embedding: every input " *
                   "variable already appears unreduced in the phase representation " *
                   "`embedding.z`; returning a plain (non-extended) propagator instead."
         extend = false
     end
-    return _fit_from_data(space, embedding.z, y;
-        idxs_extended = extend ? idxs_reduced : nothing, predict,
-        idxs_known = _clock_phase_coords(enc), transform = enc.transform, kwargs...)
-end
-
-function Propagator(embedding::Embedding; mode::AbstractPropMode = JointMode(), kwargs...)
-    _fit_from_data(PhaseSpace(), embedding.z, nothing; mode, idxs_extended = nothing,
-        idxs_known = _clock_phase_coords(embedding.encoder), kwargs...)
+    return _fit_from_data(prop.space, emb.z, y;
+        merge(_settings_kw(prop), (; predict))...,
+        idxs_extended = extend ? idxs_reduced : nothing,
+        idxs_known = _clock_phase_coords(enc), transform = enc.transform)
 end
 
 # Fit in `space` from phase points `z`, data `y` (or `nothing` for a phase propagator
-# without extended input), and the extended rows `idxs_extended` (or `nothing`)
+# without extended input), and the extended rows `idxs_extended` (or `nothing`). The
+# settings come from a `Propagator` description (`_settings_kw`).
 function _fit_from_data(
         space::AbstractPropSpace, z::_Input, y;
         idxs_extended::Union{Nothing, Vector{Int}},
         idxs_known::Vector{Int} = Int[],
-        mode::AbstractPropMode = JointMode(),
-        predict::Union{Nothing, _Rows} = nothing,
-        correlate = nothing,
-        transform = nothing,
-        bound = nothing,
-        dt::Union{Int, AbstractVector{Int}} = 1,
-        noise::AbstractNoiseModel = ImprovedMLHGP(),
-        init_params::NamedTuple = NamedTuple(),
-        kernel::Kernel = Matern52Kernel(),
-        jitter::Real = 1.0e-9,
-        max_jitter::Real = 1.0e-3,
-        optimizer = nothing,
-        autodiff = nothing,
-        iterations::Int = 1_000,
-        g_tol::Union{Nothing, Real} = nothing,
-        show_trace::Bool = false
-)
-    space isa PhaseSpace && !isnothing(predict) &&
-        throw(ArgumentError(
-            "`predict` selects the rows of `y` a data propagator forecasts; a PhaseSpace " *
-            "propagator forecasts every phase coordinate, and its `Decoder` predicts the rows of `y`"))
-    Z = _to_colmajor(z)
-    gp_kw = (; noise,
-        _gp_kw(; init_params, kernel, jitter, max_jitter, optimizer,
-            autodiff, iterations, g_tol, show_trace)...)
+        transform::Union{NoStage, RowTransform} = _NO,
+        mode, predict, correlate, dt, noise)
+    Z = _to_colmajor(z)   # the `Propagator` description checked `predict` against `space`
     if y === nothing
         idxs = setdiff(1:size(Z, 1), idxs_known)
         return _fit_propagator(mode, PhaseOutput(), PhaseInput(), Z, Z, idxs;
-            correlate, dt, gp_kw...)
+            correlate, dt, noise)
     end
     Y_raw = _targets_to_colmajor(y)
-    tr = _fit_transf(Y_raw, transform; bound)
-    U = _align_yz(Z, _forward(tr, Y_raw))   # `u`, aligned with `Z`
+    U = _align_yz(Z, _forward(_fit_transf(Y_raw, transform), Y_raw))   # the embedding's `u`
     isnothing(idxs_extended) ||
         _parse_idxs(idxs_extended, axes(U, 1), "extend_phase", "the rows of y")
-    input, Zin = _extended_input(Z, U, idxs_extended, tr)
+    input, Zin = _extended_input(Z, U, idxs_extended)
     if space isa PhaseSpace
         idxs = setdiff(1:size(Z, 1), idxs_known)
         return _fit_propagator(mode, PhaseOutput(), input, Zin, Z, idxs;
-            correlate, dt, gp_kw...)
+            correlate, dt, noise)
     end
     idxs_predicted = _parse_idxs(predict, axes(U, 1), "predict", "the rows of y")
-    prop = _fit_propagator(mode, DataOutput(), input, Zin, U, idxs_predicted;
-        correlate, dt, gp_kw...)
-    return _wrap_transf(prop, tr)
+    return _fit_propagator(mode, DataOutput(), input, Zin, U, idxs_predicted;
+        correlate, dt, noise)
 end

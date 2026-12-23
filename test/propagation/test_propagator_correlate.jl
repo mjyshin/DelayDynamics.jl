@@ -1,8 +1,10 @@
 using DelayDynamics
-using DelayDynamics: AbstractPropagator, JointPropagator
+using DelayDynamics: AbstractPropagator, JointPropagator, ModePropagator
 using Random
 using Statistics
 using Test
+
+include("../helpers.jl")
 
 @testset "PCA propagators" begin
     Random.seed!(42)
@@ -16,20 +18,20 @@ using Test
     z_sss = StateSpaceSet(z_raw')
     y_sss = StateSpaceSet(y_raw')
     # Full iterations: the aggregator-flip test needs a well-fitted correlation
-    prop_v = Propagator(
+    prop_v = fit_prop(
         z_sss, y_sss; mode = ValueMode(), dt = 1,
         correlate = ResidualCopula(), noise = Homoscedastic())
 
     @testset "data ValueMode Propagator correlate=ResidualCopula() — types and shapes" begin
         prop = prop_v
-        @test prop isa Propagator{
+        @test prop.core isa ModePropagator{
             <:Any, ValueMode, DelayDynamics.DataOutput, DelayDynamics.PhaseInput}
         @test prop isa AbstractPropagator
-        @test isempty(prop.predictor.idxs_independent)
-        @test prop.predictor.idxs_correlated == [1, 2, 3]
+        @test isempty(prop.core.predictor.idxs_independent)
+        @test prop.core.predictor.idxs_correlated == [1, 2, 3]
         @test size(prop) == (2, 3, 1)
 
-        @test prop.predictor.gps_correlated[1] isa ResidualCopulaGP
+        @test prop.core.predictor.gps_correlated[1] isa ResidualCopulaGP
 
         fp = prop(z_raw[:, end])
         @test size(fp) == (2, 3, 1)
@@ -49,20 +51,20 @@ using Test
     end
 
     @testset "data JointPropagator correlate=ResidualCopula() — types and shapes" begin
-        prop = Propagator(
+        prop = fit_prop(
             z_sss, y_sss; mode = JointMode(), dt = 1, correlate = ResidualCopula(),
-            noise = Homoscedastic(), iterations = 5)
-        @test prop isa JointPropagator{<:Any,
-            <:Propagator{
+            noise = hom(iterations = 5))
+        @test prop.core isa JointPropagator{<:Any,
+            <:ModePropagator{
                 <:Any, DeltaMode, DelayDynamics.DataOutput, DelayDynamics.PhaseInput}}
         @test size(prop) == (2, 3, 1)
-        @test prop.delta isa Propagator{
+        @test prop.core.delta isa ModePropagator{
             <:Any, DeltaMode, DelayDynamics.DataOutput, DelayDynamics.PhaseInput}
-        @test isempty(prop.delta.predictor.idxs_independent)
-        @test size(prop.delta) == (2, 3, 1)
+        @test isempty(prop.core.delta.predictor.idxs_independent)
+        @test size(prop.core.delta) == (2, 3, 1)
 
         y0 = StateSpaceSet(y_raw[:, end]')
-        for fp in (prop(z_raw[:, end]), prop.delta(z_raw[:, end]))
+        for fp in (prop(z_raw[:, end]), DelayDynamics._pin(prop.core.delta, z_raw[:, end], Mixture()))
             y_next = rand(fp, y0)
             @test all(isfinite, y_next[1])
             @test all(isfinite, mean(fp, y0)[1])
@@ -70,9 +72,9 @@ using Test
     end
 
     @testset "pratio < 1 — dropped components kept" begin
-        prop = Propagator(z_sss, y_sss; mode = ValueMode(),
-            dt = 1, correlate = ResidualPCA(pratio = 0.8), noise = Homoscedastic(), iterations = 5)
-        gp = prop.predictor.gps_correlated[1]
+        prop = fit_prop(z_sss, y_sss; mode = ValueMode(),
+            dt = 1, correlate = ResidualPCA(pratio = 0.8), noise = hom(iterations = 5))
+        gp = prop.core.predictor.gps_correlated[1]
         @test size(gp.W, 2) < 3
         @test size(gp.W_res, 2) == 3 - size(gp.W, 2)
 
@@ -106,7 +108,7 @@ using Test
         function _draw(agg)
             S = Matrix{Float64}(undef, n_samples, 3)
             for i in 1:n_samples
-                S[i, :] = rand(fp; aggregator = agg)[1]
+                S[i, :] = rand(DelayDynamics.setproperties(fp; aggregator = agg))[1]
             end
             return S
         end
@@ -137,27 +139,66 @@ using Test
     end
 
     @testset "phase JointPropagator correlate=ResidualCopula()" begin
-        prop = Propagator(
+        prop = fit_prop(
             z_sss; mode = JointMode(), dt = 1, correlate = ResidualCopula(),
-            noise = Homoscedastic(), iterations = 5)
-        @test prop isa JointPropagator{
-            <:Any, <:Propagator{<:Any, DeltaMode, DelayDynamics.PhaseOutput}}
+            noise = hom(iterations = 5))
+        @test prop.core isa JointPropagator{
+            <:Any, <:ModePropagator{<:Any, DeltaMode, DelayDynamics.PhaseOutput}}
         @test prop isa AbstractPropagator
         @test size(prop) == (2, 2, 1)
-        @test prop.value isa Propagator{<:Any, ValueMode, DelayDynamics.PhaseOutput}
-        @test prop.delta isa Propagator{<:Any, DeltaMode, DelayDynamics.PhaseOutput}
-        @test isempty(prop.value.predictor.idxs_independent)
-        @test isempty(prop.delta.predictor.idxs_independent)
+        @test prop.core.value isa
+              ModePropagator{<:Any, ValueMode, DelayDynamics.PhaseOutput}
+        @test prop.core.delta isa
+              ModePropagator{<:Any, DeltaMode, DelayDynamics.PhaseOutput}
+        @test isempty(prop.core.value.predictor.idxs_independent)
+        @test isempty(prop.core.delta.predictor.idxs_independent)
 
-        for fp in (prop(z_raw[:, end]), prop.value(z_raw[:, end]),
-            prop.delta(z_raw[:, end]))
+        for fp in (prop(z_raw[:, end]),
+            DelayDynamics._pin(prop.core.value, z_raw[:, end], Mixture()),
+            DelayDynamics._pin(prop.core.delta, z_raw[:, end], Mixture()))
             @test size(fp) == (2, 2, 1)
             z_next = rand(fp)
             @test dimension(z_next) == 2
             @test all(isfinite, z_next[1])
         end
-        fv = prop.value(z_raw[:, end])
+        fv = DelayDynamics._pin(prop.core.value, z_raw[:, end], Mixture())
         @test all(isfinite, mean(fv)[1])
         @test all(var(fv)[1] .> 0)
     end
+end
+
+@testset "a correlate spec keeps its own noise spec" begin
+    rng = Xoshiro(7)
+    z = StateSpaceSet(randn(rng, 60, 2))
+    y = StateSpaceSet(randn(rng, 60, 2))
+    y1 = StateSpaceSet(randn(rng, 60, 1))
+    kw = (; mode = ValueMode(), dt = 1, noise = iml(iterations = 5))
+    # Independent over every row: the rows use the spec's noise, not the part's
+    p = fit_prop(z, y; kw..., correlate = Independent(; noise = hom(iterations = 5)))
+    @test all(m -> m isa HomoscedasticGP, p.core.predictor.gps_independent[1].models)
+    # A coupled spec over one row falls back to an independent GP with the spec's noise
+    p1 = fit_prop(z, y1; kw..., correlate = ResidualCopula(; noise = hom(iterations = 5)))
+    @test only(p1.core.predictor.gps_independent[1].models) isa HomoscedasticGP
+    # With no noise of its own, the spec uses the part's
+    p2 = fit_prop(z, y1; kw..., correlate = ResidualCopula())
+    @test only(p2.core.predictor.gps_independent[1].models) isa HeteroscedasticGP
+    @test_throws "cannot give some rows their own noise spec" fit_prop(
+        z, y; kw..., correlate = [1, 2] => Independent(; noise = hom()))
+end
+
+@testset "coupled phase draws keep the width of the data forecast" begin
+    # A random walk: the one-step sd of `y` is 1. Independent draws of the three phase
+    # coordinates of the window narrow it by sqrt(Σ vₖ⁴), vₖ the newest lag's PCA loadings.
+    y = StateSpaceSet(cumsum(randn(Xoshiro(4), 300)))
+    emb = Embedding(3; reduce = PCAReducer(n_components = 3))
+    noise = hom()
+    function width(; kw...)
+        rule = train(
+            DelayMap(emb, Propagator(; space = PhaseSpace(), mode = DeltaMode(), noise, kw...)), y)
+        return std(Array(rollout(rule, y, 1; trajectories = 4096, rng = Xoshiro(1)); var = :y)[1, 2, :])
+    end
+    data = train(DelayMap(emb, Propagator(; mode = DeltaMode(), noise)), y)
+    σ = std(Array(rollout(data, y, 1; trajectories = 4096, rng = Xoshiro(1)); var = :y)[1, 2, :])
+    @test 0.85 < width() / σ < 1.15
+    @test width(; correlate = nothing) / σ < 0.8
 end

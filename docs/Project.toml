@@ -1,9 +1,15 @@
 [deps]
 DelayDynamics = "10121ae1-0351-4de0-9bb0-208675a23dfd"
+DiffusionMaps = "c443853f-ba0b-4354-91e9-54e3bfac443c"
+HeteroscedasticGPs = "03570223-312f-4df1-9bac-8e83cf7fae3d"
+ManifoldApproximations = "4c788ba0-5f34-4678-86d0-1b6720db9536"
 Documenter = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
 
 [sources]
 DelayDynamics = {path = ".."}
+DiffusionMaps = {path = "../lib/DiffusionMaps"}
+HeteroscedasticGPs = {path = "../lib/HeteroscedasticGPs"}
+ManifoldApproximations = {path = "../lib/ManifoldApproximations"}
 
 [compat]
 Documenter = "1"

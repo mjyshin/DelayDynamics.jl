@@ -1,97 +1,147 @@
-## Dynamics ##
+## DelayMap ##
 
 """
-    AbstractDynamics{F}
+    DelayMap{F, E, P, D}
+    DelayMap(embedding, propagator)            # data space, or phase space with `Decoder()`
+    DelayMap(embedding, propagator, decoder)   # phase space
 
-Supertype of [`Dynamics`](@ref).
-"""
-abstract type AbstractDynamics{F <: AbstractFloat} end
+A forecast model: an [`Embedding`](@ref), a [`Propagator`](@ref), and, in phase space, a
+[`Decoder`](@ref) (`decoder` is `nothing` in data space). A description with a
+`PhaseSpace()` propagator and no decoder gets `Decoder()`. Build it from descriptions and
+train it in one call, `train(DelayMap(Embedding(d), Propagator(; …)), y)`, or from parts
+trained on one embedding. All parts are descriptions, or all are trained.
 
-"""
-    Dynamics{F, E, P, D, R} <: AbstractDynamics{F}
-    Dynamics(embedding, propagator)            # data space
-    Dynamics(embedding, propagator, decoder)   # phase space
-
-A forecast model: an [`Embedding`](@ref), a propagator, and, in phase space, a
-[`Decoder`](@ref) (`decoder` is `nothing` in data space).
-
-- Data space: a data propagator forecasts rows of `y`, and each step re-encodes the new
-  data window into the next phase point.
-- Phase space: a phase propagator advances the phase coordinates, and the decoder maps
-  them to (a subset of) the data rows. Each step is either *filtered* (decoded, then
-  re-encoded, before it is committed) or not, chosen by `filter_phase` at
+- Data space: the propagator forecasts rows of `y`, and each step re-encodes the new data
+  window into the next phase point.
+- Phase space: the propagator advances the phase coordinates, and the decoder maps them to
+  (a subset of) the data rows. Each step is either *filtered* (decoded, then re-encoded,
+  before it is committed) or not, chosen by `filter_phase` at
   [`DynamicalSystem`](@ref)/[`DiscreteProblem`](@ref) construction, since it sets the
   state shape (a `Y_buf` window or a `y_last` vector):
 
-      z(t) --[phase propagator]--> z'(t+1) --[decoder]--> y(t+1) --[encoder]--> z(t+1)
+      z(t) --[propagator]--> z'(t+1) --[decoder]--> y(t+1) --[encoder]--> z(t+1)
 
-The embedding owns the one fitted `transform` (see [`Embedding`](@ref)); the constructor
-checks that the propagator, or the decoder, was fit with it. `embedding`, `propagator` and
-`decoder` are stored as given, in raw units. The rollout runs in transformed units `u`,
-through `rollout_encoder` (the encoder without its transform) and the unwrapped propagator
-and decoder: raw data enter at `DynamicalSystem`/`DiscreteProblem` (`y0`, `yt`) and leave
-at solutions and `current_state`.
+The embedding owns the one fitted `transform` (see [`Embedding`](@ref)). Parts trained
+apart must be trained on this embedding (`train(prop, emb, y)`, `train(dec, emb, y)`):
+they work in its transformed units `u`, and so does the rollout. `DelayMap` does not check
+that. Raw data enter at `DynamicalSystem`/`DiscreteProblem` (`y0`, `yt`) and leave at
+solutions and `current_state`.
 """
-struct Dynamics{
-    F, E <: Embedding{F}, P <: AbstractPropagator{F},
-    D <: Union{Nothing, AbstractDecoder{F}}, R <: Encoder{F}
-} <: AbstractDynamics{F}
+struct DelayMap{
+    F, E <: Embedding{F}, P <: Propagator{F}, D <: Union{Nothing, AbstractDecoder{F}}}
     embedding::E
     propagator::P
     decoder::D
-    rollout_encoder::R
 
-    function Dynamics(embedding::E,
+    function DelayMap(embedding::E,
             propagator::P,
             decoder::D) where {
-            F, E <: Embedding{F}, P <: AbstractPropagator{F},
+            F, E <: Embedding{F}, P <: Propagator{F},
             D <: Union{Nothing, AbstractDecoder{F}}}
+        F === Nothing ? _check_description(propagator, decoder) :
         _check_parts(embedding, propagator, decoder)
-        rollout_encoder = _untransformed(embedding.encoder)
-        return new{F, E, P, D, typeof(rollout_encoder)}(
-            embedding, propagator, decoder, rollout_encoder)
+        return new{F, E, P, D}(embedding, propagator, decoder)
     end
 end
 
-function Dynamics(embedding::Embedding, propagator::AbstractPropagator)
-    Dynamics(embedding, propagator, nothing)
+function DelayMap(embedding::Embedding, propagator::AbstractPropagator)
+    DelayMap(embedding, propagator, _default_decoder(propagator))
+end
+_default_decoder(::AbstractPropagator) = nothing
+_default_decoder(p::Propagator{Nothing}) = p.space isa PhaseSpace ? Decoder() : nothing
+# Reached when the parts' element types differ: descriptions mixed with trained parts, or
+# mixed precision
+function DelayMap(embedding::Embedding, propagator::AbstractPropagator,
+        decoder::Union{Nothing, AbstractDecoder})
+    propagator isa Propagator || throw(ArgumentError(
+        "DelayMap takes a `Propagator`, got $(nameof(typeof(propagator)))"))
+    parts = isnothing(decoder) ? (embedding, propagator) : (embedding, propagator, decoder)
+    n_trained = count(_istrained, parts)
+    0 < n_trained < length(parts) && throw(ArgumentError(
+        "DelayMap takes descriptions only or trained parts only: use " *
+        "train(DelayMap(embedding, propagator[, decoder]), y) to train them together"))
+    throw(ArgumentError("the embedding, propagator and decoder must share one element " *
+                        "type, got $(eltype(embedding)), $(eltype(propagator))" *
+                        (isnothing(decoder) ? "" : " and $(eltype(decoder))")))
 end
 
-const _DataDynamics{F} = Dynamics{F, <:Any, <:Any, Nothing}
-const _PhaseDynamics{F} = Dynamics{F, <:Any, <:Any, <:AbstractDecoder}
+# The checks a description allows before any data: the space and the decoder agree
+function _check_description(propagator::Propagator, ::Nothing)
+    propagator.space isa DataSpace || throw(ArgumentError(
+        "a PhaseSpace() propagator needs a decoder: use DelayMap(embedding, propagator, decoder)"))
+    return nothing
+end
+function _check_description(propagator::Propagator, ::AbstractDecoder)
+    propagator.space isa PhaseSpace || throw(ArgumentError(
+        "a DataSpace() propagator takes no decoder: use DelayMap(embedding, propagator)"))
+    return nothing
+end
+
+"""
+    train(rule::DelayMap, y) -> DelayMap
+
+Train every part of `rule` on `y` (`dims × time`): the embedding first, then the
+propagator and the decoder on it. Every row and `correlate` setting is checked against the
+trained embedding before any GP fit. On a trained `DelayMap`, `train` refits every part from its
+settings and returns a new map.
+"""
+function train(rule::DelayMap, y::_Target)
+    emb = train(rule.embedding, y)
+    _check_part_values(emb, rule.propagator, rule.decoder)
+    prop = train(rule.propagator, emb, y)
+    return isnothing(rule.decoder) ? DelayMap(emb, prop) :
+           DelayMap(emb, prop, train(rule.decoder, emb, y))
+end
+
+_istrained(::DelayMap{Nothing}) = false
+_istrained(::DelayMap) = true
+_train_hint(::DelayMap) = "train(rule, y)"
+
+const _DataMap{F} = DelayMap{F, <:Any, <:Any, Nothing}
+const _PhaseMap{F} = DelayMap{F, <:Any, <:Any, <:AbstractDecoder}
+
+# The aggregator of the rollout: the propagator's
+_aggregator(dyn::DelayMap) = dyn.propagator.aggregator
+
+# `dyn` with the propagator aggregator `agg`; the fitted parts are shared, not refit
+function _with_aggregator(dyn::DelayMap, agg::AbstractAggregator)
+    DelayMap(dyn.embedding, setproperties(dyn.propagator; aggregator = agg), dyn.decoder)
+end
 
 # The one fitted transform, owned by the embedding
-_transform(dyn::Dynamics) = dyn.embedding.encoder.transform
+_transform(dyn::DelayMap) = dyn.embedding.encoder.transform
 
 # The rows of `y` the step samples; the other rows come from `yt`
-idxs_predicted(dyn::_DataDynamics) = idxs_predicted(dyn.propagator)
-idxs_predicted(dyn::_PhaseDynamics) = idxs_predicted(dyn.decoder)
+idxs_predicted(dyn::_DataMap) = idxs_predicted(dyn.propagator)
+idxs_predicted(dyn::_PhaseMap) = idxs_predicted(dyn.decoder)
 
-Base.eltype(::AbstractDynamics{F}) where {F} = F
-function Base.size(dyn::Dynamics)
+Base.eltype(::DelayMap{F}) where {F} = F
+function Base.size(dyn::DelayMap)
     enc = dyn.embedding.encoder
     n_out = dyn.decoder === nothing ? outdim(dyn.propagator) :
             length(idxs_predicted(dyn.decoder))
     return (indim(enc), outdim(enc), n_out, length(_dt(dyn.propagator)))
 end
-Base.size(dyn::Dynamics, i::Int) = size(dyn)[i]
+Base.size(dyn::DelayMap, i::Int) = size(dyn)[i]
 
 function _check_parts(embedding::Embedding, propagator, ::Nothing)
+    _check_trained(embedding, "DelayMap")
     _output(propagator) isa DataOutput || throw(ArgumentError(
-        "a phase propagator needs a decoder: use Dynamics(embedding, propagator, decoder)"))
+        "a trained phase propagator needs a trained decoder: use " *
+        "DelayMap(embedding, propagator, train(Decoder(), embedding, y))"))
     all(idxs_predicted(propagator) .≤ indim(embedding.encoder)) || throw(ArgumentError(
         "the propagator's rows $(idxs_predicted(propagator)) exceed " *
         "indim(embedding.encoder) = $(indim(embedding.encoder))"))
     _check_not_seasonal(embedding, idxs_predicted(propagator), "propagated rows")
     _check_input(embedding, _input(propagator), indim(propagator))
-    _check_shared_transf(embedding, propagator, "propagator")
     return nothing
 end
 
 function _check_parts(embedding::Embedding, propagator, decoder::AbstractDecoder)
+    _check_trained(embedding, "DelayMap")
     enc = embedding.encoder
     _output(propagator) isa PhaseOutput || throw(ArgumentError(
-        "a data propagator takes no decoder: use Dynamics(embedding, propagator)"))
+        "a data propagator takes no decoder: use DelayMap(embedding, propagator)"))
     _check_input(embedding, _input(propagator), indim(propagator))
     all(idxs_predicted(decoder) .≤ indim(enc)) || throw(ArgumentError(
         "the decoder's rows $(idxs_predicted(decoder)) exceed indim(embedding.encoder) = $(indim(enc))"))
@@ -99,8 +149,7 @@ function _check_parts(embedding::Embedding, propagator, decoder::AbstractDecoder
     clock = intersect(idxs_predicted(propagator), _clock_phase_coords(enc))
     isempty(clock) || throw(ArgumentError(
         "the phase propagator models the Seasonal clock coordinate(s) $clock of the " *
-        "embedding; refit with `Propagator(emb)`, which leaves them out"))
-    _check_shared_transf(embedding, decoder, "decoder")
+        "embedding; train it on the embedding, `train(Propagator(; space = PhaseSpace()), emb)`, which leaves them out"))
     return nothing
 end
 
@@ -114,127 +163,21 @@ function _check_input(embedding::Embedding, input, n_in::Int)
     all(rows_extended .≤ indim(enc)) || throw(ArgumentError(
         "the extended rows $rows_extended exceed indim(embedding.encoder) = $(indim(enc))"))
     _check_not_seasonal(embedding, rows_extended, "extended rows")
-    input isa ExtendedInput && input.transform != enc.transform &&
-        throw(ArgumentError(
-            "the propagator's extended input was fit in a different `transform` than the " *
-            "embedding's; fit it with `Propagator(embedding, y; …)`"))
     return nothing
 end
 
-# The fitted transform a component carries (`NoStage()` if none)
-_transform_of(p::TransformedPropagator) = p.transform
-_transform_of(d::TransformedDecoder) = d.transform
-_transform_of(::Any) = _NO
+## Cross-part checks ##
 
-# The embedding and `part` (the propagator or decoder) must share one fitted transform:
-# the rollout feeds `part`'s output straight back into the encoder.
-function _check_shared_transf(embedding::Embedding, part, name::String)
-    embedding.encoder.transform == _transform_of(part) || throw(ArgumentError(
-        "the embedding and the $name were fit with different `transform`s. Build the " *
-        "$name from the embedding (`$(name == "decoder" ? "Decoder" : "Propagator")" *
-        "(embedding, y)`), so it inherits the embedding's transform."))
+# Parse the row and `correlate` settings of the parts against the trained embedding, before
+# any GP fit (the propagator's fit would otherwise come before a decoder error)
+function _check_part_values(emb::Embedding, prop::Propagator, ::Nothing)
+    _parse_correlate(_predict_rows(emb, prop.predict), prop.correlate, "data propagator rows")
     return nothing
 end
-
-## Part keywords ##
-
-# The keywords `Dynamics(embedding, propagator[, decoder])` checks across parts
-const _MODEL_KEYS = (:transform, :bound, :space, :predict)
-const _GP_KEYS = (
-    :noise, :init_params, :kernel, :jitter, :max_jitter, :optimizer, :autodiff,
-    :iterations, :g_tol, :show_trace)
-const _EMBEDDING_KEYS = (:reduce_delay, :reduce_phase)
-const _PROPAGATOR_KEYS = (:mode, :correlate, :extend_phase, :dt, _GP_KEYS...)
-const _DECODER_KEYS = (:correlate, _GP_KEYS...)
-
-function _check_part_keys(kw::NamedTuple, allowed, box::Symbol, part::String)
-    model = intersect(keys(kw), _MODEL_KEYS)
-    isempty(model) || throw(ArgumentError(
-        "`$box` does not take $(join(model, ", ")): these keywords describe the whole model, " *
-        "so set them on `Dynamics` itself"))
-    bad = setdiff(keys(kw), allowed)
-    isempty(bad) || throw(ArgumentError(
-        "`$box` does not take $(join(bad, ", ")); the `$part` keywords it takes are: " *
-        "$(join(allowed, ", "))"))
-    return nothing
-end
-
-# Parse the row and `correlate` values the parts will parse, before any GP fit
-function _check_part_values(space::AbstractPropSpace, emb::Embedding, predict, propagator,
-        decoder)
+function _check_part_values(emb::Embedding, prop::Propagator, dec::AbstractDecoder)
     enc = emb.encoder
-    rows = _rows_without_seasonal(predict, _idxs_seasonal(enc), indim(enc), "predict")
-    rows = _parse_idxs(rows, collect(1:indim(enc)), "predict", "the rows of y")
-    correlate_prop = get(propagator, :correlate, nothing)
-    if space isa DataSpace
-        _parse_correlate(rows, correlate_prop, "data propagator rows")
-    else
-        coords = setdiff(1:outdim(enc), _clock_phase_coords(enc))
-        _parse_correlate(coords, correlate_prop, "phase propagator coordinates")
-        _parse_correlate(rows, get(decoder, :correlate, nothing), "decoder rows")
-    end
+    coords = setdiff(1:outdim(enc), _clock_phase_coords(enc))
+    _parse_correlate(coords, prop.correlate, "phase propagator coordinates")
+    _parse_correlate(_predict_rows(emb, dec.predict), dec.correlate, "decoder rows")
     return nothing
-end
-
-## From-data constructor ##
-
-"""
-    Dynamics(y, d, τ=1; transform=nothing, bound=nothing, space=DataSpace(), predict=nothing,
-             embedding=(;), propagator=(;), decoder=(;))
-
-Fit an [`Embedding`](@ref) of `y`, then the parts `space` needs, and compose them: a data
-propagator in [`DataSpace`](@ref), or a phase propagator and a [`Decoder`](@ref) in
-[`PhaseSpace`](@ref).
-
-The top-level keywords describe the whole model, and `Dynamics(embedding, propagator[,
-decoder])` checks them across the parts: `transform` and `bound` (as for `Embedding`; the
-parts inherit them, so `y` is raw data and the dynamics returns raw data), `space`, and
-`predict`, the rows of `y` the model forecasts (default: all but [`Seasonal`](@ref) clocks).
-The data propagator or the decoder predicts them; `yt` gives the other rows. Each
-`NamedTuple` holds the other keywords of one part's constructor:
-
-- `embedding`: [`Embedding`](@ref)`(y, d, τ; …)` — `reduce_delay`, `reduce_phase`.
-- `propagator`: [`Propagator`](@ref)`(embedding, y; …)` — `mode`, `dt`, `extend_phase`,
-  `correlate` and the GP settings.
-- `decoder`: [`Decoder`](@ref)`(embedding, y; …)` — `correlate` and the GP settings;
-  `PhaseSpace` only.
-
-Every key, and every row and `correlate` value, is checked before any GP fit. To share GP
-settings, splat one `NamedTuple` into both:
-
-```julia
-gp = (; iterations = 200)
-Dynamics(y, 3; space = PhaseSpace(), predict = 1:2, propagator = (; gp..., dt = 7), decoder = gp)
-```
-"""
-function Dynamics(
-        y::_Target,
-        d::_Delay,
-        τ::_Delay = 1;
-        transform = nothing,
-        bound = nothing,
-        space::AbstractPropSpace = DataSpace(),
-        predict::Union{Nothing, _Rows} = nothing,
-        embedding::NamedTuple = (;),
-        propagator::NamedTuple = (;),
-        decoder::NamedTuple = (;)
-)
-    _check_part_keys(embedding, _EMBEDDING_KEYS, :embedding, "Embedding")
-    _check_part_keys(propagator, _PROPAGATOR_KEYS, :propagator, "Propagator")
-    _check_part_keys(decoder, _DECODER_KEYS, :decoder, "Decoder")
-    space isa DataSpace && !isempty(decoder) &&
-        throw(ArgumentError(
-            "`decoder` applies to `space = PhaseSpace()`; a DataSpace() Dynamics has no decoder"))
-    emb = Embedding(y, d, τ; transform, bound, embedding...)
-    _check_part_values(space, emb, predict, propagator, decoder)
-    return _fit_dynamics(space, emb, y, predict, propagator, decoder)
-end
-
-function _fit_dynamics(::DataSpace, emb::Embedding, y, predict, propagator, decoder)
-    return Dynamics(emb, Propagator(emb, y; space = DataSpace(), predict, propagator...))
-end
-
-function _fit_dynamics(::PhaseSpace, emb::Embedding, y, predict, propagator, decoder)
-    prop = Propagator(emb, y; space = PhaseSpace(), propagator...)
-    return Dynamics(emb, prop, Decoder(emb, y; predict, decoder...))
 end

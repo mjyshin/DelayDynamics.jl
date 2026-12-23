@@ -6,6 +6,7 @@ using Statistics
 using Test
 using AbstractGPs: marginals
 using AbstractGPs: ColVecs, RowVecs
+include("../helpers.jl")
 
 @testset "Missing data end-to-end" begin
     @testset "missing → NaN at ingestion" begin
@@ -44,7 +45,7 @@ using AbstractGPs: ColVecs, RowVecs
         y = Vector{Union{Missing, Float64}}(randn(60))
         y[30] = missing
 
-        emb = Embedding(y, 3, 1; reduce_delay = nothing, reduce_phase = nothing)
+        emb = fit_emb(y, 3, 1; reduce = nothing)
         @test any(isnan, Matrix(emb.z))
         @test !all(isnan, Matrix(emb.z))
 
@@ -82,16 +83,14 @@ using AbstractGPs: ColVecs, RowVecs
         P, n = 2, 25
         X = randn(P, n)
         y = [sin(X[1, i]) + 0.05randn() for i in 1:n]
-        gp = fit(HomoscedasticGP, ColVecs(X), y; iterations = 5)
+        gp = fit(Homoscedastic(; iterations = 5), ColVecs(X), y)
         z_nan = [NaN, 1.0]
-        @test_throws DomainError gp(z_nan)
+        @test_throws DomainError marginals(gp([z_nan]))
 
         Y = randn(2, n)
-        gp_mo = fit(IndependentMOGP, ColVecs(X), ColVecs(Y); noise = Homoscedastic(),
-            iterations = 5)
-        # mean() alone never builds a `Normal` (it's a raw posterior-mean computation);
-        # marginals() is the path `_gp_marginals` actually calls in the propagator code.
-        @test_throws DomainError marginals(gp_mo(z_nan))
+        gp_mo = fit(Independent(; noise = Homoscedastic(; iterations = 5)), ColVecs(X), ColVecs(Y))
+        # The multi-output point law does not check its arguments: the NaN goes through
+        @test all(isnan, mean(only(marginals(gp_mo([z_nan])))))
     end
 
     @testset "_finite_mean drops a NaN-mean entry, combines the rest" begin
@@ -128,7 +127,11 @@ using AbstractGPs: ColVecs, RowVecs
 
         for spec in (PCAReducer(pratio = 0.95),
             DiffusionMapReducer(n_components = 2, n_neighbors = 8),
-            PaCMAPReducer(n_components = 2, n_neighbors = 8))
+            DiffusionMapReducer(n_components = 2, n_neighbors = 8, predict = nothing),
+            PaCMAPReducer(n_components = 2, n_neighbors = 8),
+            PaCMAPReducer(n_components = 2, n_neighbors = 8, predict = nothing),
+            LocalMAPReducer(n_components = 2, n_neighbors = 8),
+            LocalMAPReducer(n_components = 2, n_neighbors = 8, predict = nothing))
             r = @test_logs (:warn,) match_mode=:any DelayDynamics._fit_one_reducer(
                 spec, DelayDynamics._finite_columns(block_nan, "test block"))
             pred = DelayDynamics._predict_masked(r, block_nan)
@@ -148,8 +151,8 @@ using AbstractGPs: ColVecs, RowVecs
         y_missing[10, 2] = missing
         y_missing[45, 1] = missing
 
-        emb = Embedding(RowVecs(y_missing), 3, 1;
-            reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.95))
+        emb = fit_emb(RowVecs(y_missing), 3, 1;
+            reduce = 1:3 => PCAReducer(pratio = 0.95))
         Zm = Matrix(emb.z)
         @test any(isnan, Zm)
         @test !all(isnan, Zm)
@@ -161,10 +164,10 @@ using AbstractGPs: ColVecs, RowVecs
         z = randn(P, n)
         zsss = StateSpaceSet(permutedims(z))
 
-        prop_full = Propagator(zsss; mode = ValueMode(), dt = [1, 2, 3],
-            correlate = nothing, noise = Homoscedastic(), iterations = 5)
-        prop_sub = Propagator(zsss; mode = ValueMode(), dt = [1, 3],
-            correlate = nothing, noise = Homoscedastic(), iterations = 5)
+        prop_full = fit_prop(zsss; mode = ValueMode(), dt = [1, 2, 3],
+            correlate = nothing, noise = hom(iterations = 5))
+        prop_sub = fit_prop(zsss; mode = ValueMode(), dt = [1, 3],
+            correlate = nothing, noise = hom(iterations = 5))
 
         ic_col = z[:, 20]
         zs_full_nan = hcat(ic_col, fill(NaN, P), ic_col)
@@ -201,13 +204,14 @@ using AbstractGPs: ColVecs, RowVecs
         Y_hist = hcat(y[:, 20], y[:, 20])
 
         for mode in (DeltaMode(), JointMode())
-            prop = Propagator(zsss, ysss; mode = mode, dt = [1, 2],
-                noise = Homoscedastic(), iterations = 5)
+            prop = fit_prop(zsss, ysss; mode = mode, dt = [1, 2],
+                noise = hom(iterations = 5))
             fp = prop(ic)
             for agg in (Mixture(), MomentMatching(), Wasserstein())
                 @test all(isfinite, Matrix(mean(fp, ColVecs(Y_hist))))
-                @test all(isfinite, Matrix(rand(fp, ColVecs(Y_hist); aggregator = agg)))
-                mv, vv = mean_and_var(fp, ColVecs(Y_hist); aggregator = agg)
+                @test all(isfinite,
+                    Matrix(rand(DelayDynamics.setproperties(fp; aggregator = agg), ColVecs(Y_hist))))
+                mv, vv = mean_and_var(DelayDynamics.setproperties(fp; aggregator = agg), ColVecs(Y_hist))
                 @test all(isfinite, Matrix(mv)) && all(isfinite, Matrix(vv))
             end
         end
@@ -226,8 +230,8 @@ using AbstractGPs: ColVecs, RowVecs
         zsss = StateSpaceSet(permutedims(z))
         ysss = StateSpaceSet(permutedims(y))
 
-        prop = Propagator(zsss, ysss; mode = DeltaMode(), dt = [1, 2],
-            noise = Homoscedastic(), iterations = 5)
+        prop = fit_prop(zsss, ysss; mode = DeltaMode(), dt = [1, 2],
+            noise = hom(iterations = 5))
         ic = hcat(z[:, 20], z[:, 19])   # both lags clean
         fp = prop(ic)
 
@@ -258,8 +262,8 @@ using AbstractGPs: ColVecs, RowVecs
         zsss = StateSpaceSet(permutedims(z))
         ysss = StateSpaceSet(permutedims(y))
 
-        prop_clean = Propagator(zsss, ysss; mode = ValueMode(), dt = 1,
-            noise = Homoscedastic(), iterations = 5)
+        prop_clean = fit_prop(zsss, ysss; mode = ValueMode(), dt = 1,
+            noise = hom(iterations = 5))
 
         # Padding both z and y with NaN at the same appended columns makes the surviving
         # (post-drop) pairs exactly equal prop_clean's training set: for the last real
@@ -267,9 +271,9 @@ using AbstractGPs: ColVecs, RowVecs
         # pair gets dropped too, leaving exactly columns 1:n-1 of the original data.
         z_pad = hcat(z, fill(NaN, P, 5))
         y_pad = hcat(y, fill(NaN, P, 5))
-        prop_padded = Propagator(StateSpaceSet(permutedims(z_pad)),
+        prop_padded = fit_prop(StateSpaceSet(permutedims(z_pad)),
             StateSpaceSet(permutedims(y_pad)); mode = ValueMode(), dt = 1,
-            noise = Homoscedastic(), iterations = 5)
+            noise = hom(iterations = 5))
 
         zq = z[:, 1]
         @test mean(prop_clean(zq)) ≈ mean(prop_padded(zq)) atol=1.0e-8
@@ -288,7 +292,7 @@ using AbstractGPs: ColVecs, RowVecs
 
         # Decoder masks per output group (see below), so an all-NaN Z still needs to hit
         # the same zero-survivors guard for its (only, all-independent-by-default) group.
-        @test_throws ArgumentError Decoder(StateSpaceSet(permutedims(z_allnan)), ysss)
+        @test_throws ArgumentError fit_dec(StateSpaceSet(permutedims(z_allnan)), ysss)
     end
 
     @testset "Decoder masks NaN pairs per output group, not jointly" begin
@@ -303,10 +307,10 @@ using AbstractGPs: ColVecs, RowVecs
         y_gap = Matrix{Union{Missing, Float64}}(y)
         y_gap[1, [3, 17]] .= missing   # gaps only in an independent output (var 1)
 
-        dec_gap = Decoder(StateSpaceSet(permutedims(z)), RowVecs(permutedims(y_gap));
-            correlate = [3, 4], noise = Homoscedastic(), iterations = 5)
-        dec_clean = Decoder(StateSpaceSet(permutedims(z)), RowVecs(permutedims(y));
-            predict = [3, 4], correlate = [3, 4], noise = Homoscedastic(), iterations = 5)
+        dec_gap = fit_dec(StateSpaceSet(permutedims(z)), RowVecs(permutedims(y_gap));
+            correlate = [3, 4], noise = hom(iterations = 5))
+        dec_clean = fit_dec(StateSpaceSet(permutedims(z)), RowVecs(permutedims(y));
+            predict = [3, 4], correlate = [3, 4], noise = hom(iterations = 5))
 
         zq = z[:, 1]
         @test Matrix(mean(dec_gap(zq); idxs = [3, 4])) ≈ Matrix(mean(dec_clean(zq))) atol=1.0e-6
@@ -318,8 +322,8 @@ using AbstractGPs: ColVecs, RowVecs
         # downstream code expects a real number, e.g. fitting an Embedding.
         X = Matrix{Union{Nothing, Float64}}(randn(3, 20))
         X[1, 1] = nothing
-        @test_throws Exception Embedding(
-            RowVecs(permutedims(X)), 3, 1; reduce_phase = PCAReducer(pratio = 0.95))
+        @test_throws Exception fit_emb(
+            RowVecs(permutedims(X)), 3, 1; reduce = 1:3 => PCAReducer(pratio = 0.95))
     end
 
     @testset "missing y0 (z0-primary / filter_phase=false path) resamples, doesn't crash" begin
@@ -330,24 +334,26 @@ using AbstractGPs: ColVecs, RowVecs
         Random.seed!(11)
         n_vars, N = 2, 60
         y = randn(N, n_vars)
-        emb = Embedding(StateSpaceSet(y), 3, 1;
-            reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.95))
-        prop = Propagator(
-            emb; mode = ValueMode(), dt = 1, noise = Homoscedastic(), iterations = 5)
-        dec = Decoder(emb, RowVecs(y); noise = Homoscedastic(), iterations = 5)
-        dyn = Dynamics(emb, prop, dec)
-        @test (dyn isa Dynamics && dyn.decoder !== nothing)
+        emb = fit_emb(StateSpaceSet(y), 3, 1;
+            reduce = 1:2 => PCAReducer(pratio = 0.95))
+        prop = fit_prop(
+            emb; mode = ValueMode(), dt = 1, noise = hom(iterations = 5))
+        dec = fit_dec(emb, RowVecs(y); noise = hom(iterations = 5))
+        dyn = DelayMap(emb, prop, dec)
+        @test (dyn isa DelayMap && dyn.decoder !== nothing)
 
         z0_window = dyn.embedding.z[(end - 2):end]
         y0_clean = y[end, :]
-        sys_clean = DynamicalSystem(dyn, y0_clean; z0 = z0_window, filter_phase = false)
-        @test all(isfinite, only(current_state(sys_clean).y))
+        # The reported y at the start, time 0
+        y_ic(y0) = Vector(solve(DiscreteProblem(
+            dyn, y0, 0; z0 = z0_window, filter_phase = false)).y[1])
+        @test all(isfinite, y_ic(y0_clean))
 
         y0_gap = Vector{Union{Missing, Float64}}(y[end, :])
         y0_gap[1] = missing
         sys_gap = DynamicalSystem(dyn, y0_gap; z0 = z0_window, filter_phase = false)
         @test sys_gap isa DelayDynamics.DelayDynamicalSystem
-        y_gap = only(current_state(sys_gap).y)
+        y_gap = y_ic(y0_gap)
         @test all(isfinite, y_gap)   # NaN entry resampled from the decoder
         @test y_gap[2] == y0_clean[2]   # non-NaN entry passed through untouched
 
@@ -357,17 +363,17 @@ using AbstractGPs: ColVecs, RowVecs
         z0_gap = Matrix{Union{Missing, Float64}}(Matrix(z0_window))
         z0_gap[end, 1] = missing
         sys_z0_gap = DynamicalSystem(dyn, nothing; z0 = RowVecs(z0_gap), filter_phase = false)
-        @test_throws "no usable lag remains at step 1" step!(sys_z0_gap)
+        @test_throws "no usable lag remains at time 1" step!(sys_z0_gap)
     end
 
     @testset "y0 gap: IC warns, rollout throws once exhausted" begin
         Random.seed!(8)
         n_vars, N = 2, 60
         y = randn(N, n_vars)
-        dyn = Dynamics(
+        dyn = fit_map(
             StateSpaceSet(y), 3, 1; embedding = (;
-                reduce_phase = PCAReducer(pratio = 0.95)),
-            propagator = (; dt = 1, noise = Homoscedastic(), iterations = 5))
+                reduce = 1:2 => PCAReducer(pratio = 0.95)),
+            propagator = (; dt = 1, noise = hom(iterations = 5)))
 
         # dt=1 means Z_buf keeps only the *last* delay-embedded point, so the gap must
         # fall inside the final delay window (the last d*τ raw samples) to contaminate it
@@ -391,7 +397,7 @@ using AbstractGPs: ColVecs, RowVecs
             # future input via the encoder), so this must throw rather than silently
             # propagate NaN indefinitely.
             sys_gap = DynamicalSystem(dyn, RowVecs(y0_gap))
-            @test_throws "no usable lag remains at step 1" step!(sys_gap)
+            @test_throws "no usable lag remains at time 1" step!(sys_gap)
 
             # A yt override supplying real data at the affected step rescues it — the
             # check runs after the overlay, not before, so a supervised rollout over the
@@ -402,7 +408,8 @@ using AbstractGPs: ColVecs, RowVecs
             @test current_time(sys_rescued) == 0
             step!(sys_rescued)
             @test current_time(sys_rescued) == 1
-            @test all(isfinite, only(current_state(sys_rescued).y))
+            # the new data point is finite; z still sees the gap in the window
+            @test all(isfinite, only(sys_rescued.engine.u).Y_buf[:, end])
 
             # A partial yt rescue (only some output rows supplied) still throws for the
             # rows left unrescued, naming them — a per-row, not whole-vector, check.
@@ -415,8 +422,10 @@ using AbstractGPs: ColVecs, RowVecs
             # without crashing (see "DeltaMode/JointMode..." above), and still throws on
             # the same gap.
             for agg in (MomentMatching(), Wasserstein())
-                sys_agg = DynamicalSystem(dyn, RowVecs(y0_gap); aggregator = agg)
-                @test_throws "no usable lag remains at step 1" step!(sys_agg)
+                prop_agg = DelayDynamics.setproperties(dyn.propagator; aggregator = agg)
+                dyn_agg = DelayMap(dyn.embedding, prop_agg, dyn.decoder)
+                sys_agg = DynamicalSystem(dyn_agg, RowVecs(y0_gap))
+                @test_throws "no usable lag remains at time 1" step!(sys_agg)
             end
         end
 
@@ -425,17 +434,17 @@ using AbstractGPs: ColVecs, RowVecs
             # fully absorbing eventually), the first 2 steps stay informative from the
             # surviving lags and only the 3rd — once every lag's history covers the gap
             # — has none left. A check that only ran at IC construction would miss this.
-            dyn_multi = Dynamics(
+            dyn_multi = fit_map(
                 StateSpaceSet(y), 3, 1; embedding = (;
-                    reduce_phase = PCAReducer(pratio = 0.95)),
+                    reduce = 1:2 => PCAReducer(pratio = 0.95)),
                 propagator = (;
-                    dt = [1, 2, 3], noise = Homoscedastic(), iterations = 5))
+                    dt = [1, 2, 3], noise = hom(iterations = 5)))
             sys_multi = DynamicalSystem(dyn_multi, RowVecs(y0_gap))
             step!(sys_multi)
             @test current_time(sys_multi) == 1
             step!(sys_multi)
             @test current_time(sys_multi) == 2
-            @test_throws "no usable lag remains at step 3" step!(sys_multi)
+            @test_throws "no usable lag remains at time 3" step!(sys_multi)
         end
     end
 end

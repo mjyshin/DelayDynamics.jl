@@ -3,7 +3,7 @@
 """
     _parse_rowspec(x, V, name, what, default, nested) -> (values, rows)
 
-Parse the row-spec grammar of `reduce_delay`, `transform` and `d`/`τ`: `nothing`, one
+Parse the row-spec grammar of `transform` and `d`/`τ`: `nothing`, one
 `v::V` for every row (`rows === nothing`), rows, `rows => v`, or a vector of `Int` rows
 and pairs (then `values::Vector{V}`, sorted by row). Bare rows take `default`, or throw if it is
 `nothing`.
@@ -220,8 +220,8 @@ function _fit_transf(Y::AbstractMatrix, spec; bound = nothing)
     end
     spec isa NoStage && (spec = nothing)
     _has_seasonal(spec) && throw(ArgumentError(
-        "transform: Seasonal clock rows are set in `Embedding`; `Propagator(emb, y)` and " *
-        "`Decoder(emb, y)` inherit them"))
+        "transform: Seasonal clock rows are set in `Embedding`; the parts trained on the " *
+        "`Embedding` (`train(prop, emb, y)`, `train(dec, emb, y)`) inherit them"))
     spec === nothing && bound === nothing && return _NO
     return _fit_new_transf(float.(Y), spec, bound)
 end
@@ -488,12 +488,4 @@ function _warn_outside_image(n::Integer)
     @warn "$n value(s) fell outside the image of a `transform` function and could not " *
           "be mapped back to raw units; they are NaN. Set a `bound` on `Embedding` if the " *
           "data have one."
-end
-
-# `Propagator(embedding, y)`/`Decoder(embedding, y)` inherit the embedding's transform
-function _check_inherited_transform(transform, name::String)
-    transform === nothing || throw(ArgumentError(
-        "$name(embedding, y) inherits the embedding's fitted `transform` (see " *
-        "`embedding.encoder.transform`); set `transform` on `Embedding` instead"))
-    return nothing
 end

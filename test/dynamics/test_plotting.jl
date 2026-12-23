@@ -1,5 +1,7 @@
 using DelayDynamics, Test, Statistics, LinearAlgebra
 
+include("../helpers.jl")
+
 const RB = DelayDynamics.RecipesBase
 # Stand-in for the plotting package, as in RecipesBase's own tests
 RB.is_key_supported(::Symbol) = true
@@ -70,8 +72,7 @@ ribbons(rd) = [r for r in rd if haskey(r.plotattributes, :ribbon)]
 
     @testset "Embedding" begin
         y = StateSpaceSet(randn(40, 2))
-        emb = Embedding(y, 3, 1; reduce_delay = nothing,
-            reduce_phase = PCAReducer(n_components = 3))
+        emb = fit_emb(y, 3, 1; reduce = 1:2 => PCAReducer(n_components = 3))
         n = length(emb.z)
 
         rd = recipe(emb; idxs = 2, t0 = 10)
@@ -147,5 +148,11 @@ ribbons(rd) = [r for r in rd if haskey(r.plotattributes, :ribbon)]
         @test length(only(recipe(emb; idxs = 2, tarrow = 0)).args[1]) == n
         @test length(only(recipe(emb; idxs = (1, 2), tarrow = 0.001)).args[1]) == n
         @test length(recipe(emb; idxs = (1, 2), tarrow = true)[2].args[1]) == 3 * (n - 1)
+    end
+
+    @testset "an untrained Embedding throws, with or without idxs" begin
+        e = Embedding(3)
+        @test_throws "needs a trained Embedding" recipe(e)
+        @test_throws "needs a trained Embedding" recipe(e; idxs = 1:2)
     end
 end

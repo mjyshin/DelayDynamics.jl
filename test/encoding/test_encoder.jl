@@ -1,6 +1,7 @@
 using DelayDynamics
 using DelayDynamics: Encoder, predict_step, predict_step!, make_step_cache, delay_window
 using DelayDynamics.ManifoldApproximations: NadarayaWatsonModel
+using DelayEmbeddings: DelayEmbeddings
 using Logging
 using Random
 using Statistics
@@ -859,6 +860,22 @@ end
         Yw = Y[:, (end - wmax + 1):end]
         DelayDynamics.delay_embed_step!(z, Yw, d, τ)
         @test z == Z[:, end]
+    end
+
+    @testset "delay_embed! matches DelayEmbeddings.genembed" begin
+        # DD's window for row i lists lags (d_i - 1)τ_i, …, τ_i, 0 (oldest first); in
+        # `genembed` that is the delays -(d_i - j)τ_i of timeseries i, j = 1:d_i.
+        Ys = randn(Xoshiro(44), 3, 120)
+        for (d, τ) in (([4, 1, 3], [2, 1, 5]), ([1, 1, 1], [1, 1, 1]), (
+            [6, 2, 2], [1, 7, 3]))
+            τs = [-(d[i] - j) * τ[i] for i in eachindex(d) for j in 1:d[i]]
+            js = [i for i in eachindex(d) for _ in 1:d[i]]
+            G = Matrix(DelayEmbeddings.genembed(DelayEmbeddings.StateSpaceSet(Ys'), τs, js))
+            Z = Matrix{Float64}(undef, DelayDynamics.delay_rows(d),
+                size(Ys, 2) - delay_window(d, τ) + 1)
+            DelayDynamics.delay_embed!(Z, Ys, d, τ)
+            @test Z == G'
+        end
     end
 
     @testset "distinct d/τ per delayed variable, end-to-end" begin

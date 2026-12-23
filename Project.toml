@@ -38,6 +38,7 @@ Aqua = "0.8"
 BracketingNonlinearSolve = "1"
 ComponentArrays = "0.15"
 ConstructionBase = "1.5"
+DelayEmbeddings = "2.9"
 DiffusionMaps = "0.1"
 Distributions = "0.25.120"
 DynamicalSystemsBase = "3.16"
@@ -64,10 +65,11 @@ julia = "1.10"
 
 [extras]
 Aqua = "4c88cf16-eb10-579e-8560-4a9242c79595"
+DelayEmbeddings = "5732040d-69e3-5649-938a-b6b4f237613f"
 ExplicitImports = "7d51a73a-1435-4ff3-83d9-f097790105c7"
 Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
 SafeTestsets = "1bc83da4-3b8d-516f-aca4-4fe02f6d838f"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
 [targets]
-test = ["Aqua", "ExplicitImports", "Random", "SafeTestsets", "Test"]
+test = ["Aqua", "DelayEmbeddings", "ExplicitImports", "Random", "SafeTestsets", "Test"]

@@ -16,7 +16,7 @@ include("../helpers.jl")
 
     @testset "predict(...) ≈ embed.phase (PCA pipeline)" begin
         emb = fit_emb(StateSpaceSet(y), 3, 1;
-            reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.95))
+            reduce = 1:3 => PCAReducer(pratio = 0.95))
         Z = predict(emb.encoder, StateSpaceSet(y))              # N×M input → StateSpaceSet
         @test dimension(Z) == outdim(emb.encoder)
         @test length(Z) == length(emb.z)
@@ -25,7 +25,7 @@ include("../helpers.jl")
 
     @testset "predict_step(enc, Y_full) auto-slices last delay_window columns" begin
         emb = fit_emb(StateSpaceSet(y), 3, 1;
-            reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.95))
+            reduce = 1:3 => PCAReducer(pratio = 0.95))
         enc = emb.encoder
 
         w = delay_window(enc.d, enc.τ)
@@ -39,7 +39,7 @@ include("../helpers.jl")
 
     @testset "predict_step!(z, enc, Y_window) byte-equals predict(.)[end]" begin
         emb = fit_emb(StateSpaceSet(y), 3, 1;
-            reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.95))
+            reduce = 1:3 => PCAReducer(pratio = 0.95))
         enc = emb.encoder
 
         w = delay_window(enc.d, enc.τ)
@@ -51,43 +51,6 @@ include("../helpers.jl")
 
         Z = predict(enc, StateSpaceSet(y))                     # StateSpaceSet
         @test z ≈ Vector(Z[end]) atol = 1.0e-10
-    end
-
-    @testset "nothing rescales the delay stage before the phase stage" begin
-        # Largest gap between phase coordinates (unit variance), with the signs matched
-        function gap(a, b)
-            A, B = Matrix(a.z), Matrix(b.z)
-            @assert size(A) == size(B)
-            return maximum(abs, A .- B .* sign.(sum(A .* B; dims = 1)))
-        end
-        pca(k) = PCAReducer(n_components = k)
-        x = cumsum(randn(Xoshiro(1), 200))
-
-        # One variable and a clock: either stage reduces the same block, and a second
-        # reduction to the same size changes nothing
-        ys = StateSpaceSet(hcat(x, 1.0:200))
-        t = 2 => Seasonal(52)
-        for k in (2, 3)
-            delay = fit_emb(ys, 6, 1; transform = t, reduce_delay = pca(k))
-            phase = fit_emb(ys, 6, 1;
-                transform = t, reduce_delay = nothing, reduce_phase = pca(k))
-            both = fit_emb(ys, 6, 1;
-                transform = t, reduce_delay = pca(k), reduce_phase = pca(k))
-            @test gap(delay, phase) < 1.0e-8
-            @test gap(delay, both) < 1.0e-8
-            Zb = predict(both.encoder, ys)
-            @test Matrix(Zb) ≈ Matrix(both.z)
-            @test predict_step(both.encoder, Matrix(Matrix(ys)')) ≈ Vector(both.z[end])
-        end
-
-        # Two variables: a delay PCA that keeps every component is a rotation, so pooling
-        # after it equals pooling the delay windows themselves
-        y2 = StateSpaceSet(hcat(x, 5 .* sin.((1:200) ./ 8) .+ randn(Xoshiro(2), 200)))
-        for m in (2, 4)
-            pooled = fit_emb(y2, 6, 1; reduce_delay = nothing, reduce_phase = pca(m))
-            both = fit_emb(y2, 6, 1; reduce_delay = pca(6), reduce_phase = pca(m))
-            @test gap(pooled, both) < 1.0e-8
-        end
     end
 end
 
@@ -102,8 +65,8 @@ end
     y3 = randn(N3, n_vars3)
 
     @testset "UMAPReducer" begin
-        emb = fit_emb(StateSpaceSet(y3), 3, 1; reduce_delay = nothing,
-            reduce_phase = UMAPReducer(n_components = 2, n_neighbors = 8))
+        emb = fit_emb(StateSpaceSet(y3), 3, 1; reduce = 1:3 =>
+            UMAPReducer(n_components = 2, n_neighbors = 8))
         @test outdim(emb.encoder) == 2
         @test dimension(emb.z) == 2
         @test only(emb.encoder.reducer_phase.reducers) isa NadarayaWatsonModel    # default predict
@@ -121,8 +84,11 @@ end
     end
 
     @testset "DiffusionMapReducer (predict = $p)" for p in (NadarayaWatson(), nothing)
-        emb = fit_emb(StateSpaceSet(y3), 3, 1; reduce_delay = nothing,
-            reduce_phase = DiffusionMapReducer(n_components = 2, n_neighbors = 8, predict = p))
+        emb = fit_emb(StateSpaceSet(y3),
+            3,
+            1;
+            reduce = 1:3 =>
+                DiffusionMapReducer(n_components = 2, n_neighbors = 8, predict = p))
         @test outdim(emb.encoder) == 2
         @test dimension(emb.z) == 2
 
@@ -139,8 +105,8 @@ end
     end
 
     @testset "PaCMAPReducer (predict = $p)" for p in (NadarayaWatson(), nothing)
-        emb = fit_emb(StateSpaceSet(y3), 3, 1; reduce_delay = nothing,
-            reduce_phase = PaCMAPReducer(n_components = 2, n_neighbors = 8, predict = p))
+        emb = fit_emb(StateSpaceSet(y3), 3, 1;
+            reduce = 1:3 => PaCMAPReducer(n_components = 2, n_neighbors = 8, predict = p))
         @test outdim(emb.encoder) == 2
         @test dimension(emb.z) == 2
 
@@ -157,8 +123,10 @@ end
     end
 
     @testset "LocalMAPReducer (predict = $p)" for p in (NadarayaWatson(), nothing)
-        emb = fit_emb(StateSpaceSet(y3), 3, 1; reduce_delay = nothing,
-            reduce_phase = LocalMAPReducer(n_components = 2, n_neighbors = 8, predict = p))
+        emb = fit_emb(StateSpaceSet(y3),
+            3,
+            1;
+            reduce = 1:3 => LocalMAPReducer(n_components = 2, n_neighbors = 8, predict = p))
         @test outdim(emb.encoder) == 2
         @test dimension(emb.z) == 2
         Z = predict(emb.encoder, StateSpaceSet(y3))
@@ -171,8 +139,11 @@ end
 
     @testset "PaCMAPReducer on a >100-row block (PaCMAP's D>100 branch) predicts" begin
         y1 = randn(MersenneTwister(7), 200, 1)
-        emb = fit_emb(StateSpaceSet(y1), 110, 1; reduce_delay = nothing,
-            reduce_phase = PaCMAPReducer(n_components = 2, n_neighbors = 8, predict = nothing))
+        emb = fit_emb(StateSpaceSet(y1),
+            110,
+            1;
+            reduce = 1 =>
+                PaCMAPReducer(n_components = 2, n_neighbors = 8, predict = nothing))
         Z = predict(emb.encoder, StateSpaceSet(y1))
         @test length(Z) == length(emb.z)
         @test all(isfinite, Matrix(Z))
@@ -192,12 +163,12 @@ end
         y_small = randn(N_small, n_vars_small)
 
         emb_umap = fit_emb(StateSpaceSet(y_small), 3, 1;
-            reduce_delay = nothing, reduce_phase = UMAPReducer(n_components = 2))
+            reduce = 1:3 => UMAPReducer(n_components = 2))
         @test outdim(emb_umap.encoder) == 2
         @test all(isfinite, Matrix(emb_umap.z))
 
         emb_dmap = fit_emb(StateSpaceSet(y_small), 3, 1;
-            reduce_delay = nothing, reduce_phase = DiffusionMapReducer(n_components = 2))
+            reduce = 1:3 => DiffusionMapReducer(n_components = 2))
         @test outdim(emb_dmap.encoder) == 2
         @test all(isfinite, Matrix(emb_dmap.z))
     end
@@ -215,8 +186,7 @@ end
         for spec in (UMAPReducer(n_components = 2, n_neighbors = 8, predict = nw),
             PaCMAPReducer(n_components = 2, n_neighbors = 8, predict = nw),
             DiffusionMapReducer(n_components = 2, n_neighbors = 8, predict = nw))
-            emb = fit_emb(StateSpaceSet(y), 3, 1; reduce_delay = nothing,
-                reduce_phase = spec)
+            emb = fit_emb(StateSpaceSet(y), 3, 1; reduce = 1:3 => spec)
             r = _reducer(emb)
             @test r isa NadarayaWatsonModel
             @test size(r) == (9, 2)
@@ -236,8 +206,8 @@ end
     end
 
     @testset "same result as fitting NadarayaWatson on the windows" begin
-        emb = fit_emb(StateSpaceSet(y), 3, 1; reduce_delay = nothing,
-            reduce_phase = PaCMAPReducer(n_components = 2, n_neighbors = 8, predict = nw))
+        emb = fit_emb(StateSpaceSet(y), 3, 1;
+            reduce = 1:3 => PaCMAPReducer(n_components = 2, n_neighbors = 8, predict = nw))
         r = _reducer(emb)
         X = randn(9, 4)
         B = reduce(hcat, r.tree.data)[:, invperm(r.tree.indices)]    # the training windows
@@ -247,19 +217,22 @@ end
 
     @testset "n_neighbors clamp; a given bandwidth is kept" begin
         emb = @test_logs (:warn, r"n_neighbors") match_mode=:any fit_emb(
-            StateSpaceSet(y), 3, 1; reduce_delay = nothing,
-            reduce_phase = DiffusionMapReducer(n_components = 2, n_neighbors = 8,
+            StateSpaceSet(y), 3,
+            1;
+            reduce = 1:3 => DiffusionMapReducer(n_components = 2, n_neighbors = 8,
                 predict = NadarayaWatson(; n_neighbors = 500)))
         @test _reducer(emb).n_neighbors == N - 3
-        emb = fit_emb(StateSpaceSet(y), 3, 1; reduce_delay = nothing,
-            reduce_phase = PaCMAPReducer(n_components = 2, n_neighbors = 8,
+        emb = fit_emb(StateSpaceSet(y),
+            3,
+            1;
+            reduce = 1:3 => PaCMAPReducer(n_components = 2, n_neighbors = 8,
                 predict = NadarayaWatson(; bandwidth = 0.25)))
         @test _reducer(emb).bandwidth == 0.25
     end
 
     @testset "Float32 stays Float32; NaN windows give NaN" begin
-        emb = fit_emb(StateSpaceSet(Float32.(y)), 3, 1; reduce_delay = nothing,
-            reduce_phase = PaCMAPReducer(n_components = 2, n_neighbors = 8, predict = nw))
+        emb = fit_emb(StateSpaceSet(Float32.(y)), 3, 1;
+            reduce = 1:3 => PaCMAPReducer(n_components = 2, n_neighbors = 8, predict = nw))
         r = _reducer(emb)
         @test eltype(r.Y) == Float32
         @test eltype(predict(r, randn(Float32, 9))) == Float32
@@ -274,7 +247,7 @@ end
     @testset "UMAP's own stochastic predict under EnsembleThreads" begin
         dyn = fit_map(StateSpaceSet(y), 3, 1;
             embedding = (;
-                reduce_delay = UMAPReducer(
+                reduce = UMAPReducer(
                 n_components = 2, n_neighbors = 8, predict = nothing)),
             propagator = (; dt = 1, noise = hom(iterations = 5)))
         @test dyn.embedding.encoder.reducer_delay.reducers[1] isa
@@ -284,10 +257,10 @@ end
         @test all(isfinite, Array(sol))
     end
 
-    @testset "reduce_delay; data-space rollout under EnsembleThreads" begin
+    @testset "rows alone; data-space rollout under EnsembleThreads" begin
         dyn = fit_map(StateSpaceSet(y), 3, 1;
             embedding = (;
-                reduce_delay = UMAPReducer(n_components = 2, n_neighbors = 8, predict = nw)),
+                reduce = UMAPReducer(n_components = 2, n_neighbors = 8, predict = nw)),
             propagator = (; dt = 1, noise = hom(iterations = 5)))
         @test dyn.embedding.encoder.reducer_delay.reducers[1] isa
               NadarayaWatsonModel
@@ -321,21 +294,21 @@ end
     @testset "PCAReducer: pratio collapse floored" begin
         emb = @test_logs (:warn, r"min_components") match_mode=:any fit_emb(
             StateSpaceSet(y_corr2), 3, 1;
-            reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.01))
+            reduce = 1:2 => PCAReducer(pratio = 0.01))
         @test outdim(emb.encoder) == 2
     end
 
     @testset "PCAReducer: explicit n_components=1 floored" begin
         emb = @test_logs (:warn, r"min_components") match_mode=:any fit_emb(
             StateSpaceSet(y4), 3, 1;
-            reduce_delay = nothing, reduce_phase = PCAReducer(n_components = 1))
+            reduce = 1:4 => PCAReducer(n_components = 1))
         @test outdim(emb.encoder) == 2
     end
 
     @testset "PCAReducer: min_components=1 opt-out, no warning" begin
         emb, logs = _captured_records() do
-            fit_emb(StateSpaceSet(y4), 3, 1; reduce_delay = nothing,
-                reduce_phase = PCAReducer(n_components = 1, min_components = 1))
+            fit_emb(StateSpaceSet(y4), 3, 1; reduce = 1:4 =>
+                PCAReducer(n_components = 1, min_components = 1))
         end
         @test outdim(emb.encoder) == 1
         @test !_warned_min_components(logs)
@@ -346,23 +319,22 @@ end
         # `pratio` (which would re-cap the output below the floor). Fails against the
         # pre-fix `merge(spec.kwargs, ...)` refit, passes once `pratio` is filtered out.
         emb = @test_logs (:warn, r"min_components") match_mode=:any fit_emb(
-            StateSpaceSet(y_corr2), 3, 1; reduce_delay = nothing,
-            reduce_phase = PCAReducer(kwargs = (; pratio = 0.01)))
+            StateSpaceSet(y_corr2), 3, 1; reduce = 1:2 =>
+                PCAReducer(kwargs = (; pratio = 0.01)))
         @test outdim(emb.encoder) == 2
     end
 
     @testset "UMAPReducer floor + opt-out" begin
         emb = @test_logs (:warn, r"min_components") match_mode=:any fit_emb(
-            StateSpaceSet(y4), 3, 1; reduce_delay = nothing,
-            reduce_phase = UMAPReducer(n_components = 1, n_neighbors = 8))
+            StateSpaceSet(y4), 3, 1; reduce = 1:4 =>
+                UMAPReducer(n_components = 1, n_neighbors = 8))
         @test outdim(emb.encoder) == 2
 
         emb2, logs = _captured_records() do
             fit_emb(StateSpaceSet(y4),
                 3,
                 1;
-                reduce_delay = nothing,
-                reduce_phase = UMAPReducer(
+                reduce = 1:4 => UMAPReducer(
                     n_components = 1, min_components = 1, n_neighbors = 8))
         end
         @test outdim(emb2.encoder) == 1
@@ -371,16 +343,15 @@ end
 
     @testset "DiffusionMapReducer floor + opt-out" begin
         emb = @test_logs (:warn, r"min_components") match_mode=:any fit_emb(
-            StateSpaceSet(y4), 3, 1; reduce_delay = nothing,
-            reduce_phase = DiffusionMapReducer(n_components = 1, n_neighbors = 8))
+            StateSpaceSet(y4), 3, 1; reduce = 1:4 =>
+                DiffusionMapReducer(n_components = 1, n_neighbors = 8))
         @test outdim(emb.encoder) == 2
 
         emb2, logs = _captured_records() do
             fit_emb(StateSpaceSet(y4),
                 3,
                 1;
-                reduce_delay = nothing,
-                reduce_phase = DiffusionMapReducer(
+                reduce = 1:4 => DiffusionMapReducer(
                     n_components = 1, min_components = 1, n_neighbors = 8))
         end
         @test outdim(emb2.encoder) == 1
@@ -468,7 +439,7 @@ end
     y5[:, 1] .*= 1000
 
     emb = fit_emb(StateSpaceSet(y5), 1, 1;
-        reduce_delay = nothing, reduce_phase = PCAReducer(n_components = 4))
+        reduce = 1:5 => PCAReducer(n_components = 4))
     @test outdim(emb.encoder) == 4
 end
 
@@ -478,23 +449,21 @@ end
     y_q = reshape(sin.(t) .+ 0.5 .* sin.(sqrt(2) .* t), :, 1)
     emb = @test_logs (:warn, r"numerical rank only supports 4") match_mode=:any fit_emb(
         StateSpaceSet(y_q), 20, 1;
-        reduce_delay = PCAReducer(n_components = 10), reduce_phase = nothing)
+        reduce = PCAReducer(n_components = 10))
     @test dimension(emb.z) == 4
     @test dimension(predict(emb.encoder, StateSpaceSet(y_q))) == 4
 end
 
-@testset "reduce_delay / reduce_phase partial reduction" begin
+@testset "reduce: rows alone and groups" begin
     Random.seed!(11)
     n_vars2, N2 = 5, 150
     y2 = randn(N2, n_vars2)   # N2×n_vars2, samples × features
     d2 = 4
+    pca1 = PCAReducer(n_components = 1, min_components = 1)
 
-    @testset "reduce_delay proper subset" begin
+    @testset "rows named alone" begin
         # delay-embed vars 1:3, but only reduce var 1 and 3 — var 2 stays as d2 raw rows
-        emb = fit_emb(StateSpaceSet(y2), [1:3 => d2], 1;
-            reduce_delay = [1, 3] =>
-                PCAReducer(n_components = 1, min_components = 1),
-            reduce_phase = nothing)
+        emb = fit_emb(StateSpaceSet(y2), [1:3 => d2], 1; reduce = [1 => pca1, 3 => pca1])
         dr = emb.encoder.reducer_delay
         @test dr isa DelayDynamics.DelayReducer
         @test emb.encoder.d == [d2, d2, d2, 1, 1]
@@ -504,7 +473,7 @@ end
         Z = predict(emb.encoder, StateSpaceSet(y2))
         @test maximum(abs.(Matrix(Z) .- Matrix(emb.z))) < 1.0e-8
 
-        # step path must match too — exercises the new d-row passthrough branch in
+        # step path must match too — exercises the d-row passthrough branch in
         # apply_delay_reducer_step! (var 2), not just its batch counterpart.
         enc = emb.encoder
         Y2mat = Matrix(y2')
@@ -515,22 +484,19 @@ end
         @test z ≈ Vector(Z[end]) atol = 1.0e-8
     end
 
-    @testset "reduce_phase contiguous/prefix subset (zero-copy path)" begin
-        emb = fit_emb(StateSpaceSet(y2), d2, 1;
-            reduce_delay = nothing, reduce_phase = 1:3 =>
-                PCAReducer(pratio = 0.5))
+    @testset "a contiguous prefix group (zero-copy path)" begin
+        emb = fit_emb(StateSpaceSet(y2), d2, 1; reduce = 1:3 => PCAReducer(pratio = 0.5))
         pr = emb.encoder.reducer_phase
         @test pr isa DelayDynamics.PhaseReducer
+        @test emb.encoder.reducer_delay isa DelayDynamics.NoStage
         @test length(only(pr.pos_reduced_phase)) == 1
 
         Z = predict(emb.encoder, StateSpaceSet(y2))
         @test maximum(abs.(Matrix(Z) .- Matrix(emb.z))) < 1.0e-8
     end
 
-    @testset "reduce_phase fragmented subset (gather path)" begin
-        emb = fit_emb(StateSpaceSet(y2), d2, 1;
-            reduce_delay = nothing, reduce_phase = [1, 3] =>
-                PCAReducer(pratio = 0.5))
+    @testset "a fragmented group (gather path)" begin
+        emb = fit_emb(StateSpaceSet(y2), d2, 1; reduce = [1, 3] => PCAReducer(pratio = 0.5))
         pr = emb.encoder.reducer_phase
         @test length(only(pr.pos_reduced_phase)) > 1
 
@@ -540,8 +506,7 @@ end
         Z = predict(emb.encoder, StateSpaceSet(y2))
         @test maximum(abs.(Matrix(Z) .- Matrix(emb.z))) < 1.0e-8
 
-        # step path exercises apply_phase_reducer_step!'s gather branch directly (the
-        # batch predict(...) above only drives the predict!/apply_phase_reducer! side).
+        # step path exercises apply_phase_reducer_step!'s gather branch directly
         enc = emb.encoder
         Y2mat = Matrix(y2')
         w = delay_window(enc.d, enc.τ)
@@ -551,108 +516,96 @@ end
         @test z ≈ Vector(Z[end]) atol = 1.0e-8
     end
 
-    @testset "reduce_phase middle chunk (contiguous group, fragmented passthrough)" begin
-        emb = fit_emb(StateSpaceSet(y2), d2, 1;
-            reduce_delay = nothing, reduce_phase = 2:2 =>
-                PCAReducer(pratio = 0.5))
+    @testset "a middle group (contiguous group, fragmented passthrough)" begin
+        emb = fit_emb(StateSpaceSet(y2), d2, 1; reduce = 2:3 => PCAReducer(pratio = 0.5))
         pr = emb.encoder.reducer_phase
-        @test length(only(pr.pos_reduced_phase)) == 1     # var 2 alone
-        @test length(pr.pos_passthrough) == 2    # {1} and {3,4,5} (contiguous) → 2 runs
+        @test length(only(pr.pos_reduced_phase)) == 1     # vars 2 and 3 are adjacent
+        @test length(pr.pos_passthrough) == 2    # {1} and {4,5} → 2 runs
 
         step_cache = make_step_cache(emb.encoder)
         @test length(step_cache.z_gather) == 0   # no gather buffer needed
     end
 
-    @testset "reduce_delay + reduce_phase interaction" begin
-        # delay-embed vars 1:3; only var 2 gets reduced (to 1 dim). `reduce_phase` selects
-        # [1,3] — index-contiguous once var 2 is excluded, but row-noncontiguous since
-        # var 2's (differently-sized) span sits between them.
+    @testset "a row alone and a group together" begin
+        # delay-embed vars 1:3; var 2 alone (to 1 dim), vars 1 and 3 as one group:
+        # index-contiguous once var 2 is excluded, but row-noncontiguous since var 2's
+        # (differently-sized) span sits between them.
         emb = fit_emb(StateSpaceSet(y2), [1:3 => d2], 1;
-            reduce_delay = [2] =>
-                PCAReducer(n_components = 1, min_components = 1),
-            reduce_phase = [1, 3] => PCAReducer(pratio = 0.5))
+            reduce = [2 => pca1, [1, 3] => PCAReducer(pratio = 0.5)])
         dr = emb.encoder.reducer_delay
         @test dr.idxs_reduced_delay == [2]
         pr = emb.encoder.reducer_phase
+        @test pr.idxs_reduced_phase == [[1, 3]]
         @test length(only(pr.pos_reduced_phase)) == 2
 
         Z = predict(emb.encoder, StateSpaceSet(y2))
         @test maximum(abs.(Matrix(Z) .- Matrix(emb.z))) < 1.0e-8
     end
 
-    @testset "reduce_phase order-independence" begin
-        emb1 = fit_emb(StateSpaceSet(y2), d2, 1;
-            reduce_delay = nothing, reduce_phase = [3, 1, 2] =>
-                PCAReducer(pratio = 0.5))
-        emb2 = fit_emb(StateSpaceSet(y2), d2, 1;
-            reduce_delay = nothing, reduce_phase = 1:3 =>
-                PCAReducer(pratio = 0.5))
+    @testset "group order-independence" begin
+        emb1 = fit_emb(StateSpaceSet(y2), d2, 1; reduce = [3, 1, 2] =>
+            PCAReducer(pratio = 0.5))
+        emb2 = fit_emb(StateSpaceSet(y2), d2, 1; reduce = 1:3 => PCAReducer(pratio = 0.5))
         @test emb1.encoder.reducer_phase.pos_reduced_phase ==
               emb2.encoder.reducer_phase.pos_reduced_phase
         @test emb1.encoder.reducer_phase.pos_passthrough ==
               emb2.encoder.reducer_phase.pos_passthrough
-        @test Matrix(emb1.z) ≈ Matrix(emb2.z)
+        @test Matrix(emb1.z) == Matrix(emb2.z)
     end
 
-    @testset "default behavior unchanged (no reduce_delay/reduce_phase given)" begin
-        emb_new = fit_emb(StateSpaceSet(y2), d2, 1;
-            reduce_delay = PCAReducer(), reduce_phase = PCAReducer(pratio = 0.9))
-        emb_old = fit_emb(StateSpaceSet(y2), d2, 1;
-            reduce_delay = 1:5 => PCAReducer(),
-            reduce_phase = 1:5 => PCAReducer(pratio = 0.9))
-        @test emb_new.encoder.reducer_delay.idxs_reduced_delay ==
-              emb_old.encoder.reducer_delay.idxs_reduced_delay
-        @test Matrix(emb_new.z) ≈ Matrix(emb_old.z)
+    @testset "a bare reducer is every row alone" begin
+        a = fit_emb(StateSpaceSet(y2), d2, 1)
+        b = fit_emb(StateSpaceSet(y2), d2, 1; reduce = PCAReducer())
+        c = fit_emb(StateSpaceSet(y2), d2, 1; reduce = [i => PCAReducer() for i in 1:5])
+        @test a.encoder.reducer_delay.idxs_reduced_delay == 1:5
+        @test a.encoder.reducer_phase isa DelayDynamics.NoStage
+        @test Matrix(a.z) == Matrix(b.z) == Matrix(c.z)
     end
 
     @testset "validation errors" begin
-        @test_throws ArgumentError fit_emb(StateSpaceSet(y2), [1:3 => d2], 1;
-            reduce_delay = [4] => PCAReducer())
-        @test_throws ArgumentError fit_emb(
-            StateSpaceSet(y2), d2, 1; reduce_delay = nothing, reduce_phase = [n_vars2 +
-                                                                              1] =>
-                PCAReducer())
-    end
-
-    @testset "reduce_delay/reduce_phase value forms" begin
         ys = StateSpaceSet(y2)
-        @test_throws "use `reduce_phase`" fit_emb(ys, d2, 1; reduce_delay = [[1, 2]])
+        # a row alone needs d > 1
+        @test_throws "d > 1" fit_emb(ys, [1:3 => d2], 1; reduce = 4 => PCAReducer())
+        @test_throws ArgumentError fit_emb(ys, d2, 1; reduce = [1, n_vars2 + 1] =>
+            PCAReducer())
         @test_throws "names a row twice" fit_emb(
-            ys, d2, 1; reduce_delay = [1 => PCAReducer(), 1 => PCAReducer()])
-        @test_throws ArgumentError fit_emb(ys, d2, 1; reduce_delay = true)
-        @test_throws ArgumentError fit_emb(ys, d2, 1; reduce_phase = true)
-        @test_throws "takes one flat group" fit_emb(
-            ys, d2, 1; reduce_phase = [[[1], [2]] => PCAReducer()])
-        # rows alone use PCAReducer(); an empty vector turns the stage off
-        a = fit_emb(ys, d2, 1; reduce_delay = [1, 3])
-        @test a.encoder.reducer_delay.idxs_reduced_delay == [1, 3]
-        @test fit_emb(ys, d2, 1; reduce_delay = Int[]).encoder.reducer_delay isa
+            ys, d2, 1; reduce = [1 => PCAReducer(), 1 => PCAReducer()])
+        @test_throws "names a row twice" fit_emb(
+            ys, d2, 1; reduce = [1:2 => PCAReducer(), 2:3 => PCAReducer()])
+        @test_throws "names a row twice" Embedding(d2; reduce = [1, 1] => PCAReducer())
+        @test_throws "`rows => reducer` pair" Embedding(d2; reduce = [1, 3])
+        @test_throws "`rows => reducer` pair" Embedding(d2; reduce = [[1, 2] => true])
+        @test_throws "`rows => reducer` pair" Embedding(
+            d2; reduce = [[[1], [2]] => PCAReducer()])
+        @test_throws "`reduce` takes" Embedding(d2; reduce = true)
+        # an empty vector, or an empty group, reduces nothing, without a warning
+        e = @test_logs min_level = Logging.Warn fit_emb(ys, d2, 1;
+            reduce = Int[] => PCAReducer(pratio = 0.5))
+        @test e.encoder.reducer_delay isa DelayDynamics.NoStage &&
+              e.encoder.reducer_phase isa DelayDynamics.NoStage
+        @test fit_emb(ys, d2, 1; reduce = Pair[]).encoder.reducer_delay isa
               DelayDynamics.NoStage
         # pairs are sorted by row, so their order does not matter
-        b = fit_emb(ys, d2, 1; reduce_delay = [3 => PCAReducer(), 1 => PCAReducer()])
+        a = fit_emb(ys, d2, 1; reduce = [1 => PCAReducer(), 3 => PCAReducer()])
+        b = fit_emb(ys, d2, 1; reduce = [3 => PCAReducer(), 1 => PCAReducer()])
         @test b.encoder.reducer_delay.idxs_reduced_delay == [1, 3]
-        @test Matrix(a.z) ≈ Matrix(b.z)
-        # a nested pair left side is several groups sharing one reducer
-        c = fit_emb(ys, d2, 1; reduce_delay = nothing,
-            reduce_phase = [[1, 2], [3]] => PCAReducer())
-        @test c.encoder.reducer_phase.idxs_reduced_phase == [[1, 2], [3]]
+        @test Matrix(a.z) == Matrix(b.z)
+        # a one-row group is a row alone
+        c = fit_emb(ys, d2, 1; reduce = [3] => PCAReducer())
+        @test c.encoder.reducer_delay.idxs_reduced_delay == [3]
+        @test c.encoder.reducer_phase isa DelayDynamics.NoStage
     end
 
-    @testset "degenerate width-1 reducer guards" begin
-        # d=1 is one row: nothing to delay or reduce, and no warning.
-        emb = @test_logs min_level = Logging.Warn train(
-            Embedding(1; reduce_delay = PCAReducer(), reduce_phase = nothing),
-            StateSpaceSet(y2))
+    @testset "d = 1 has nothing to reduce" begin
+        emb = @test_logs min_level = Logging.Warn train(Embedding(1), StateSpaceSet(y2))
         @test emb.encoder.reducer_delay isa DelayDynamics.NoStage
         @test emb.encoder.d == ones(Int, n_vars2)
-
-        # `reduce_phase` isolating a single undelayed variable pools only 1 row — nothing to
-        # reduce.
-        emb2 = @test_logs (:warn, r"reduce_phase") train(
-            Embedding([1:2 => d2]; reduce_delay = nothing,
-                reduce_phase = [3] => PCAReducer(pratio = 0.5)),
-            StateSpaceSet(y2))
-        @test emb2.encoder.reducer_phase isa DelayDynamics.NoStage
+        # a group of undelayed rows still has one row each to reduce
+        g = fit_emb(StateSpaceSet(y2), 1, 1;
+            reduce = [4, 5] => PCAReducer(n_components = 1,
+                min_components = 1))
+        @test length(only(g.encoder.reducer_phase.pos_reduced_phase)) == 1
+        @test outdim(g.encoder) == 4
     end
 
     @testset "d/τ pair form is the same Encoder as the per-variable vector" begin
@@ -693,11 +646,11 @@ end
         c = quiet(() -> train(Embedding([1 => 3, 3 => 4]; τ = [1 => 2]), ys))
         @test c.encoder.τ == [2, 1, 1]
         same(c, quiet(() -> train(Embedding([3, 1, 4]; τ = [2, 7, 1]), ys)))
-        same(quiet(() -> train(Embedding([1 => 3, 3 => 3]; reduce_phase = pca), ys)),
-            quiet(() -> train(Embedding([3, 1, 3]; reduce_phase = pca), ys)))
-        same(quiet(() -> train(Embedding([1 => 3, 3 => 3]; reduce_delay = 3), ys)),
-            quiet(() -> train(Embedding([3, 1, 3]; reduce_delay = [3]), ys)))
-        @test_throws "d > 1" train(Embedding([3, 1, 3]; reduce_delay = 2), ys)
+        same(quiet(() -> train(Embedding([1 => 3, 3 => 3]; reduce = 1:3 => pca), ys)),
+            quiet(() -> train(Embedding([3, 1, 3]; reduce = 1:3 => pca), ys)))
+        same(quiet(() -> train(Embedding([1 => 3, 3 => 3]; reduce = 3 => pca), ys)),
+            quiet(() -> train(Embedding([3, 1, 3]; reduce = [3 => pca]), ys)))
+        @test_throws "d > 1" train(Embedding([3, 1, 3]; reduce = 2 => pca), ys)
 
         @test_throws ArgumentError Embedding(Int[])
         @test_throws ArgumentError Embedding([])
@@ -713,27 +666,13 @@ end
         @test DelayMap(c, prop) isa DelayMap
     end
 
-    @testset "explicit empty reduce_phase skips silently (no warning)" begin
-        # Unlike the 1-row degenerate case just above, an explicitly empty selection is
-        # a deliberate "reduce nothing" request — matches the existing `d=1`/
-        # `reduce_delay=[]` precedent of a quiet skip, not a `@warn`.
-        emb = @test_logs min_level = Logging.Warn train(
-            Embedding(d2; reduce_delay = nothing,
-                reduce_phase = Int[] => PCAReducer(pratio = 0.5)),
-            StateSpaceSet(y2))
-        @test emb.encoder.reducer_phase isa DelayDynamics.NoStage
-    end
-
     @testset "predict_step! zero-copy path is (near-)allocation-free" begin
         # Regression guard for a type-instability bug found in review: deriving the
         # phase-reducer output width from `size(predict(...), 1)` (an `Any`-typed
         # return) instead of the cached `PhaseReducer.outdim::Int` field poisoned every
-        # downstream view/range with dynamic dispatch, even on the default "reduce
-        # everything" config that should be a plain contiguous view + one predict call.
-        # The measured cost before the fix was ~816 B/call; only the `predict` call's
-        # own unavoidable output allocation should remain now (well under half that).
-        emb = fit_emb(StateSpaceSet(y2), d2, 1;
-            reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.5))
+        # downstream view/range with dynamic dispatch. The measured cost before the fix
+        # was ~816 B/call; only the `predict` call's own output allocation should remain.
+        emb = fit_emb(StateSpaceSet(y2), d2, 1; reduce = 1:5 => PCAReducer(pratio = 0.5))
         enc = emb.encoder
         @test length(only(enc.reducer_phase.pos_reduced_phase)) == 1
         Y2mat = Matrix(y2')
@@ -747,17 +686,16 @@ end
     end
 end
 
-@testset "multi-group reduce_phase" begin
+@testset "reduce: several groups" begin
     Random.seed!(23)
     n_vars5, N5 = 6, 150
     y5 = randn(N5, n_vars5)
     d5 = 3
 
-    @testset "motivating 6-var/3-group case" begin
-        # vars (1,2) pooled with one reducer, (3,4) pooled with a separate (lower-pratio)
-        # reducer, vars 5/6 passthrough untouched — the user's motivating use case.
-        emb = fit_emb(StateSpaceSet(y5), d5, 1; reduce_delay = nothing,
-            reduce_phase = [
+    @testset "6 variables, 2 groups, 2 passed through" begin
+        # vars (1,2) as one group, (3,4) as another with a lower pratio, vars 5/6 as they are
+        emb = fit_emb(StateSpaceSet(y5), d5, 1;
+            reduce = [
                 [1, 2] => PCAReducer(pratio = 0.9), [3, 4] => PCAReducer(pratio = 0.3)])
         pr = emb.encoder.reducer_phase
         @test length(pr.pos_reduced_phase) == 2
@@ -765,6 +703,7 @@ end
         @test sum(length, pr.pos_passthrough; init = 0) == 2 * d5
         @test outdim(emb.encoder) == pr.outdims[1] + pr.outdims[2] + 2 * d5
         @test pr.outdims[1] != pr.outdims[2]            # per-group pratio actually took effect
+        @test pr.reducers[1] !== pr.reducers[2]          # independently fit
 
         Z = predict(emb.encoder, StateSpaceSet(y5))
         @test maximum(abs.(Matrix(Z) .- Matrix(emb.z))) < 1.0e-8
@@ -778,101 +717,59 @@ end
         @test z ≈ Vector(Z[end]) atol = 1.0e-8
     end
 
-    @testset "broadcast-scalar reduce_phase" begin
-        emb = fit_emb(StateSpaceSet(y5), d5, 1; reduce_delay = nothing,
-            reduce_phase = [[1, 2], [3, 4]] => PCAReducer(pratio = 0.9))
+    @testset "a pair and a one-pair vector are the same" begin
+        emb1 = fit_emb(StateSpaceSet(y5), d5, 1; reduce = [1, 3] =>
+            PCAReducer(pratio = 0.9))
+        emb2 = fit_emb(StateSpaceSet(y5), d5, 1; reduce = [[1, 3] =>
+            PCAReducer(pratio = 0.9)])
+        @test Matrix(emb1.z) == Matrix(emb2.z)
+    end
+
+    @testset "flat rows are one group" begin
+        emb = fit_emb(StateSpaceSet(y5), d5, 1; reduce = [5, 6] => PCAReducer(pratio = 0.9))
+        @test length(emb.encoder.reducer_phase.reducers) == 1
+        @test emb.encoder.reducer_phase.idxs_reduced_phase == [[5, 6]]
+    end
+
+    @testset "every variable claimed" begin
+        emb = fit_emb(StateSpaceSet(y5), d5, 1;
+            reduce = [1:2 => PCAReducer(pratio = 0.9), 3:4 => PCAReducer(pratio = 0.9),
+                5 => PCAReducer(), 6 => PCAReducer()])
         pr = emb.encoder.reducer_phase
         @test length(pr.reducers) == 2
-        @test pr.reducers[1] !== pr.reducers[2]   # independently fit, not shared/aliased
-    end
-
-    @testset "single-group ≡ one-element-groups-list equivalence" begin
-        emb1 = fit_emb(StateSpaceSet(y5), d5, 1; reduce_delay = nothing,
-            reduce_phase = [1, 3] =>
-                PCAReducer(pratio = 0.9))
-        emb2 = fit_emb(StateSpaceSet(y5), d5, 1; reduce_delay = nothing,
-            reduce_phase = [[1, 3]] =>
-                PCAReducer(pratio = 0.9))
-        @test Matrix(emb1.z) ≈ Matrix(emb2.z)
-    end
-
-    @testset "flat vector is one group, not per-element singleton groups" begin
-        # reduce_phase=[5,6] must pool 5 and 6 together (one group), not treat them as two
-        # independent singleton groups — the documented flat-vs-nested ambiguity.
-        emb = fit_emb(StateSpaceSet(y5), d5, 1; reduce_delay = nothing,
-            reduce_phase = [5, 6] =>
-                PCAReducer(pratio = 0.9))
-        @test length(emb.encoder.reducer_phase.reducers) == 1
-    end
-
-    @testset "mixed range/scalar shorthand" begin
-        # reduce_phase=[1:2, 3:4, 5, 6] must normalize to 4 groups: [1,2], [3,4], [5], [6].
-        emb = fit_emb(StateSpaceSet(y5), d5, 1; reduce_delay = nothing,
-            reduce_phase = [1:2, 3:4, 5, 6] => PCAReducer(pratio = 0.9))
-        pr = emb.encoder.reducer_phase
-        @test length(pr.reducers) == 4
-        @test isempty(pr.pos_passthrough)   # every variable claimed by some group
-    end
-
-    @testset "overlap validation" begin
-        @test_throws ArgumentError fit_emb(
-            StateSpaceSet(y5), d5, 1; reduce_delay = nothing,
-            reduce_phase = [[1, 2], [2, 3]] =>
-                PCAReducer())
+        @test emb.encoder.reducer_delay.idxs_reduced_delay == [5, 6]
     end
 
     @testset "out-of-range group validation" begin
-        @test_throws ArgumentError fit_emb(
-            StateSpaceSet(y5), d5, 1; reduce_delay = nothing,
-            reduce_phase = [[1, 2], [100]] =>
-                PCAReducer())
-    end
-
-    @testset "per-group reducers" begin
-        emb = fit_emb(StateSpaceSet(y5), d5, 1; reduce_delay = nothing,
-            reduce_phase = [[1, 2] => PCAReducer(pratio = 0.9), [3, 4]])
-        @test emb.encoder.reducer_phase.idxs_reduced_phase == [[1, 2], [3, 4]]
-    end
-
-    @testset "degenerate group folds into passthrough" begin
-        # var 6 isn't delay-embedded (d = 1), so it's a single raw row — group 3 = {6}
-        # pools only 1 row, folds into pos_passthrough with a @warn; groups 1,2 (still fully
-        # delay-embedded and pooled) must fit normally, not cascade-fail.
-        emb = @test_logs (:warn, r"reduce_phase group") match_mode=:any fit_emb(
-            StateSpaceSet(y5), [1:5 => d5], 1; reduce_delay = nothing,
-            reduce_phase = [[1, 2], [3, 4], [6]] => PCAReducer(pratio = 0.9))
-        pr = emb.encoder.reducer_phase
-        @test length(pr.pos_reduced_phase) == 2                  # group 3 dropped, only 2 survive
-        @test length(pr.pos_passthrough) == 1                 # vars 5 (d5 rows) + 6 (1 row) adjacent
-        @test sum(length, pr.pos_passthrough; init = 0) == d5 + 1   # var 5 passthrough + var 6 folded
+        @test_throws ArgumentError fit_emb(StateSpaceSet(y5), d5, 1;
+            reduce = [[1, 2] => PCAReducer(), [99, 100] => PCAReducer()])
     end
 end
 
-@testset "default flip: reduce_delay=PCAReducer(), reduce_phase=nothing" begin
-    @testset "no reducer kwargs given: new defaults are actually active" begin
-        Random.seed!(29)
-        N6 = 200
-        t6 = range(0, 8π, length = N6)
-        y_smooth = reshape(collect(sin.(t6) .+ 0.05 .* randn(N6)), :, 1)
+@testset "default: PCAReducer() for every delayed row alone" begin
+    Random.seed!(29)
+    N6 = 200
+    t6 = range(0, 8π, length = N6)
+    y_smooth = reshape(collect(sin.(t6) .+ 0.05 .* randn(N6)), :, 1)
 
-        emb = @test_logs (:warn, r"min_components") match_mode=:any fit_emb(
-            StateSpaceSet(y_smooth), 3, 1)
-        @test emb.encoder.reducer_delay isa DelayDynamics.DelayReducer
-        @test emb.encoder.reducer_phase isa DelayDynamics.NoStage
-    end
+    emb = @test_logs (:warn, r"min_components") match_mode=:any fit_emb(
+        StateSpaceSet(y_smooth), 3, 1)
+    @test emb.encoder.reducer_delay isa DelayDynamics.DelayReducer
+    @test emb.encoder.reducer_phase isa DelayDynamics.NoStage
+    @test Embedding(3).reduce == PCAReducer()
 end
 
 @testset "DelayMap accepts a plain Vector y" begin
     Random.seed!(7)
     yv = randn(60)
     dyn = fit_map(yv, 3, 1;
-        embedding = (; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.5)),
+        embedding = (; reduce = PCAReducer(pratio = 0.5)),
         propagator = (; noise = iml(iterations = 2)))
     @test dyn isa DelayMap
     @test DelayDynamics.indim(dyn.embedding.encoder) == 1
 end
 
-@testset "multi reduce_delay" begin
+@testset "rows alone, one reducer each" begin
     Random.seed!(37)
     n_vars6, N6 = 5, 150
     y6 = randn(N6, n_vars6)
@@ -880,10 +777,9 @@ end
 
     @testset "different specs per variable" begin
         emb = fit_emb(StateSpaceSet(y6), d6, 1;
-            reduce_delay = [
+            reduce = [
                 1 => PCAReducer(pratio = 0.95), 2 => PCAReducer(pratio = 0.3),
-                3 => PCAReducer(pratio = 0.95)],
-            reduce_phase = nothing)
+                3 => PCAReducer(pratio = 0.95)])
         dr = emb.encoder.reducer_delay
         @test dr isa DelayDynamics.DelayReducer
         @test length(dr.reducers) == 3
@@ -902,22 +798,13 @@ end
         @test z ≈ Vector(Z[end]) atol = 1.0e-8
     end
 
-    @testset "broadcast-scalar equivalence" begin
-        emb = fit_emb(StateSpaceSet(y6), d6, 1;
-            reduce_delay = [1, 2, 3] => PCAReducer(pratio = 0.9), reduce_phase = nothing)
-        dr = emb.encoder.reducer_delay
-        @test length(dr.reducers) == 3
-        @test dr.reducers[1] !== dr.reducers[2]    # independently fit, not shared/aliased
-    end
-
     @testset "heterogeneous reducer types per variable" begin
         # Delayed variables with different reducer types: `DelayReducer{T,R}`'s `R` is a
         # small `Union`, and each variable keeps its own fitted reducer.
         emb = fit_emb(StateSpaceSet(y6), d6, 1;
-            reduce_delay = [
+            reduce = [
                 1 => UMAPReducer(n_components = 2, n_neighbors = 8),
-                2 => PCAReducer(pratio = 0.9)],
-            reduce_phase = nothing)
+                2 => PCAReducer(pratio = 0.9)])
         dr = emb.encoder.reducer_delay
         @test dr.reducers[1] isa NadarayaWatsonModel
         @test dr.reducers[2] isa DelayDynamics.PCA
@@ -925,15 +812,15 @@ end
         @test all(isfinite, Matrix(Z))
     end
 
-    @testset "per-variable degeneracy: only the degenerate variable drops" begin
+    @testset "per-variable degeneracy: only the undelayed variable is skipped" begin
         # Per-variable d = [1,d6,d6,d6,d6]: variable 1's window is 1 row, so the default
-        # reduce_delay skips it; naming it explicitly throws.
-        emb = fit_emb(StateSpaceSet(y6), [1, d6, d6, d6, d6], 1; reduce_phase = nothing)
+        # skips it; naming it alone throws.
+        emb = fit_emb(StateSpaceSet(y6), [1, d6, d6, d6, d6], 1)
         dr = emb.encoder.reducer_delay
         @test dr isa DelayDynamics.DelayReducer
         @test dr.idxs_reduced_delay == [2, 3, 4, 5]
         @test_throws ArgumentError fit_emb(StateSpaceSet(y6), [1, d6, d6, d6, d6], 1;
-            reduce_delay = [1, 2, 3] => PCAReducer(pratio = 0.9), reduce_phase = nothing)
+            reduce = [i => PCAReducer(pratio = 0.9) for i in 1:3])
     end
 end
 
@@ -978,7 +865,7 @@ end
         d7 = [5, 3, 4, 1]
         τ7 = [1, 2, 1, 1]
         emb = fit_emb(
-            StateSpaceSet(y7), d7, τ7; reduce_delay = nothing, reduce_phase = nothing)
+            StateSpaceSet(y7), d7, τ7; reduce = nothing)
         enc = emb.encoder
         @test enc.d == d7
         @test enc.τ == τ7
@@ -998,14 +885,14 @@ end
 
     @testset "length mismatch / non-positive entries" begin
         @test_throws DimensionMismatch fit_emb(StateSpaceSet(y7), [3, 3], 1;
-            reduce_delay = nothing, reduce_phase = nothing)
+            reduce = nothing)
         @test_throws ArgumentError fit_emb(StateSpaceSet(y7), [3, 0, 3, 1], 1;
-            reduce_delay = nothing, reduce_phase = nothing)
+            reduce = nothing)
     end
 
     @testset "d=1 + τ>1: no truncation" begin
         emb = fit_emb(
-            StateSpaceSet(y7), 1, 5; reduce_delay = nothing, reduce_phase = nothing)
+            StateSpaceSet(y7), 1, 5; reduce = nothing)
         @test length(emb.z) == N7
     end
 end

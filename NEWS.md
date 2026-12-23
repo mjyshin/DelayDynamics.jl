@@ -35,16 +35,31 @@
   with the exact linear map. Forecasts of such models change, as the decoder adds no noise. `save_predictive = true` throws for
   them, since the decoder then has no uncertainty of its own.
 
-### No standardization between the two reducers
+### One `reduce` keyword
 
-- `reduce_phase` now reads the output of `reduce_delay` unscaled. Before, each reduced
-  coordinate was first given unit variance, which gave the weak PCA components of a delay
-  window the same weight as the strong ones. This also ran for `reduce_delay = nothing` when
-  the data had a `Seasonal` row. Models with both reducers, or with `reduce_phase` and a
-  `Seasonal` row, change; all others are the same. With both reducers, a row with more delays
-  now weighs more in the pooled group, the units of UMAP and PaCMAP outputs set their weight
-  there, and a `NadarayaWatson` `bandwidth` given to `reduce_phase` is a distance in those
-  units. `Encoder` has no `std_delay` field any more.
+- `Embedding(d; reduce)` replaces `reduce_delay` and `reduce_phase`. A bare reducer reduces
+  each delayed row alone, as `reduce_delay` did, and is the default (`PCAReducer()`). A pair
+  `i => r` reduces row `i` alone. A pair `rows => r` with two or more rows reduces the
+  stacked delay windows of those rows as one group, as a `reduce_phase` group did. A vector
+  of pairs mixes both: `reduce = [1:2 => UMAPReducer(), 3 => PCAReducer()]`. A row is in one
+  pair at most.
+- Translate `reduce_delay = r` to `reduce = r`. Translate `reduce_delay = nothing,
+  reduce_phase = r` to `reduce = rows => r`, with the data rows written out (a bare
+  `reduce_phase` reducer took every row but the clock). `reduce_delay = nothing` alone is
+  `reduce = nothing`.
+- A reduction in two steps (a row alone, then the same row in a group) is removed: a row is
+  reduced once. In our tests on Lorenz systems and flu data, the second step did not improve
+  forecasts.
+- Bare rows without a reducer (`reduce_delay = [1, 3]`, `reduce_phase = [1, 2]`) are
+  removed: write the reducer. Nested groups with one reducer (`[[1, 2], [3]] => r`) are
+  removed: write one pair for each group. A one-row group is now that row alone, not a
+  warning; on a row with `d = 1` it is now an error.
+- A group reads the standardized delay windows directly. Before, with a `Seasonal` row and
+  no per-row reducer, each window coordinate was first given unit variance; such models
+  change. `Encoder` has no `std_delay` field any more.
+- For other settings that reduce in one step, the fitted encoder is bit-identical to the
+  old one.
+- The `Embedding` field `reduce` replaces `reduce_delay` and `reduce_phase`.
 
 ### A consensus of two embeddings is symmetric
 
@@ -62,7 +77,7 @@
 
 ### Describe, then train
 
-- `Embedding(d; τ, transform, bound, reduce_delay, reduce_phase)`,
+- `Embedding(d; τ, transform, bound, reduce)`,
   `Propagator(; space, mode, aggregator, dt, …)` and `Decoder(; predict, correlate, …)`
   are descriptions: they hold settings and no data. `train` fits them:
   `train(emb, y)`, `train(prop, emb, y)` (or `train(prop, emb)` for a phase propagator

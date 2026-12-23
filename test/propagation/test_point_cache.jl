@@ -42,7 +42,7 @@ const DD = DelayDynamics
         t = range(0, 6π, length = 120)
         y = StateSpaceSet(hcat(sin.(t), cos.(t), sin.(2t)) .+ 0.05 .* randn(rng, 120, 3))
         gp = (; noise = hom(iterations = 5))
-        kw = (; embedding = (; reduce_phase = PCAReducer(pratio = 0.99)))
+        kw = (; embedding = (; reduce = 1:3 => PCAReducer(pratio = 0.99)))
         dyn_data = fit_map(y, 3, 1; kw...,                                             # Joint propagator
             propagator = (; dt = [1, 2], correlate = ResidualCopula(), gp...))
         dyn_phase = fit_map(y, 3, 1; space = PhaseSpace(), kw...,

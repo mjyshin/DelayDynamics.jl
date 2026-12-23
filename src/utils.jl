@@ -3,7 +3,7 @@
 """
     _parse_idxs(rows, base, name, base_name) -> Vector{Int}
 
-Normalize a row selector (`predict`, `reduce_delay`, `reduce_phase`): `nothing`
+Normalize a row selector (`predict`, `reduce`): `nothing`
 means every row of `base`; otherwise sort and dedupe, and require a subset of `base`.
 """
 function _parse_idxs(rows, base::AbstractVector{Int}, name::AbstractString,

@@ -249,7 +249,7 @@ function _passthrough_rows(pr::PhaseReducer, span::UnitRange{Int})
         end
         row += length(r)
     end
-    throw(ArgumentError("a reduce_phase group pools Seasonal clock features"))
+    throw(ArgumentError("a `reduce` group pools Seasonal clock features"))
 end
 
 function _clock_phase_coords(enc::Encoder)

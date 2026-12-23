@@ -190,7 +190,7 @@ end
     # A random walk: the one-step sd of `y` is 1. Independent draws of the three phase
     # coordinates of the window narrow it by sqrt(Σ vₖ⁴), vₖ the newest lag's PCA loadings.
     y = StateSpaceSet(cumsum(randn(Xoshiro(4), 300)))
-    emb = Embedding(3; reduce_delay = PCAReducer(n_components = 3))
+    emb = Embedding(3; reduce = PCAReducer(n_components = 3))
     noise = hom()
     function width(; kw...)
         rule = train(

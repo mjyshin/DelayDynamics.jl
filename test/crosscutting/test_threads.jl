@@ -13,9 +13,9 @@ include("../helpers.jl")
     t = range(0, 4π, length = 100)
     y = StateSpaceSet(hcat(sin.(t), cos.(t)) .+ 0.05 .* randn(Xoshiro(1), 100, 2))
     gp = (; noise = hom(iterations = 5))
-    dyn = fit_map(y, 3, 1; embedding = (; reduce_phase = PCAReducer(pratio = 0.99)),
+    dyn = fit_map(y, 3, 1; embedding = (; reduce = 1:2 => PCAReducer(pratio = 0.99)),
         propagator = (; dt = 1, correlate = ResidualCopula(), gp...))
-    dyn_p = fit_map(y, 3, 1; embedding = (; reduce_phase = PCAReducer(pratio = 0.99)),
+    dyn_p = fit_map(y, 3, 1; embedding = (; reduce = 1:2 => PCAReducer(pratio = 0.99)),
         space = PhaseSpace(), propagator = (; dt = 1, gp...),
         decoder = (; gp...))
     same = map((dyn, dyn_p)) do d

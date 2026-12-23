@@ -30,7 +30,7 @@ include("../helpers.jl")
                                                          0.05f0 .* randn(Float32, N))
         y_sss = StateSpaceSet(Float32.(y))
 
-        emb = fit_emb(y_sss, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
+        emb = fit_emb(y_sss, 3; reduce = 1:2 => PCAReducer(pratio = 0.99))
         @test eltype(eltype(emb.z)) == Float32
 
         # One pass covers every noise and corr value once: eltype leaks are per axis
@@ -40,8 +40,8 @@ include("../helpers.jl")
         corrs = (nothing, ResidualCopula(), ResidualPCA())
         # `x -> asinh(x)` has no closed-form inverse known to InverseFunctions, so this
         # also covers the numerical inverse in Float32.
-        emb_t = fit_emb(y_sss, 3; transform = x -> asinh(x), reduce_delay = nothing,
-            reduce_phase = PCAReducer(pratio = 0.99))
+        emb_t = fit_emb(y_sss, 3; transform = x -> asinh(x),
+            reduce = 1:2 => PCAReducer(pratio = 0.99))
         for (noise, corr) in zip(noises, corrs)
             propagator = fit_prop(
                 emb_t, y_sss; mode = JointMode(), extend_phase = true,
@@ -60,7 +60,7 @@ include("../helpers.jl")
         y = hcat(sin.(t) .+ 0.05f0 .* randn(Float32, N), cos.(t) .+
                                                          0.05f0 .* randn(Float32, N))
         y_sss = StateSpaceSet(Float32.(y))
-        emb = fit_emb(y_sss, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
+        emb = fit_emb(y_sss, 3; reduce = 1:2 => PCAReducer(pratio = 0.99))
 
         dec = fit_dec(emb.z, y_sss; predict = 1:2, noise = iml(iterations = 5))
         zq = emb.z[1]

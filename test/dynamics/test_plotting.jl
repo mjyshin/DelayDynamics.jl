@@ -72,8 +72,7 @@ ribbons(rd) = [r for r in rd if haskey(r.plotattributes, :ribbon)]
 
     @testset "Embedding" begin
         y = StateSpaceSet(randn(40, 2))
-        emb = fit_emb(y, 3, 1; reduce_delay = nothing,
-            reduce_phase = PCAReducer(n_components = 3))
+        emb = fit_emb(y, 3, 1; reduce = 1:2 => PCAReducer(n_components = 3))
         n = length(emb.z)
 
         rd = recipe(emb; idxs = 2, t0 = 10)

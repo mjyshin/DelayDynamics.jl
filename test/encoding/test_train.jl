@@ -9,10 +9,10 @@ include("../helpers.jl")
     Y = Matrix(y)
 
     @testset "a description holds settings only" begin
-        e = Embedding(3; τ = 2, reduce_phase = PCAReducer())
+        e = Embedding(3; τ = 2, reduce = PCAReducer(n_components = 2))
         @test e isa Embedding{Nothing}
         @test e.d == 3 && e.τ == 2
-        @test e.reduce_phase == PCAReducer()
+        @test e.reduce == PCAReducer(n_components = 2)
         @test e.encoder === nothing && e.z === nothing
         @test Embedding([3, 1]).d == [3, 1]
         @test Embedding(2 => 3).d == (2 => 3)
@@ -35,11 +35,11 @@ include("../helpers.jl")
     end
 
     @testset "train fits from the description and changes nothing" begin
-        e = Embedding(3; reduce_phase = PCAReducer())
+        e = Embedding(3; reduce = PCAReducer(n_components = 2))
         t = train(e, y)
         @test t isa Embedding{Float64}
         @test e.encoder === nothing    # unchanged
-        @test (t.d, t.τ, t.reduce_phase) == (e.d, e.τ, e.reduce_phase)
+        @test (t.d, t.τ, t.reduce) == (e.d, e.τ, e.reduce)
         @test length(t) == length(y) - 2
         @test Matrix(predict(t, y)) ≈ Matrix(t.z)
         # Training a trained embedding fits again from its settings
@@ -63,7 +63,7 @@ include("../helpers.jl")
         @test_throws "needs a trained Embedding" train(Propagator(; space = PhaseSpace()), e)
         @test_throws "needs a trained Embedding" train(Propagator(), e, y)
         @test_throws "needs a trained Embedding" train(Decoder(), e, y)
-        t = train(Embedding(3; reduce_phase = PCAReducer()), y)
+        t = train(Embedding(3; reduce = PCAReducer(n_components = 2)), y)
         p = train(Propagator(; space = PhaseSpace(), noise = iml(iterations = 5)), t)
         d = train(Decoder(; noise = iml(iterations = 5)), t, y)
         @test_throws "descriptions only or trained parts only" DelayMap(e, p, d)
@@ -72,7 +72,7 @@ include("../helpers.jl")
     end
 
     @testset "parts check the length of y" begin
-        t = train(Embedding(3; reduce_phase = PCAReducer()), y)
+        t = train(Embedding(3; reduce = PCAReducer(n_components = 2)), y)
         n = length(t)
         dec = Decoder(; noise = iml(iterations = 5))
         # The training data and its aligned tail both work
@@ -91,7 +91,7 @@ end
 @testset "Propagator and Decoder descriptions and train" begin
     y = StateSpaceSet(randn(Xoshiro(1), 120, 2))
     Y = Matrix(y)
-    t = train(Embedding(3; reduce_phase = PCAReducer()), y)
+    t = train(Embedding(3; reduce = PCAReducer(n_components = 2)), y)
     gp = (; noise = iml(iterations = 5))
 
     @testset "a description holds settings only" begin
@@ -177,14 +177,14 @@ end
     end
 
     @testset "trained parts must share one element type" begin
-        t32 = train(Embedding(3; reduce_phase = PCAReducer()),
+        t32 = train(Embedding(3; reduce = PCAReducer(n_components = 2)),
             StateSpaceSet(Float32.(Y)))
         p64 = train(Propagator(; extend_phase = false, gp...), t, y)
         @test_throws "must share one element type, got Float32, Float64" DelayMap(t32, p64)
     end
 
     @testset "DelayMap descriptions and train" begin
-        e = Embedding(3; reduce_phase = PCAReducer())
+        e = Embedding(3; reduce = PCAReducer(n_components = 2))
         r = DelayMap(e, Propagator(; mode = ValueMode(), extend_phase = false, gp...))
         @test eltype(r) === Nothing && r.decoder === nothing
         @test_throws "DynamicalSystem needs a trained DelayMap: use train(rule, y) first" DynamicalSystem(r, y)

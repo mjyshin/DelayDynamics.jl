@@ -12,7 +12,7 @@ include("../helpers.jl")
     y = randn(N, n_vars)   # N×M: samples × features
 
     emb = fit_emb(StateSpaceSet(y), 2, 1;
-        reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
+        reduce = 1:2 => PCAReducer(pratio = 0.99))
     z = emb.z                                          # StateSpaceSet (n × P)
     n = length(emb.z)
     Yt = StateSpaceSet(y[(end - n + 1):end, :])        # aligned N×M slice → SSS
@@ -108,17 +108,15 @@ end
     newest(y, emb) = Matrix(y)[(end - length(emb.z) + 1):end, :]
 
     @testset "it returns the newest value: $name" for (name, emb) in [
-        "no reduction" => Embedding(4; reduce_delay = nothing),
-        "lags and unequal d" => Embedding([4, 2]; τ = [2, 3], reduce_delay = nothing),
+        "no reduction" => Embedding(4; reduce = nothing),
+        "lags and unequal d" => Embedding([4, 2]; τ = [2, 3], reduce = nothing),
         "no delay" => Embedding(1),
         "all components, per row" =>
-            Embedding(4; reduce_delay = PCAReducer(n_components = 4)),
+            Embedding(4; reduce = PCAReducer(n_components = 4)),
         "all components, pooled" => Embedding(
-            3; reduce_delay = nothing, reduce_phase = PCAReducer(n_components = 6)),
-        "both reducers" => Embedding(3; reduce_delay = PCAReducer(n_components = 3),
-            reduce_phase = PCAReducer(n_components = 6)),
+            3; reduce = 1:2 => PCAReducer(n_components = 6)),
         "one row passes through" => Embedding(
-            3; reduce_delay = 1 => PCAReducer(n_components = 3))]
+            3; reduce = 1 => PCAReducer(n_components = 3))]
         for T in (Float64, Float32)
             yT = StateSpaceSet(T.(Y))
             e = train(emb, yT)
@@ -135,12 +133,11 @@ end
         end
     end
 
-    @testset "near-collinear lags, both reducers" begin
+    @testset "near-collinear lags, one group" begin
         tt = range(0, 12; length = 300)
         smooth = hcat(sin.(tt), cos.(0.7 .* tt))
         noise = randn(Xoshiro(8), 300, 2)
-        spec = Embedding(6; reduce_delay = PCAReducer(n_components = 6),
-            reduce_phase = PCAReducer(n_components = 12))
+        spec = Embedding(6; reduce = 1:2 => PCAReducer(n_components = 12))
         for (T, σ, rtol) in ((Float64, 1e-3, 1e-7), (Float32, 1e-2, 1e-2))
             ys = StateSpaceSet(T.(smooth .+ σ .* noise))
             e = train(spec, ys)
@@ -152,23 +149,23 @@ end
             @test maximum(sum(abs2, A; dims = 2)) < 4
         end
         # Below Float32's rank the PCA drops a component, so the decoder is a GP
-        ys = StateSpaceSet(Float32.(smooth .+ 1e-3 .* noise))
+        ys = StateSpaceSet(Float32.(smooth .+ 1e-4 .* noise))
         e = train(spec, ys)
         @test outdim(e.encoder) < 12
         @test !exact(train(Decoder(; gp...), e, ys))
     end
 
     @testset "a GP where the newest value is lost" begin
-        for emb in (Embedding(4; reduce_delay = PCAReducer(n_components = 3)),
+        for emb in (Embedding(4; reduce = PCAReducer(n_components = 3)),
         # row 1 is kept, row 2 is not
-            Embedding(4; reduce_delay = 2 => PCAReducer(n_components = 2)),
-            Embedding(3; reduce_delay = nothing, reduce_phase = PCAReducer(n_components = 5)),
-            Embedding(4; reduce_delay = DiffusionMapReducer(n_components = 4)))
+            Embedding(4; reduce = 2 => PCAReducer(n_components = 2)),
+            Embedding(3; reduce = 1:2 => PCAReducer(n_components = 5)),
+            Embedding(4; reduce = DiffusionMapReducer(n_components = 4)))
             e = train(emb, y)
             @test !exact(train(Decoder(; gp...), e, y))
         end
         # Only the decoded rows count
-        e = train(Embedding(4; reduce_delay = 2 => PCAReducer(n_components = 2)), y)
+        e = train(Embedding(4; reduce = 2 => PCAReducer(n_components = 2)), y)
         dec = train(Decoder(; predict = 1), e, y)
         @test exact(dec) && idxs_predicted(dec) == [1]
         @test Matrix(mean(dec(e.z))) ≈ newest(y, e)[:, 1:1]
@@ -178,7 +175,7 @@ end
     @testset "transform and Seasonal clock" begin
         yc = StateSpaceSet(hcat(exp.(Y[:, 1] ./ 10), 1:n))
         for rd in (nothing, PCAReducer(n_components = 3))
-            e = train(Embedding(3; transform = [1 => log, 2 => Seasonal(20)], reduce_delay = rd), yc)
+            e = train(Embedding(3; transform = [1 => log, 2 => Seasonal(20)], reduce = rd), yc)
             dec = train(Decoder(), e, yc)
             @test exact(dec) && idxs_predicted(dec) == [1]
             u = DelayDynamics._forward(e.encoder.transform, permutedims(Matrix(yc)))[1, :]
@@ -186,11 +183,11 @@ end
         end
     end
 
-    @testset "clock with reduce_phase" begin
+    @testset "clock with a reduce group" begin
         yc = StateSpaceSet(hcat(Y[:, 1], 1:n, Y[:, 2]))    # the clock between the data rows
         e = train(
-            Embedding(3; transform = 2 => Seasonal(20), reduce_delay = nothing,
-                reduce_phase = PCAReducer(n_components = 6)), yc)
+            Embedding(3; transform = 2 => Seasonal(20),
+                reduce = [1, 3] => PCAReducer(n_components = 6)), yc)
         dec = train(Decoder(), e, yc)
         @test exact(dec) && idxs_predicted(dec) == [1, 3]
         @test all(iszero, dec.predictor.A[:, DelayDynamics._clock_phase_coords(e.encoder)])
@@ -198,7 +195,7 @@ end
     end
 
     @testset "settings" begin
-        e = train(Embedding(3; reduce_delay = nothing), y)
+        e = train(Embedding(3; reduce = nothing), y)
         for dec in (Decoder(; gp...), Decoder(; correlate = ResidualCopula()))
             t = @test_logs (:info, r"its `noise` and `correlate` are not used") train(dec, e, y)
             @test exact(t) && t.noise === dec.noise && t.correlate == dec.correlate
@@ -210,7 +207,7 @@ end
 
     @testset "in a DelayMap" begin
         p = Propagator(; space = PhaseSpace(), gp...)
-        rule = DelayMap(Embedding(3; reduce_delay = nothing), p)
+        rule = DelayMap(Embedding(3; reduce = nothing), p)
         @test rule.decoder isa Decoder{Nothing}
         t = train(rule, y)
         @test exact(t.decoder)

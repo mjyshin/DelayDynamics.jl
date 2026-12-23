@@ -76,14 +76,14 @@ const DD = DelayDynamics
         # Seasonal without any delay reducer
         e2 = fit_emb(y, 1; transform = 2 => sea)
         @test outdim(e2.encoder) == 3
-        e3 = fit_emb(y, 3; transform = 2 => sea, reduce_delay = nothing)
+        e3 = fit_emb(y, 3; transform = 2 => sea, reduce = nothing)
         @test outdim(e3.encoder) == 5
         @test predict(e3, y) == e3.z
 
-        # Mixed with a function transform, pooled by reduce_phase
+        # Mixed with a function transform
         yp = StateSpaceSet(hcat(exp.(x), t))
         e4 = fit_emb(yp, 2; transform = [1 => log, 2 => sea],
-            reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
+            reduce = 1 => PCAReducer(pratio = 0.99))
         @test e4.encoder.transform.idxs_transformed == [1]
         @test predict(e4, yp) ≈ e4.z
 
@@ -94,21 +94,21 @@ const DD = DelayDynamics
 
         @test_throws "take no delay" fit_emb(y, [3, 2]; transform = 2 => sea)
         @test_throws "take no delay" fit_emb(y, 2 => 3; transform = 2 => sea)
-        @test_throws "no delay reducer" fit_emb(y, 3; transform = 2 => sea,
-            reduce_delay = [1, 2])
+        @test_throws "take no reducer" fit_emb(y, 3; transform = 2 => sea,
+            reduce = [1 => PCAReducer(), 2 => PCAReducer()])
         @test_throws "one clock row" fit_emb(y, 3; transform = sea)
         @test_throws "nothing is left" fit_emb(t, 1; transform = 1 => sea)
         @test_throws "names row 2 twice" fit_emb(y, 3; transform = [2 => sea, 2 => sea])
         @test_throws "names row 2 twice" fit_emb(y, 3; transform = [2 => log, 2 => sea])
         @test_throws "names row 2 twice" fit_emb(y, 3; transform = [1:2 => log, 2 => sea])
 
-        # reduce_phase: one reducer for every row skips the clock; a named group throws
+        # A group of the data rows leaves the clock as it is; a group with the clock throws
         y3 = StateSpaceSet(hcat(x, x .^ 2, t))
-        e6 = fit_emb(y3, 3; transform = 3 => sea, reduce_phase = PCAReducer())
+        e6 = fit_emb(y3, 3; transform = 3 => sea, reduce = 1:2 => PCAReducer())
         @test DD._clock_phase_rows(e6.encoder) == [(3, outdim(e6.encoder) .+ (-1:0))]
         @test predict(e6, y3) == e6.z
-        @test_throws "cannot be pooled" fit_emb(y3, 3; transform = 3 => sea,
-            reduce_phase = [1, 3])
+        @test_throws "cannot be in a group" fit_emb(y3, 3; transform = 3 => sea,
+            reduce = [1, 3] => PCAReducer())
 
         # Only `Embedding` takes Seasonal
     end

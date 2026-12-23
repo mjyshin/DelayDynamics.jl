@@ -31,7 +31,7 @@ include("../helpers.jl")
     t = range(0, 4π, length = 100)
     y = StateSpaceSet(hcat(sin.(t), cos.(t)) .+ 0.05 .* randn(Xoshiro(1), 100, 2))
     gp = (; noise = hom(iterations = 5))
-    dyn = fit_map(y, 3, 1; embedding = (; reduce_phase = PCAReducer(pratio = 0.99)),
+    dyn = fit_map(y, 3, 1; embedding = (; reduce = 1:2 => PCAReducer(pratio = 0.99)),
         propagator = (; dt = 1, gp...))
     sobol(seed) = SobolSample(R = OwenScramble(base = 2, pad = 32, rng = Xoshiro(seed)))
 
@@ -55,7 +55,7 @@ include("../helpers.jl")
 
         y32 = StateSpaceSet(Float32.(Matrix(y)))
         dyn32 = fit_map(
-            y32, 3, 1; embedding = (; reduce_phase = PCAReducer(pratio = 0.99)),
+            y32, 3, 1; embedding = (; reduce = 1:2 => PCAReducer(pratio = 0.99)),
             propagator = (; dt = 1, gp...))
         Y32 = Array(rollout(dyn32, y32, 3; trajectories = 32, sampler = sobol(3)); var = :y)
         @test eltype(Y32) == Float32 && all(isfinite, Y32)
@@ -115,7 +115,7 @@ include("../helpers.jl")
         run(seed) = solve(prob; trajectories = 32, sampler = sobol(seed), rng = Xoshiro(5))
         @test Array(run(1); var = :y) == Array(run(1); var = :y)
 
-        dyn_p = fit_map(y, 3, 1; embedding = (; reduce_phase = PCAReducer(pratio = 0.99)),
+        dyn_p = fit_map(y, 3, 1; embedding = (; reduce = 1:2 => PCAReducer(pratio = 0.99)),
             space = PhaseSpace(), propagator = (; dt = 1, gp...), decoder = gp)
         sys = engine(dyn_p; sampler = sobol(1))
         @test all(isfinite, Array(DD._trajectory!(sys, 3; trajectories = 32); var = :y))

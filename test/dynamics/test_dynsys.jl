@@ -19,7 +19,7 @@ include("../helpers.jl")
     # Every testset fits the same pipeline off the same `y`, differing only in `mode`
     _build(mode) = begin
         y_sss = StateSpaceSet(y)
-        emb = fit_emb(y_sss, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
+        emb = fit_emb(y_sss, 3; reduce = 1:2 => PCAReducer(pratio = 0.99))
         prop = fit_prop(
             emb.z, y_sss; mode, predict = 1:2, dt = 1, noise = hom(iterations = 5))
         dyn = DelayMap(emb, prop)
@@ -153,7 +153,7 @@ include("../helpers.jl")
 
     @testset "EnsembleThreads: opt-in" begin
         dyn_t = fit_map(StateSpaceSet(y), 3, 1;
-            embedding = (; reduce_phase = PCAReducer(pratio = 0.99)),
+            embedding = (; reduce = 1:2 => PCAReducer(pratio = 0.99)),
             propagator = (; dt = 1, noise = hom(iterations = 5)))
         prob = EnsembleProblem(DiscreteProblem(dyn_t, StateSpaceSet(y), 3))
         @test_throws ArgumentError solve(

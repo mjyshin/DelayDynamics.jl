@@ -84,7 +84,7 @@ include("../helpers.jl")
     N = 80
     t = range(0, 4π, length = N)
     y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N)))
-    emb = fit_emb(y, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
+    emb = fit_emb(y, 3; reduce = 1:2 => PCAReducer(pratio = 0.99))
     prop = fit_prop(emb.z, y; mode = DeltaMode(), predict = 1:2, dt = 1,
         noise = hom(iterations = 5))
     sol = solve(EnsembleProblem(DiscreteProblem(DelayMap(emb, prop), y, 4)); trajectories = 12)

@@ -1,8 +1,7 @@
 ## Embedding ##
 
 """
-    Embedding(d; τ=1, transform=nothing, bound=nothing, reduce_delay=PCAReducer(),
-              reduce_phase=nothing) -> Embedding
+    Embedding(d; τ=1, transform=nothing, bound=nothing, reduce=PCAReducer()) -> Embedding
     train(emb::Embedding, y) -> Embedding
 
 An embedding description: the delay `d` and lag `τ`, and the stages of the encoding
@@ -21,7 +20,7 @@ Preferred data inputs for `train`: `StateSpaceSet`, `ColVecs`, `RowVecs`, or
 `dims × samples`, with a warning).
 
 # Fields
-- `d`, `τ`, `transform`, `bound`, `reduce_delay`, `reduce_phase`: the settings.
+- `d`, `τ`, `transform`, `bound`, `reduce`: the settings.
 - `encoder`: the fitted [`Encoder`](@ref), or `nothing` before `train`.
 - `z::StateSpaceSet{P, T}`: the phase-space embedding (`n′` time samples in `P` dims),
   or `nothing` before `train`. Index `emb.z[t]` for an `SVector{P, T}`, or `emb.z[:, j]`
@@ -35,28 +34,28 @@ for a description.
 
 !!! warning
     A `NaN`-containing delay point (from `missing`/`NaN` in the input) is excluded from
-    `reduce_delay`/`reduce_phase` fitting, and comes out as a `NaN` phase coordinate in
+    `reduce` fitting, and comes out as a `NaN` phase coordinate in
     `z` — no out-of-sample extension is attempted on incomplete input.
 """
 struct Embedding{T, E <: Union{Nothing, Encoder}, Z <: Union{Nothing, StateSpaceSet},
-    D, Tau, Tr, B, RD, RP}
+    D, Tau, Tr, B, R}
     d::D
     τ::Tau
     transform::Tr
     bound::B
-    reduce_delay::RD
-    reduce_phase::RP
+    reduce::R
     encoder::E
     z::Z
 
     # A description: settings only
-    function Embedding(d::D, τ::Tau, transform::Tr, bound::B, reduce_delay::RD,
-            reduce_phase::RP) where {D, Tau, Tr, B, RD, RP}
+    function Embedding(d::D, τ::Tau, transform::Tr, bound::B,
+            reduce::R) where {D, Tau, Tr, B, R}
         _check_delay_spec(d, "d")
         _check_delay_spec(τ, "τ")
+        _split_reduce(reduce)    # checks the grammar; rows are checked against the data in `train`
         d, τ = _own(d), _own(τ)    # a later change to the caller's vector leaves this as is
-        return new{Nothing, Nothing, Nothing, D, Tau, Tr, B, RD, RP}(
-            d, τ, transform, bound, reduce_delay, reduce_phase, nothing, nothing)
+        return new{Nothing, Nothing, Nothing, D, Tau, Tr, B, R}(
+            d, τ, transform, bound, reduce, nothing, nothing)
     end
 
     # A trained embedding: the settings of `spec`, a fitted encoder and its `z`
@@ -65,15 +64,13 @@ struct Embedding{T, E <: Union{Nothing, Encoder}, Z <: Union{Nothing, StateSpace
         outdim(encoder) == P || throw(DimensionMismatch(
             "z has dim $P but outdim(encoder) = $(outdim(encoder))"))
         return new{T, typeof(encoder), typeof(z), typeof(spec.d), typeof(spec.τ),
-            typeof(spec.transform), typeof(spec.bound), typeof(spec.reduce_delay),
-            typeof(spec.reduce_phase)}(spec.d, spec.τ, spec.transform, spec.bound,
-            spec.reduce_delay, spec.reduce_phase, encoder, z)
+            typeof(spec.transform), typeof(spec.bound), typeof(spec.reduce)}(
+            spec.d, spec.τ, spec.transform, spec.bound, spec.reduce, encoder, z)
     end
 end
 
-function Embedding(d; τ = 1, transform = nothing, bound = nothing,
-        reduce_delay = PCAReducer(), reduce_phase = nothing)
-    return Embedding(d, τ, transform, bound, reduce_delay, reduce_phase)
+function Embedding(d; τ = 1, transform = nothing, bound = nothing, reduce = PCAReducer())
+    return Embedding(d, τ, transform, bound, reduce)
 end
 
 # Data in place of `d`: say how to train instead
@@ -119,10 +116,8 @@ function train(emb::Embedding, y::AbstractVector{<:Union{Missing, Real}})
 end
 
 function _train_embedding(emb::Embedding, Y::AbstractMatrix)
-    spec = Embedding(emb.d, emb.τ, emb.transform, emb.bound, emb.reduce_delay,
-        emb.reduce_phase)
-    encoder, z = _fit_embedding(Y, emb.d, emb.τ; emb.transform, emb.bound,
-        emb.reduce_delay, emb.reduce_phase)
+    spec = Embedding(emb.d, emb.τ, emb.transform, emb.bound, emb.reduce)
+    encoder, z = _fit_embedding(Y, emb.d, emb.τ; emb.transform, emb.bound, emb.reduce)
     return Embedding(spec, encoder, z)
 end
 
@@ -163,7 +158,7 @@ Base.length(emb::Embedding) = length(_check_trained(emb, "length").z)
 
 ## AbstractReducer specs ##
 # SciML/MLJ-style spec objects selecting the dimensionality-reduction stage. Pass as
-# reduce_delay=…/reduce_phase=…; `nothing` skips the stage.
+# `reduce = …`; `nothing` skips the stage.
 #
 # If a named field below (or its downstream spelling, e.g. n_components -> maxoutdim) is
 # also set inside `kwargs`, construction throws `ArgumentError`.
@@ -245,7 +240,7 @@ UMAP reduction: `fit(UMAP(; n_components, n_neighbors, kwargs...), B)`, or a
   share one fuzzy graph.
 - `predict`: how new points are embedded. A [`NadarayaWatson`](@ref) (default) fits a
   kernel mean of the training embedding over the reducer's input `B` (the standardized delay
-  windows for `reduce_delay`, the phase coordinates for `reduce_phase`). It is fast and
+  window of one row, or the stacked windows of a group). It is fast and
   deterministic, and its output stays inside the range of the training embedding. Its
   bandwidth is computed once at fit; a given `bandwidth` is a distance in `B`. The training
   `z` is also this kernel mean, so it is a smoothed form of the method's own embedding.
@@ -290,7 +285,7 @@ Diffusion-map reduction.
   `DiffusionMaps.fit`'s own `ceil(√n)` default.
 - `predict`: how new points are embedded. A [`NadarayaWatson`](@ref) (default) fits a
   kernel mean of the training embedding over the reducer's input `B` (the standardized delay
-  windows for `reduce_delay`, the phase coordinates for `reduce_phase`). It is fast and
+  window of one row, or the stacked windows of a group). It is fast and
   deterministic, and its output stays inside the range of the training embedding. Its
   bandwidth is computed once at fit; a given `bandwidth` is a distance in `B`. The training
   `z` is also this kernel mean, so it is a smoothed form of the method's own embedding.
@@ -347,7 +342,7 @@ PaCMAP reduction: `fit(Consensus(PaCMAP(; …), n_embeddings), B; rng)` (see
   share one neighbor graph; each draws its own mid-near and further pairs.
 - `predict`: how new points are embedded. A [`NadarayaWatson`](@ref) (default) fits a
   kernel mean of the training embedding over the reducer's input `B` (the standardized delay
-  windows for `reduce_delay`, the phase coordinates for `reduce_phase`). It is fast and
+  window of one row, or the stacked windows of a group). It is fast and
   deterministic, and its output stays inside the range of the training embedding. Its
   bandwidth is computed once at fit; a given `bandwidth` is a distance in `B`. The training
   `z` is also this kernel mean, so it is a smoothed form of the method's own embedding.
@@ -558,10 +553,9 @@ end
     _fit_phase_reducer(Z_in, specs, idxs_reduced_phase, spans, dim_data) -> (PhaseReducer or NoStage, Z)
 
 Fit `specs[k]` independently on the pooled rows of `Z_in` named by
-`idxs_reduced_phase[k]`. An empty group is dropped silently; a 1-row group is
-dropped with a `@warn` (reducing one row is meaningless) — either way its
-variables fall through to `pos_passthrough`. Returns `NoStage`/`Z_in` unchanged
-if every group degenerates.
+`idxs_reduced_phase[k]`. Every group has two or more rows (`_split_reduce` sends a
+one-row group to the per-row stage), so it pools two or more coordinates. Variables in
+no group fall through to `pos_passthrough`.
 """
 function _fit_phase_reducer(
         Z_in::AbstractMatrix{T}, specs::Vector{<:AbstractReducer},
@@ -574,14 +568,6 @@ function _fit_phase_reducer(
     claimed = Int[]
     for (k, g) in enumerate(idxs_reduced_phase)
         pos = _merge_var_ranges(spans, g)
-        n_pos = sum(length, pos; init = 0)
-        if n_pos == 0
-            continue
-        elseif n_pos == 1
-            @warn "reduce_phase group $k (variables $g) needs more than 1 pooled row to " *
-                  "reduce (got 1); skipping — kept at raw (unreduced) value."
-            continue
-        end
         push!(kept_pos, pos)
         push!(kept_idxs, g)
         push!(kept_specs, specs[k])
@@ -598,7 +584,7 @@ function _fit_phase_reducer(
     end
     reducers = [_fit_one_reducer(kept_specs[i],
                     _finite_columns(Z_groups[i],
-                        "reduce_phase group $i (see `Embedding`'s docstring)"))
+                        "reduce group $i (see `Embedding`'s docstring)"))
                 for i in eachindex(kept_pos)]
     pr = PhaseReducer(T, kept_idxs, kept_pos, reducers, pos_passthrough)
 
@@ -652,139 +638,70 @@ function _parse_delay(x, dim_data::Int, name::String)
     return v
 end
 
-"""
-    _is_multi_group(rows) -> Bool
-
-The parsed `reduce_phase` rows specify multiple independent groups when it's a vector
-containing at least one `AbstractVector` element (e.g. `[[1,2],[3,4]]`, or
-the mixed shorthand `[1:2, 3:4, 5, 6]`). A flat vector/range/`Int` is always
-one group.
-"""
-# Content-based, not eltype-based: eltype([1:2, 3:4, 5, 6]) == Any once scalars and
-# ranges mix, so an `eltype <: AbstractVector` check would misclassify that case.
-_is_multi_group(::Any) = false
-_is_multi_group(v::AbstractVector) = !isempty(v) && any(x -> x isa AbstractVector, v)
-
-"""
-    _normalise_phase_groups(rows, dim_data) -> Vector{Vector{Int}}
-
-Normalize the parsed `reduce_phase` rows into ≥1 disjoint, sorted, deduped groups. A vector
-containing any `AbstractVector` element becomes multiple independent
-groups; bare integers among them become singleton groups (`5` → `[5]`).
-"""
-function _normalise_phase_groups(rows, dim_data::Int)
-    if !_is_multi_group(rows)
-        return [_parse_idxs(rows, 1:dim_data, "reduce_phase", "1:dim_data")]
-    end
-    groups = Vector{Int}[]
-    for g in rows
-        gv = g isa Integer ? [Int(g)] : sort(unique(Int.(g)))
-        push!(groups, gv)
-    end
-    all(g -> issubset(g, 1:dim_data), groups) ||
-        throw(ArgumentError("every reduce_phase group must be a subset of 1:$dim_data"))
-    seen = Int[]
-    for (k, g) in enumerate(groups)
-        overlap = intersect(g, seen)
-        isempty(overlap) || throw(ArgumentError(
-            "reduce_phase groups must be disjoint — variable(s) $overlap claimed by " *
-            "group $k and an earlier group"))
-        append!(seen, g)
-    end
-    return groups
-end
-
-"""
-    _normalise_phase_reducers(reducer, n_groups) -> Vector{<:AbstractReducer}
-
-Pair the parsed `reduce_phase` reducer(s) with `n_groups` groups. A scalar `AbstractReducer` broadcasts
-to every group; a `Vector{<:AbstractReducer}` must match `n_groups` and pairs
-positionally.
-"""
-_normalise_phase_reducers(spec::AbstractReducer, n_groups::Int) = fill(spec, n_groups)
-function _normalise_phase_reducers(specs::AbstractVector{<:AbstractReducer}, n_groups::Int)
-    length(specs) == n_groups || throw(DimensionMismatch(
-        "reduce_phase has $(length(specs)) reducers but specifies " *
-        "$n_groups group(s)"))
-    return collect(specs)
-end
-
-"""
-    _normalise_delay_reducers(reducer, n) -> Vector{<:AbstractReducer}
-
-Pair the parsed `reduce_delay` reducer(s) with `n` rows (no grouping, unlike
-[`_normalise_phase_reducers`](@ref)). A scalar broadcasts; a `Vector` (sorted by row by
-`_split_reduce_delay`) must match `n` and pairs positionally.
-"""
-_normalise_delay_reducers(spec::AbstractReducer, n::Int) = fill(spec, n)
-function _normalise_delay_reducers(specs::AbstractVector{<:AbstractReducer}, n::Int)
-    length(specs) == n || throw(DimensionMismatch(
-        "reduce_delay has $(length(specs)) reducers but specifies " *
-        "$n variable(s)"))
-    return collect(specs)
-end
-
 ## Reduction keyword parsing ##
-# `_split_*` splits a keyword into `(reducer, rows)` as written; `_parse_*` also checks the
-# rows and pairs one reducer with each variable (delay) or group (phase).
+# `_split_reduce` (below) turns `reduce` into the two internal stages; these pair one
+# reducer with each row of the per-row stage, and with each group of the group stage.
 
-function _split_reduce_delay(x)
-    _parse_rowspec(x, AbstractReducer, "reduce_delay", "reducer", PCAReducer(),
-        "reduce_delay reduces each delayed row on its own, so it takes a flat list of " *
-        "rows; to pool rows, use `reduce_phase`")
+# The per-row stage: a bare reducer for every row with `d > 1`, or `i => r` pairs
+function _parse_reduce_delay(reduce_delay, d::Vector{Int})
+    reduce_delay === nothing && return (nothing, Int[])
+    rows = reduce_delay isa AbstractReducer ? nothing : first.(reduce_delay)
+    idxs = _parse_idxs(rows, findall(>(1), d), "reduce rows named alone", "the data rows with d > 1")
+    isempty(idxs) && return (nothing, Int[])
+    reduce_delay isa AbstractReducer && return (fill(reduce_delay, length(idxs)), idxs)
+    return (AbstractReducer[last(p) for p in sort(reduce_delay; by = first)], idxs)
 end
 
-_split_reduce_phase(::Nothing) = (nothing, nothing)
-_split_reduce_phase(r::AbstractReducer) = (r, nothing)
-_split_reduce_phase(rows::_Rows) = isempty(rows) ? (nothing, nothing) : (PCAReducer(), rows)
-_split_reduce_phase(p::Pair{<:AbstractVector, <:AbstractReducer}) = (p.second, p.first)
-_split_reduce_phase(p::Pair{Int, <:AbstractReducer}) = (p.second, p.first)
-function _split_reduce_phase(v::AbstractVector)
-    isempty(v) && return (nothing, nothing)
-    groups, reducers = Vector{Int}[], AbstractReducer[]
+# The group stage: `group => r` pairs, in the order given
+function _parse_reduce_phase(reduce_phase, dim_data::Int)
+    reduce_phase === nothing && return (nothing, Vector{Int}[])
+    groups = [first(p) for p in reduce_phase]
+    all(g -> issubset(g, 1:dim_data), groups) ||
+        throw(ArgumentError("every `reduce` group must be a subset of 1:$dim_data"))
+    return (AbstractReducer[last(p) for p in reduce_phase], groups)
+end
+
+"""
+    _split_reduce(reduce) -> (reduce_delay, reduce_phase)
+
+Split the `reduce` keyword into the two internal stages. A bare reducer, and a row named
+alone (`i => r`), reduce that row's own delay window (the per-row stage, `DelayReducer`).
+A group of two or more rows (`rows => r`) reduces the stacked windows of its rows (the
+group stage, `PhaseReducer`). A row is in one stage at most.
+"""
+_split_reduce(::Nothing) = (nothing, nothing)
+_split_reduce(r::AbstractReducer) = (r, nothing)
+_split_reduce(p::Pair) = _split_reduce([p])
+function _split_reduce(v::AbstractVector)
+    alone = Pair{Int, AbstractReducer}[]
+    groups = Pair{Vector{Int}, AbstractReducer}[]
+    seen = Int[]
     for e in v
-        if e isa _Rows
-            push!(groups, e isa Int ? [e] : collect(e))
-            push!(reducers, PCAReducer())
-        elseif e isa Pair{<:_Rows, <:AbstractReducer}
-            push!(groups, e.first isa Int ? [e.first] : collect(e.first))
-            push!(reducers, e.second)
-        elseif e isa Pair
-            throw(ArgumentError("a `group => reducer` pair inside a reduce_phase list " *
-                                "takes one flat group, got $(repr(e.first))"))
-        else
-            throw(ArgumentError("a reduce_phase entry must be a group of rows or a " *
-                                "`group => reducer` pair, got $(repr(e))"))
+        e isa Pair && e.first isa _Rows && e.second isa AbstractReducer ||
+            throw(ArgumentError("a `reduce` entry must be a `rows => reducer` pair with " *
+                                "flat rows, got $(repr(e))"))
+        rows = e.first isa Int ? [e.first] : collect(Int, e.first)
+        allunique(rows) && isdisjoint(rows, seen) ||
+            throw(ArgumentError("`reduce` names a row twice: $(e.first)"))
+        append!(seen, rows)
+        if length(rows) == 1
+            push!(alone, only(rows) => e.second)
+        elseif length(rows) > 1
+            push!(groups, sort(rows) => e.second)
         end
     end
-    return (reducers, groups)
+    return (isempty(alone) ? nothing : alone, isempty(groups) ? nothing : groups)
 end
-function _split_reduce_phase(x)
-    throw(ArgumentError("reduce_phase takes `nothing`, a reducer, rows, groups, a " *
-                        "`groups => reducer` pair, or a vector of groups and pairs; got $(repr(x))"))
-end
-
-function _parse_reduce_delay(reduce_delay, d::Vector{Int})
-    reducer, rows = _split_reduce_delay(reduce_delay)
-    isnothing(reducer) && return (nothing, Int[])
-    idxs = _parse_idxs(
-        rows, findall(>(1), d), "reduce_delay rows", "the rows with d > 1")
-    isempty(idxs) && return (nothing, Int[])
-    return (_normalise_delay_reducers(reducer, length(idxs)), idxs)
-end
-
-function _parse_reduce_phase(reduce_phase, dim_data::Int)
-    reducer, rows = _split_reduce_phase(reduce_phase)
-    isnothing(reducer) && return (nothing, Vector{Int}[])
-    groups = _normalise_phase_groups(rows, dim_data)
-    return (_normalise_phase_reducers(reducer, length(groups)), groups)
+function _split_reduce(x)
+    throw(ArgumentError("`reduce` takes `nothing`, a reducer, a `rows => reducer` pair, " *
+                        "or a vector of such pairs; got $(repr(x))"))
 end
 
 ## Core fit entry point ##
 
 """
-    _fit_embedding(Y, d, τ=1; transform=nothing, bound=nothing,
-                   reduce_delay=PCAReducer(), reduce_phase=nothing) -> (encoder, z)
+    _fit_embedding(Y, d, τ=1; transform=nothing, bound=nothing, reduce=PCAReducer())
+        -> (encoder, z)
 
 Fit the encoding pipeline on training data `Y` (`dim_data × N`) and return the fitted
 [`Encoder`](@ref) and its phase-space representation `z`. [`train`](@ref) calls it for an
@@ -794,12 +711,8 @@ The pipeline:
 1. `transform` (optional) — the per-variable data transform, `y ↦ f(y / s)`.
 2. `std_data` — z-score each input variable.
 3. Delay-embed row `i` into a `d[i]`-step window with lag `τ[i]`.
-4. `reduce_delay` — per-variable reduction across the delay window.
-5. `reduce_phase` — reduction of pooled row groups to the final phase space. It reads the
-   output of step 4 unscaled. After a PCA in step 4, distances are those of the delay
-   windows, so a row with more delays weighs more. UMAP and PaCMAP outputs have arbitrary
-   units, which set the weight of each row in a pooled group.
-6. `std_phase` — z-score the final phase coordinates.
+4. `reduce` — reduce each row's window alone, or the stacked windows of a group of rows.
+5. `std_phase` — z-score the final phase coordinates.
 
 ## Delay arguments
 
@@ -808,33 +721,26 @@ or a vector of such pairs (e.g. `d = [1:2 => 2, 4 => 5]`). Rows the pairs leave 
 get 1. A row with `d[i] = 1` is one row with no delay (its `τ` is set to 1). `d = 1` skips
 delay embedding entirely (`n′ = N`).
 
-## Reduction keywords
+## Reduction
 
-`reduce_delay` and `reduce_phase` each take `nothing` (stage off), a reducer spec
-([`PCAReducer`](@ref)/[`UMAPReducer`](@ref)/[`DiffusionMapReducer`](@ref)/[`PaCMAPReducer`](@ref)/
-[`LocalMAPReducer`](@ref)),
-rows, or `rows => reducer` pairs. Rows given without a reducer use `PCAReducer()`.
+`reduce` takes `nothing` (no reduction), a reducer spec ([`PCAReducer`](@ref),
+[`UMAPReducer`](@ref), [`DiffusionMapReducer`](@ref), [`PaCMAPReducer`](@ref),
+[`LocalMAPReducer`](@ref)), a `rows => reducer` pair, or a vector of such pairs.
 
-| Value | `reduce_delay` | `reduce_phase` |
-|---|---|---|
-| `r::AbstractReducer` | every delayed row, each with `r` | every row, one group, with `r` |
-| `rows` (flat `Int`s) | those rows, each with `PCAReducer()` | one group, `PCAReducer()` |
-| `rows => r` | those rows, each with `r` | one group (flat `rows`) or several groups sharing `r` (nested `rows`) |
-| a vector of entries | each `Int` or `rows => r` entry, per row | each entry is a group (`Int`, rows, or `group => r`) |
+| Value | Reduces |
+|---|---|
+| `r::AbstractReducer` | every delayed row alone, each fitted separately with `r` |
+| `i => r` (one row) | the window of row `i` alone |
+| `rows => r` (two or more rows) | the stacked windows of `rows`, as one group |
+| `[1:2 => r, 3 => s]` | rows 1 and 2 as one group with `r`, row 3 alone with `s` |
 
-!!! warning
-    `reduce_delay = [1, 2] => r` reduces row 1 and row 2 separately, each with `r`.
-    `reduce_phase = [1, 2] => r` pools rows 1 and 2 into one group. A flat
-    `reduce_phase` vector is always one group: `reduce_phase = [5, 6]` is one group of
-    two, and `reduce_phase = [[5], [6]]` is two groups.
-
-Rows in `reduce_delay` must have `d > 1`, and `reduce_delay` takes no nested groups.
-`reduce_phase` groups must be disjoint. Variables in no group pass through unchanged. A group with 0 pooled rows is dropped silently; a group with exactly 1 is
-dropped with a `@warn`.
+A row is named at most once. Rows named nowhere in a vector are not reduced. A row named
+alone must have `d > 1`. A bare reducer skips rows with `d = 1` and `Seasonal` clock rows;
+naming a clock row throws.
 
 ## Keywords
 
-- `transform=nothing`: per-variable data transform, with the grammar of `reduce_delay`:
+- `transform=nothing`: per-variable data transform, with the row grammar of `d`:
   one function for every row, `rows => f`, or a vector of such pairs (e.g.
   `[[1, 3] => asinh, 2 => log]`). Row `i` becomes `f(y / sᵢ)`, `sᵢ` the standard deviation
   of its training data; `f` must be finite and monotone there (use `asinh`, not
@@ -843,17 +749,15 @@ dropped with a `@warn`.
   inverse comes from `InverseFunctions.inverse` (or `setinverse(f, finv)`), else it is
   numerical (see the warning below). `rows => Seasonal(...)` ([`Seasonal`](@ref)) marks a
   clock row instead: it becomes cos/sin covariates, takes no delay and no `bound`, and is
-  never forecast. A `reduce_phase` reducer for every row leaves clock rows out; a group
-  that names one throws. A fitted `emb.encoder.transform` passed back here carries no
-  Seasonal rows.
+  never forecast. A fitted `emb.encoder.transform` passed back here carries no Seasonal
+  rows.
 - `bound=nothing`: per-variable bounds on the data, with the grammar of `transform`: a
   number is a lower bound, `(lo, hi)` both, e.g. `bound = [1:3 => 0, 4 => (0, 1)]`. Every
   forecast sample is clamped to them inside the rollout (censoring: a point mass at the
   bound, not truncation), and training data, `y0` and `yt` outside them throw. Works with
   or without `transform`. A `transform` also clamps at the edge of its own monotone domain
   (e.g. `sqrt` at 0), so a forecast never leaves the range where it can be inverted.
-- `reduce_delay=PCAReducer()`: per-variable reduction of each delay block.
-- `reduce_phase=nothing`: pooled reduction into phase space.
+- `reduce=PCAReducer()`: see Reduction above.
 
 !!! warning
     A forecast value outside the image of a `transform` function where that image has no
@@ -866,9 +770,9 @@ function _fit_embedding(
         τ::_Delay = 1;
         transform = nothing,
         bound = nothing,
-        reduce_delay = PCAReducer(),
-        reduce_phase = nothing
+        reduce = PCAReducer()
 ) where {T <: AbstractFloat}
+    reduce_delay, reduce_phase = _split_reduce(reduce)
     dim_data = size(Y, 1)
     N = size(Y, 2)
     specs_phase, idxs_reduced_phase = _parse_reduce_phase(reduce_phase, dim_data)
@@ -877,14 +781,10 @@ function _fit_embedding(
     idxs_seasonal = sort!(collect(keys(seasonal)))
     bound = _bound_without(bound, idxs_seasonal, dim_data)
     if !isempty(idxs_seasonal) && !isnothing(specs_phase)
-        if _split_reduce_phase(reduce_phase)[2] === nothing   # one reducer for every row
-            idxs_reduced_phase = [setdiff(g, idxs_seasonal) for g in idxs_reduced_phase]
-        else
-            pooled = intersect(reduce(vcat, idxs_reduced_phase), idxs_seasonal)
-            isempty(pooled) || throw(ArgumentError(
-                "reduce_phase: Seasonal clock row(s) $pooled cannot be pooled; their phase " *
-                "coordinates must stay known"))
-        end
+        pooled = intersect(Base.reduce(vcat, idxs_reduced_phase), idxs_seasonal)
+        isempty(pooled) || throw(ArgumentError(
+            "reduce: Seasonal clock row(s) $pooled cannot be in a group; their phase " *
+            "coordinates must stay known"))
     end
 
     d_vec = _parse_delay(d, dim_data, "d")
@@ -901,10 +801,10 @@ function _fit_embedding(
     n > 0 || throw(ArgumentError("Y must have more than delay_window(d,τ)-1 = " *
                         "$(delay_window(d_vec, τ_vec) - 1) columns"))
 
-    _, rows_delay = _split_reduce_delay(reduce_delay)
+    rows_delay = reduce_delay isa AbstractVector ? first.(reduce_delay) : nothing
     rows_delay === nothing || isdisjoint(rows_delay, idxs_seasonal) ||
-        throw(ArgumentError("reduce_delay: Seasonal clock row(s) " *
-                            "$(intersect(rows_delay, idxs_seasonal)) take no delay reducer"))
+        throw(ArgumentError("reduce: Seasonal clock row(s) " *
+                            "$(intersect(rows_delay, idxs_seasonal)) take no reducer"))
     specs_delay, idxs_reduced_delay = _parse_reduce_delay(reduce_delay, d_vec)
     isnothing(specs_delay) && (specs_delay = AbstractReducer[])
 

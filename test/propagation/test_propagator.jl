@@ -202,7 +202,7 @@ include("../helpers.jl")
 
     @testset "extend_phase=true — input standardization is fit fresh on y, not on emb" begin
         emb = fit_emb(
-            y_sss, 2, 1; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
+            y_sss, 2, 1; reduce = 1:4 => PCAReducer(pratio = 0.99))
         z = emb.z
         n = length(z)
         Yt = StateSpaceSet(Matrix(y_sss)[(end - n + 1):end, :])
@@ -237,20 +237,18 @@ include("../helpers.jl")
         y3 = randn(N3, n_vars3)
         d3 = 4
 
-        # Same fixture shape as test_encoder.jl's "reduce_delay proper subset": vars 1 and 3
+        # Same fixture shape as test_encoder.jl's "rows named alone": vars 1 and 3
         # are PCA-reduced (1 dim each), var 2 stays as d3 raw rows (delayed, unreduced),
         # vars 4/5 are never delayed at all (1 raw row each) — unreduced = [2,4,5].
         emb_partial = fit_emb(StateSpaceSet(y3), [1:3 => d3], 1;
-            reduce_delay = [1, 3] =>
-                PCAReducer(n_components = 1, min_components = 1),
-            reduce_phase = nothing)
+            reduce = [1 => PCAReducer(n_components = 1, min_components = 1),
+                3 => PCAReducer(n_components = 1, min_components = 1)])
 
-        @testset "_idxs_unreduced / _idxs_reduced — reduce_phase pos_passthrough subset" begin
-            # No reducer_delay at all; reducer_phase only pools vars 1 and 3 — var 2 (in
-            # d > 1 but unreduced) and vars 4/5 (never delayed) fall to pos_passthrough.
+        @testset "_idxs_unreduced / _idxs_reduced — a group leaves other rows as they are" begin
+            # One group of vars 1 and 3 — var 2 (d > 1 but unreduced) and vars 4/5 (never
+            # delayed) pass through.
             emb_phase = fit_emb(StateSpaceSet(y3), [1:3 => d3], 1;
-                reduce_delay = nothing, reduce_phase = [1, 3] =>
-                    PCAReducer(pratio = 0.5))
+                reduce = [1, 3] => PCAReducer(pratio = 0.5))
             enc = emb_phase.encoder
             @test DelayDynamics._idxs_unreduced(enc) == [2, 4, 5]
             @test DelayDynamics._idxs_reduced(enc) == [1, 3]
@@ -279,8 +277,7 @@ include("../helpers.jl")
         end
 
         @testset "fully-unreduced embedding — extend_phase=true downgrades to a plain propagator" begin
-            emb_raw = fit_emb(StateSpaceSet(y3), 1, 1;
-                reduce_delay = nothing, reduce_phase = nothing)
+            emb_raw = fit_emb(StateSpaceSet(y3), 1, 1; reduce = nothing)
             @test DelayDynamics._idxs_reduced(emb_raw.encoder) == Int[]
 
             n_raw = length(emb_raw.z)

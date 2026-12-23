@@ -12,7 +12,7 @@ const DD = DelayDynamics
     gp_kw = (; noise = hom(iterations = 5))
     data_kw = (; propagator = (; gp_kw...))
     phase_kw = (; data_kw..., decoder = (; gp_kw...))
-    emb_kw = (; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
+    emb_kw = (; reduce = 1:2 => PCAReducer(pratio = 0.99))
 
     # Positive, seasonal, 2-variable data: valid for log and asinh alike
     N = 120
@@ -43,7 +43,7 @@ const DD = DelayDynamics
         @test_throws "flat list of rows" DD._fit_transf(D2, [[1 => log]])
         @test_throws "must be in 1:2" DD._fit_transf(D2, 3 => log)
         @test_throws "takes `nothing`" DD._fit_transf(D2, "log")
-        @test DD._fit_transf(D2, Int[]) isa DD.NoStage        # empty spec, like reduce_delay
+        @test DD._fit_transf(D2, Int[]) isa DD.NoStage        # empty spec
         @test_throws "got [3]" DD._fit_transf(D2, 3 => log)
     end
 
@@ -121,7 +121,7 @@ const DD = DelayDynamics
         emb1000 = fit_emb(StateSpaceSet(1000 .* Y), 3; transform = asinh, emb_kw...)
         @test abs.(Matrix(emb1000.z)) ≈ abs.(Matrix(emb.z)) rtol = 1.0e-8   # PCA signs
         # and it is a real change, not a no-op
-        kw2 = (; reduce_delay = nothing, reduce_phase = PCAReducer(n_components = 2))
+        kw2 = (; reduce = 1:2 => PCAReducer(n_components = 2))
         @test !(abs.(Matrix(fit_emb(y, 3; kw2...).z)) ≈
                 abs.(Matrix(fit_emb(y, 3; transform = asinh, kw2...).z)))
     end
@@ -163,7 +163,7 @@ const DD = DelayDynamics
 
     @testset "Data-space DelayMap (extend_phase = $extend) rollout ≡ hand-transformed" for extend in (false, true)
         # `extend_phase` needs a delay reducer to have anything to prepend
-        kw = (; embedding = extend ? (; reduce_delay = PCAReducer()) : emb_kw)
+        kw = (; embedding = extend ? (; reduce = PCAReducer()) : emb_kw)
         opts = (; propagator = (; extend_phase = extend, gp_kw...))
         dyn = fit_map(y, 3; transform = log, kw..., opts...)
         dyn_u = fit_map(yu, 3; kw..., opts...)

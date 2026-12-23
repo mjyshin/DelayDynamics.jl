@@ -23,7 +23,7 @@ const _sincos = let
     N = 80
     t = range(0, 4π, length = N)
     y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N)))   # N×M → SSS
-    emb = fit_emb(y, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
+    emb = fit_emb(y, 3; reduce = 1:2 => PCAReducer(pratio = 0.99))
     prop = fit_prop(
         emb.z, y; mode = DeltaMode(), predict = 1:2, dt = 1,
         noise = hom(iterations = 5))
@@ -119,7 +119,7 @@ end
     t = range(0, 4π, length = N)
     y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N)))
 
-    emb = fit_emb(y, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
+    emb = fit_emb(y, 3; reduce = 1:2 => PCAReducer(pratio = 0.99))
     prop = fit_prop(
         emb.z, y; mode = DeltaMode(), extend_phase = true, predict = 1:2, dt = 1,
         noise = hom(iterations = 5)
@@ -167,7 +167,7 @@ end
     y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N)))
 
     dyn = fit_map(
-        y, 3; embedding = (; reduce_delay = [1] => PCAReducer(), reduce_phase = nothing),
+        y, 3; embedding = (; reduce = [1] => PCAReducer()),
         propagator = (;
             extend_phase = true, mode = DeltaMode(), dt = 1,
             noise = hom(iterations = 5)))
@@ -187,14 +187,14 @@ end
     t = range(0, 4π, length = N)
     y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N)))
 
-    emb = fit_emb(y, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
+    emb = fit_emb(y, 3; reduce = 1:2 => PCAReducer(pratio = 0.99))
     plain_prop = fit_prop(
         emb, y; mode = DeltaMode(), extend_phase = false,
         noise = hom(iterations = 5))
     @test DelayMap(emb, plain_prop).decoder === nothing
     phase_prop = fit_prop(emb; mode = DeltaMode(), noise = hom(iterations = 5))
     @test_throws "needs a trained decoder" DelayMap(emb, phase_prop)
-    emb_wide = fit_emb(y, 4; reduce_delay = nothing)
+    emb_wide = fit_emb(y, 4; reduce = nothing)
     @test_throws DimensionMismatch DelayMap(emb_wide, plain_prop)
 end
 
@@ -206,14 +206,14 @@ end
 
     dyn = fit_map(
         y, 3, 1;
-        embedding = (; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99)),
+        embedding = (; reduce = 1:2 => PCAReducer(pratio = 0.99)),
         kw...)
     @test (dyn.decoder === nothing &&
            DelayDynamics._input(dyn.propagator) isa DelayDynamics.ExtendedInput)
 
     dyn_off = fit_map(
         y, 3, 1;
-        embedding = (; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99)),
+        embedding = (; reduce = 1:2 => PCAReducer(pratio = 0.99)),
         propagator = (; extend_phase = false, noise = hom(iterations = 2)))
     @test (dyn_off isa DelayMap && dyn_off.decoder === nothing)
 
@@ -221,7 +221,7 @@ end
     logger = Test.TestLogger()
     dyn_raw = Base.CoreLogging.with_logger(logger) do
         fit_map(
-            y, 3, 1; embedding = (; reduce_delay = nothing, reduce_phase = nothing), kw...)
+            y, 3, 1; embedding = (; reduce = nothing), kw...)
     end
     @test (dyn_raw isa DelayMap && dyn_raw.decoder === nothing)
     @test !any(l -> occursin("extend", string(l.message)), logger.logs)
@@ -246,7 +246,7 @@ end
     t = range(0, 4π, length = N)
     y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N)))
 
-    emb = fit_emb(y, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
+    emb = fit_emb(y, 3; reduce = 1:2 => PCAReducer(pratio = 0.99))
     prop = fit_prop(
         emb.z, y; mode = JointMode(), dt = [1, 3], noise = hom(iterations = 5))
     dyn = DelayMap(emb, prop)
@@ -270,7 +270,7 @@ end
     t = range(0, 4π, length = N)
     y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(N), cos.(t) .+ 0.05randn(N)))
 
-    emb = fit_emb(y, 3; reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99))
+    emb = fit_emb(y, 3; reduce = 1:2 => PCAReducer(pratio = 0.99))
     prop = fit_prop(
         emb; mode = DeltaMode(), dt = 1, noise = hom(iterations = 5))
     dec = fit_dec(emb, y; predict = 1:2, noise = hom(iterations = 5))
@@ -375,7 +375,7 @@ end
         dyn2 = fit_map(
             y, 3, 1; space = PhaseSpace(),
             embedding = (;
-                reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99)),
+                reduce = 1:2 => PCAReducer(pratio = 0.99)),
             propagator = (; noise = hom(iterations = 5)),
             decoder = (; noise = hom(iterations = 5))
         )
@@ -390,7 +390,7 @@ end
     @testset "train(DelayMap(…), y): each part's settings reach that part" begin
         kw = (;
             embedding = (;
-            reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.99)))
+            reduce = 1:2 => PCAReducer(pratio = 0.99)))
         gp = (; noise = hom(iterations = 5))
         po(; k...) = (; mode = DeltaMode(), gp..., k...)
         dyn_p = fit_map(y, 3, 1; space = PhaseSpace(), kw...,
@@ -518,7 +518,7 @@ end
     y = StateSpaceSet(hcat(sin.(t) .+ 0.05randn(rng, N), cos.(t) .+ 0.05randn(rng, N),
         0.5 .* sin.(2t) .+ 0.05randn(rng, N)))
     gp = (; noise = hom(iterations = 5))
-    emb = fit_emb(y, 3; reduce_delay = PCAReducer(n_components = 2))
+    emb = fit_emb(y, 3; reduce = PCAReducer(n_components = 2))
     prop = fit_prop(emb, y; space = PhaseSpace(), extend_phase = true,
         mode = DeltaMode(), gp...)
     @test idxs_extended(prop) == [1, 2, 3]
@@ -545,7 +545,7 @@ end
 
     # unfiltered: the extended rows must be predicted rows
     dyn_part = fit_map(y, 3; space = PhaseSpace(),
-        embedding = (; reduce_delay = PCAReducer(n_components = 2)),
+        embedding = (; reduce = PCAReducer(n_components = 2)),
         propagator = (; extend_phase = true, gp...), predict = 1:2, decoder = gp)
     @test_throws "must be predicted rows" DynamicalSystem(
         dyn_part, nothing; filter_phase = false, z0 = dyn_part.embedding.z[end:end])

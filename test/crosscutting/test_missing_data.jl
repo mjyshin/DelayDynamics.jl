@@ -45,7 +45,7 @@ include("../helpers.jl")
         y = Vector{Union{Missing, Float64}}(randn(60))
         y[30] = missing
 
-        emb = fit_emb(y, 3, 1; reduce_delay = nothing, reduce_phase = nothing)
+        emb = fit_emb(y, 3, 1; reduce = nothing)
         @test any(isnan, Matrix(emb.z))
         @test !all(isnan, Matrix(emb.z))
 
@@ -152,7 +152,7 @@ include("../helpers.jl")
         y_missing[45, 1] = missing
 
         emb = fit_emb(RowVecs(y_missing), 3, 1;
-            reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.95))
+            reduce = 1:3 => PCAReducer(pratio = 0.95))
         Zm = Matrix(emb.z)
         @test any(isnan, Zm)
         @test !all(isnan, Zm)
@@ -323,7 +323,7 @@ include("../helpers.jl")
         X = Matrix{Union{Nothing, Float64}}(randn(3, 20))
         X[1, 1] = nothing
         @test_throws Exception fit_emb(
-            RowVecs(permutedims(X)), 3, 1; reduce_phase = PCAReducer(pratio = 0.95))
+            RowVecs(permutedims(X)), 3, 1; reduce = 1:3 => PCAReducer(pratio = 0.95))
     end
 
     @testset "missing y0 (z0-primary / filter_phase=false path) resamples, doesn't crash" begin
@@ -335,7 +335,7 @@ include("../helpers.jl")
         n_vars, N = 2, 60
         y = randn(N, n_vars)
         emb = fit_emb(StateSpaceSet(y), 3, 1;
-            reduce_delay = nothing, reduce_phase = PCAReducer(pratio = 0.95))
+            reduce = 1:2 => PCAReducer(pratio = 0.95))
         prop = fit_prop(
             emb; mode = ValueMode(), dt = 1, noise = hom(iterations = 5))
         dec = fit_dec(emb, RowVecs(y); noise = hom(iterations = 5))
@@ -372,7 +372,7 @@ include("../helpers.jl")
         y = randn(N, n_vars)
         dyn = fit_map(
             StateSpaceSet(y), 3, 1; embedding = (;
-                reduce_phase = PCAReducer(pratio = 0.95)),
+                reduce = 1:2 => PCAReducer(pratio = 0.95)),
             propagator = (; dt = 1, noise = hom(iterations = 5)))
 
         # dt=1 means Z_buf keeps only the *last* delay-embedded point, so the gap must
@@ -436,7 +436,7 @@ include("../helpers.jl")
             # — has none left. A check that only ran at IC construction would miss this.
             dyn_multi = fit_map(
                 StateSpaceSet(y), 3, 1; embedding = (;
-                    reduce_phase = PCAReducer(pratio = 0.95)),
+                    reduce = 1:2 => PCAReducer(pratio = 0.95)),
                 propagator = (;
                     dt = [1, 2, 3], noise = hom(iterations = 5)))
             sys_multi = DynamicalSystem(dyn_multi, RowVecs(y0_gap))

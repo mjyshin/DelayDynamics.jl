@@ -122,8 +122,7 @@ end
 ## ResidualCopula ##
 
 # Copulas are stored by family tag + parameters, not as Copulas.jl objects.
-# `params` is read by position: Copulas 0.1.42 returns a NamedTuple and 1.x a Tuple, both
-# in the order (Σ,) and (ν, Σ).
+# `params` is read by position: (Σ,) and (ν, Σ).
 _copula_params(C::GaussianCopula) = (family = :gaussian, Σ = Matrix(only(params(C))))
 function _copula_params(C::TCopula)
     ν, Σ = params(C)

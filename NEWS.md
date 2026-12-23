@@ -181,6 +181,9 @@
 
 ### Dependencies and saved files
 
+- Requires Julia 1.11 (and so does HeteroscedasticGPs). On Julia 1.10 the resolver
+  installs Copulas 0.1, whose Gaussian copula fit fails when few points remain for it;
+  HeteroscedasticGPs now requires Copulas 1.
 - Requires SciMLBase 3 and QuasiMonteCarlo 0.5 (and Optim 2, through HeteroscedasticGPs). `DiscreteProblem` and
   `EnsembleProblem` follow SciMLBase 3.
 - Seeded quasi-Monte Carlo rollouts differ from 0.1 (QuasiMonteCarlo 0.5 changed its
